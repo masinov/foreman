@@ -61,6 +61,9 @@ TASK_EDIT_FIELDS: tuple[str, ...] = (
     "workflow",
 )
 
+#: The task's attribute for an edited field, where its name is another.
+_EDIT_ATTRIBUTES = {"workflow": "named_workflow"}
+
 
 #: Statuses in which what a task waits for can still change: once it has
 #: started, the engine no longer looks at its dependencies.
@@ -1024,12 +1027,10 @@ class TaskMutations(MutationBase):
             "dashboard). Only a task no step has started for is deleted."
         )
 
-    def _refuse_naming_after_start(self, task: Task, *, started: bool = False) -> None:
-        """Refuse a change of the workflow a task names once its instance exists (its first step started)."""
+    def _refuse_naming_after_start(self, task: Task) -> None:
+        """Refuse a change of the workflow a task names: its first step has started, and pinned one."""
 
         instance = self.store.workflow_instance("task", task.id)
-        if instance is None and not started:
-            return
         name = task.task_key or task.id
         which = (
             f" It runs through {instance.workflow_id!r} ({instance.describe_choice()})."
@@ -1055,104 +1056,126 @@ class TaskMutations(MutationBase):
         ``human.task_edited`` so the next step can account for it; so is any
         edit made through a proposal. ``valid_steps`` are the workflow's step
         ids, for checking per-step overrides.
+
+        An edit is allowed while a step runs, so it does not take the task's
+        hold: it writes the fields it changes and no other column, and
+        ``task`` is then the task as stored (:meth:`_write_edit`).
         """
 
         unknown = sorted(set(changes) - set(TASK_EDIT_FIELDS))
         if unknown:
             raise MutationError(f"Unknown task fields: {unknown}")
-        changed: dict[str, Any] = {}
+        read = self._stored_for_edit(task)
+        return self._write_edit(task, read, self._edited_values(read, changes, valid_steps))
+
+    def _edited_values(
+        self, task: Task, changes: Mapping[str, Any], valid_steps: set[str] | None
+    ) -> dict[str, Any]:
+        """The fields of ``changes`` checked, each as a task holds it. Reads git; writes nothing."""
+
+        values: dict[str, Any] = {}
         if "title" in changes:
-            value = str(changes["title"] or "").strip()
-            if not value:
+            title = str(changes["title"] or "").strip()
+            if not title:
                 raise MutationError("Task title cannot be empty.")
-            if value != task.title:
-                changed["title"] = value
-            task.title = value
+            values["title"] = title
         if "task_type" in changes:
-            value = str(changes["task_type"])
-            if value not in TASK_TYPES:
+            task_type = str(changes["task_type"])
+            if task_type not in TASK_TYPES:
                 raise MutationError(
-                    f"Unsupported task type: {value}. Expected one of: {', '.join(TASK_TYPES)}."
+                    f"Unsupported task type: {task_type}. Expected one of: {', '.join(TASK_TYPES)}."
                 )
-            if value != task.task_type:
-                changed["task_type"] = value
-            task.task_type = value  # type: ignore[assignment]
+            values["task_type"] = task_type
         if "acceptance_criteria" in changes:
-            value = changes["acceptance_criteria"]
-            normalised = str(value).strip() if value else None
-            if normalised != task.acceptance_criteria:
-                changed["acceptance_criteria"] = normalised
-            task.acceptance_criteria = normalised
+            criteria = changes["acceptance_criteria"]
+            values["acceptance_criteria"] = str(criteria).strip() if criteria else None
         if "rests_on" in changes:
-            documents = self._name_documents(
-                self.store.get_project(task.project_id),
-                changes["rests_on"],
-                task.rests_on,
+            values["rests_on"] = self._name_documents(
+                self.store.get_project(task.project_id), changes["rests_on"], task.rests_on
             )
-            if documents != task.rests_on:
-                changed["rests_on"] = [ref.as_dict() for ref in documents]
-            task.rests_on = documents
         if "labels" in changes:
-            labels = self._check_labels(
+            values["labels"] = self._check_labels(
                 self.store.get_project(task.project_id), changes["labels"], task.labels
             )
-            if labels != task.labels:
-                changed["labels"] = labels
-            task.labels = labels
         if "description" in changes:
-            value = changes["description"]
-            normalised = str(value).strip() if value is not None else None
-            if normalised != task.description:
-                changed["description"] = normalised
-            task.description = normalised
+            description = changes["description"]
+            values["description"] = str(description).strip() if description is not None else None
         if "priority" in changes:
             try:
-                priority = int(changes["priority"])
+                values["priority"] = int(changes["priority"])
             except (TypeError, ValueError) as exc:
                 raise MutationError("Priority must be an integer.") from exc
-            if priority != task.priority:
-                changed["priority"] = priority
-            task.priority = priority
         if "depends_on_task_ids" in changes:
-            wanted = self._checked_dependencies(task, changes["depends_on_task_ids"])
-            if wanted != list(task.depends_on_task_ids or []):
-                if task.status not in _DEPENDENCY_EDIT_STATUSES:
-                    raise MutationError(
-                        f"Task {task.id!r} is {task.status}: what it waits for can only "
-                        "change before it starts."
-                    )
-                changed["depends_on_task_ids"] = wanted
-                task.depends_on_task_ids = wanted
-        named_workflow: list[str | None] = []
+            values["depends_on_task_ids"] = self._checked_dependencies(
+                task, changes["depends_on_task_ids"]
+            )
         if "workflow" in changes:
-            wanted = self._check_named_workflow(
+            values["workflow"] = self._check_named_workflow(
                 self.store.get_project(task.project_id), changes["workflow"]
             )
-            if wanted != task.named_workflow:
-                self._refuse_naming_after_start(task)
-                changed["workflow"] = wanted
-                named_workflow.append(wanted)
-                task.named_workflow = wanted
         if "executor_overrides" in changes:
             try:
-                overrides = validate_executor_overrides(
+                values["executor_overrides"] = validate_executor_overrides(
                     changes["executor_overrides"], valid_steps=valid_steps
                 )
             except ValueError as exc:
                 raise MutationError(str(exc)) from exc
-            if overrides != (task.executor_overrides or {}):
-                changed["executor_overrides"] = overrides
-            task.executor_overrides = overrides
+        return values
+
+    def _stored_for_edit(self, task: Task) -> Task:
+        """The task as it is stored now; an edit never brings a deleted one back."""
+
+        stored = self.store.get_task(task.id)
+        if stored is None:
+            raise MutationError(f"Task {task.task_key or task.id} is gone.")
+        return stored
+
+    def _write_edit(self, task: Task, read: Task, values: Mapping[str, Any]) -> dict[str, Any]:
+        """Write the ``values`` that differ from the stored task, and only those columns.
+
+        The row is read again in the transaction that writes, so what differs,
+        whether the task has started and whether the edit is announced are
+        judged on the task as it is, not as the caller read it. ``read`` is
+        the task the values were made from: its documents keep their recorded
+        commits, so a list made from another one is refused. ``task`` becomes
+        the stored task with the edit; a refused edit leaves it as it was.
+        Returns the fields that changed, new values.
+        """
+
         with self._one_transaction():
-            self.store.save_task(task)
-            # Written apart: the task's save never writes it, so an engine's
-            # save of a task it read before cannot undo a person's name.
-            if named_workflow and not self.store.set_task_named_workflow(
-                task.id, named_workflow[0]
+            stored = self._stored_for_edit(task)
+            edited = {
+                name: value
+                for name, value in values.items()
+                if value != getattr(stored, _EDIT_ATTRIBUTES.get(name, name))
+            }
+            if "depends_on_task_ids" in edited and stored.status not in _DEPENDENCY_EDIT_STATUSES:
+                raise MutationError(
+                    f"Task {task.id!r} is {stored.status}: what it waits for can only "
+                    "change before it starts."
+                )
+            if "rests_on" in edited and stored.rests_on != read.rests_on:
+                raise MutationError(
+                    f"The documents task {task.task_key or task.id} rests on were changed "
+                    "meanwhile; nothing was changed. Look at it again."
+                )
+            # Written apart: it may change only while the task has no instance.
+            if "workflow" in edited and not self.store.set_task_named_workflow(
+                task.id, edited["workflow"]
             ):
-                self._refuse_naming_after_start(task, started=True)
-        if changed and (task.status in _EDIT_AUDITED_STATUSES or self.proposal_id):
-            self._audit(task, "human.task_edited", step="edit", changed_fields=changed)
+                self._refuse_naming_after_start(task)
+            self.store.write_task_edit(
+                task.id, {name: value for name, value in edited.items() if name != "workflow"}
+            )
+            for name, value in edited.items():
+                setattr(stored, _EDIT_ATTRIBUTES.get(name, name), value)
+            changed = dict(edited)
+            if "rests_on" in changed:
+                changed["rests_on"] = [ref.as_dict() for ref in stored.rests_on]
+            if changed and (stored.status in _EDIT_AUDITED_STATUSES or self.proposal_id):
+                self._audit(stored, "human.task_edited", step="edit", changed_fields=changed)
+        for field in dataclasses.fields(task):
+            setattr(task, field.name, getattr(stored, field.name))
         return changed
 
     def restamp_document(self, task: Task, document: object) -> dict[str, Any]:
@@ -1162,28 +1185,22 @@ class TaskMutations(MutationBase):
         It is how a person ends a "changed since it was named" notice after
         reading the change: the entry's commit becomes the branch's commit
         now, and its heading stays. The file must still be on the branch.
-        Returns the fields that changed, as ``edit_task`` does, and is audited
-        the same way.
+        Returns the fields that changed, as ``edit_task`` does, and is written
+        and audited the same way.
         """
 
-        project = self.store.get_project(task.project_id)
+        read = self._stored_for_edit(task)
+        project = self.store.get_project(read.project_id)
         try:
             target = parse_entry(document)
             if project is None:
                 raise RestsOnError("The task's project does not exist.")
             documents = rests_on_repo.restamp_document(
-                project.repo_path, project.default_branch, task.rests_on, target
+                project.repo_path, project.default_branch, read.rests_on, target
             )
         except RestsOnError as exc:
             raise MutationError(str(exc)) from exc
-        changed: dict[str, Any] = {}
-        if documents != task.rests_on:
-            changed["rests_on"] = [ref.as_dict() for ref in documents]
-            task.rests_on = documents
-            self.store.save_task(task)
-            if task.status in _EDIT_AUDITED_STATUSES or self.proposal_id:
-                self._audit(task, "human.task_edited", step="edit", changed_fields=changed)
-        return changed
+        return self._write_edit(task, read, {"rests_on": documents})
 
     def _checked_dependencies(self, task: Task, value: Any) -> list[str]:
         """The tasks ``task`` is to wait for, checked: real, its project's, no loop."""

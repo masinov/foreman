@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import Any, Sequence
 
 from . import fragments
@@ -88,6 +89,22 @@ def _block_json(block: Block | None) -> str | None:
     """A block record as its column holds it (``domain/blocks.py``)."""
 
     return None if block is None else _json_dumps(block.as_dict())
+
+
+#: The columns a person's edit writes (``write_task_edit``), by the field edited,
+#: each with how its value is stored. The workflow a task names is not one:
+#: ``set_task_named_workflow`` writes it, only before the task's first step.
+_EDIT_COLUMNS: dict[str, tuple[str, Callable[[Any], Any]]] = {
+    "title": ("title", lambda value: value),
+    "task_type": ("task_type", lambda value: value),
+    "acceptance_criteria": ("acceptance_criteria", lambda value: value),
+    "description": ("description", lambda value: value),
+    "priority": ("priority", lambda value: value),
+    "rests_on": ("rests_on_json", lambda value: _json_dumps([ref.as_dict() for ref in value])),
+    "labels": ("labels_json", lambda value: _json_dumps(list(value))),
+    "depends_on_task_ids": ("depends_on_task_ids", lambda value: _json_dumps(list(value))),
+    "executor_overrides": ("executor_overrides_json", _json_dumps),
+}
 
 
 class TaskStore(StoreBase):
@@ -311,6 +328,28 @@ class TaskStore(StoreBase):
                 (task_id, worktree_path),
             )
         )
+
+    def write_task_edit(self, task_id: str, values: Mapping[str, Any]) -> None:
+        """Write a person's edit: the columns of the fields in ``values``, and no other.
+
+        The counterpart of ``update_task_engine_state``: an edit is made while
+        the engine may be running the task, so it never writes a column the
+        engine owns.
+        """
+
+        if not values:
+            return
+        columns = [(_EDIT_COLUMNS[name], value) for name, value in values.items()]
+
+        def _write(connection: Any) -> None:
+            self.check_task_fence(connection, task_id)
+            connection.execute(
+                f"UPDATE tasks SET {', '.join(f'{column} = %s' for (column, _), _ in columns)} "
+                "WHERE id = %s",
+                (*(stored_as(value) for (_, stored_as), value in columns), task_id),
+            )
+
+        self._write_immediate(_write)
 
     def save_task(self, task: Task) -> Task:
         """Insert or update a task record.
