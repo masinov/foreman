@@ -1277,8 +1277,14 @@ one. Every other writer has a method for its own columns:
   earlier commit of the branch, `follow_branch_in_checkout` moves the files on
   (ADR-0031) instead of every merge blocking as `dirty_worktree`; anything
   staged that was never committed is left for the preflight to report,
-- `remove(task)` / `remove_path(path)` — deletion, refusing anything outside
-  the worktree root,
+- `remove_unless_held(path, branch)` — what every removal the engine decides on
+  goes through (the done step, its completion at the engine's next start, the
+  reclaim, the prune): it removes the tree, or returns in words the work on no
+  branch it holds (`work_held`), which `history/worktree_kept.py` records as
+  `engine.worktree_kept`,
+- `remove(task)` / `remove_path(path)` — deletion without that check, refusing
+  anything outside the worktree root; a cancel and a delete ask
+  `commits_held` first,
 - `list()` and `prune_project_worktrees(store, project)` — the operator
   surfaces behind `foreman worktree list|prune` and the dashboard's prune
   control,
@@ -1297,7 +1303,7 @@ never dirties the tree; without it a tree either borrows the operator's tooling
 through `worktree_link_paths` or has none. `max_live_worktrees` caps the number
 of task trees, enforced by the orchestrator immediately before it creates one —
 clean idle trees are reclaimed oldest-first, and a tree holding uncommitted
-work, or whose task holds a lease or has a running run
+work or a commit on no branch, or whose task holds a lease or has a running run
 (`ForemanStore.task_ids_in_use`), is never taken, so the cap yields rather than
 destroying unmerged state or a tree another task is working in. A tree that is
 gone by the time the reclaim looks at it (another task removed its own tree
@@ -1305,7 +1311,7 @@ between the listing and the sort, the uncommitted-work check or the removal) is
 skipped: never reclaimed, its task's path left as it is, and never an error;
 `WorktreeManager.admin_dir` gives no admin directory for a tree that is not
 there rather than running git inside it. A half-removed tree (the folder without
-its `.git`) is compared with its task's branch (`work_not_in_ref`) and cleared
+its `.git` file, or without the admin directory that file names) is compared with its task's branch (`work_not_in_ref`) and cleared
 when it holds nothing else, by the reclaim or by its own task's `ensure`. A tree
 that is there and whose check or removal fails is in `ReclaimOutcome.failed`,
 recorded as `engine.worktree_reclaim_failed`, and the next one is tried.

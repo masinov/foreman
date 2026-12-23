@@ -195,6 +195,16 @@ class EventStore(StoreBase):
         ).fetchone()
         return _row_to_event(row) if row is not None else None
 
+    def last_worktree_event(self, project_id: str, event_type: str, path: str) -> Event | None:
+        """The project's newest event of one type about the worktree at ``path``, or None."""
+
+        row = self._connection.execute(
+            "SELECT e.* FROM events e WHERE e.project_id = %s AND e.event_type = %s "
+            f"AND {fragments.json_text('e.payload_json', 'path')} = %s ORDER BY e.seq DESC LIMIT 1",
+            (project_id, event_type, path),
+        ).fetchone()
+        return _row_to_event(row) if row is not None else None
+
     def latest_task_event(self, task_id: str, event_type: str) -> Event | None:
         """The task's most recent event of one type, or None."""
 

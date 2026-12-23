@@ -564,6 +564,17 @@ describe("General: working copies", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
 
+  it("names an unused copy that was kept for the work it holds", async () => {
+    const routes = settingsRoutes();
+    routes[PRUNE_URL] = { ok: "pruned", removed: [], kept: [{ ...copy("FOR-10"), holds: "1 commit on no branch (abc1234 feat: x)" }] };
+    await renderGeneral(routes);
+    await within(section()).findByRole("table");
+    fireEvent.click(within(section()).getByRole("button", { name: "Remove unused" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Nothing removed. Kept FOR-10: it holds 1 commit on no branch (abc1234 feat: x).",
+    );
+  });
+
   it("says when there was nothing to remove, and shows a refusal", async () => {
     const routes = settingsRoutes();
     routes[PRUNE_URL] = { ok: "pruned", removed: [], kept: [] };

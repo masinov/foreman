@@ -15,6 +15,7 @@ from ..services.errors import NotFoundError
 from ..services.reports import event_from_payload
 from ..store import ForemanStore, redacted_address
 from .common import (
+    describe_kept_worktree,
     DB_OPTION_NOTE,
     add_db_option,
     add_json_option,
@@ -362,6 +363,8 @@ def handle_history(args: argparse.Namespace) -> int:
         lines.append(f"Branch: {task['branch_name']}")
     if task["worktree_path"]:
         lines.append(f"Worktree: {task['worktree_path']}")
+    if task.get("worktree_kept"):
+        lines.append(describe_kept_worktree(task["worktree_kept"]))
     if task["assigned_role"]:
         lines.append(f"Assigned role: {task['assigned_role']}")
     if task["blocked_reason"]:

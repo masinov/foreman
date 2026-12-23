@@ -630,3 +630,9 @@ def person_named(store: ForemanStore, login: str) -> str:
         return str(named_person(store, login))
     except InvalidRequestError as exc:
         raise MutationError(str(exc)) from exc
+
+
+def describe_kept_worktree(kept: dict[str, Any]) -> str:
+    """Why a finished task's worktree is still there: what it holds that is on no branch."""
+
+    return f"Worktree kept: it holds {kept['holds']}. Save what you want, then run `foreman worktree prune`."

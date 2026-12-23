@@ -334,3 +334,8 @@ were then.
   table counts them, and the opened row and the resource's page give the
   command: resources are changed at the terminal only (ADR-0017). Chosen by
   the developer; the owner may change it.
+- 2026-12-23, FOR-368: a finished task's working copy that is kept because it
+  holds work on no branch, which the dashboard-v7 screens do not draw. The
+  task's Details have a "Copy kept" row that says what it holds, and the notice
+  after "Remove unused" names each copy kept. Chosen by the developer; the
+  owner may change it.

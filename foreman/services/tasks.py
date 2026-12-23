@@ -10,6 +10,7 @@ from typing import Any
 
 from ..definitions.task_workflow import describe_task_workflow, task_workflow
 from ..history.blocks import blocked_kind
+from ..history.worktree_kept import kept_worktree_of
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.given import STEP_SENT, given_by_run
@@ -295,6 +296,8 @@ class TaskService(Service):
             "priority": task.priority,
             "branch_name": task.branch_name,
             "worktree_path": task.worktree_path,
+            # A finished task's copy that was not removed, and the work on no branch it holds.
+            "worktree_kept": kept_worktree_of(self.store, task),
             "assigned_role": task.assigned_role,
             "created_by": task.created_by,
             # Which step of which sprint created it, and from what (ADR-0053

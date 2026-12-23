@@ -4,12 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
-from ..repo.worktrees import (
-    WorktreeError,
-    prune_project_worktrees,
-    worktree_root,
-)
 from ..services import Services
 from ..services.errors import InvalidRequestError
 from ..store import ForemanStore, redacted_address
@@ -102,6 +98,23 @@ def handle_worktree_list(args: argparse.Namespace) -> int:
     print_lines(*lines)
     return 0
 
+
+def _pruned_lines(result: dict[str, Any]) -> list[str]:
+    """What a prune removed and kept, and what a kept tree holds that is on no branch."""
+
+    removed = result.get("removed") or []
+    kept = result.get("kept") or []
+    lines = [f"Removed: {len(removed)}"]
+    lines += [f"- {entry['slug']} | {entry['path']}" for entry in removed]
+    lines.append(f"Kept: {len(kept)}")
+    for entry in kept:
+        lines.append(f"- {entry['slug']} | {entry['path']}")
+        # A server from before this was said answers without it.
+        if entry.get("holds"):
+            lines.append(f"  not removed: it holds {entry['holds']}")
+    return lines
+
+
 def handle_worktree_prune(args: argparse.Namespace) -> int:
     """Handle ``foreman worktree prune``."""
 
@@ -112,20 +125,13 @@ def handle_worktree_prune(args: argparse.Namespace) -> int:
         )
         if result is None:
             return 1
-        removed = result.get("removed") or []
-        kept = result.get("kept") or []
         lines = [
             "Pruned worktrees",
             f"Server: {client.server}",
             f"Project: {args.project_id}",
             f"Root: {result.get('root', '')}",
-            f"Removed: {len(removed)}",
+            *_pruned_lines(result),
         ]
-        for entry in removed:
-            lines.append(f"- {entry['slug']} | {entry['path']}")
-        lines.append(f"Kept: {len(kept)}")
-        for entry in kept:
-            lines.append(f"- {entry['slug']} | {entry['path']}")
         print_lines(*lines)
         return 0
 
@@ -140,8 +146,8 @@ def handle_worktree_prune(args: argparse.Namespace) -> int:
             return 1
         db_path = store.db_path
         try:
-            removed, kept = prune_project_worktrees(store, project)
-        except WorktreeError as exc:
+            result = Services(store).worktrees.prune_worktrees(project.id)
+        except InvalidRequestError as exc:
             print(str(exc), file=sys.stderr)
             return 1
 
@@ -149,14 +155,9 @@ def handle_worktree_prune(args: argparse.Namespace) -> int:
         "Pruned worktrees",
         f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
-        f"Root: {worktree_root(project)}",
-        f"Removed: {len(removed)}",
+        f"Root: {result['root']}",
+        *_pruned_lines(result),
     ]
-    for entry in removed:
-        lines.append(f"- {entry.slug} | {entry.path}")
-    lines.append(f"Kept: {len(kept)}")
-    for entry in kept:
-        lines.append(f"- {entry.slug} | {entry.path}")
     print_lines(*lines)
     return 0
 

@@ -2350,6 +2350,15 @@ describe("details beyond the usual", () => {
     expect(details).toHaveTextContent(/Priority\s*2/);
   });
 
+  it("says what a finished task's kept working copy holds", async () => {
+    const path = "/srv/foreman/.foreman/worktrees/FOR-14";
+    const task = taskDetail({ worktree_path: path, worktree_kept: { path, holds: "1 commit on no branch (abc1234 feat: x)" } });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveTextContent(path);
+    expect(details).toHaveTextContent("It holds 1 commit on no branch (abc1234 feat: x).");
+  });
+
   it("shows every detail at once, leaving out rows with nothing to say", async () => {
     const task = taskDetail({
       worktree_path: "/srv/foreman/.foreman/worktrees/FOR-14",
@@ -2363,6 +2372,7 @@ describe("details beyond the usual", () => {
     // Nothing behind a control: the working copy and tokens are there at once.
     expect(within(details).queryByRole("button", { name: "More details" })).toBeNull();
     expect(details).toHaveTextContent("/srv/foreman/.foreman/worktrees/FOR-14");
+    expect(details).not.toHaveTextContent("Copy kept");
     expect(details).toHaveTextContent("1.2K in · 34K out · 2.5M cached");
     // How often each step ran is the Steps table's Attempts column, not a detail.
     expect(details).not.toHaveTextContent("Times at each step");

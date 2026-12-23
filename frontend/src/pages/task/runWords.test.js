@@ -79,6 +79,11 @@ describe("what a run recorded, in words", () => {
       prose: true,
     });
     expect(sayEntry(entry("signal.resource", { name: "demo-db" }))).toBeNull();
+    expect(sayEntry(entry("engine.worktree_kept", { path: "/w/FOR-1", holds: "1 commit on no branch (abc x)" }))).toEqual({
+      says: "Kept the working copy at /w/FOR-1: it holds work that is on no branch",
+      body: "1 commit on no branch (abc x)",
+      tone: "attention",
+    });
     expect(sayEntry(entry("engine.resource_reported", { name: "demo-db", where: "db.example" }))).toEqual({
       says: "Reported a resource it made: demo-db. An owner confirms it.", body: "db.example", prose: true,
     }); // prettier-ignore

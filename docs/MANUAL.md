@@ -4241,6 +4241,9 @@ Events are the append-only truth of what happened. Families:
 - **`engine.note_written`** (`note_key`, `about_kind`, `about_id`, `state`,
   and `finding_key` for a finding's note) / **`engine.note_reported_wrong`**
   (`note_key`, `reason`) — on the run that sent the signal.
+- **`engine.worktree_kept`** (`path`, `holds`) — a worktree that was not
+  removed because it holds work on no branch, on the task's latest run (the
+  project's, when no task claims the tree).
 - **`engine.resource_reported`** (`resource_id`, `name`, `where`) — on the run
   that sent `signal.resource`, when it was recorded.
 - **`engine.finding_reported`** / **`engine.finding_sighted`** — on the run
@@ -4569,6 +4572,19 @@ step is only useful if the tree is still there. It is removed when the task is
 marked done, when you cancel or delete it, and by `foreman worktree prune`.
 Removing a worktree never removes the branch.
 
+**A worktree that holds work on no branch is not removed**, though its task is
+finished: a commit made with HEAD detached, or an uncommitted file. The task is
+done all the same. `foreman task show`, the task's page and its Activity
+(`engine.worktree_kept`) say where the tree is and what it holds. To keep a
+commit, put it on a branch: `git -C <worktree> branch <name>`. Commit, move or
+delete the files. Then run `foreman worktree prune <project-id>`, or leave it: the
+engine looks again at its next start. To give the work up, remove the tree
+yourself: `git worktree remove --force <worktree>`. Cancelling or deleting a
+task gives up its uncommitted files, as before, but keeps a tree with such a
+commit and warns you. A task that is still running and whose tree is on such a
+commit blocks at its next step and names the commit, instead of being moved
+back to its branch.
+
 `foreman task show <task-id>` prints the path, and so does the dashboard's task
 drawer. The path is persisted in `tasks.worktree_path`.
 
@@ -4843,8 +4859,9 @@ disk use. It reclaims, in order:
 2. trees of done, cancelled, and deleted tasks first,
 3. then the least recently used of the rest.
 
-**A tree with uncommitted changes is never reclaimed.** That work is not on the
-branch, so removing the tree would destroy it. Everything else is safe to take:
+**A tree with uncommitted changes, or with a commit that is on no branch, is
+never reclaimed**, also when its task is finished. That work is nowhere else, so
+removing the tree would destroy it. Everything else is safe to take:
 the task keeps its branch and its place in the workflow, and its next visit
 recreates the checkout — and reprovisions its environment — from the same
 branch. The only cost of being reclaimed is one checkout and one setup run.
@@ -4856,8 +4873,9 @@ take (`retained_dirty`, `retained_in_use`).
 Losing an agent's unfinished work to a disk limit would be worse than exceeding
 the limit and saying so.
 
-A half-removed tree (a removal that stopped midway: the folder is there, its
-`.git` file is not) is cleared by the engine, when it needs the room or when the
+A half-removed tree (a removal that stopped midway: the folder is there, but its
+`.git` file, or the folder in the repository's `.git/worktrees/` that file names,
+is not) is cleared by the engine, when it needs the room or when the
 tree's own task starts, if every file left in it is on the task's branch or
 ignored. If not, the folder is kept: it counts as dirty, and its own task blocks
 with the names of the files. Move what you want to keep, remove the folder and
@@ -4870,12 +4888,14 @@ unblock the task.
 | `engine.worktree_reclaim_failed` | the reclaim, or the check or removal of the tree in `worktree`, failed; the other trees were still tried and the task still got its tree |
 
 They are the project's records, not a task's: `for_task_id` names the task
-that needed the room (ADR-0037).
+that needed the room (ADR-0037). A tree kept for the work it holds is also said
+on its own task, once: `engine.worktree_kept` (`path`, `holds`).
 
 To reclaim on demand rather than waiting for the cap, use
 `foreman worktree prune <project-id>` or the dashboard control below. Both drop
 only done, cancelled, and unclaimed trees, so neither can take a tree a live
-task is using.
+task is using. Both keep a tree that holds work on no branch, and say what it
+holds.
 
 ### From the dashboard
 
@@ -5072,7 +5092,7 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | A route other than intake answers 403 with "only valid on … /intake" | An `fmn_…` API token was sent to a dashboard route. Those take a signed-in person's session. |
 | Intake keeps returning 200 and never creates a task | It is idempotent on `(system, external_ref)`: that pair was filed before. Send a new `external_ref`, or omit `source` to force a new task. |
 | Intake tasks are filed but never run | They are in the backlog, which never runs. Accept them if they are filed, then plan them into a sprint: `foreman backlog plan <project> <task-id>... --sprint <sprint-id>`. |
-| `.foreman/worktrees/` keeps growing | Trees of tasks that never reached `mark_done`. Lower `max_live_worktrees`, or run `foreman worktree prune <project>` (or Settings → Task working copies → Remove unused copies) to remove anything done, cancelled, or unclaimed. |
+| `.foreman/worktrees/` keeps growing | Trees of tasks that never reached `mark_done`. Lower `max_live_worktrees`, or run `foreman worktree prune <project>` (or Settings → Task working copies → Remove unused copies) to remove anything done, cancelled, or unclaimed. One it keeps holds work on no branch, and it says which (§24). |
 
 ---
 

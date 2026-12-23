@@ -13,9 +13,11 @@ from ...domain.merge_checks import PassOver, merge_passed_over
 from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
+from ...history.worktree_kept import WORKTREE_KEPT_EVENT, kept_payload
 from ...notifications.policy import resolve_notification_policy
 from ...repo.frozen import forget_frozen
 from ...repo.git import (
+    GitError,
     head_sha,
     is_worktree_clean,
 )
@@ -259,7 +261,10 @@ class MarkDoneStep(BuiltinExecutorBase):
         """Delete the finished task's worktree and forget its path.
 
         A done task has nothing left to edit, and leaving its tree behind
-        would accumulate one full checkout per completed task. A removal that
+        would accumulate one full checkout per completed task. A tree that
+        holds work on no branch (a commit made with HEAD detached, uncommitted
+        files) is kept and still named by the task, and
+        ``engine.worktree_kept`` says what it holds. A removal that
         fails is recorded (``engine.worktree_remove_failed``) and the path is
         kept on the task: the tree is then reclaimed as any finished task's
         is, first when a new tree needs room under ``max_live_worktrees``
@@ -271,12 +276,18 @@ class MarkDoneStep(BuiltinExecutorBase):
             task.worktree_path = None
             return ()
         try:
-            WorktreeManager(project).remove_path(Path(recorded))
-        except (WorktreeError, OSError) as exc:
+            holds = WorktreeManager(project).remove_unless_held(Path(recorded), task.branch_name or "")
+        except (WorktreeError, GitError, OSError) as exc:
             return (
                 BuiltinEventRecord(
                     event_type=WORKTREE_REMOVE_FAILED_EVENT,
                     payload={"path": recorded, "error": str(exc)},
+                ),
+            )
+        if holds:
+            return (
+                BuiltinEventRecord(
+                    event_type=WORKTREE_KEPT_EVENT, payload=kept_payload(recorded, holds)
                 ),
             )
         task.worktree_path = None

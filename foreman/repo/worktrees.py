@@ -27,11 +27,12 @@ import hashlib
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -64,11 +65,13 @@ def repository_lock(repo_path: str | Path) -> threading.Lock:
 from .git import (
     GitError,
     branch_exists,
+    commits_on_no_branch,
     follow_branch_in_checkout,
     head_sha,
     is_worktree_clean,
     merge_in_progress,
     run_git,
+    uncommitted_paths,
     work_not_in_ref,
     worktree_branch,
 )
@@ -138,6 +141,10 @@ class WorktreeEntry:
     # False for a directory under the worktree root that is not a git worktree
     # of this repository. Foreman lists such a directory and never deletes it.
     owned: bool = True
+    #: Set on a tree a reclaim kept: what it holds that is on no branch, in
+    #: words, and the task it is of (None when no task claims it any more).
+    holds: str = ""
+    task_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -497,14 +504,14 @@ class WorktreeManager:
             left = self.clear_half_removed(path, branch)
         except (GitError, OSError) as exc:
             raise WorktreeError(
-                f"{path} has no .git file, and Foreman could not tell whether it holds "
+                f"{path} is half removed, and Foreman could not tell whether it holds "
                 f"work that is not on {branch!r}: {exc}"
             ) from exc
         if left:
-            named = ", ".join(left[:5]) + (f" and {len(left) - 5} more" if len(left) > 5 else "")
             raise WorktreeError(
-                f"{path} exists but is not a git worktree (it has no .git file), and it "
-                f"holds files that are not on {branch!r}: {named}. Move what you want to "
+                f"{path} exists but is not a git worktree (its .git file, or the folder that "
+                f"file names, is gone), and it "
+                f"holds files that are not on {branch!r}: {_named(left)}. Move what you want to "
                 "keep, remove the folder and run again."
             )
 
@@ -726,22 +733,78 @@ class WorktreeManager:
         self.prune_registrations()
         return removed
 
-    def is_half_removed(self, path: Path) -> bool:
-        """Whether ``path`` is a folder in the root with no ``.git``: a tree whose removal stopped midway.
+    def work_held(self, path: Path, branch: str) -> str:
+        """What would be lost with the tree at ``path``, in words; empty when nothing would.
 
-        ``git worktree remove`` deletes in directory order, so the ``.git``
-        file can go before the rest. git run in such a folder fails, or, with
+        Uncommitted files, and commits its HEAD holds that are on no branch.
+        A half-removed tree has no HEAD to ask: its files are compared with
+        ``branch``, its task's. Raises ``GitError`` when git cannot say,
+        ``WorktreeError`` when there is no branch to compare with.
+        """
+
+        if self.is_half_removed(path):
+            if not branch or not branch_exists(self.repo_path, branch):
+                raise WorktreeError(f"{path} is half removed and has no branch to compare it with.")
+            left = work_not_in_ref(self.repo_path, path, f"refs/heads/{branch}")
+            return f"{_count(left, 'file')} not on {branch!r} ({_named(left)})" if left else ""
+        held = []
+        clean = is_worktree_clean(path)
+        if commits := commits_on_no_branch(path):
+            held.append(_describe_commits(commits))
+        if not clean:
+            files = uncommitted_paths(path)
+            held.append(f"{_count(files, 'uncommitted file')} ({_named(files)})")
+        return " and ".join(held)
+
+    def commits_held(self, path: Path) -> str:
+        """The commits on no branch that would be lost with the tree at ``path``, in words."""
+
+        if not path.is_dir() or self.is_half_removed(path):
+            return ""
+        commits = commits_on_no_branch(path)
+        return _describe_commits(commits) if commits else ""
+
+    def remove_unless_held(self, path: Path, branch: str) -> str:
+        """Remove the tree at ``path``, unless it holds work: then return what it holds.
+
+        What every removal Foreman decides on goes through: the done step, its
+        completion after a restart, and the reclaims. Raises ``WorktreeError``
+        or ``GitError`` when it cannot be checked, or is still there after.
+        """
+
+        if path.is_dir():
+            if held := self.work_held(path, branch):
+                return held
+            if self.is_half_removed(path):
+                self.delete_half_removed(path)
+                return ""
+        self.remove_path(path)
+        if path.exists():
+            raise WorktreeError(f"{path} could not be removed.")
+        return ""
+
+    def is_half_removed(self, path: Path) -> bool:
+        """Whether ``path`` is a folder in the root that a removal stopped midway left.
+
+        Either it has no ``.git``, since ``git worktree remove`` deletes in
+        directory order, or its ``.git`` file names an administration folder of
+        this repository that is gone: git drops that folder even when it could
+        not delete the whole tree. git run in such a folder fails, or, with
         the root inside the repository, answers for the operator's checkout:
         never ask it about one. The folder alone does not prove it was a tree
         of ours: ``clear_half_removed`` reads what is in it.
         """
 
-        return (
-            path.is_dir()
-            and not os.path.lexists(path / ".git")
-            and self._is_inside_root(path)
-            and _resolve(path) != _resolve(self.root)
-        )
+        if (
+            not path.is_dir()
+            or not self._is_inside_root(path)
+            or _resolve(path) == _resolve(self.root)
+        ):
+            return False
+        if not os.path.lexists(path / ".git"):
+            return True
+        named = self._named_admin_dir(path)
+        return named is not None and not named.exists() and self._is_linked_to_this_repository(path)
 
     def clear_half_removed(self, path: Path, branch: str) -> tuple[str, ...]:
         """Finish the removal of a half-removed tree of ``branch``.
@@ -854,19 +917,26 @@ class WorktreeManager:
             or self._is_sandbox_clone(path)
         )
 
-    def _is_linked_to_this_repository(self, path: Path) -> bool:
+    @staticmethod
+    def _named_admin_dir(path: Path) -> Path | None:
+        """The administration folder the ``.git`` file of ``path`` names, there or not."""
+
         git_file = path / ".git"
         if not git_file.is_file():
-            return False
+            return None
         try:
             first_line = git_file.read_text(encoding="utf-8", errors="replace").splitlines()[0]
         except (OSError, IndexError):
-            return False
+            return None
         if not first_line.startswith("gitdir:"):
-            return False
+            return None
         target = Path(first_line[len("gitdir:") :].strip())
-        if not target.is_absolute():
-            target = path / target
+        return target if target.is_absolute() else path / target
+
+    def _is_linked_to_this_repository(self, path: Path) -> bool:
+        target = self._named_admin_dir(path)
+        if target is None:
+            return False
         result = run_git(self.repo_path, "rev-parse", "--git-common-dir", check=False)
         if result.returncode != 0 or not result.stdout.strip():
             return False
@@ -891,8 +961,9 @@ class WorktreeManager:
 
         Never forced: a forced checkout discards modified files, and a tree on
         the wrong branch is exactly where an agent may have left work that is
-        committed nowhere. A tree with changes to tracked files is left alone
-        and reported, so a person decides what happens to them.
+        committed nowhere. A tree with changes to tracked files, or on a
+        commit that is on no branch, is left alone and reported, so a person
+        decides what happens to them.
         """
 
         status = run_git(path, "status", "--porcelain", "--untracked-files=no", check=False)
@@ -901,6 +972,12 @@ class WorktreeManager:
             raise WorktreeError(
                 f"Worktree {path} is on {current} instead of {branch!r} and has "
                 "uncommitted changes. Commit or discard them there, then run again."
+            )
+        commits = commits_on_no_branch(path)
+        if commits:
+            raise WorktreeError(
+                f"Worktree {path} is on a detached commit instead of {branch!r} and holds "
+                f"{_describe_commits(commits)}. {keep_advice(path)}, then run again."
             )
         if branch_exists(self.repo_path, branch):
             args = ("checkout", branch)
@@ -1126,6 +1203,26 @@ def _settings(project: Project) -> ProjectSettings:
         raise WorktreeError(f"Project {project.id!r} has invalid settings: {exc}") from exc
 
 
+def _named(items: Sequence[str]) -> str:
+    """The first few of ``items``, and how many more there are."""
+
+    return ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+
+def _count(items: Sequence[str], noun: str) -> str:
+    return f"{len(items)} {noun}{'' if len(items) == 1 else 's'}"
+
+
+def _describe_commits(commits: Sequence[str]) -> str:
+    return f"{_count(commits, 'commit')} on no branch ({_named(commits)})"
+
+
+def keep_advice(path: str | Path) -> str:
+    """How a person keeps the commits only the tree at ``path`` holds."""
+
+    return f"To keep the commits, put them on a branch: git -C {shlex.quote(str(path))} branch <name>"
+
+
 def _resolve(path: Path) -> Path:
     try:
         return path.resolve()
@@ -1141,9 +1238,10 @@ class ReclaimOutcome:
     live_before: int
     live_after: int
     reclaimed: tuple[WorktreeEntry, ...] = ()
-    #: Trees that were over the limit but held uncommitted work, so removing
-    #: them would have destroyed it. They are the reason a project can sit
-    #: above its cap.
+    #: Trees that were over the limit but held work that is on no branch
+    #: (``WorktreeManager.work_held``), so removing them would have destroyed
+    #: it: each says what it ``holds``. They are the reason a project can
+    #: sit above its cap.
     retained_dirty: tuple[WorktreeEntry, ...] = ()
     #: Trees over the limit whose task holds a lease or has a running run:
     #: another task of the project is working in them (ADR-0051), clean or
@@ -1188,12 +1286,13 @@ def enforce_worktree_limit(
     - trees of done, cancelled, or vanished tasks go first — nothing wants
       them,
     - then the least recently used of the rest,
-    - **a tree with uncommitted changes is never reclaimed.** That work is not
-      on the branch, so removing the tree would destroy it. A project whose
-      trees are all dirty therefore stays above its cap, and the caller reports
+    - **a tree that holds work on no branch is never reclaimed**, its task
+      finished or not: uncommitted changes, or a commit made with HEAD
+      detached. Removing the tree would destroy it. A project whose
+      trees are all so therefore stays above its cap, and the caller reports
       that rather than silently discarding an agent's unfinished work,
-    - a half-removed tree (no ``.git``) of a task is cleared when all it still
-      holds is on the task's branch, and counts as dirty otherwise,
+    - a half-removed tree (``is_half_removed``) of a task is cleared when all
+      it still holds is on the task's branch, and is kept otherwise,
     - a tree that is there and whose check or removal fails is reported in
       ``failed``, and the next one is tried.
 
@@ -1205,6 +1304,7 @@ def enforce_worktree_limit(
     limit = max_live_worktrees(project)
     tasks = store.list_tasks(project_id=project.id)
     branches = _branches_by_slug(tasks)
+    task_ids = _task_ids_by_slug(tasks)
     # A half-removed tree loses its registration at the next `git worktree
     # prune`, so one at a task's own path is taken for that task's.
     entries = [
@@ -1262,25 +1362,12 @@ def enforce_worktree_limit(
                 live_after -= 1
             continue
         try:
-            if not manager.is_half_removed(entry.path):
-                clean = entry.slug in disposable or is_worktree_clean(entry.path)
-                if clean:
-                    manager.remove_path(entry.path)
-            elif entry.slug in disposable and entry.owned:
-                clean = True
-                manager.delete_half_removed(entry.path)
-            else:
-                branch = branches.get(entry.slug) or entry.branch
-                if not branch or not branch_exists(manager.repo_path, branch):
-                    raise WorktreeError(
-                        f"{entry.path} is half removed and has no branch to compare it with."
-                    )
-                clean = not manager.clear_half_removed(entry.path, branch)
-            if not clean:
-                retained.append(entry)
+            holds = manager.remove_unless_held(
+                entry.path, branches.get(entry.slug) or entry.branch or ""
+            )
+            if holds:
+                retained.append(replace(entry, holds=holds, task_id=task_ids.get(entry.slug)))
                 continue
-            if entry.path.exists():
-                raise WorktreeError(f"{entry.path} could not be removed.")
         except (WorktreeError, GitError, OSError) as exc:
             if entry.path.is_dir():
                 failed.append((entry, str(exc)))
@@ -1323,6 +1410,16 @@ def _branches_by_slug(tasks: Iterable[Task]) -> dict[str, str]:
     return branches
 
 
+def _task_ids_by_slug(tasks: Iterable[Task]) -> dict[str, str]:
+    ids: dict[str, str] = {}
+    for task in tasks:
+        try:
+            ids[task_slug(task)] = task.id
+        except WorktreeError:  # pragma: no cover - defensive
+            continue
+    return ids
+
+
 def _disposable_slugs(tasks: list[Task], entries: list[WorktreeEntry]) -> set[str]:
     """Return the slugs of trees no live task claims any more."""
 
@@ -1362,7 +1459,8 @@ def prune_project_worktrees(
     worktrees of live tasks stay, and so does any directory under the root
     that is not a git worktree of this repository: the root is a setting, and
     a wrong value must not turn prune into a recursive delete of someone
-    else's files.
+    else's files. So does one that holds work on no branch, or that cannot be
+    checked: its ``holds`` says which (``WorktreeManager.work_held``).
     """
 
     manager = WorktreeManager(project)
@@ -1373,7 +1471,10 @@ def prune_project_worktrees(
     for sprint in store.list_sprints(project.id):
         if sprint.status == "active":
             slugs_to_keep.add(SPRINT_CHECK_PREFIX + (_SLUG_SAFE.sub("-", sprint.id).strip("-.") or "sprint"))
-    for task in store.list_tasks(project_id=project.id):
+    tasks = store.list_tasks(project_id=project.id)
+    branches = _branches_by_slug(tasks)
+    task_ids = _task_ids_by_slug(tasks)
+    for task in tasks:
         if task.status in {"done", "cancelled"}:
             continue
         try:
@@ -1390,7 +1491,18 @@ def prune_project_worktrees(
         if entry.is_integration or slug in slugs_to_keep or not entry.owned:
             kept.append(entry)
             continue
-        manager.remove_path(entry.path)
+        if entry.is_sandbox:
+            manager.remove_path(entry.path)
+        else:
+            try:
+                holds = manager.remove_unless_held(
+                    entry.path, branches.get(entry.slug) or entry.branch or ""
+                )
+            except (WorktreeError, GitError, OSError) as exc:
+                holds = f"what could not be checked or removed: {exc}"
+            if holds:
+                kept.append(replace(entry, holds=holds, task_id=task_ids.get(entry.slug)))
+                continue
         removed.append(entry)
     # Forget the paths that no longer exist, so no task goes on naming a
     # directory a person cannot open.
