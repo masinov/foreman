@@ -16,7 +16,7 @@ import re
 from typing import Any
 
 from ..domain.step_reads import _mask_quotes, _segments, _strip_heredocs, _unwrap
-from .testing_commands import runs_tests
+from .testing_commands import runs_tests, why_no_tests
 
 #: The kind of record a reviewer role declares.
 REVIEW_VERDICT = "review_verdict"
@@ -493,6 +493,24 @@ def unchecked_passes(
     return notes
 
 
+def _not_a_test_run(command: str, run: Sequence[str | RanCommand], test_command: str) -> str:
+    """Why a cited command is no test run, saying what differs so the next attempt can succeed (FOR-F342)."""
+
+    configured = command_parts(test_command) if test_command.strip() else []
+    cited = command_parts(command)
+    if not any(runs_tests(part, configured) for part in cited):
+        why = why_no_tests(cited, configured)
+        return f"`{command}` is not a command that runs tests" + (f": {why}" if why else "")
+    if not command_was_run(command, run):
+        return f"`{command}` is not among the commands the review ran"
+    bare = {_without_flags(part) for part in cited}
+    done = [
+        part for line in run for part in command_parts(_line(line)) if _without_flags(part) in bare
+    ]
+    why = why_no_tests(done, configured)
+    return f"the review ran `{command}` only in a form that runs no tests" + (f": {why}" if why else "")
+
+
 def tests_entry_problem(
     entry: Mapping[str, Any], run: Sequence[str | RanCommand], test_command: str = ""
 ) -> str | None:
@@ -507,7 +525,7 @@ def tests_entry_problem(
 
     command = str(entry.get("command") or "").strip()
     if not ran_as_test(command, run, test_command):
-        return f"`{command}` is not a command that runs tests, or the review ran it only in a form that runs none"
+        return _not_a_test_run(command, run, test_command)
     result = result_of_test(entry)
     if result is None:
         return f"`{command}` has the result {str(entry.get('result') or '')!r}, which is none of {', '.join(TEST_RESULTS)}"
@@ -562,7 +580,7 @@ def check_verdict(
       ran (None when the caller does not know them: not looked up);
     - with ``needs_tests`` (the role's ``approve_needs_tests``), approve also
       lists at least one test run the review made (a command that runs tests:
-      the project's ``test_command``, a narrowing of it or a recognised test
+      the project's ``test_command``, a narrowed run of it or a recognised test
       runner, ``testing_commands``) whose result is ``passed``, or
       ``could_not_run`` with the reason in ``detail``: a review that ran no
       test of the change, or only tests that failed, does not approve it.
@@ -714,7 +732,8 @@ def check_verdict(
                     f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE with no test run "
                     f"that passed under `tests`: {'; '.join(p for p in problems if p)}. An "
                     "approval needs at least one entry whose command runs tests (the project's "
-                    f"test command{configured}, that command with paths or selectors added, or "
+                    f"test command{configured}, its test program with other options or with "
+                    "chosen tests, that command with paths or selectors added, or "
                     "a test runner such as pytest, npm test or cargo test, without an option "
                     "that only lists or collects) and whose `result` is `passed`, or "
                     "`could_not_run` with what stopped it in `detail`. Run the tests that cover "
