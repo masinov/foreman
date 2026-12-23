@@ -198,7 +198,7 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
             <Link className="row-link" href={href(resource)} data-place={resource.id}>
               {isNamed(resource) ? <Mono>{title}</Mono> : title}
             </Link>
-            {resource.waits_confirmation ? <StatusDot tone="attention">Not confirmed</StatusDot> : null}
+            {resource.waits_confirmation ? <StatusDot tone="attention" className="resources__unconfirmed">Not confirmed</StatusDot> : null}
           </span>
         );
       },

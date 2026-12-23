@@ -57,6 +57,10 @@
   white-space: nowrap;
 }
 
+.resources__unconfirmed {
+  margin-left: var(--space-2);
+}
+
 .resources__toggle {
   display: inline-flex;
   align-items: center;

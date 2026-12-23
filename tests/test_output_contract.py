@@ -166,7 +166,7 @@ class RoleContractTests(unittest.TestCase):
         # too, which its prompt names only where a project has notes on (ADR-0053 decision 7).
         self.assertEqual(
             roles["developer"].signals,
-            ("task_created", "progress", "blocker", "finding", "note", "note_wrong"),
+            ("task_created", "progress", "blocker", "finding", "resource", "note", "note_wrong"),
         )
         self.assertEqual(roles["developer"].completion.outcomes, ("done", "blocked", "error", "ask"))
 
