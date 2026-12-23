@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -10,12 +11,13 @@ from uuid import uuid4
 
 from ...definitions.current import EngineDefinitions
 from ...domain.errors import ForemanError
-from ...definitions.layers import project_definitions
+from ...definitions.layers import StoredTexts, project_definitions, stored_texts
 from ...definitions.needs import workflow_need_errors
 from ...definitions.task_workflow import pin_task_workflow, task_workflow
-from ...definitions.roles import RoleDefinition, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
+from ...definitions.roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
 from ...definitions.workflows import (
     WorkflowDefinition,
+    WorkflowLoadError,
     default_workflows_dir,
     load_workflows,
 )
@@ -25,7 +27,7 @@ from ...domain.models import (
     Project,
     Task,
 )
-from ...history.logs import get_logger
+from ...history.logs import get_logger, log_event
 from ...history.records import RunRecords
 from ...notifications.delivery import NotificationDispatcher
 from ...runner import AgyRunner, ClaudeCodeRunner, CodexRunner, process
@@ -131,6 +133,14 @@ class OrchestratorBase:
         #: Read through views and replaced whole, never cleared and refilled,
         #: so a thread reading them during a reload sees them whole (FOR-F61).
         self.definitions = EngineDefinitions(loaded_roles, loaded_workflows)
+        #: The project whose definitions are in force and the stored texts
+        #: they were loaded from; None before a project's were loaded.
+        self._definitions_in_force: tuple[str, StoredTexts] | None = None
+        #: The same, of the definitions a pass last found its project can run
+        #: with. A step may have loaded newer ones, which no check has seen.
+        self._definitions_checked: tuple[str, StoredTexts] | None = None
+        #: Why the stored definitions do not load, once said.
+        self._definitions_refused: str | None = None
         self.roles = self.definitions.roles
         self.evidence = EvidenceBuilder(self.store, self.roles)
         self.workflows = self.definitions.workflows
@@ -173,7 +183,7 @@ class OrchestratorBase:
             store,
             self.records,
             self.utc_now,
-            definitions=lambda: (self.roles, self.workflows),
+            definitions=self._definitions_now,
             # A sprint's check runs on the server or on a worker (``engine/sprint_checks.py``).
             checks=lambda project, sprint, place, step: SprintCheckRunner(
                 self.store,
@@ -228,6 +238,7 @@ class OrchestratorBase:
             store,
             roles=self.roles,
             workflows=self.workflows,
+            refresh_definitions=self.refresh_definitions,
             records=self.records,
             leases=self.leases,
             tasks=self.tasks,
@@ -322,6 +333,52 @@ class OrchestratorBase:
             return
         definitions = project_definitions(self.store, project_id)
         self.definitions.replace(definitions.roles, definitions.workflows)
+        self._definitions_in_force = (project_id, definitions.texts)
+        self._definitions_refused = None
+
+    def _definitions_changed(
+        self, project_id: str, since: tuple[str, StoredTexts] | None
+    ) -> bool:
+        """Whether the project's stored definitions are others than ``since``."""
+
+        if self._definitions_given:
+            return False
+        return since != (project_id, stored_texts(self.store, project_id))
+
+    def refresh_definitions(self, project_id: str) -> bool:
+        """Load the project's definitions again if a person changed one; whether it did (FOR-F263).
+
+        Called between two steps, never during one: a step uses one reading.
+        Stored definitions that do not load change nothing here, so a task
+        under way goes on with those in force; the pass, which loads them
+        before it chooses a task (``_project_now``), starts no other and
+        ends with the error.
+        """
+
+        if not self._definitions_changed(project_id, self._definitions_in_force):
+            return False
+        try:
+            self.use_project_definitions(project_id)
+        except (RoleLoadError, WorkflowLoadError) as exc:
+            if str(exc) != self._definitions_refused:
+                self._definitions_refused = str(exc)
+                log_event(
+                    _LOGGER,
+                    "definitions.change_refused",
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    reason=str(exc),
+                )
+            return False
+        return True
+
+    def _definitions_now(
+        self, project_id: str
+    ) -> tuple[Mapping[str, RoleDefinition], Mapping[str, WorkflowDefinition]]:
+        """The roles and workflows a sprint's step of now uses."""
+
+        self.refresh_definitions(project_id)
+        return self.roles, self.workflows
 
     def recover_orphaned_tasks(self, project_id: str) -> None:
         """Reset tasks an earlier engine left mid-work (see ``engine.recovery``)."""
@@ -381,10 +438,10 @@ class OrchestratorBase:
         """The workflow of a task whose step starts now; its first step pins it (ADR-0053).
 
         Read with the definitions the engine runs with: a pass loads the
-        project's when it starts, and again when the project changed
-        (``_project_now``). Raises
-        when the task has none to start with: the engine blocks it with the
-        error, as for a workflow that does not load.
+        project's when it starts, and again when the project or a definition
+        changed (``_project_now``, ``refresh_definitions``). Raises when the
+        task has none to start with: the engine blocks it with the error, as
+        for a workflow that does not load.
         """
 
         try:
@@ -398,15 +455,22 @@ class OrchestratorBase:
         """The project as it is stored now, for a pass that is about to choose tasks (FOR-F174).
 
         A pass fed with tasks does not end, so what a person changes while
-        it runs is read here, not at the next pass. A project that changed is
-        checked as at the start of a pass, with its definitions loaded again:
-        a task that starts now may get a workflow the pass had not loaded.
-        Raises as :meth:`_load_workflow_for_project` does; the caller then
+        it runs is read here, not at the next pass. A project that changed,
+        or whose roles or workflows did (an edit of one leaves the project's
+        row as it was, FOR-F263), is checked as at the start of a pass, with
+        its definitions loaded again: a task that starts now may get a
+        workflow the pass had not loaded. Raises as :meth:`_load_workflow_for_project` does; the caller then
         still has the project it had.
         """
 
         stored = self.store.get_project(project.id)
-        if stored is None or stored == project:
+        if stored is None:
+            return project
+        if (
+            stored == project
+            and self._definitions_checked == self._definitions_in_force
+            and not self._definitions_changed(project.id, self._definitions_in_force)
+        ):
             return project
         self._load_workflow_for_project(stored)
         return stored
@@ -428,4 +492,5 @@ class OrchestratorBase:
             raise OrchestratorError(
                 f"Workflow {workflow.id!r} cannot run for project {project.id!r}: {' '.join(unnamed)}"
             )
+        self._definitions_checked = self._definitions_in_force
         return workflow

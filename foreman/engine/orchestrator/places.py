@@ -139,11 +139,12 @@ class PlacesPass(OrchestratorBase):
 
         It shares the definitions, the runners, the built-in executor, the
         clock and the holder (it is the same engine) and nothing that holds
-        a connection or a lease.
+        a connection or a lease. It begins with the engine's definitions of
+        this moment and reads the project's again itself, between the steps of
+        its own task (FOR-F263): what the engine or another place loads never
+        changes them under a step (FOR-F61).
         """
 
-        # The place keeps the definitions of this moment, whatever the engine
-        # loads after (FOR-F61).
         roles, workflows = self.definitions.snapshot()
         store = ForemanStore(self.store.location)
         try:
@@ -164,6 +165,9 @@ class PlacesPass(OrchestratorBase):
             store.close()
             raise
         place.leases.heartbeat_seconds = self.leases.heartbeat_seconds
+        # Handed in only when the engine's own were: otherwise they are the project's.
+        place._definitions_given = self._definitions_given
+        place._definitions_in_force = self._definitions_in_force
         return place
 
     def _tasks_at_gate(self, project: Project) -> list[Task]:

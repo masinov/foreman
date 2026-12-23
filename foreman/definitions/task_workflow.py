@@ -24,7 +24,8 @@ instance yet (one no step has started for) has the one that would be chosen
 now: that is the one its first step will pin, unless the task, its labels or
 the project's rules change before.
 
-Roles are not pinned: a corrected role reaches the next step. The pinned
+Roles are not pinned: a corrected role reaches the next step, within an
+engine's pass too (``OrchestratorBase.refresh_definitions``). The pinned
 text is loaded with the project's roles of the moment, and a run records
 which version of its role it ran with (``definitions.roles.role_digest``).
 """

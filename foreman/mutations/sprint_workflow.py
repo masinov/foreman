@@ -130,14 +130,15 @@ class SprintSteps:
         records: RunRecords | None = None,
         utc_now: Callable[[], datetime] | None = None,
         *,
-        definitions: Callable[[], tuple[Mapping[str, RoleDefinition], Mapping[str, WorkflowDefinition]]]
+        definitions: Callable[[str], tuple[Mapping[str, RoleDefinition], Mapping[str, WorkflowDefinition]]]
         | None = None,
         checks: Callable[[Project, Sprint, SprintPlace, WorkflowStep], Any] | None = None,
     ) -> None:
         self.store = store
         self.records = records or RunRecords(store, NotificationDispatcher(store))
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
-        #: The roles and workflows to pin from: an engine's own; without it, the project's (ADR-0024).
+        #: The roles and workflows to pin from, by project id: an engine's own, as
+        #: they are now; without it, the project's (ADR-0024).
         self.definitions = definitions
         #: Runs a check of the sprint (a command or test step) and returns how
         #: it ended (``outcome``, ``detail``): the engine's
@@ -151,7 +152,7 @@ class SprintSteps:
         """The sprint's instance and definition, pinned from the engine's definitions, else the project's."""
 
         if self.definitions is not None:
-            roles, workflows = self.definitions()
+            roles, workflows = self.definitions(project.id)
             try:
                 return pin_sprint_workflow(self.store, sprint, project, roles=roles, workflows=workflows)
             except SprintWorkflowError:
