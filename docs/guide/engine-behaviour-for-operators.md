@@ -258,7 +258,8 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   not marked as an agent's. The test step is (`FOREMAN_AGENT_STEP`, FOR-336), a
   sprint's check with it: a `test_command` that ran `foreman` against the live
   database is now refused, and belongs in a command step. So is a
-  `worktree_setup_command` that did (FOR-357).
+  `worktree_setup_command` that did (FOR-357), and a git hook that did when
+  Foreman's own git starts it (FOR-358).
 - **What this does not change.** No shipped workflow has a command step, and
   a project that changes nothing behaves as before.
 

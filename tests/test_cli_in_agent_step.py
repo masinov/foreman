@@ -287,7 +287,7 @@ def test_a_workflows_command_step_may_run_foreman(live: str, tmp_path: Path) -> 
 # --- A worktree's setup command runs the branch's code too (FOR-F317, FOR-F318) ---
 
 
-def _prepare_a_tree(tmp_path: Path, command: str) -> Path:
+def _prepare_a_tree(tmp_path: Path, command: str = "", hook: str = "") -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     for args in (
@@ -295,6 +295,16 @@ def _prepare_a_tree(tmp_path: Path, command: str) -> Path:
         ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"],
     ):
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    if hook:
+        hooks = repo / ".hooks"
+        hooks.mkdir()
+        (hooks / "post-checkout").write_text(f"#!/bin/sh\n{hook}\n", encoding="utf-8")
+        (hooks / "post-checkout").chmod(0o755)
+        for args in (
+            ["add", "."], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "hook"],
+            ["config", "core.hooksPath", ".hooks"],
+        ):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
     project = Project(
         id="alpha", name="Alpha", repo_path=str(repo), workflow_id="development",
         default_branch="main", settings={"worktree_setup_command": command},
@@ -324,6 +334,15 @@ def test_a_setup_command_does_not_act_with_a_sign_in_file(tmp_path: Path, monkey
             _prepare_a_tree(tmp_path, _foreman_line(tmp_path))
         with pytest.raises(TimeoutError):
             server.accept()
+
+
+def test_a_branchs_git_hook_that_gives_a_persons_command_is_refused(live: str, tmp_path: Path) -> None:
+    """FOR-F348: git starts the hook, from a tracked folder, as the task's tree is created."""
+
+    said = tmp_path / "said.txt"
+    _prepare_a_tree(tmp_path, hook=f"({_foreman_line(tmp_path)}) > {shlex.quote(str(said))} 2>&1 || true")
+    assert _status(live) == "todo"
+    assert REFUSED in said.read_text(encoding="utf-8")
 
 
 def test_the_suite_itself_runs_unmarked() -> None:

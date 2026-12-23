@@ -360,15 +360,16 @@ what this installation ships; the `worker` commands of a worker's own machine
 (`enrol`, `run`, `setup`, `status` and the like); and `resource hold`, inside a
 step.
 
-**Inside an agent's step, in the project's tests and in the
-`worktree_setup_command`** (`$FOREMAN_AGENT_STEP` is set, which Foreman does for
-all three, since the last two run code an agent wrote) only `resource hold`,
+**Inside an agent's step, in the project's tests, in the
+`worktree_setup_command` and in a git hook that Foreman's own git starts**
+(`$FOREMAN_AGENT_STEP` is set, which Foreman does for all four, since the last
+three run code an agent wrote) only `resource hold`,
 `roles` and `workflows` run, from any directory. Every other command is refused and exits 1, whatever sign-in or `--db` it is given,
 unless the database it names is on the step's own test server
 (`$FOREMAN_TEST_POSTGRES_URL`) and that is not the server Foreman's own database
-is on (`foreman db setup`). A `test_command` or a `worktree_setup_command` that
-needs `foreman` for more than that therefore fails (§24 says what to do
-instead); a workflow's command step (`_builtin:command`) is not marked, and may
+is on (`foreman db setup`). A `test_command`, a `worktree_setup_command` or a
+hook that needs `foreman` for more than that therefore fails (§24 says what to
+do instead); a workflow's command step (`_builtin:command`) is not marked, and may
 run it.
 
 Elsewhere, how a command chooses, first match first:
@@ -2421,8 +2422,8 @@ carry_output = true
 - **It may run `foreman`.** The command is the project's own, so it does not
   carry the mark of an agent's step (`FOREMAN_AGENT_STEP`), under which the
   command line refuses a person's commands. The test step does carry it, a
-  task's and a sprint's, and so does the `worktree_setup_command`: they run
-  code an agent wrote. Do not have a command step run the branch's own code
+  task's and a sprint's, and so do the `worktree_setup_command` and the git
+  hooks Foreman's own git starts: they run code an agent wrote. Do not have a command step run the branch's own code
   where the server's sign-in or database matters: give that to the test step.
 - **It is not the tests.** A merge is still reached only with the test step
   (`_builtin:run_tests`) having passed since the code last changed; a
@@ -4642,6 +4643,18 @@ step runs in the tree. Take it out, and instead:
   outside it first (`cd / && foreman ...`). It gets none of the variables in the
   table above, runs each time the task enters the step, and must not run the
   branch's code.
+
+**The same holds for the repository's git hooks.** Foreman's git commands start
+them as yours do: `post-checkout` when a task's tree is created,
+`pre-merge-commit`, `commit-msg`, `post-merge` or `post-commit` at the merge,
+`pre-push` at a push. Where `core.hooksPath` names a tracked folder (husky, for
+example), the hook that runs is the branch's, which an agent may have written. So
+a hook Foreman starts gets `FOREMAN_AGENT_STEP=1`, none of the other variables in
+the table, and no database address. It runs as before, except that a `foreman`
+command in it is refused; in a hook that can stop git, such as `pre-merge-commit`,
+that failure stops the merge. Hooks started by your own git are not marked. To
+skip the command only under Foreman, write
+`[ -n "$FOREMAN_AGENT_STEP" ] || foreman ...`.
 
 It runs **once per tree**, not once per step, tracked by a marker inside the
 tree's git admin directory (so it never dirties the tree). Change the setting

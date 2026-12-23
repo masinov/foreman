@@ -220,6 +220,7 @@ def test_the_children_of_the_engine_are_given_no_address(monkeypatch):
     monkeypatch.setattr(subprocess, "run", spy)
     git.run_git(".", "--version")
     assert seen["env"] is not None and PW not in "".join(seen["env"].values())
+    assert seen["env"]["FOREMAN_AGENT_STEP"] == "1"
 
 
 # --- F58: the API ---

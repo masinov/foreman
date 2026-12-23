@@ -712,6 +712,16 @@ The current runtime supports:
   and build hooks: `WorktreeManager._run_setup_command`
   (`foreman/repo/worktrees.py`) is the only place that runs it, for a task's
   tree, a review's sandbox and a sprint's check tree (FOR-357). No worker runs it.
+- So does every git command Foreman runs in a project's repository, on the server
+  and on a worker, for the hooks it starts: with `core.hooksPath` naming a tracked
+  folder they are the branch's (finding FOR-F348). `run_clean`
+  (`foreman/domain/childenv.py`) is the one place that starts them; it also
+  takes the database's variables out, a push's included. It marks every command,
+  since even `git status` can start a hook, and git ignores the variable. Hooks
+  are not turned off, for projects rely on them; the exception is older, a
+  worker's commits taken into the task's tree (`foreman/repo/transport.py`). A
+  worker's update of its own Foreman checkout (`foreman/worker/selfupdate.py`)
+  is not a project's repository and is not marked.
 - It stops a mistake and is not a wall: an agent has a shell as the engine's
   user, and can clear the variable.
 
