@@ -173,6 +173,7 @@ base = os.environ.get("FOREMAN_TASK_BASE", "UNSET")
 print(f"CWD={cwd}")
 print(f"HEAD={sha}")
 print(f"TASK_BASE={base}")
+print(f"AGENT_STEP={os.environ.get('FOREMAN_AGENT_STEP')}")
 report_dir = os.environ.get("FOREMAN_TEST_REPORT_DIR")
 ok = pathlib.Path("ok").exists()
 if report_dir:
@@ -247,6 +248,8 @@ def test_sprint_test_step_runs_on_worker_in_copy_of_default_branch_and_records_a
                 assert ran_ev.payload["on"] == "worker"
                 assert ran_ev.payload["worker"] == "win-box"
                 assert "TASK_BASE=UNSET" in ran_ev.payload["stdout"]
+                # The sprint's branch is code agents wrote (FOR-F253).
+                assert "AGENT_STEP=1" in ran_ev.payload["stdout"]
                 # Ran inside win-worker's throwaway copy, never on the server or decoy worker.
                 cwd_line = next(line for line in ran_ev.payload["stdout"].splitlines() if line.startswith("CWD="))
                 worker_cwd = Path(cwd_line.split("=", 1)[1])

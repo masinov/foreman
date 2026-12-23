@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
@@ -316,8 +317,10 @@ def test_login_whoami_and_logout(database: str, monkeypatch, capsys) -> None:
 
 
 def test_a_signed_in_command_acts_as_its_person_and_is_held_to_their_role(
-    database: str, capsys
+    database: str, tmp_path: Path, monkeypatch, capsys
 ) -> None:
+    # Not the directory the suite runs in: a task's worktree is under .foreman/.
+    monkeypatch.chdir(tmp_path)
     with ForemanStore(database) as store:
         store.initialize()
         ada, bob = _person(store, "ada"), _person(store, "bob")
@@ -339,6 +342,36 @@ def test_a_signed_in_command_acts_as_its_person_and_is_held_to_their_role(
     capsys.readouterr()
     assert main(["member", "add", project.id, "ada", "--owner", "--db", database]) == 1
     assert "Only an owner of the project or an administrator" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("where", ["worktree", "agent step"])
+def test_code_an_agent_wrote_never_acts_as_the_person_signed_in(
+    where: str, database: str, tmp_path: Path, monkeypatch
+) -> None:
+    """FOR-F243: with an address named, a command in a task's worktree read the sign-in file."""
+
+    with ForemanStore(database) as store:
+        store.initialize()
+        ada, eve = _person(store, "ada"), _person(store, "eve")
+        project = Mutations(store, via="tests", person=ada).register_project(
+            name="Alpha", repo_path="/tmp/alpha", workflow_id="development"
+        )
+        token = people.create_personal_token(store, eve, name="hers").secret
+    write_credentials(Credentials(server="https://foreman.example", token=token, login="eve"))
+    if where == "worktree":
+        directory = tmp_path / ".foreman" / "worktrees" / "FOR-9"
+        directory.mkdir(parents=True)
+    else:
+        directory = tmp_path
+        monkeypatch.setenv("FOREMAN_AGENT_STEP", "1")
+        monkeypatch.setenv("FOREMAN_TEST_POSTGRES_URL", database)
+    monkeypatch.chdir(directory)
+
+    # Eve is not a person of this project: as her, it is refused.
+    assert main(["backlog", "add", project.id, "--title", "From a step", "--db", database]) == 0
+    with ForemanStore(database) as store:
+        [task] = store.list_tasks(project_id=project.id)
+    assert not task.created_by.startswith("person:")
 
 
 def test_a_command_with_no_sign_in_acts_as_the_server(database: str) -> None:

@@ -180,7 +180,8 @@ installed program, a licence) runs them there:
   (unreadable default branch, unrelated histories, or several merge bases),
   `FOREMAN_TASK_BASE` is not set and the command still runs.
 - **The command has the worker's own environment,** so a variable set on
-  that machine reaches the tests.
+  that machine reaches the tests. The tests also get `FOREMAN_AGENT_STEP`, under
+  which `foreman` refuses a person's commands; a command step does not.
 - **A worker that is lost is tried again; one that stays lost, or a command
   that cannot be started, blocks the task.** That is not the tests failing,
   and the developer is not sent back. Unblock runs the tests again, not

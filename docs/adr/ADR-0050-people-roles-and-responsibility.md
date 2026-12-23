@@ -220,6 +220,12 @@ rule on them):
   there every command but `resource hold`, `roles` and `workflows` is refused
   from any directory, signed in or not, unless it names a database on the
   step's own test server.
+- **So does the test step, and not a command step (FOR-336, decided for the
+  owner on 2026-12-23).** The test step of a task or a sprint runs code an agent
+  wrote, so it carries the same mark. A workflow's command step does not: its
+  command is the project's own and may run `foreman` on purpose. No database of
+  the server Foreman runs on counts as a step's own, and a command under
+  `.foreman/` that names a database never acts as the person signed in.
 - **The command line's sign-in is a person's own:** it may decide a gate. A
   token a person makes for a script may not, makes no other token and
   approves no device code.

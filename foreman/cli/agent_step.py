@@ -8,7 +8,12 @@ until listed.
 
 The exception is a database that is the step's own. A step that works on
 Foreman itself runs its commands against the throwaway Postgres it was given
-(``FOREMAN_TEST_POSTGRES_URL``), which holds nobody's work.
+(``FOREMAN_TEST_POSTGRES_URL``), which holds nobody's work. No database of the
+server Foreman itself runs on is one, whatever that variable says (FOR-F254).
+
+The project's test step runs code an agent wrote, so its command carries the
+variable too (``engine.commands``). A workflow's command step does not: its
+line is the project's own and may run ``foreman`` on purpose.
 
 It stops a mistake and is not a wall: an agent has a shell as the engine's
 user, and can clear the variable.
@@ -21,7 +26,7 @@ import os
 
 from ..domain.database_config import DatabaseConfigError, read_config
 from ..domain.settings import TEST_POSTGRES_URL_ENV
-from ..store.addresses import is_same_database, on_same_server
+from ..store.addresses import may_be_on_same_server, on_same_server
 from .common import named_database
 
 #: Commands that read and change no project: what the installation ships, and
@@ -35,7 +40,8 @@ AGENT_STEP_REFUSAL = (
     "This runs inside an agent's step, and Foreman's database and a person's sign-in "
     "are out of its reach on purpose, from any directory. Report work through the step's "
     "report and signals; what only a person may do is theirs to do. (A database on the "
-    f"step's own test server, ${TEST_POSTGRES_URL_ENV}, may be named with --db.)"
+    f"step's own test server, ${TEST_POSTGRES_URL_ENV}, may be named with --db, unless that is "
+    "the server Foreman's own database is on.)"
 )
 
 
@@ -51,7 +57,7 @@ def allowed_in_agent_step(command_path: str | None, args: argparse.Namespace) ->
 
 
 def _is_the_steps_own(address: str | None) -> bool:
-    """Whether ``address`` is on the step's test server, and is not the database Foreman runs on."""
+    """Whether ``address`` is on the step's test server, and that is not the server Foreman runs on."""
 
     own = (os.environ.get(TEST_POSTGRES_URL_ENV) or "").strip()
     if address is None or not on_same_server(address, own):
@@ -59,7 +65,7 @@ def _is_the_steps_own(address: str | None) -> bool:
     try:
         configured = read_config()
     except DatabaseConfigError:
-        # A review's sandbox closes the operator's home directory: what it
-        # cannot read it cannot have taken the address from.
-        return True
-    return configured is None or not is_same_database(address, configured.address)
+        # There is one, and no telling which server it names. (In a review's
+        # sandbox the operator's home directory is hidden whole: there is none.)
+        return False
+    return configured is None or not may_be_on_same_server(address, configured.address)

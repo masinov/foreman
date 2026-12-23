@@ -16,9 +16,7 @@ from ..domain.models import Event, Project, Sprint, Task
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..manager.proposals import manager_session
 from ..mutations import THE_FILER, MutationError, Mutations
-from ..repo.scaffold import (
-    DEFAULT_CONTEXT_DIR,
-)
+from ..repo.scaffold import inside_runtime_dir
 from ..services.actors import named_person, show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
 from ..store import ForemanStore, NotADatabaseAddressError, redact_json, redact_text, require_database_address
@@ -108,12 +106,6 @@ def iter_parent_paths(start_path: Path) -> tuple[Path, ...]:
     return (resolved, *resolved.parents)
 
 
-def _inside_runtime_dir(path: Path) -> bool:
-    """Whether ``path`` is in Foreman's runtime directory, where worktrees live."""
-
-    return any(part.name == DEFAULT_CONTEXT_DIR for part in iter_parent_paths(path))
-
-
 def looks_like_repo_root(path: Path) -> bool:
     return (
         (path / "AGENTS.md").is_file()
@@ -185,7 +177,7 @@ def resolve_db_path(
     if named:
         return require_database_address(named)
 
-    if _inside_runtime_dir(Path.cwd()):
+    if inside_runtime_dir(Path.cwd()):
         raise CliResolutionError(RUNTIME_DIR_REFUSAL)
 
     configured = configured_database()

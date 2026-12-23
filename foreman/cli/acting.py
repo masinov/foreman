@@ -7,17 +7,22 @@ as it always did, and records name the operating system user: whoever can
 read the database's address could write to the database anyway.
 
 An agent's or the manager's session never acts as the person at the
-terminal, whatever sign-in file it can read.
+terminal, whatever sign-in file it can read: nor does a command in a task's
+worktree or a sandbox (under ``.foreman/``), with ``--db`` too (FOR-F243).
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..domain.actors import person_actor
+from ..domain.childenv import in_agent_step
 from ..domain.credentials import CredentialsError, read_credentials
 from ..domain.people import Person
 from ..engine.control import default_command_requester
 from ..manager.proposals import manager_session
 from ..mutations.people import holder_of_token
+from ..repo.scaffold import inside_runtime_dir
 from ..store import DATABASE_ERRORS, ForemanStore
 
 _UNREAD = object()
@@ -38,7 +43,7 @@ def acting_person(store: ForemanStore) -> Person | None:
 
 
 def _signed_in_person(store: ForemanStore) -> Person | None:
-    if manager_session() is not None:
+    if manager_session() is not None or in_agent_step() or inside_runtime_dir(Path.cwd()):
         return None
     try:
         credentials = read_credentials()

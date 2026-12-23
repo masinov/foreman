@@ -665,7 +665,7 @@ class SprintCheckedTests(unittest.TestCase):
             [[steps]]
             id = "check_cmd"
             role = "_builtin:command"
-            command = "{probe.replace('"', '\\"')}"
+            command = "{probe.replace('"', '\\"')}; echo MARK=${{FOREMAN_AGENT_STEP-none}}"
 
             [[steps]]
             id = "finish"
@@ -696,7 +696,11 @@ class SprintCheckedTests(unittest.TestCase):
             to = "close"
             """
         ).replace("{id}", "sprint_both_checks")
-        self.project(sprint_workflow="sprint_both_checks", test_command=probe)
+        # The tests are code agents wrote and carry the mark; the command step's line does not (FOR-F253).
+        self.project(
+            sprint_workflow="sprint_both_checks",
+            test_command=f'{probe}; echo "MARK=${{FOREMAN_AGENT_STEP-none}}"',
+        )
         save_workflow(self.store, "p", workflow_toml, changed_by="olga")
         self.sprint()
         self.task("t1")
@@ -709,9 +713,9 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertEqual(self.step(), "finish")
         [test_fact] = self.sprint_facts("tests.result")
         [cmd_fact] = self.sprint_facts("command.result")
-        for fact in (test_fact, cmd_fact):
+        for fact, mark in ((test_fact, "1"), (cmd_fact, "none")):
             self.assertEqual(fact.value["exit_code"], 0)
-            self.assertEqual(fact.value["output_tail"], "UNSET")
+            self.assertEqual(fact.value["output_tail"], f"UNSET\nMARK={mark}")
             self.assertNotIn("task_base", fact.value)
 
 

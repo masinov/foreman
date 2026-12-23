@@ -29,7 +29,7 @@ from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
 from ..domain.credentials import CredentialsError, read_credentials
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..manager.proposals import manager_session
-from ..repo.scaffold import DEFAULT_CONTEXT_DIR
+from ..repo.scaffold import inside_runtime_dir
 from ..worker.http import ServerRefused, call_server
 
 #: Environment variables a script or CI job may set instead of ``foreman login``.
@@ -247,8 +247,7 @@ def resolve_api_client(args: argparse.Namespace) -> ApiClient | None:
     if manager_session() is not None:
         return None
 
-    resolved_cwd = Path.cwd().expanduser().resolve()
-    if any(part.name == DEFAULT_CONTEXT_DIR for part in (resolved_cwd, *resolved_cwd.parents)):
+    if inside_runtime_dir(Path.cwd()):
         return None
 
     env_token = (os.environ.get(TOKEN_ENV) or "").strip()

@@ -666,6 +666,29 @@ def test_a_command_step_runs_on_a_worker_in_a_copy_of_the_tasks_commit(
     assert (ran["exit_code"], ran["passed"], ran["head_sha"]) == (0, True, head_sha(checkout))
 
 
+def test_a_worker_marks_the_tests_as_an_agents_code_and_not_a_command_step(
+    database: str, server_repo, tmp_path
+) -> None:
+    """FOR-F253: the test command runs what an agent wrote; a command step's line is the project's own."""
+
+    import sys
+
+    _repo, checkout = server_repo
+    _commit(
+        checkout, "run_tests.py",
+        "import os\nprint('MARK=' + os.environ.get('FOREMAN_AGENT_STEP', 'none'))\n", "Add probe script",
+    )
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    _result, recorded = _tests_on_the_worker(site, checkout)
+    [ran] = [r.payload for r in recorded if r.event_type == "engine.test_run"]
+    assert ran["stdout"] == "MARK=1"
+
+    _result, recorded = _command_on_the_worker(site, checkout, f'"{sys.executable}" run_tests.py')
+    [ran] = [r.payload for r in recorded if r.event_type == "engine.command_run"]
+    assert ran["stdout"] == "MARK=none"
+
+
 _TASK_BASE_PROBE = """\
 import os, subprocess
 base = os.environ.get("FOREMAN_TASK_BASE")

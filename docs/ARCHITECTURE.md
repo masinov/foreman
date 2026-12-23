@@ -676,13 +676,24 @@ The current runtime supports:
   FOR-F155).
 - The exception is a database on the step's own test server
   (`FOREMAN_TEST_POSTGRES_URL`), named with `--db` or by the environment, and
-  never the one `foreman db setup` configured. `scripts/review_screenshots.py`
+  never one on the server `foreman db setup` configured, whatever that variable
+  says (`may_be_on_same_server` in `foreman/store/addresses.py`: doubt counts as
+  the same server). A configuration that is there and cannot be read refuses
+  every database; a review's sandbox hides the file whole, so there is none to
+  read and its copy opens (FOR-F254). `scripts/review_screenshots.py`
   names the copy it serves that way. `service install` is refused with any
   database. The test suite takes the mark off (`tests/conftest.py`).
-- The refusal under `.foreman/` stays, for a person's shell in a worktree.
+- The refusal under `.foreman/` stays, for a person's shell in a worktree. With
+  an address named, a command there, or in a marked process, opens that database
+  and acts as nobody signed in: `foreman/cli/acting.py` does not read the
+  sign-in file (FOR-F243).
+- The test step carries the mark too, a task's and a sprint's, on the server and
+  on a worker: its command runs what an agent wrote
+  (`CommandRequest.runs_agent_code`, `foreman/engine/commands.py`; FOR-F253). A
+  workflow's command step does not: its command is the project's own and may run
+  `foreman` on purpose (decided for the owner, 2026-12-23).
 - It stops a mistake and is not a wall: an agent has a shell as the engine's
-  user, and can clear the variable. The test command and a workflow's command
-  step are not agents and are not marked.
+  user, and can clear the variable.
 
 #### A step's result is a record its role declares (ADR-0041 section 2, ADR-0042)
 
