@@ -171,6 +171,11 @@ export function DefinitionDialog({
         }
       >
         <form id={formId} className="dialog__body" onSubmit={save} noValidate>
+          {(definition?.warnings ?? []).map((warning) => (
+            <p key={warning} className="notice">
+              <span className="attention">Warning</span>, as last saved: {warning}
+            </p>
+          ))}
           {asText ? (
             <Field
               label={`The ${kind} as TOML`}

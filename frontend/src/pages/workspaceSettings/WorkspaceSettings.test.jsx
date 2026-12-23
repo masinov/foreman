@@ -46,6 +46,20 @@ describe("Workspace settings", () => {
       expect(document.title).toBe("Roles and workflows · Foreman");
     });
 
+    it("says what a shared workflow is warned about, on the page and in its editor", async () => {
+      const routes = accessRoutes();
+      const payload = definitionsPayload();
+      payload.workflows[1].warnings = ["Step 'test' has no route for a conflict."];
+      routes["GET /api/v1/definitions"] = payload;
+      await openDefinitions(routes);
+      expect(within(section("Workflows")).getByText(/has no route for a conflict/)).toHaveTextContent(
+        "Warning for Light Review: Step 'test' has no route for a conflict.",
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Edit workflow Light Review" }));
+      const dialog = await screen.findByRole("dialog", { name: "Light Review" });
+      expect(within(dialog).getByText(/has no route for a conflict/)).toBeInTheDocument();
+    });
+
     it("lists the workflows with the projects that use each, and the roles", async () => {
       await openDefinitions();
       const workflows = within(within(section("Workflows")).getByRole("table", { name: "Workflows" }));
