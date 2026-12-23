@@ -20,7 +20,8 @@ gone blocked every matching task in turn, each needing an unblock (FOR-F125).
    project, its rules, its active sprint and that sprint's To do tasks. While
    one cannot be used, nothing starts for the project. Tasks keep their status:
    the fault is in none of them, and none needs an unblock afterwards. A task
-   whose step is running finishes that step's work as before.
+   the engine is running goes on with the definitions it has; one that waits to
+   be resumed is held like the others, whatever workflow it started with.
 2. **It is a result, not an error.** The pass ends with the stop reason
    `unusable_definitions`; the resident engine stays up and looks again.
 3. **It is said once.** One attention notice names each definition and why. The
