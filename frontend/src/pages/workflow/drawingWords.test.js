@@ -1,8 +1,8 @@
 import { DEVELOPMENT, LIGHT, PLANNED } from "../../testing/settingsFixture";
-import { storyEntries } from "../../testing/timelineFixture";
+import { move, storyEntries, visit } from "../../testing/timelineFixture";
 import { CONDITIONAL, SPRINT_CHECKED } from "../../testing/workflowFixture";
 import { timelineRows } from "../task/timelineWords";
-import { drawingOf, leavesOn, mergeRequirements, pathOf, stepKind, stepPathWords } from "./drawingWords";
+import { drawingOf, leavesOn, mergeRequirements, overWords, pathOf, stepKind, stepPathWords } from "./drawingWords";
 import { layoutWorkflow } from "./layout";
 
 const numbers = (path) => (path.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -96,8 +96,40 @@ describe("a workflow's drawing in words", () => {
     expect(edges.find((edge) => edge.from === "test" && edge.to === "security_review").taken).toBe(false);
   });
 
+  it("keeps every override of a task that was parked: put at a step, taken off one, left at one, and of no step", () => {
+    const byPerson = { made_by: "override", actor: "mia", reason: "why" };
+    const path = pathOf(
+      timelineRows([
+        visit("merge", 1, { move_out: move("merge", null, "blocked") }),
+        { kind: "move", ...move(null, null, "waive", byPerson) },
+        { kind: "move", ...move(null, "merge", "move", byPerson) },
+        visit("merge", 2, { moves: [move("merge", "merge", "waive", byPerson)], move_out: move("merge", null, "cancel", byPerson) }),
+        { kind: "move", ...move(null, "review", "unblock", byPerson) },
+        // Made at a step after its visit had ended.
+        { kind: "move", ...move("test", "test", "waive", byPerson) },
+      ]),
+    );
+    expect(path.steps.merge).toMatchObject({ visits: 2, putHere: 1, takenOff: 1, overrides: 1 });
+    expect(path.steps.review).toMatchObject({ visits: 0, putHere: 1 });
+    expect(path.steps.test).toMatchObject({ overrides: 1 });
+    expect(path.apart).toEqual(["waive"]);
+    expect(stepPathWords(path, "merge")).toEqual([
+      "2 visits",
+      "a person's override put it here",
+      "a person's override took it off this step",
+      "1 override by a person here",
+    ]);
+    const over = (id) => overWords(drawingOf(CONDITIONAL, { path }).nodes.find((node) => node.id === id));
+    expect([over("merge"), over("review"), over("test"), over("develop")]).toEqual(["3 overrides", "put here by an override", "override here", ""]);
+  });
+
+  it("does not take a step's own move from no step, the start, for a person's", () => {
+    const path = pathOf(timelineRows([{ kind: "move", ...move(null, "develop", "start") }]));
+    expect(path).toEqual({ steps: {}, moves: {}, apart: [] });
+  });
+
   it("draws a person's move between two steps that no route joins", () => {
-    const path = { steps: {}, moves: { "develop>merge": { taken: 1, overrides: 1 } } };
+    const path = { steps: {}, apart: [], moves: { "develop>merge": { taken: 1, overrides: 1 } } };
     const made = drawingOf(CONDITIONAL, { path }).edges.find((edge) => edge.from === "develop" && edge.to === "merge");
     expect(made).toMatchObject({ taken: true, override: true, label: [{ text: "override", condition: true }] });
   });

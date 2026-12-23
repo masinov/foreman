@@ -156,8 +156,11 @@ API returns. Its words are in `timelineWords.js`:
   such as `document_changed`) are made on tasks that have not started. A task
   with only those and its filing reads "Nothing has run on this task yet".
 - The path laid over a drawn workflow (`frontend/src/pages/workflow/drawingWords.js`
-  `pathOf`) is counted from these same rows, so the drawing and the Timeline
-  cannot disagree.
+  `pathOf`) is counted from these same rows, and every move a person made has a
+  place in it: on its edge between two steps; over the step it led to when the
+  task was parked at none ("put here by an override"); over the step it left for
+  none ("taken off by an override") or left the task at (a waiver, "override
+  here"); and one from no step to no step is told in the drawing's key.
 
 ## Runs apart
 

@@ -62,22 +62,41 @@ function edgesOf(workflow) {
   return edges;
 }
 
+const NOT_REACHED = { visits: 0, now: null, overrides: 0, putHere: 0, takenOff: 0, passedOver: 0 };
+
 /**
  * Where a task or a sprint went, read from its timeline's entries and the rows
  * they make (`timelineRows`): `steps`, by step id, `{ visits, now, overrides,
- * passedOver, why }` (`now` is the number of the visit it is at, `overrides`
- * the moves a person made that left it there); `moves`, by "from>to",
- * `{ taken, overrides }`.
+ * putHere, takenOff, passedOver, why }` (`now` is the number of the visit it is
+ * at); `moves`, by "from>to", `{ taken, overrides }`; `apart`, the outcomes of
+ * a person's moves from no step to no step.
+ *
+ * Every move a person made is in one of them, so the drawing never leaves out
+ * an override the Timeline shows: on its edge between two steps; `putHere` on
+ * the step it led to when the task was at none (parked, then moved);
+ * `takenOff` on the step it left for none (a block, a cancel); `overrides` on
+ * the step it left the task at (a waiver); else `apart`.
  */
 export function pathOf(rows) {
   const steps = {};
   const moves = {};
-  const step = (id) => (steps[id] ??= { visits: 0, now: null, overrides: 0, passedOver: 0, why: [] });
+  const apart = [];
+  const step = (id) => (steps[id] ??= { ...NOT_REACHED, why: [] });
   const went = (move) => {
-    if (!move?.from_step || !move.to_step || move.from_step === move.to_step) return;
-    const made = (moves[`${move.from_step}>${move.to_step}`] ??= { taken: 0, overrides: 0 });
+    if (!move) return;
+    const { from_step: from, to_step: to } = move;
+    const byPerson = move.made_by === "override";
+    if (!from || !to || from === to) {
+      if (!byPerson) return;
+      if (from && to) step(to).overrides += 1;
+      else if (to) step(to).putHere += 1;
+      else if (from) step(from).takenOff += 1;
+      else apart.push(move.outcome);
+      return;
+    }
+    const made = (moves[`${from}>${to}`] ??= { taken: 0, overrides: 0 });
     made.taken += 1;
-    if (move.made_by === "override") made.overrides += 1;
+    if (byPerson) made.overrides += 1;
   };
   for (const row of rows) {
     if (row.kind === "visit") {
@@ -85,7 +104,7 @@ export function pathOf(rows) {
       const seen = step(visit.step);
       seen.visits += 1;
       if (visit.open) seen.now = visit.visit;
-      seen.overrides += visit.moves.filter((move) => move.made_by === "override").length;
+      visit.moves.forEach(went);
       went(visit.move_out);
     } else if (row.kind === "move") {
       went(row.move);
@@ -97,7 +116,7 @@ export function pathOf(rows) {
       if (!over.why.includes(words)) over.why.push(words);
     }
   }
-  return { steps, moves };
+  return { steps, moves, apart };
 }
 
 /**
@@ -116,7 +135,7 @@ export function drawingOf(workflow, { path = null, details = {} } = {}) {
       title: stepLabel(step.id),
       kind: short(said ? `${kind} · ${said}` : kind),
       end: step.role === MARK_DONE,
-      ...(path?.steps[step.id] ?? { visits: 0, now: null, overrides: 0, passedOver: 0 }),
+      ...(path?.steps[step.id] ?? NOT_REACHED),
     };
   });
   const edges = edgesOf(workflow);
@@ -174,6 +193,20 @@ export function leavesOn(workflow, step) {
   }));
 }
 
+const times = (count) => (count > 1 ? ` ${count} times` : "");
+
+/** What stands over a step in the drawing: what a condition or a person did there, short; "" for nothing. */
+export function overWords(node) {
+  const byPerson = [
+    node.putHere ? `put here by an override${times(node.putHere)}` : "",
+    node.takenOff ? `taken off by an override${times(node.takenOff)}` : "",
+    node.overrides ? `override here${times(node.overrides)}` : "",
+  ].filter(Boolean);
+  // Room for one of them over a step: of more, how many. The table says each.
+  const said = byPerson.length > 1 ? `${node.putHere + node.takenOff + node.overrides} overrides` : byPerson[0];
+  return [node.passedOver ? `passed over${times(node.passedOver)}` : "", said].filter(Boolean).join(" · ");
+}
+
 /** What a path did at one step, in words, for the table and for who does not see the drawing; [] for nothing. */
 export function stepPathWords(path, id) {
   const seen = path?.steps[id];
@@ -181,9 +214,11 @@ export function stepPathWords(path, id) {
   const left = Object.entries(path.moves).filter(([key, made]) => key.startsWith(`${id}>`) && made.overrides);
   return [
     seen.visits ? plural(seen.visits, "visit") : "",
+    seen.putHere ? `a person's override put it here${times(seen.putHere)}` : "",
     ...left.map(([key]) => `a person's override moved it on to ${stepLabel(key.split(">")[1])}`),
+    seen.takenOff ? `a person's override took it off this step${times(seen.takenOff)}` : "",
     seen.overrides ? `${plural(seen.overrides, "override")} by a person here` : "",
-    seen.passedOver ? `passed over${seen.passedOver > 1 ? ` ${seen.passedOver} times` : ""}: ${seen.why.join("; ")}` : "",
+    seen.passedOver ? `passed over${times(seen.passedOver)}: ${seen.why.join("; ")}` : "",
   ].filter(Boolean);
 }
 

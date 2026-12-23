@@ -101,6 +101,23 @@ describe("a task's path over the workflow", () => {
     expect(current[0]).toHaveTextContent("Test · now");
   });
 
+  it("shows the override that restarted a parked task over the step it led to, in the key and in the table", async () => {
+    const byPerson = { made_by: "override", actor: "mia", reason: "The check is noise." };
+    const entries = [
+      visit("merge", 1, { runs: [visitRun("r1", "_builtin:merge")], move_out: move("merge", null, "blocked") }),
+      { kind: "move", ...move(null, null, "waive", byPerson) },
+      { kind: "move", ...move(null, "merge", "move", byPerson) },
+      visit("merge", 2, { runs: [visitRun("r2", "_builtin:merge")], move_out: move("merge", "done", "success") }),
+    ];
+    renderApp(`${PATH}?task=${TASK_ID}`, createFakeFetch(routes({ entries })));
+    const svg = await drawn();
+    expect(step(svg, "merge")).toHaveTextContent("put here by an override");
+    const legend = screen.getByRole("list", { name: "What the drawing's marks mean" });
+    expect(legend).toHaveTextContent("an override named over a step");
+    expect(legend).toHaveTextContent("1 override by a person while it was at no step, so not drawn: waive");
+    expect(within(stepsTable()).getByRole("row", { name: /^Merge 2 visits/ })).toHaveTextContent("a person's override put it here");
+  });
+
   it("draws the version the task started with, says so, and does not offer to edit it", async () => {
     const older = { ...CONDITIONAL, digest: "0ld1234ffff", steps: CONDITIONAL.steps.filter((item) => item.id !== "security_review"), transitions: CONDITIONAL.transitions.filter((item) => item.from !== "security_review" && item.to !== "security_review") };
     renderApp(`${PATH}?task=${TASK_ID}`, createFakeFetch(routes({ workflow: older })));

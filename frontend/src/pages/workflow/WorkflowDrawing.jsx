@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 
-import { drawingOf } from "./drawingWords";
+import { humanize, plural } from "../../ui/format";
+import { drawingOf, overWords } from "./drawingWords";
 import { layoutWorkflow, LINE } from "./layout";
 
 import "../../styles/workflow.css";
@@ -29,10 +30,7 @@ function EdgeWords({ edge }) {
 
 /** The words over a step: where it is now at the left, what a condition or a person did at the right. */
 function Over({ node, nowWords }) {
-  const said = [
-    node.passedOver ? `passed over${node.passedOver > 1 ? ` ${node.passedOver} times` : ""}` : "",
-    node.overrides ? "override here" : "",
-  ].filter(Boolean);
+  const said = overWords(node);
   return (
     <>
       {node.now ? (
@@ -40,9 +38,9 @@ function Over({ node, nowWords }) {
           {nowWords || `now · visit ${node.now}`}
         </text>
       ) : null}
-      {said.length ? (
+      {said ? (
         <text className="wf-node__over" x={node.x + node.width} y={node.y - 7 - (node.now ? LINE : 0)} textAnchor="end">
-          {said.join(" · ")}
+          {said}
         </text>
       ) : null}
     </>
@@ -140,6 +138,15 @@ export function WorkflowDrawing({ workflow, path = null, details = {}, label, pa
               <g className="wf-edge wf-edge--taken wf-edge--override">{line}</g>
             </Swatch>
             a move made by an override
+          </li>
+        ) : null}
+        {nodes.some((node) => node.putHere || node.takenOff || node.overrides) ? (
+          <li>an override named over a step: a person put it there, took it off, or passed over a check there</li>
+        ) : null}
+        {path?.apart.length ? (
+          <li>
+            {plural(path.apart.length, "override")} by a person while it was at no step, so not drawn:{" "}
+            {path.apart.map((outcome) => humanize(outcome).toLowerCase()).join(", ")}
           </li>
         ) : null}
         {nodes.some((node) => node.now) ? (
