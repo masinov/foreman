@@ -579,9 +579,11 @@ class StatusLineTests(_Store):
         first = self.task("t1", "s1", status="in_progress", workflow_current_step="develop")
         self.task("t2", "s1")
         self.assertEqual(self.status("s1")["state"], "waiting")
+        self.assertEqual(self.status("s1")["running"], 0)
 
         self.running(first)
         working = self.status("s1")
+        self.assertEqual(working["running"], 1)
         self.assertEqual((working["state"], working["task_id"], working["step"]), ("working", "t1", "develop"))
 
         self.mutations.pause_task(self.fresh("t2"))

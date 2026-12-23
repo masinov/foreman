@@ -62,6 +62,7 @@ def sprint_work_status(
     status["paused"] = sum(1 for task in unfinished if task.paused_at)
     status["unfinished"] = len(unfinished)
     status["step_running"] = bool(running_tasks)
+    status["running"] = len(running_tasks)
     status["stopping"] = bool(running_tasks) and all(
         bool(task.paused_at and task.pause_mode == "now") for task in running_tasks
     )
