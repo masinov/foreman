@@ -195,6 +195,6 @@ class QuestionMutations(MutationBase):
                 subject=subject_commit,
                 again=True,
             )
-            self.store.save_task(task)
+            self._write_change(task)
             decided = self.store.get_task(task.id) or task
         return QuestionAnswer(task=decided, step=step, answer=answer, note=kept_note)

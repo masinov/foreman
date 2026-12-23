@@ -62,6 +62,23 @@ def _stored_state(connection: Any, task_id: str) -> tuple[str | None, Block | No
     return row["status"], block, row["workflow_current_step"]
 
 
+def _frozen_to_write(connection: Any, task: Task) -> Frozen:
+    """The frozen record a write of ``task`` stores.
+
+    Compared with what the task object read: a person's acceptance stored
+    since is merged with the object's own change, never written over
+    (``Frozen.merged``).
+    """
+
+    if task.frozen_read is None:
+        return task.frozen
+    row = connection.execute("SELECT frozen_json FROM tasks WHERE id = %s", (task.id,)).fetchone()
+    if row is None:
+        return task.frozen
+    stored = Frozen.from_mapping(_load_json_dict(row["frozen_json"] or ""))
+    return task.frozen.merged(base=task.frozen_read, theirs=stored)
+
+
 def _with_block_facts(
     connection: Any,
     task: Task,
@@ -199,23 +216,13 @@ class TaskStore(StoreBase):
             assignments.append("workflow_current_step = %s")
             values.append(task.workflow_current_step)
 
-        # The frozen record is written with a compare against what the task
-        # object read: a person's acceptance stored since is merged with the
-        # engine's own change, never written over (``Frozen.merged``).
         written_frozen: list[Frozen] = []
 
         def _write(connection: Any) -> int:
             written_frozen.clear()
             if fencing_token is not None:
                 self._hold_task_lease(connection, task.project_id, task.id, fencing_token)
-            frozen = task.frozen
-            if task.frozen_read is not None:
-                row = connection.execute(
-                    "SELECT frozen_json FROM tasks WHERE id = %s", (task.id,)
-                ).fetchone()
-                if row is not None:
-                    stored = Frozen.from_mapping(_load_json_dict(row["frozen_json"] or ""))
-                    frozen = task.frozen.merged(base=task.frozen_read, theirs=stored)
+            frozen = _frozen_to_write(connection, task)
             stored = _stored_state(connection, task.id)
             cursor = connection.execute(
                 f"UPDATE tasks SET {', '.join(assignments)}, frozen_json = %s "
@@ -351,8 +358,83 @@ class TaskStore(StoreBase):
 
         self._write_immediate(_write)
 
+    def write_task_change(self, task: Task) -> None:
+        """Write a person's change of a task's state (a block, a cancel, a move), and no other column.
+
+        What such a change sets: the status, the block, the text carried, the
+        step's start, the cap's counts, the models' failures and the end time;
+        and the step, with the moves, facts and events queued on the task, in
+        one transaction. An edit made since the task was read is not undone,
+        nor is a worktree removed since named again. Unlike the engine's
+        write it also brings back a cancelled task (a reopening): it is made
+        under the task's hold (``hold_task_for_change``), which refuses a task
+        whose status, step or moves are no longer as they were read.
+        """
+
+        moves = list(task.pending_moves)
+        facts = list(task.pending_facts)
+        events = list(task.pending_events)
+        columns: dict[str, Any] = {
+            "status": task.status,
+            "blocked_reason": task.blocked_reason,
+            "block_json": _block_json(task.block),
+            "workflow_carried_output": task.workflow_carried_output,
+            "step_start_step": task.step_start_step,
+            "step_start_head": task.step_start_head,
+            "step_start_dirty": _dirty_json(task.step_start_dirty),
+            "step_visit_counts": _json_dumps(task.step_visit_counts),
+            "step_failures": _json_dumps(task.step_failures),
+            "completed_at": task.completed_at,
+        }
+        if moves:
+            columns["workflow_current_step"] = task.workflow_current_step
+
+        def _write(connection: Any) -> None:
+            self.check_task_fence(connection, task.id)
+            stored = _stored_state(connection, task.id)
+            connection.execute(
+                f"UPDATE tasks SET {', '.join(f'{column} = %s' for column in columns)} WHERE id = %s",
+                (*columns.values(), task.id),
+            )
+            TransitionStore.write_moves(connection, moves)
+            FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
+            for event in events:
+                self.save_event(event)
+
+        self._write_immediate(_write)
+        _written(task, moves, facts, events)
+
+    def write_step_start(self, task: Task) -> None:
+        """Write what the checks of a cut-off step's range change: its start and the frozen files."""
+
+        def _write(connection: Any) -> Frozen:
+            self.check_task_fence(connection, task.id)
+            frozen = _frozen_to_write(connection, task)
+            connection.execute(
+                "UPDATE tasks SET step_start_step = %s, step_start_head = %s, step_start_dirty = %s, "
+                "frozen_json = %s WHERE id = %s",
+                (
+                    task.step_start_step,
+                    task.step_start_head,
+                    _dirty_json(task.step_start_dirty),
+                    _json_dumps(frozen.as_dict()),
+                    task.id,
+                ),
+            )
+            return frozen
+
+        task.frozen = task.frozen_read = self._write_immediate(_write)
+
     def save_task(self, task: Task) -> Task:
-        """Insert or update a task record.
+        """Insert a task, or write its whole row over.
+
+        Every column but those named below is written from ``task``, so what
+        another writer stored since it was read is undone (FOR-F260,
+        FOR-F288). It is for a task being created, or one read again and held
+        inside the writing transaction; ``tests/test_no_whole_task_row_saved.py``
+        names the callers. Any other write has a method for its own columns:
+        ``write_task_change``, ``write_task_edit``, ``write_step_start``,
+        ``clear_task_worktree``, ``update_task_engine_state``.
 
         A user's pause (``paused_*``, ``pause_mode``, ``block_requested``) is
         written on insert only; see :meth:`pause_tasks`.

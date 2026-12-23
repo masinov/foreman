@@ -428,6 +428,21 @@ class MutationBase:
                 f"({exc}); {nothing}. Stop its step first, then {verb} it."
             ) from exc
 
+    def _write_change(self, task: Task) -> None:
+        """Write a person's change of a task's state, after its hold, in its transaction.
+
+        Only the columns such a change sets (``TaskStore.write_task_change``):
+        the hold compares the task's status, step and last move with what was
+        read, and what else changed since (an edit, a removed worktree) stays
+        as it is stored. ``task`` becomes the task as it is stored now.
+        """
+
+        self.store.write_task_change(task)
+        stored = self.store.get_task(task.id)
+        assert stored is not None  # its hold found it, in this transaction
+        for field in dataclasses.fields(task):
+            setattr(task, field.name, getattr(stored, field.name))
+
     def _discard_worktree(self, task: Task) -> tuple[str | None, str | None]:
         """Remove a finished task's worktree. Returns (removed path, warning).
 

@@ -268,6 +268,8 @@ class BacklogMutations(MutationBase):
                 from_statuses=("todo", "triage"),
                 to_sprint_id=target.id,
                 new_sprint=created,
+                # Planning a request is a person's yes to it.
+                accept=bool(requests),
             )
         except StaleTaskError as exc:
             raise MutationError(str(exc)) from exc
@@ -276,9 +278,6 @@ class BacklogMutations(MutationBase):
         for task in tasks:
             fresh = self.store.get_task(task.id)
             assert fresh is not None
-            if fresh.id in requests:
-                fresh.status = "todo"
-                self.store.save_task(fresh)
             # Work planned into a sprint a user paused waits with it.
             fresh = self.join_sprint_pause(fresh, newcomers=seen)
             self._audit(

@@ -1342,8 +1342,8 @@ def _forget_reclaimed_paths(
     removed_paths = {str(entry.path) for entry in reclaimed}
     for task in store.list_tasks(project_id=project.id):
         if task.worktree_path and task.worktree_path in removed_paths:
-            task.worktree_path = None
-            store.save_task(task)
+            # That column alone: the row may have changed since it was listed.
+            store.clear_task_worktree(task.id, task.worktree_path)
 
 
 def prune_project_worktrees(
@@ -1393,6 +1393,6 @@ def prune_project_worktrees(
     removed_paths = {str(entry.path) for entry in removed}
     for task in store.list_tasks(project_id=project.id):
         if task.worktree_path and task.worktree_path in removed_paths:
-            task.worktree_path = None
-            store.save_task(task)
+            # That column alone: the row may have changed since it was listed.
+            store.clear_task_worktree(task.id, task.worktree_path)
     return tuple(removed), tuple(kept)

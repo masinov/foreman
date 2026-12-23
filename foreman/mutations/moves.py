@@ -257,7 +257,7 @@ class MoveMutations(MutationBase):
         with self._one_transaction():
             hold()
             self._write_settlement(current, settlement, "moved")
-            self.store.save_task(current)
+            self._write_change(current)
             self.store.clear_task_hold(current.id)
             self._audit(
                 current,
