@@ -128,17 +128,39 @@
 
 /* The list keeps the focus when what had it is gone; it is no control itself. */
 .resources:focus,
+.notes-tab:focus,
 .machines__tab:focus {
   outline: none;
 }
 
 .resources:focus-visible,
+.notes-tab:focus-visible,
 .machines__tab:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-gold);
   outline-offset: var(--focus-ring-width);
 }
 
-/* Notes about a machine or a resource */
+/* Notes: about a machine or a resource, and the Backlog's tab of a project's
+   (docs/design/navigation-draft/12) */
+.notes-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.notes-tab .summary__item {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.surface.notes-tab__waiting {
+  padding-block: 0;
+}
+
+.notes-tab__waiting .note + .note {
+  border-top-color: var(--color-line-row-tinted);
+}
+
 .notes__list {
   margin: 0;
   padding: 0;
@@ -207,4 +229,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* At phone width what may be done with a note is under it, not beside it. */
+@media (max-width: 640px) {
+  .note__words {
+    flex-basis: 100%;
+  }
 }

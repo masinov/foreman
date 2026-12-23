@@ -136,7 +136,7 @@ describe("the Findings tab", () => {
       "GET /api/v1/projects/foreman/sprints?status=active&status=planned&order=queue": { sprints: [], total: 0 },
     };
     await renderFindings("/dashboard/projects/foreman/findings", routes);
-    const tabs = screen.getByRole("navigation", { name: "Backlog and findings" });
+    const tabs = screen.getByRole("navigation", { name: "Backlog, findings and notes" });
     expect(within(tabs).getByRole("link", { name: "Backlog 4" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
     const findingsTab = within(tabs).getByRole("link", { name: "Findings 2" });
     expect(findingsTab).toHaveAttribute("aria-current", "page");

@@ -6,6 +6,7 @@ import { getWorkspace } from "../../api/workspace";
 import { BacklogTab } from "./BacklogTab";
 import { FindingsTab } from "./FindingsTab";
 import { FinishedList } from "./FinishedSprints";
+import { NotesTab } from "./NotesTab";
 import { ProjectActivity } from "./ProjectActivity";
 import { ProjectResource, ProjectResources } from "./ProjectResources";
 import { ProjectLayout } from "./ProjectLayout";
@@ -78,20 +79,27 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
   const project = workspace.data?.projects.find((entry) => entry.id === params.projectId) ?? null;
   const tabLine = (controls) => (
     <Tabs
-      label="Backlog and findings"
+      label="Backlog, findings and notes"
       controls={controls}
       items={[
         { href: paths.projectBacklog(params.projectId), label: "Backlog", count: project?.backlog },
         { href: paths.projectFindings(params.projectId), label: "Findings", count: project?.open_findings },
+        // Only what waits is counted, so none is said by no figure.
+        { href: paths.projectNotes(params.projectId), label: "Notes", count: project?.notes_to_decide || null, attention: true },
       ]}
     />
   );
   return (
     <div className="project-page">
-      <div className="project-page__head">
+      <div className="page-head">
         <h1 className="page-title">Backlog</h1>
+        <p className="page-sub">
+          Work filed and accepted, the findings to decide, and the notes given to whoever works next.
+        </p>
       </div>
-      {routeName === "project-findings" ? (
+      {routeName === "project-notes" ? (
+        <NotesTab projectId={params.projectId} projects={workspace.data?.projects ?? []} tabLine={tabLine} />
+      ) : routeName === "project-findings" ? (
         <FindingsTab projectId={params.projectId} revision={revision} onChanged={changed} tabLine={tabLine} />
       ) : (
         <BacklogTab projectId={params.projectId} revision={revision} onChanged={changed} tabLine={tabLine} />

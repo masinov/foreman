@@ -218,6 +218,10 @@
   color: var(--color-text-quiet);
 }
 
+.tabs__count--attention {
+  color: var(--color-gold);
+}
+
 .section-heading__note {
   color: var(--color-text-quiet);
 }

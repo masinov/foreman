@@ -51,14 +51,17 @@ function Choice({ id, label, value, onChange, options }) {
 }
 
 /**
- * Write a note about one worker or resource: `about` is `worker:<name>` or
- * `resource:<name>`. It belongs to a project; with several `projects` the
- * person says which. An administrator may keep it for every project at once.
+ * Write a note. `subjects` are what it may be about, `{ value, label,
+ * shareable }`: `value` as the API takes it (`resource:staging`), `shareable`
+ * where it may be kept for other projects. With several the person says which.
+ * It belongs to a project; with several `projects` the person says that too.
+ * An administrator may keep it for every project at once.
  */
-export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, onClose, onWritten }) {
+export function WriteNoteDialog({ open, title, subjects, projects, mayKeepForAll, onClose, onWritten }) {
   const client = useApiClient();
   const [text, setText] = useState("");
   const [until, setUntil] = useState("");
+  const [aboutValue, setAboutValue] = useState("");
   const [projectId, setProjectId] = useState("");
   const [forAll, setForAll] = useState(false);
   const [textError, setTextError] = useState(null);
@@ -68,6 +71,7 @@ export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, o
     if (!open) return;
     setText("");
     setUntil("");
+    setAboutValue("");
     setProjectId("");
     setForAll(false);
     setTextError(null);
@@ -75,6 +79,8 @@ export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, o
   }, [open, setRefusal]);
 
   const chosen = projectId || projects[0]?.id;
+  const about = subjects.find((subject) => subject.value === aboutValue) ?? subjects[0];
+  const mayShare = mayKeepForAll && about.shareable;
 
   function submit(event) {
     event.preventDefault();
@@ -82,7 +88,7 @@ export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, o
       setTextError("A note needs its text.");
       return;
     }
-    send(() => addNote(client, chosen, { text: text.trim(), about, until, forEveryProject: forAll }), onWritten);
+    send(() => addNote(client, chosen, { text: text.trim(), about: about.value, until, forEveryProject: mayShare && forAll }), onWritten);
   }
 
   return (
@@ -108,6 +114,9 @@ export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, o
           }}
           data-autofocus
         />
+        {subjects.length > 1 ? (
+          <Choice id="note-about" label="About" value={about.value} onChange={setAboutValue} options={subjects} />
+        ) : null}
         <Field label="Until" hint="Optional: the last day it holds." type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
         {projects.length > 1 ? (
           <Choice
@@ -118,7 +127,7 @@ export function WriteNoteDialog({ open, title, about, projects, mayKeepForAll, o
             options={projects.map((project) => ({ value: project.id, label: project.name }))}
           />
         ) : null}
-        {mayKeepForAll ? (
+        {mayShare ? (
           <label className="choice-list__label">
             <input type="checkbox" className="checkbox" checked={forAll} onChange={(event) => setForAll(event.target.checked)} />
             For every project

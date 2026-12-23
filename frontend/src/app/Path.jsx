@@ -45,7 +45,7 @@ export function pathSteps(route, params, { ownProjectId, ownProject, sprint, tas
   if (route.level === "project") {
     if (route.name.startsWith("project-settings")) {
       below.push({ key: "settings", label: "Settings", href: paths.projectSettings(params.projectId) });
-    } else if (route.name === "project-backlog" || route.name === "project-findings") {
+    } else if (["project-backlog", "project-findings", "project-notes"].includes(route.name)) {
       below.push({ key: "backlog", label: "Backlog", href: paths.projectBacklog(params.projectId) });
     } else if (route.name === "project-activity") {
       below.push({ key: "activity", label: "Activity", href: paths.projectActivity(params.projectId) });

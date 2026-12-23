@@ -37,6 +37,7 @@ export const paths = {
     const text = query.toString();
     return text ? `${base}?${text}` : base;
   },
+  projectNotes: (projectId) => `${paths.project(projectId)}/notes`,
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
   projectResources: (projectId) => `${paths.project(projectId)}/resources`,
   projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,

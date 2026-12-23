@@ -771,9 +771,11 @@ foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--jso
   `POST /api/v1/projects/<id>/notes/<note>/discard` (`reason`), and
   `POST /api/v1/projects/<id>/notes/<note>/fix` (`severity`, `title`).
   `POST /api/v1/tasks/<id>/answer` accepts `keep_note` (with optional
-  `note_text`, `note_until`, `note_for`, `note_for_all`). The dashboard does
-  not show notes yet: its views are drawn first
-  (`docs/design/navigation-draft/`).
+  `note_text`, `note_until`, `note_for`, `note_for_all`). In the
+  dashboard, the Backlog page has a **Notes** tab
+  (`/dashboard/projects/<id>/notes`) where a person keeps, fixes, discards and
+  writes notes; **Needs you** has one line for each project whose agents'
+  notes wait to be decided.
 
 ### Findings
 

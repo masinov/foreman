@@ -170,6 +170,7 @@ export function trailOf(route, params, { sprint = null, task = null, queue = nul
       return ["resources", `resource:${params.resourceName}`];
     case "project-backlog":
     case "project-findings":
+    case "project-notes":
       return ["backlog"];
     default:
   }
