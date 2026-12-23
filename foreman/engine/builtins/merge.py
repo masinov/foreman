@@ -24,7 +24,13 @@ from typing import Callable
 from ...domain.blocks import Block
 
 from ...domain.errors import FencedWriteError
-from ...domain.hand_merge import DEFAULT_MERGE_STEP, MERGE_ROLE
+from ...domain.hand_merge import (
+    DEFAULT_MERGE_STEP,
+    MERGE_ROLE,
+    REOPENED_EVENT,
+    merge_recorded_at,
+    not_before,
+)
 from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
@@ -358,6 +364,43 @@ def _is_recorded_merge(store: ForemanStore | None, project: Project, task: Task,
     return any(merge.sha == sha for merge in store.task_merges(project.id, task.task_key))
 
 
+def carried_merge_on_record(
+    store: ForemanStore | None, project: Project, task: Task
+) -> CarriedWork | None:
+    """The carrying merge this task's last ``engine.merge`` already names, or None.
+
+    What :func:`merge_already_landed` is for a merge of the branch's own
+    head: the engine stopped after recording that another task's merge
+    carried the work and before the step's move (FOR-F322). The record is
+    this step's result only while it is still true of the branch: git finds
+    the same carrying merge for the same commit of work, so a branch given
+    new work since, or whose carrying merge was reverted, is not finished on
+    it. Nor is a task reopened since: that merge ended its earlier life.
+    """
+
+    if store is None or not task.branch_name:
+        return None
+    event = store.last_recorded_merge(task.id)
+    if event is None or not event.payload.get("carried_by"):
+        return None
+    reopened = store.latest_task_event(task.id, REOPENED_EVENT)
+    if reopened is not None and not not_before(merge_recorded_at(event), reopened.timestamp):
+        return None
+    carried = carried_by_merge(project.repo_path, task.branch_name, project.default_branch)
+    if carried is None:
+        return None
+    recorded = (event.payload["carried_by"], event.payload.get("branch_head"))
+    return carried if recorded == (carried.merge_sha, carried.work_sha) else None
+
+
+def _carried_detail(project: Project, task: Task, carried: CarriedWork) -> str:
+    return (
+        f"Nothing to merge: the work of branch {task.branch_name!r} is already on "
+        f"{project.default_branch!r}, carried by {carried.merge_sha[:7]}"
+        f"{f' ({carried.subject})' if carried.subject else ''}."
+    )
+
+
 def _carried(project: Project, task: Task, carried: CarriedWork) -> BuiltinResult:
     """A branch whose work another merge already landed: the task's merge is that merge.
 
@@ -368,12 +411,7 @@ def _carried(project: Project, task: Task, carried: CarriedWork) -> BuiltinResul
     belongs to the task that was merged.
     """
 
-    short = carried.merge_sha[:7]
-    detail = (
-        f"Nothing to merge: the work of branch {task.branch_name!r} is already on "
-        f"{project.default_branch!r}, carried by {short}"
-        f"{f' ({carried.subject})' if carried.subject else ''}."
-    )
+    detail = _carried_detail(project, task, carried)
     events = [
         BuiltinEventRecord(
             event_type="engine.merge",
@@ -481,6 +519,13 @@ class MergeStep(BuiltinExecutorBase):
         already = merge_already_landed(store, project, task)
         if already is not None:
             return _finished(project, task, already)
+        # So is a merge of another task's on record as the one that carried
+        # this branch's work: its event and its fact are there.
+        on_record = carried_merge_on_record(store, project, task)
+        if on_record is not None:
+            return BuiltinResult(
+                outcome="success", detail=f"{_carried_detail(project, task, on_record)} It is on record."
+            )
 
         # Work the developer left uncommitted in the task's own tree is not on
         # the branch, so merging would silently drop it. Refuse instead.

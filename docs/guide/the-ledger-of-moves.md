@@ -298,6 +298,12 @@ the third since FOR-335):
    alone: a branch brought up to date or given commits since has another
    head and is merged, or tested again, as any branch is. Every
    `engine.merge` the step writes names that head (`branch_head`).
+   Work another task's merge carried has no merge of its own head. There the
+   record is the task's last `engine.merge` with `carried_by`, and
+   `carried_merge_on_record` (the same file), asked next, takes it as the
+   step's result while git still finds that merge carrying the same commit of
+   work (`branch_head`). One recorded before the task was last reopened is of
+   its earlier life and is not taken (FOR-F322).
 2. **What a step announces or removes follows its closing write.** An
    announcement is written in the transaction of the task's status and move:
    a step's `closing_events` (the `done` step's `task.completed`) are queued
