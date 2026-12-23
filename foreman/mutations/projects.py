@@ -264,7 +264,11 @@ class ProjectMutations(MutationBase):
                     )
             # The project's workflow, and when what routes read changes, the
             # workflows its tasks that have not started name (ADR-0053).
-            to_check: dict[str, list[str]] = {workflow_id: ["the project"]}
+            # Saving the rules alone changes nothing of what the project's own
+            # needs, so it is not what refuses them.
+            to_check: dict[str, list[str]] = (
+                {workflow_id: ["the project"]} if "workflow_id" in fields or route_fields else {}
+            )
             if route_fields:
                 for used_id, tasks in self.store.workflows_named_by_waiting_tasks(project.id).items():
                     to_check.setdefault(used_id, []).extend(f"task {name}" for name in tasks)

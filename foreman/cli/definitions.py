@@ -13,13 +13,12 @@ from ..definitions.layers import (
     ROLE,
     WORKFLOW,
     DefinitionError,
-    project_definitions,
+    readable_definitions,
     remove_definition,
     save_role,
     save_workflow,
 )
-from ..definitions.roles import BACKENDS, RoleLoadError
-from ..definitions.workflows import WorkflowLoadError
+from ..definitions.roles import BACKENDS
 from ..runner.model_check import check_model
 from ..store import ForemanStore
 from .acting import acting_name
@@ -64,12 +63,8 @@ def _open(args: argparse.Namespace):
     return store
 
 
-def _definitions(store: ForemanStore, project_id: str | None):
-    try:
-        return project_definitions(store, project_id)
-    except (RoleLoadError, WorkflowLoadError) as exc:
-        print(f"The definitions do not load: {exc}", file=sys.stderr)
-        return None
+def _broken_line(definition_id: str, reason: str) -> str:
+    return f"{definition_id} | cannot be used: {reason}"
 
 
 def _parts(definitions, kind: str):
@@ -111,8 +106,9 @@ def handle_list(args: argparse.Namespace) -> int:
                     model_ladder=list(fields.get("model_ladder") or ()),
                 )
             rows.append(row)
+        broken = [item for item in data.get("broken") or [] if item["kind"] == args.kind]
         if args.as_json:
-            print_json({"scope": _scope(args), "kind": args.kind, args.kind + "s": rows})
+            print_json({"scope": _scope(args), "kind": args.kind, args.kind + "s": rows, "broken": broken})
             return 0
         lines = [f"{args.kind.capitalize()}s of {_label(args)}"]
         for row in rows:
@@ -121,6 +117,7 @@ def handle_list(args: argparse.Namespace) -> int:
                 model = " -> ".join(row["model_ladder"]) or row["model"] or "project default"
                 line += f" | {row['backend']} | {model}"
             lines.append(line)
+        lines.extend(_broken_line(item["id"], item["reason"]) for item in broken)
         print_lines(*lines)
         return 0
 
@@ -128,10 +125,13 @@ def handle_list(args: argparse.Namespace) -> int:
     if store is None:
         return 1
     with store:
-        definitions = _definitions(store, _scope(args))
-        if definitions is None:
-            return 1
+        definitions = readable_definitions(store, _scope(args))
         loaded, own, shipped = _parts(definitions, args.kind)
+        broken = {
+            found.definition_id: {"kind": found.kind, "id": found.definition_id, "reason": found.reason}
+            for found in definitions.broken
+            if found.kind == args.kind
+        }
         rows = [
             {
                 "id": definition_id,
@@ -139,6 +139,7 @@ def handle_list(args: argparse.Namespace) -> int:
                 "origin": _origin(definition_id, own, shipped, args.workspace),
             }
             for definition_id, definition in loaded.items()
+            if definition_id not in broken
         ]
         if args.kind == ROLE:
             for row in rows:
@@ -147,7 +148,14 @@ def handle_list(args: argparse.Namespace) -> int:
                 if row["id"] not in own and row["id"] in definitions.default_roles:
                     row["origin"] = "workspace default"
         if args.as_json:
-            print_json({"scope": _scope(args), "kind": args.kind, args.kind + "s": rows})
+            print_json(
+                {
+                    "scope": _scope(args),
+                    "kind": args.kind,
+                    args.kind + "s": rows,
+                    "broken": list(broken.values()),
+                }
+            )
             return 0
         lines = [f"{args.kind.capitalize()}s of {_label(args)}"]
         for row in rows:
@@ -156,6 +164,7 @@ def handle_list(args: argparse.Namespace) -> int:
                 model = " -> ".join(row["model_ladder"]) or row["model"] or "project default"
                 line += f" | {row['backend']} | {model}"
             lines.append(line)
+        lines.extend(_broken_line(item["id"], item["reason"]) for item in broken.values())
         print_lines(*lines)
     return 0
 
@@ -169,7 +178,10 @@ def handle_show(args: argparse.Namespace) -> int:
         data = api_call_or_print(lambda: client.get(_remote_definitions_path(args)))
         if data is None:
             return 1
-        items = data.get("roles" if args.kind == ROLE else "workflows") or []
+        items = [
+            *(data.get("roles" if args.kind == ROLE else "workflows") or []),
+            *(item for item in data.get("broken") or [] if item["kind"] == args.kind),
+        ]
         match = next((item for item in items if item["id"] == args.definition_id), None)
         if match is None:
             print(f"Unknown {args.kind}: {args.definition_id}", file=sys.stderr)
@@ -186,21 +198,29 @@ def handle_show(args: argparse.Namespace) -> int:
             )
             return 0
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
+        if match.get("reason"):
+            print(f"It cannot be used: {match['reason']}", file=sys.stderr)
         return 0
 
     store = _open(args)
     if store is None:
         return 1
     with store:
-        definitions = _definitions(store, _scope(args))
-        if definitions is None:
-            return 1
+        definitions = readable_definitions(store, _scope(args))
         loaded, own, shipped = _parts(definitions, args.kind)
-        if args.definition_id not in loaded:
+        broken = next(
+            (
+                found
+                for found in definitions.broken
+                if (found.kind, found.definition_id) == (args.kind, args.definition_id)
+            ),
+            None,
+        )
+        if args.definition_id not in loaded and broken is None:
             print(f"Unknown {args.kind}: {args.definition_id}", file=sys.stderr)
             return 1
         defaults = definitions.default_roles if args.kind == ROLE else definitions.default_workflows
-        text = own.get(args.definition_id, defaults.get(args.definition_id))
+        text = broken.text if broken else own.get(args.definition_id, defaults.get(args.definition_id))
         if text is None:
             text = definition_text(Path(loaded[args.definition_id].source_path))
         if args.as_json:
@@ -217,6 +237,9 @@ def handle_show(args: argparse.Namespace) -> int:
             )
             return 0
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
+        if broken is not None:
+            # Not in the text, which may be sent to a file to correct and set.
+            print(f"It cannot be used: {broken.reason}", file=sys.stderr)
     return 0
 
 
@@ -250,9 +273,7 @@ def handle_use(args: argparse.Namespace) -> int:
     if store is None:
         return 1
     with store:
-        definitions = _definitions(store, _scope(args))
-        if definitions is None:
-            return 1
+        definitions = readable_definitions(store, _scope(args))
         try:
             text = role_with_backend(
                 definitions, args.definition_id, args.backend, args.model,

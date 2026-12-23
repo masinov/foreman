@@ -81,6 +81,12 @@
   overflow-wrap: anywhere;
 }
 
+/* What keeps the project from running: a line of its own under the status. */
+.unusable {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+
 /* The sprint queue and the finished sprints */
 .sprints {
   display: flex;

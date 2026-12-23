@@ -18,12 +18,13 @@ import pytest
 from foreman.definitions.layers import remove_definition, save_role, save_workflow
 from foreman.definitions.roles import default_roles_dir, load_role_text, role_digest
 from foreman.domain.models import Task, utc_now_text
+from foreman.domain.resources import MERGE_RESOURCE, merge_resource_id
 from foreman.engine.errors import TaskExecutionError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.runner.base import AgentRunConfig
 from foreman.store import ForemanStore
 
-from test_parallel_tasks import _WORKFLOW, _HeldRunner, _in_background, _runs, _seed
+from test_parallel_tasks import _WORKFLOW, _HeldRunner, _in_background, _runs, _seed, _until
 
 #: Develop, then develop again by another role, then the rest: a second agent step.
 _POLISHED = (
@@ -99,6 +100,17 @@ class _Pass:
     def person(self) -> Iterator[ForemanStore]:
         with ForemanStore(self.database) as store:
             yield store
+
+    def let_end(self, title: str, task_id: str) -> None:
+        """Let one task run to its end before any other is let go.
+
+        Two let go together may reach the merge together: the second then
+        gives its place back to wait for it, and a held project starts nothing.
+        """
+
+        self.runner.release(title)
+        with self.person() as person:
+            _until(lambda: person.get_task(task_id).status == "done" or not self.thread.is_alive())
 
     def finish(self) -> None:
         for title in self.titles:
@@ -213,8 +225,11 @@ def test_definitions_that_do_not_load_start_no_task_and_let_the_running_one_end(
         with running.person() as person:
             _write_unchecked(person, "role", "stray", "not a role")
         time.sleep(0.5)
+        running.let_end("Task A", "tA")
         running.finish()
-        assert "stray" in str(running.outcome.get("error")), running.outcome
+        result = running.outcome["result"]
+        assert result.stop_reason == "unusable_definitions" and "role 'stray'" in result.detail
+        assert "tA" in result.executed_task_ids
         assert running.store.get_task("tA").status == "done"
         assert running.store.get_task("tC").status == "todo"
         assert running.store.list_leases(resource_type="task", status="active") == []
@@ -235,10 +250,48 @@ def test_a_workflow_the_project_cannot_run_with_starts_no_task(
                 person, "workflow", "development", _workflow(extra='needs = ["nowhere"]')
             )
         time.sleep(0.5)
+        running.let_end("Task A", "tA")
         running.finish()
-        assert "cannot run for project 'p'" in str(running.outcome.get("error")), running.outcome
+        result = running.outcome["result"]
+        assert result.stop_reason == "unusable_definitions"
+        assert "cannot run for project 'p'" in result.detail
         assert running.store.get_task("tA").status == "done"
         assert running.store.get_task("tC").status == "todo"
+
+
+@pytest.mark.parametrize("places", [1, 2])
+def test_a_task_that_waits_for_the_merge_is_held_and_lands_once_the_definition_is_corrected(
+    database: str, tmp_path: Path, places: int
+) -> None:
+    """It gave its place back to wait, so a held project does not start it again; nothing of it is lost."""
+
+    titles = ["Task A"]
+    with _running(database, tmp_path, titles, places=places) as running:
+        with running.person() as person:
+            assert person.take_resources(
+                project_id="p", task_id="hand", step="merge", holder_id="a-person",
+                lease_token="h", needs=[MERGE_RESOURCE], plans=[[merge_resource_id("p")]],
+            ).ready  # fmt: skip
+            _write_unchecked(person, "role", "stray", "not a role")
+        running.finish()
+        assert running.outcome["result"].stop_reason == "unusable_definitions", running.outcome
+        task = running.store.get_task("tA")
+        assert (task.status, task.workflow_current_step) == ("in_progress", "merge")
+        assert running.store.list_leases(resource_type="task", status="active") == []
+
+        with running.person() as person:
+            person.release_resource_leases(task_id="hand", holder_id="a-person", lease_token="h")
+        # The merge is free, and the project still held.
+        assert running.engine.run_project("p").stop_reason == "unusable_definitions"
+        assert running.store.get_task("tA").status == "in_progress"
+
+        with running.person() as person:
+            remove_definition(person, "p", "role", "stray", changed_by="a person")
+        running.engine.run_project("p")
+        task = running.store.get_task("tA")
+        assert (task.status, task.blocked_reason) == ("done", None)
+        # It went on at its merge: no agent's work was done again.
+        assert len(_runs(running.store, "tA", "develop")) == 1
 
 
 def test_a_role_removed_from_under_a_task_stops_it_at_its_next_step(

@@ -10,6 +10,7 @@ import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { plural } from "../../ui/format";
+import { BrokenDefinitions } from "../settings/BrokenDefinitions";
 import { DEFAULT_ORIGIN } from "../settings/definitionWords";
 import { BLANK, StartFrom } from "../settings/StartFrom";
 import { ADMINISTRATORS_ONLY } from "../settings/useCanChangeProject";
@@ -60,7 +61,7 @@ export function WorkflowsList() {
   }
   if (!definitions.data) return <p className="notice">Loading the workflows…</p>;
 
-  const { workflows, vocabulary, blank } = definitions.data;
+  const { workflows, vocabulary, blank, broken } = definitions.data;
   const edited = !editing
     ? null
     : editing.id === BLANK
@@ -75,6 +76,7 @@ export function WorkflowsList() {
         actions={canEdit ? <Button onClick={() => setStarting(true)}>New workflow</Button> : null}
       />
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
+      <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
       <Table
         caption="Workflows"
         rows={workflows}

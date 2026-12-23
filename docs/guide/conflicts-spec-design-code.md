@@ -316,3 +316,9 @@ were then.
   tab, a note at its row in the Notes tab. With the bar hidden, the keys lay it
   over the page until the person leaves it, and it stays hidden after. Chosen by
   the developer; the owner may change it.
+- 2026-12-23, FOR-337: a role or workflow that cannot be used, which the
+  dashboard-v7 screens do not draw. The status line reads "Held · a role cannot
+  be used", with the engine's message and a link to the settings below it, where
+  a spent usage window is said. The settings list such definitions in a table of
+  their own above the others, and open them as text only. Chosen by the
+  developer; the owner may change it.

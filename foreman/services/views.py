@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
+from ..definitions.usable import UnusableDefinition, unusable_message
 from ..domain.holds import Hold, LevelBlock, task_hold
 from ..domain.models import Event, Task
 from ..domain.start_waits import start_wait_payload
@@ -119,6 +121,14 @@ def serialize_backend_waits(engine: EngineStateView) -> list[dict[str, Any]]:
         }
         for wait in engine.backend_waits
     ]
+
+
+def serialize_unusable(found: Sequence[UnusableDefinition]) -> dict[str, Any] | None:
+    """The stored definitions that keep a project from running: one message, and each of them; or None."""
+
+    if not found:
+        return None
+    return {"message": unusable_message(found), "definitions": [item.as_dict() for item in found]}
 
 
 def task_source(task: Task) -> dict[str, Any] | None:

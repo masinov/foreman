@@ -13,6 +13,7 @@ from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Project
 from ..domain.policy import POLICY_DECISIONS, PolicyMatrix
 from ..domain.settings import ProjectSettings, SettingsError, settings_of
+from ..domain.workflow_rules import shadow_warnings
 from ..engine.limits import step_time_limit
 from ..mutations import MutationError
 from ..mutations.gates import GateWait, gate_waits
@@ -446,6 +447,7 @@ def _workflow_rules_lines(project: Project) -> list[str]:
     lines = ["Workflow rules (the first that matches a task without its own workflow chooses):"]
     lines.extend(f"{position}. {rule.describe()}" for position, rule in enumerate(rules, start=1))
     lines.append(f"Otherwise: {project.workflow_id}")
+    lines.extend(f"Warning: {warning}" for warning in shadow_warnings(rules))
     return lines
 
 

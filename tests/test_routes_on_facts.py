@@ -19,7 +19,6 @@ from foreman.definitions.workflows import (
     load_workflow_text,
     load_workflows,
 )
-from foreman.engine.errors import OrchestratorError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
 from foreman.history.routes import TaskFacts, choose_route
@@ -666,10 +665,10 @@ class ProjectCheckTests(_Repo):
         store.save_project(project)
         orchestrator = ForemanOrchestrator(store)
 
-        with self.assertRaises(OrchestratorError) as caught:
-            orchestrator.run_project(project.id)
+        result = orchestrator.run_project(project.id)
 
-        self.assertIn("label 'ui'", str(caught.exception))
+        self.assertEqual((result.stop_reason, result.executed_task_ids), ("unusable_definitions", ()))
+        self.assertIn("label 'ui'", result.detail)
 
 
 class FormTests(unittest.TestCase):

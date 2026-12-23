@@ -193,6 +193,22 @@ describe("the work row", () => {
     await waitFor(() => expect(within(workSection()).queryByRole("list", { name: "Usage limits" })).toBeNull());
   });
 
+  it("says which stored role keeps the project from running, and where it is corrected", async () => {
+    const message = "Nothing runs for this project until role 'developer' can be used again. {task_title!r} cannot be filled.";
+    const routes = withWork(projectRoutes(), "unusable_definitions", {
+      unfinished: 2,
+      unusable: { message, definitions: [{ kind: "role", id: "developer", reason: "{task_title!r} cannot be filled." }] },
+    });
+    await renderProject("/dashboard/projects/foreman", routes);
+    const row = workSection();
+    expect(within(row).getByText("Held · a role cannot be used")).toBeInTheDocument();
+    expect(within(row).getByRole("status")).toHaveTextContent(message);
+    expect(within(row).getByRole("link", { name: "Open the roles" })).toHaveAttribute(
+      "href",
+      "/dashboard/projects/foreman/settings/roles",
+    );
+  });
+
   it("says Not started with no controls when no sprint is active", async () => {
     const routes = projectRoutes();
     const payload = workspacePayload();

@@ -2,11 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from ..definitions.usable import UnusableDefinition, unusable_message
 from ..domain.errors import ForemanError
 
 
 class OrchestratorError(ForemanError):
     """Raised when Foreman cannot execute the requested workflow slice."""
+
+
+class DefinitionsUnusableError(OrchestratorError):
+    """Raised when a stored role or workflow keeps the project from running.
+
+    Nothing is wrong with the engine or with a task: a pass that meets it
+    starts nothing and ends as ``unusable_definitions``, and the next one
+    looks again, so the project goes on once a person corrects the definition.
+    """
+
+    def __init__(self, found: Sequence[UnusableDefinition]) -> None:
+        super().__init__(unusable_message(found))
+        self.found = tuple(found)
 
 
 class TaskCancelledError(OrchestratorError):

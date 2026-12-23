@@ -16,6 +16,7 @@ import { timelineRows } from "../task/timelineWords";
 import { mergeRequirements, pathOf } from "../workflow/drawingWords";
 import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
 import { RequirementsTable, shortDigest, StepsTable, WorkflowFacts } from "../workflow/WorkflowTables";
+import { BrokenDefinitions } from "./BrokenDefinitions";
 import { ChangeWorkflowDialog } from "./ChangeWorkflowDialog";
 import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
 import { decider } from "./settingsWords";
@@ -232,12 +233,57 @@ export function WorkflowTab({ projectId }) {
   const taskId = useRoute().query.get("task");
   const { laid, error: pathError } = useTaskPath(projectId, taskId);
 
+  const reloadAll = () => {
+    workflow.reload();
+    settings.reload();
+    definitions.reload();
+  };
+  const brokenOnes = (
+    <BrokenDefinitions
+      kind="workflow"
+      projectId={projectId}
+      broken={definitions.data?.broken}
+      canEdit={canChange}
+      onSaved={reloadAll}
+    />
+  );
+  const change = (current) => (
+    <ChangeWorkflowDialog
+      open={changing}
+      projectId={projectId}
+      current={current}
+      onClose={() => setChanging(false)}
+      onChanged={() => {
+        setChanging(false);
+        reloadAll();
+      }}
+    />
+  );
+
   const error = workflow.error || settings.error;
   if (error && !(workflow.data && settings.data)) {
+    // The project's workflow cannot be read: what can be corrected here still is.
     return (
-      <p className="notice notice--error" role="alert">
-        {error}
-      </p>
+      <div className="workflow">
+        <p className="notice notice--error" role="alert">
+          {error}
+        </p>
+        {brokenOnes}
+        {definitions.data?.broken?.some((entry) => entry.kind === "role") ? (
+          <p className="notice">
+            <Link className="wf-link" href={paths.projectSettingsRoles(projectId)}>
+              Open the roles
+            </Link>{" "}
+            to correct the ones that cannot be used.
+          </p>
+        ) : null}
+        {canChange && definitions.data && !definitions.data.broken?.length ? (
+          <div>
+            <Button onClick={() => setChanging(true)}>Use another workflow</Button>
+          </div>
+        ) : null}
+        {change(null)}
+      </div>
     );
   }
   if (!workflow.data || !settings.data) return <p className="notice">Loading the workflow…</p>;
@@ -257,11 +303,6 @@ export function WorkflowTab({ projectId }) {
     : editing.id === BLANK
       ? definitions.data?.blank.workflow
       : (definitions.data?.workflows.find((entry) => entry.id === editing.id) ?? null);
-  const reloadAll = () => {
-    workflow.reload();
-    settings.reload();
-    definitions.reload();
-  };
   const otherWorkflows = (definitions.data?.workflows ?? []).filter(
     (entry) => entry.id !== definition.id && (entry.origin === "own" || entry.origin === "changed"),
   );
@@ -274,7 +315,13 @@ export function WorkflowTab({ projectId }) {
         </p>
       ) : null}
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
+      {brokenOnes}
       <Chosen projectId={projectId} workflow={definition} effective={effective} />
+      {(settings.data.workflow_rule_warnings ?? []).map((warning) => (
+        <p key={warning} className="notice">
+          {warning}
+        </p>
+      ))}
       <section className="settings-section" aria-labelledby="workflow-drawn">
         <SectionHeading
           id="workflow-drawn"
@@ -376,16 +423,7 @@ export function WorkflowTab({ projectId }) {
         </section>
       ) : null}
 
-      <ChangeWorkflowDialog
-        open={changing}
-        projectId={projectId}
-        current={definition.id}
-        onClose={() => setChanging(false)}
-        onChanged={() => {
-          setChanging(false);
-          reloadAll();
-        }}
-      />
+      {change(definition.id)}
       <StartFrom
         open={starting}
         kind="workflow"

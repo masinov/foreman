@@ -13,6 +13,7 @@ from ..domain.models import (
     Project,
 )
 from ..domain.policy import PolicyMatrix, describe_resolution
+from ..domain.workflow_rules import shadow_warnings
 from ..domain.settings import (
     HOST_LEVEL_SETTINGS,
     SettingsError,
@@ -137,6 +138,7 @@ class ProjectService(Service):
         project = self.store.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project not found: {project_id}")
+        effective = self._effective_settings(project)
         return {
             "project_id": project.id,
             "workflow_id": project.workflow_id,
@@ -146,7 +148,9 @@ class ProjectService(Service):
             "settings": dict(project.settings),
             # Every setting as it applies, defaults filled in: what the engine
             # reads, so a screen need not repeat the defaults.
-            "effective": self._effective_settings(project),
+            "effective": effective,
+            # The workflow rules an earlier one keeps from ever choosing, in words.
+            "workflow_rule_warnings": shadow_warnings(settings_of(project).workflow_rules),
             # Shown read-only in the dashboard; see HOST_LEVEL_SETTINGS.
             "host_level_settings": sorted(HOST_LEVEL_SETTINGS),
         }

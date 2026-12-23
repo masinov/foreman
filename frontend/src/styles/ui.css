@@ -97,6 +97,11 @@
   min-width: 0;
 }
 
+/* A line longer than a phone is wide goes on below, it never widens the page. */
+.work-status .status {
+  white-space: normal;
+}
+
 .work-status__toggle {
   padding: 0;
   border: 0;

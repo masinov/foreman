@@ -453,6 +453,7 @@ class WorkspaceReader:
                         sprint,
                         workspace_block=workspace_block,
                         resident=engine.resident,
+                        project_id=project.id,
                     ),
                     "planned_sprints": planned.get(project.id, 0),
                     "needs_you": needs_by_project.get(project.id, 0),

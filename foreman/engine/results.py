@@ -12,6 +12,10 @@ from ..definitions.roles import RoleDefinition
 from .errors import QuotaPauseError
 
 
+#: The stop reason of a pass that starts nothing because a stored role or workflow cannot be used.
+UNUSABLE_DEFINITIONS = "unusable_definitions"
+
+
 @dataclass(slots=True)
 class AgentEventRecord:
     """One structured event returned from an agent executor."""
@@ -56,6 +60,8 @@ class ProjectRunResult:
     project_id: str
     executed_task_ids: tuple[str, ...]
     blocked_task_ids: tuple[str, ...]
+    #: Why the pass ended; ``UNUSABLE_DEFINITIONS`` when stored roles or
+    #: workflows keep the project from running (``detail`` names them).
     stop_reason: str
     #: Set with ``stop_reason="quota_exhausted"``: when the backend said it will serve again.
     retry_after: str | None = None

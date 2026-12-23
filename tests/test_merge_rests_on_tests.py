@@ -356,6 +356,10 @@ class ThroughTheEngine(OrchestratorTestCase):
         executor = ScriptedAgentExecutor({("developer", 1): develop, ("code_reviewer", 1): approve})
         with ForemanStore(db_path) as store:
             _pin(store, self._seed(store, repo_path), _development("untested", "[]"))
+            # The project has moved on to a workflow it can use; the task keeps its own.
+            project = store.get_project("p1")
+            project.workflow_id = "development"
+            store.save_project(project)
             before = self.git(repo_path, "rev-parse", "main").stdout
             ForemanOrchestrator(store, agent_executor=executor).run_project("p1")
 
@@ -365,18 +369,18 @@ class ThroughTheEngine(OrchestratorTestCase):
             self.assertIn("merge", [run.workflow_step for run in store.list_runs(task_id="t1")])
             self.assertEqual(self.git(repo_path, "rev-parse", "main").stdout, before)
 
-    def test_the_engine_blocks_a_task_that_would_start_with_it(self) -> None:
+    def test_the_engine_starts_no_task_with_it_and_says_so_once(self) -> None:
         repo_path, db_path = self.create_workspace()
         self.initialize_repo(repo_path)
         with ForemanStore(db_path) as store:
             self._seed(store, repo_path)
             orchestrator = ForemanOrchestrator(store, agent_executor=ScriptedAgentExecutor({}))
             result = ResidentEngine(store=store, project_id="p1", orchestrator=orchestrator).run(once=True)
-            self.assertEqual((result.exit_code, result.blocked_task_ids), (0, ("t1",)))
+            self.assertEqual((result.exit_code, result.blocked_task_ids), (1, ()))
+            self.assertIn("requires does not name 'tests_passed'", result.detail)
 
-            task = store.get_task("t1")
-            self.assertEqual(task.status, "blocked")
-            self.assertIn("requires does not name 'tests_passed'", task.blocked_reason)
+            # The project is held, not the task (FOR-F125): nobody has it to unblock.
+            self.assertEqual(store.get_task("t1").status, "todo")
             self.assertIsNone(store.workflow_instance("task", "t1"))
 
 

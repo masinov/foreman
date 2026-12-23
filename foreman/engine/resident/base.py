@@ -28,7 +28,7 @@ from ..errors import LeaseLostError, OrchestratorError, TaskExecutionError
 from ..holds import hold_of
 from ..lock import EngineLock
 from ..orchestrator import ForemanOrchestrator
-from ..results import ProjectRunResult
+from ..results import UNUSABLE_DEFINITIONS, ProjectRunResult
 from .new_code import CodeWatch, NewCode
 
 #: How long an idle pass waits before running another pass anyway.
@@ -543,11 +543,15 @@ class ResidentEngineBase:
             # when idle.
             return False
 
+        # Stored roles or workflows keep the project from running. The pass told
+        # a person; the engine stays up and looks again as an idle one does.
+        held = result.stop_reason == UNUSABLE_DEFINITIONS
         if loop.once:
-            loop.stop_reason = "once"
+            loop.stop("once", result.detail if held else None, exit_code=1 if held else 0)
             return True
 
-        loop.maintenance_due = did_work
+        # A pass that was held may not have done its housekeeping yet.
+        loop.maintenance_due = did_work or held
         if not did_work:
             self._log(
                 "serve.idle",

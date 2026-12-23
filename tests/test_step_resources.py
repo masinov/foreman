@@ -20,7 +20,6 @@ from foreman.definitions.workflows import WorkflowLoadError, load_workflow_text
 from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import RESOURCE_LEASE_TYPE
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.engine.errors import OrchestratorError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.step_resources import RESOURCE_WAIT_EVENT, RESOURCE_WAITED_EVENT
 from foreman.mutations import MutationError, Mutations
@@ -188,8 +187,8 @@ def test_a_workflow_naming_a_resource_the_project_may_not_use_is_refused_when_lo
         resources.add_resource(store, "staging", holders=1, host_level=True)
 
         orchestrator = ForemanOrchestrator(store, workflows={"development": _workflow()})
-        with pytest.raises(OrchestratorError, match="needs 'staging'"):
-            orchestrator.run_project(project.id)
+        result = orchestrator.run_project(project.id)
+        assert result.stop_reason == "unusable_definitions" and "needs 'staging'" in result.detail
         assert store.get_task("tA").status == "todo"
 
         # Saved as the project's own version of the workflow it runs: refused too.

@@ -87,3 +87,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0056 | People may sign in over plain http at addresses the operator names | accepted |
 | ADR-0057 | How a step with no task is queued, leased and held for a worker | accepted |
 | ADR-0058 | An Engine Runs One Version, And Restarts Itself Onto The Next | accepted |
+| ADR-0059 | A Definition That Cannot Be Used Holds The Project, Not The Engine Or Its Tasks | accepted |

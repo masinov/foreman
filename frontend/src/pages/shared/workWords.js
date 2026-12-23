@@ -73,6 +73,16 @@ export function workWords(work, now = new Date()) {
     case "ready_to_finish":
       result = { tone: "attention", text: "Ready to finish", detail: "Every task is done or cancelled." };
       break;
+    case "unusable_definitions": {
+      // A stored role or workflow keeps the project from running anything.
+      const kinds = [...new Set((work.unusable?.definitions ?? []).map((entry) => entry.kind))];
+      result = {
+        tone: "attention",
+        text: joined("Held", `a ${kinds.join(" and a ") || "definition"} cannot be used`),
+        detail: work.unusable?.message ?? "",
+      };
+      break;
+    }
     case "waiting":
       result = { tone: "idle", text: "Waiting", detail: "" };
       break;

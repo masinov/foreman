@@ -4,16 +4,27 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
 from ...definitions.current import EngineDefinitions
 from ...domain.errors import ForemanError
-from ...definitions.layers import StoredTexts, project_definitions, stored_texts
-from ...definitions.needs import workflow_need_errors
+from ...definitions.layers import (
+    ProjectDefinitions,
+    StoredTexts,
+    project_definitions,
+    readable_definitions,
+    stored_texts,
+)
 from ...definitions.task_workflow import pin_task_workflow, task_workflow
+from ...definitions.usable import (
+    UnusableDefinition,
+    queued_names,
+    unusable_definitions,
+    unusable_message,
+)
 from ...definitions.roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
 from ...definitions.workflows import (
     WorkflowDefinition,
@@ -30,17 +41,18 @@ from ...domain.models import (
 from ...history.logs import get_logger, log_event
 from ...history.records import RunRecords
 from ...notifications.delivery import NotificationDispatcher
+from ...notifications.policy import resolve_notification_policy
 from ...runner import AgyRunner, ClaudeCodeRunner, CodexRunner, process
 from ...runner.base import AgentRunner as NativeAgentRunner
 from ...store import ForemanStore
 from ..agent_step import DEFAULT_NATIVE_STEP_HEARTBEAT_SECONDS, AgentStepRunner
 from ..builtins import BuiltinExecutor
 from ..errors import (
+    DefinitionsUnusableError,
     OrchestratorError,
 )
 from ..evidence import EvidenceBuilder
 from ..leasing import TASK_LEASE_HEARTBEAT_SECONDS, TaskLeases
-from ..limits import resolve_project_settings
 from ..prompts import PromptBuilder
 from ..recovery import Recovery
 from ..results import (
@@ -56,6 +68,10 @@ from ..task_writes import TaskWrites
 from ..workflow_runner import WorkflowRunner
 
 _LOGGER = get_logger("orchestrator")
+
+#: On the project's record: stored definitions keep it from running, and no longer do.
+DEFINITIONS_UNUSABLE = "engine.definitions_unusable"
+DEFINITIONS_USABLE = "engine.definitions_usable"
 
 #: How often, at most, a running step looks for approved merges to carry out.
 
@@ -139,6 +155,12 @@ class OrchestratorBase:
         #: The same, of the definitions a pass last found its project can run
         #: with. A step may have loaded newer ones, which no check has seen.
         self._definitions_checked: tuple[str, StoredTexts] | None = None
+        #: The active sprint and the workflows its queued tasks named when a
+        #: pass last checked them.
+        self._queued_checked: tuple[str | None, dict[str, list[str]]] | None = None
+        #: By project, the unusable definitions a person was told of, by key;
+        #: filled from the project's record when first asked for.
+        self._told_unusable: dict[str, set[str]] = {}
         #: Why the stored definitions do not load, once said.
         self._definitions_refused: str | None = None
         self.roles = self.definitions.roles
@@ -352,7 +374,7 @@ class OrchestratorBase:
         Stored definitions that do not load change nothing here, so a task
         under way goes on with those in force; the pass, which loads them
         before it chooses a task (``_project_now``), starts no other and
-        ends with the error.
+        ends as held by them.
         """
 
         if not self._definitions_changed(project_id, self._definitions_in_force):
@@ -459,7 +481,8 @@ class OrchestratorBase:
         or whose roles or workflows did (an edit of one leaves the project's
         row as it was, FOR-F263), is checked as at the start of a pass, with
         its definitions loaded again: a task that starts now may get a
-        workflow the pass had not loaded. Raises as :meth:`_load_workflow_for_project` does; the caller then
+        workflow the pass had not loaded. So is one whose queued tasks name
+        other workflows than when it was checked. Raises as :meth:`_load_workflow_for_project` does; the caller then
         still has the project it had.
         """
 
@@ -470,27 +493,109 @@ class OrchestratorBase:
             stored == project
             and self._definitions_checked == self._definitions_in_force
             and not self._definitions_changed(project.id, self._definitions_in_force)
+            and self._queued_checked == queued_names(self.store, project.id)
         ):
             return project
         self._load_workflow_for_project(stored)
         return stored
 
     def _load_workflow_for_project(self, project: Project) -> WorkflowDefinition:
-        self.use_project_definitions(project.id)
-        workflow = self.workflows.get(project.workflow_id)
-        if workflow is None:
-            raise OrchestratorError(
-                f"Unknown workflow {project.workflow_id!r} for project {project.id!r}."
-            )
-        # Routes may only name the labels and path groups the project names; a
-        # setting removed since the workflow was set is found here, before any task runs.
-        named = resolve_project_settings(project)
-        unnamed = workflow.route_project_errors(labels=named.labels, path_groups=named.path_groups)
-        # A step's needs name resources the project may use (ADR-0051 decision 9).
-        unnamed += workflow_need_errors(self.store, project, workflow, named)
-        if unnamed:
-            raise OrchestratorError(
-                f"Workflow {workflow.id!r} cannot run for project {project.id!r}: {' '.join(unnamed)}"
-            )
+        """Load the project's definitions and return its workflow, once every one it needs can be used.
+
+        Raises :class:`DefinitionsUnusableError` naming those that cannot be
+        (``definitions/usable.py``), after telling a person once; the
+        definitions in force stay as they were, for a task under way.
+        """
+
+        queued = queued_names(self.store, project.id)
+        found, definitions = self._read_unusable(project)
+        if found:
+            self._tell_unusable(project, found)
+            raise DefinitionsUnusableError(found)
+        if definitions is not None:
+            self.definitions.replace(definitions.roles, definitions.workflows)
+            self._definitions_in_force = (project.id, definitions.texts)
+            self._definitions_refused = None
         self._definitions_checked = self._definitions_in_force
-        return workflow
+        self._queued_checked = queued
+        self._tell_usable_again(project)
+        return self.workflows[project.workflow_id]
+
+    def _read_unusable(
+        self, project: Project
+    ) -> tuple[tuple[UnusableDefinition, ...], ProjectDefinitions | None]:
+        """What keeps the project from running, with the definitions read for it (None: they were given)."""
+
+        if self._definitions_given:
+            found = unusable_definitions(
+                self.store, project, roles=self.roles, workflows=self.workflows, with_sprint=False
+            )
+            return found, None
+        definitions = readable_definitions(self.store, project.id)
+        found = unusable_definitions(
+            self.store,
+            project,
+            roles=definitions.roles,
+            workflows=definitions.workflows,
+            broken=definitions.broken,
+        )
+        return found, definitions
+
+    def _told_of(self, project_id: str) -> set[str]:
+        """The unusable definitions a person was told of and that were not usable since.
+
+        Read from the project's record the first time, so that an engine
+        started again does not say the same again.
+        """
+
+        if project_id not in self._told_unusable:
+            last = self.store.last_project_event(project_id, (DEFINITIONS_UNUSABLE, DEFINITIONS_USABLE))
+            told = last.payload.get("told") if last and last.event_type == DEFINITIONS_UNUSABLE else None
+            self._told_unusable[project_id] = {str(key) for key in told or ()}
+        return self._told_unusable[project_id]
+
+    def _tell_unusable(self, project: Project, found: Sequence[UnusableDefinition]) -> None:
+        """Say once which definitions keep the project from running: in the log, on record, as a notice."""
+
+        told = self._told_of(project.id)
+        new = {item.key for item in found} - told
+        if not new:
+            return
+        told |= new
+        reason = unusable_message(found)
+        log_event(
+            _LOGGER,
+            "definitions.unusable",
+            level=logging.WARNING,
+            project_id=project.id,
+            reason=reason,
+        )
+        self.records.emit_project_event(
+            project.id,
+            DEFINITIONS_UNUSABLE,
+            {
+                "reason": reason,
+                "definitions": [item.as_dict() for item in found],
+                "told": sorted(told),
+            },
+        )
+        self.records.emit_project_event(
+            project.id,
+            "engine.attention_needed",
+            {
+                "trigger": "definitions_unusable",
+                "task_id": None,
+                "reason": reason,
+                "notify": resolve_notification_policy(project),
+            },
+        )
+
+    def _tell_usable_again(self, project: Project) -> None:
+        """Record that the project runs again, when it was held."""
+
+        told = self._told_of(project.id)
+        if not told:
+            return
+        log_event(_LOGGER, "definitions.usable_again", project_id=project.id)
+        self.records.emit_project_event(project.id, DEFINITIONS_USABLE, {"definitions": sorted(told)})
+        told.clear()

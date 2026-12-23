@@ -9,9 +9,9 @@ from pathlib import Path
 
 from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
 from ..api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
-from ..definitions.layers import project_definitions
 from ..definitions.roles import BACKENDS
-from ..domain.errors import EngineCommandInterrupt, ForemanError
+from ..definitions.usable import project_unusable, unusable_message
+from ..domain.errors import EngineCommandInterrupt
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
 from ..engine.orchestrator import ForemanOrchestrator
@@ -19,6 +19,7 @@ from ..engine.resident.base import DEFAULT_POLL_SECONDS
 from ..engine.resident import ResidentEngine
 from ..engine.resident.new_code import watch_this_program
 from ..engine.resident.serve import serve_project
+from ..engine.results import UNUSABLE_DEFINITIONS
 from ..history.logs import configure_json_logging
 from ..notifications.delivery import (
     NotificationDeliveryWorker,
@@ -174,7 +175,7 @@ def handle_run(args: argparse.Namespace) -> int:
     )
     if result.stop_reason == "quota_exhausted":
         return EXIT_QUOTA_EXHAUSTED
-    return 0
+    return 1 if result.stop_reason == UNUSABLE_DEFINITIONS else 0
 
 
 def _log_schema_refusal(db_path, project_id: str, message: str) -> None:
@@ -290,10 +291,10 @@ def _check_serve(args: argparse.Namespace, db_path: str) -> int:
         project = resolve_project_or_print(store, args.project_id)
         if project is None:
             return 1
-        try:
-            project_definitions(store, project.id)
-        except ForemanError as exc:
-            print(str(exc), file=sys.stderr)
+        # It would start, and run nothing: a running engine that can work goes on instead.
+        found = project_unusable(store, project)
+        if found:
+            print(" ".join(unusable_message(found).split()), file=sys.stderr)
             return 1
     print(f"The engine of {project.id} would start.")
     return 0
@@ -406,6 +407,10 @@ def handle_engine_status(args: argparse.Namespace) -> int:
         )
     else:
         lines.append("Current task: none")
+    # A server older than this program does not say.
+    unusable = status.get("unusable_definitions")
+    if unusable:
+        lines.append(f"Held: {unusable['message']}")
     waits = status["backend_waits"]
     if waits:
         lines.append("Spent usage windows:")

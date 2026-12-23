@@ -23,6 +23,9 @@ The moments, and what answers each:
 - Foreman's own code changed and the engine cannot start with it
   (``new_code_refused``): ``foreman serve <project> --check`` says what is in
   the way, and the project's page;
+- a stored role or workflow cannot be used, so nothing runs for the project
+  (``definitions_unusable``): ``foreman engine status <project>`` says which
+  and why, and the project's settings page, where it is corrected;
 - work filed for triage (``triage``): ``foreman backlog list <project>``.
 
 A notice leaves Foreman for a chat or a mail, so no free text reaches one as
@@ -100,12 +103,14 @@ def redacted(text: str) -> str:
     return _OPAQUE.sub(_hide_opaque, text)
 
 
-def safe_text(value: Any, *, ref: str | None = None, limit: int = TEXT_LIMIT) -> str | None:
+def safe_text(
+    value: Any, *, ref: str | None = None, limit: int = TEXT_LIMIT, where: str | None = None
+) -> str | None:
     """A free text as a notice may carry it: secrets hidden, and no longer than ``limit``.
 
     A longer text is cut at the end of a line, or of a word, and says where
-    the whole of it is: ``foreman task show <ref>`` for a task's. None when
-    there is no text.
+    the whole of it is: ``where``, or ``foreman task show <ref>`` for a
+    task's. None when there is no text.
     """
 
     text = _text(value)
@@ -122,7 +127,7 @@ def safe_text(value: Any, *, ref: str | None = None, limit: int = TEXT_LIMIT) ->
         cut = max(head.rfind(" "), head.rfind("\t"))
     if cut < limit // 2:
         cut = limit
-    where = f"foreman task show {ref}" if ref else "the task's page"
+    where = where or (f"foreman task show {ref}" if ref else "the task's page")
     return f"{head[:cut].rstrip()}… (cut; the whole text: {where})"
 
 
@@ -225,6 +230,15 @@ def notice_for(
             safe_text(payload.get("reason")),
             f"foreman serve {project.id} --check",
             f"/dashboard/projects/{project.id}",
+            base_url,
+        )
+    if trigger == "definitions_unusable":
+        return _with_page(
+            "definitions_unusable",
+            f"Nothing runs for {project.name}: a stored role or workflow cannot be used",
+            safe_text(payload.get("reason"), where=f"foreman engine status {project.id}"),
+            f"foreman engine status {project.id}",
+            f"/dashboard/projects/{project.id}/settings/workflow",
             base_url,
         )
     if trigger == "triage":
