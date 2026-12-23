@@ -16,10 +16,19 @@ already taken off). It runs tests when both hold:
      ``make test|tests|check`` (and ``test-x``, ``test_x``, ``check-x``),
      ``tox``, ``nox``; behind a launcher (``npx``, ``pnpm exec``, ``uv run``,
      ``poetry run``, ``python -m``) it is the command launched;
-   - the project's configured ``test_command`` or a narrowing of it: the same
-     words with paths or selectors added after them (option flags may differ);
-   - the project's own script named in ``test_command`` (``scripts/test.sh``,
-     ``python scripts/run_tests.py``), with any arguments;
+   - the project's own test program: the script or the Python module
+     ``test_command`` starts (``scripts/test.sh``, ``python
+     scripts/run_tests.py``, ``python -m tests.run``), with any arguments: a
+     run without the project's ``--report`` option, with ``--jobs 1`` or with
+     chosen tests is a narrowed run of the project's tests (FOR-361). Node's
+     own test runner (``node --test``) is such a program too: only ``--test``
+     has to be there, and ``node server.js`` is not it. A module
+     that does more than run tests (``python -m coverage``, ``python -m
+     django``) is not enough by itself;
+   - any other configured ``test_command`` (``just verify``) or a narrowing of
+     it: the same words with paths or selectors added after them. Option flags
+     may differ, and so may an option that says where the results go
+     (``--report x``);
 
 2. no option on it stops tests from running: ``--collect-only``, ``--co``,
    ``--help``, ``-h``, ``--version``, ``--list``, ``--dry-run`` and the like,
@@ -28,6 +37,9 @@ already taken off). It runs tests when both hold:
 
 A ``test_command`` of several commands (``npm run build && pytest``) names
 each of them: Foreman cannot tell which one is the test.
+
+:func:`why_no_tests` says, for a command that is refused, what differs from
+the project's command.
 """
 
 from __future__ import annotations
@@ -179,8 +191,8 @@ def runner_of(words: Sequence[str]) -> str | None:
     return None
 
 
-def stops_tests(words: Sequence[str], runner: str | None = None) -> bool:
-    """Whether an option on the command stops tests from running.
+def stopping_option(words: Sequence[str], runner: str | None = None) -> str | None:
+    """The option on the command that stops tests from running, or None.
 
     The options any runner stops at (``--help``, ``--collect-only``,
     ``--dry-run``...), and ``runner``'s own. An option is read by its name:
@@ -193,12 +205,28 @@ def stops_tests(words: Sequence[str], runner: str | None = None) -> bool:
             continue
         option = word.split("=", 1)[0]
         if option.lower() in _STOPS_ANY or option in _STOPS_ANY_SHORT or option in own:
-            return True
-    return False
+            return option
+    return None
 
 
-def _bare(words: Sequence[str]) -> list[str]:
-    return [word for word in words if not word.startswith("-")]
+#: An option whose value says where the results go: it never says what runs.
+_RESULTS_OPTION = re.compile(
+    r"^--?(?:[\w-]+-)?(?:reports?(?:-dir|-file)?|junit(?:-?xml)?|results(?:-dir|-directory)?|output(?:-dir|-file)?)$"
+)
+#: The directory Foreman gives a test command for its report.
+_REPORT_DIR = "FOREMAN_TEST_REPORT_DIR"
+
+
+def _bare_at(words: Sequence[str]) -> list[int]:
+    """Where the words that say what runs are: no option flags, and nothing that says where results go."""
+
+    return [
+        index
+        for index, word in enumerate(words)
+        if not word.startswith("-")
+        and _REPORT_DIR not in word
+        and not (index and _RESULTS_OPTION.match(words[index - 1]))
+    ]
 
 
 def _path(word: str) -> str:
@@ -228,16 +256,133 @@ def own_script(words: Sequence[str]) -> str | None:
     return None
 
 
-def narrows(words: Sequence[str], configured: Sequence[str]) -> bool:
-    """Whether a command is the configured one, or it with paths or selectors added.
+#: Python modules that do more than run tests, or start another program: that a
+#: command starts one of them does not say that it runs the project's tests.
+_NOT_ONLY_TESTS = frozenset(
+    {
+        "cProfile", "coverage", "debugpy", "django", "doit", "flask", "hatch", "invoke", "pdb", "pdm",
+        "pip", "pipenv", "poetry", "profile", "runpy", "trace", "uv",
+    }
+)
+_PYTHON_VALUE_OPTIONS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+#: What starts a program in the project's environment (``uv run x``), and the
+#: options that take the next word as their value.
+_RUN_LAUNCHERS = frozenset({"uv", "poetry", "pipenv", "hatch", "pdm"})
+_RUN_VALUE_OPTIONS = frozenset(
+    {"--with", "--extra", "--group", "--python", "-p", "--package", "--project", "--directory", "--env-file"}
+)
 
-    The configured command's words, option flags aside, are the first words
-    of the command's: ``make test`` and ``make test ARGS=x`` are
-    ``make test``; ``make lint`` is not.
+
+def own_module(words: Sequence[str]) -> str | None:
+    """The module a Python command starts (``python -m tests.run x``), or None.
+
+    Only the interpreter's own ``-m`` counts: in ``python x.py -m tests.run``
+    and ``python -c x -m tests.run`` it is an argument of something else.
     """
 
-    wanted, given = _bare(configured), _bare(words)
-    return bool(wanted) and given[: len(wanted)] == wanted
+    if not words or not _PYTHON.match(program_name(words[0])):
+        return None
+    index = 1
+    while index < len(words):
+        word = words[index]
+        if word == "-m":
+            return words[index + 1] if index + 1 < len(words) else None
+        if not word.startswith("-") or word.startswith("-c") or word in ("-", "--"):
+            return None
+        if word.startswith("-m"):
+            return word[2:]
+        index += 2 if word in _PYTHON_VALUE_OPTIONS else 1
+    return None
+
+
+#: Node with its own test runner, as :func:`own_program` names it.
+_NODE_TEST = "node --test"
+#: Node's options that take the next word as their value (``--test-reporter
+#: junit`` and the other ``--test-x`` ones may, too).
+_NODE_VALUE_OPTION = re.compile(
+    r"^(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--test-[\w-]+)$"
+)
+
+
+def _is_node_test(words: Sequence[str]) -> bool:
+    """Whether a command is ``node --test``, whatever its other options.
+
+    ``--test`` counts only as node's own option: in ``node server.js --test``
+    it is an argument of the script.
+    """
+
+    if not words or program_name(words[0]) != "node":
+        return False
+    value = False
+    for word in words[1:]:
+        if word == "--test":
+            return True
+        if word == "--" or (not word.startswith("-") and not value):
+            return False
+        value = _NODE_VALUE_OPTION.match(word) is not None
+    return False
+
+
+def own_program(words: Sequence[str]) -> str | None:
+    """The project's own program a command starts, as a person would name it, or None.
+
+    A script (``scripts/test.sh``) or a Python module (``python -m
+    tests.run``), whichever interpreter it is given to, also behind ``uv
+    run`` and the like, or ``node --test``. A module that does more than run
+    tests is none.
+    """
+
+    words = list(words)
+    if words and program_name(words[0]) in _RUN_LAUNCHERS:
+        at = _positionals(words[1:], _RUN_VALUE_OPTIONS)
+        if len(at) < 2 or words[1 + at[0]] != "run":
+            return None
+        words = words[1 + at[1] :]
+    if _is_node_test(words):
+        return _NODE_TEST
+    module = own_module(words)
+    if module is not None:
+        return None if module.split(".")[0] in _NOT_ONLY_TESTS else f"python -m {module}"
+    return own_script(words)
+
+
+def _lacks(words: Sequence[str], configured: Sequence[str]) -> list[str]:
+    """What keeps a command from being the configured one, or it with words added; empty when nothing does.
+
+    The configured command's words (:func:`_bare_at`) are the first words of
+    the command's: ``make test`` and ``make test ARGS=x`` are ``make test``;
+    ``make lint`` is not.
+    """
+
+    at = _bare_at(configured)
+    wanted, given = [configured[index] for index in at], [words[index] for index in _bare_at(words)]
+    if not wanted:
+        return ["the project's command names no program"]
+    if given[:1] != wanted[:1]:
+        return [f"it starts `{words[0]}`, not `{wanted[0]}`"]
+    if given[: len(wanted)] == wanted:
+        return []
+    lacks = []
+    for index, word in list(zip(at, wanted))[1:]:
+        if word in given:
+            continue
+        option = configured[index - 1]
+        if option.startswith("-") and option not in words:
+            lacks.append(f"the option {option} is missing (the project's command has `{option} {word}`)")
+        elif option.startswith("-"):
+            lacks.append(f"the option {option} has another value than `{word}`")
+        else:
+            lacks.append(f"`{word}` is missing")
+    if not lacks:
+        lacks.append(f"`{' '.join(wanted)}` must come first, in that order, and what you add after it")
+    return lacks
+
+
+def _is_projects(words: Sequence[str], configured: Sequence[str]) -> bool:
+    """Whether a command starts the project's own test program, or narrows its test command."""
+
+    wanted = own_program(configured)
+    return own_program(words) == wanted if wanted is not None else not _lacks(words, configured)
 
 
 def runs_tests(words: Sequence[str], test_command: Sequence[Sequence[str]] = ()) -> bool:
@@ -251,12 +396,42 @@ def runs_tests(words: Sequence[str], test_command: Sequence[Sequence[str]] = ())
     if not words:
         return False
     runner = runner_of(words)
-    if stops_tests(words, runner):
+    if stopping_option(words, runner) is not None:
         return False
-    if runner is not None:
-        return True
-    script = own_script(words)
-    return any(
-        narrows(words, configured) or (script is not None and script == own_script(configured))
-        for configured in test_command
-    )
+    return runner is not None or any(_is_projects(words, configured) for configured in test_command)
+
+
+def why_no_tests(
+    commands: Sequence[Sequence[str]], test_command: Sequence[Sequence[str]] = ()
+) -> str:
+    """Why none of a line's simple commands runs tests, for the one who has to run another.
+
+    Names the option that stops the tests, or what differs from the
+    project's test command, comparing the two simple commands that are most
+    alike. Empty when there is nothing to compare.
+    """
+
+    for words in commands:
+        runner = runner_of(words)
+        option = stopping_option(words, runner)
+        if option and (runner or any(_is_projects(words, configured) for configured in test_command)):
+            return f"with the option {option} no test runs"
+    pairs = [(words, configured) for words in commands for configured in test_command if words and configured]
+    if not pairs:
+        return ""
+
+    def alike(pair: tuple[Sequence[str], Sequence[str]]) -> tuple[bool, int]:
+        words, configured = pair
+        return program_name(words[0]) == program_name(configured[0]), len(set(words) & set(configured))
+
+    words, configured = max(pairs, key=alike)
+    wanted = own_program(configured)
+    if wanted is None:
+        differs = "; ".join(_lacks(words, configured))
+    elif wanted == _NODE_TEST and program_name(words[0]) == "node":
+        differs = "the option --test is missing"
+    else:
+        module = own_module(words)
+        started = own_program(words) or (f"python -m {module}" if module else words[0])
+        differs = f"it starts `{started}`, not `{wanted}`"
+    return f"compared with the project's `{' '.join(configured)}`, {differs}"

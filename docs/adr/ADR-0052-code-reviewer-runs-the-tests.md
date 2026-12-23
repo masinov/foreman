@@ -4,7 +4,7 @@
 - Date: 2026-12-07
 - Task: FOR-221; sharpened by FOR-239 (decisions 2 and 3, and "A retry's
   commands" below) and FOR-259 (decision 2, "A result checked against the
-  exit status")
+  exit status") and FOR-361 (decision 2, the project's own test program)
 - Amends: ADR-0023 (decision 2, as already amended by ADR-0041 section 5),
   ADR-0041 section 2 (what an approval needs)
 - Builds on: ADR-0042 (a step's record), ADR-0041 section 5 (the sandbox)
@@ -48,12 +48,18 @@ clone. Neither required it to run anything.
    (FOR-239; before it, any listed command that had run did, `ls` included,
    whatever its result said):
    - its command is one that runs tests: the project's `test_command`, that
-     command with paths or selectors added, the project's own script named in
-     `test_command`, or a recognised test runner (pytest, unittest,
+     command with paths or selectors added, the project's own test program (the
+     script or, since FOR-361, the Python module `test_command` starts, or
+     `node --test`) with any arguments, or a recognised test runner (pytest, unittest,
      `npm|pnpm|yarn test`, vitest, jest, `dotnet test`, `cargo test`,
      `go test`, `mvn|gradle test`, ctest, `make test|check`, tox, nox). The
      rule is one function, `foreman/engine/testing_commands.py`
-     (`runs_tests`), and its docstring is the list;
+     (`runs_tests`), and its docstring is the list. A module that does more
+     than run tests (`python -m coverage`, `python -m django`) counts only as
+     the configured command with words added; an option that says where the
+     results go (`--report x`) may be left out of any of them. A refusal says
+     what differs from the project's command (`why_no_tests`), so the one
+     attempt that follows can succeed (finding FOR-F342);
    - no option on it stops tests from running (`--collect-only`, `--co`,
      `--help`, `--version`, `--list`, `--dry-run` and each runner's own), on
      the command cited and on the command that ran: option flags may otherwise

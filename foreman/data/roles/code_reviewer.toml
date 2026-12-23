@@ -149,7 +149,8 @@ command on its own (`cd` before it is fine), not piped into `tail` or `grep`
 or followed by another command, so that its exit status is the tests' own:
 otherwise your result is taken on your word and the review says so. An APPROVE needs at least one entry that is a test run
 and whose result is `passed`, or `could_not_run` with what stopped it in
-`detail`: the project's test command, that command with paths or selectors
+`detail`: the project's test command, the script or Python module it starts
+with other options or with chosen tests, that command with paths or selectors
 added, or a test runner (pytest, npm test, cargo test and the like). A
 command that only lists or collects tests (`--collect-only`, `--list`,
 `--dry-run`, `--help`) is not a test run, and neither is `ls` or a grep. A

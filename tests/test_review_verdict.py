@@ -11,13 +11,16 @@ from foreman.definitions.roles import default_roles_dir, load_roles
 from foreman.engine.output_contract import contract_retry_reason, read_completion, with_retry_instruction
 from foreman.engine.results import AgentExecutionResult
 from foreman.definitions.roles import APPROVE_NEEDS_RULES
+from foreman.engine.step_facts import confirmed_commands
 from foreman.engine.testing_commands import runs_tests
 from foreman.engine.verdict import (
     VERDICT_PROBLEM_PREFIX,
+    RanCommand,
     check_verdict,
     command_parts,
     command_was_run,
     criteria_items,
+    exit_of_test,
     missing_criteria,
     ran_as_test,
 )
@@ -701,6 +704,110 @@ class TestsRunTests(unittest.TestCase):
         # A narrowing adds words to the configured command; another target is another command.
         self.assertEqual(self.approves("just verify api", test_command="just verify").outcome, "approve")
         self.assertEqual(self.approves("just build", test_command="just verify").outcome, "error")
+
+    #: The finding's project (FOR-F342).
+    MODULE = './venv/bin/python -m tests.run --report "$DIR"'
+
+    def test_a_run_of_the_projects_module_without_its_report_option_is_a_narrowed_run(self) -> None:
+        cited = "./venv/bin/python -m tests.run --jobs 1 tests.test_queue"
+        entry = {"command": cited, "result": "passed", "detail": "140 tests"}
+        text = f"Looked.\n\n{verdict(tests=[entry])}\nAPPROVE"
+        for exit_code, outcome in ((0, "approve"), (1, "error")):
+            with self.subTest(exit_code):
+                ran = RanCommand(f"cd /w && {cited}", exit_code, exit_code != 0)
+                reading = read_completion(self.role, text, commands=[ran], test_command=self.MODULE)
+                self.assertEqual(reading.outcome, outcome, reading.detail)
+                self.assertEqual(exit_of_test(cited, [ran], self.MODULE), (ran, ""))
+                # Recorded as any test run is: the command, and the exit the runner gave.
+                (fact,) = confirmed_commands({"tests": [entry]}, [ran], test_command=self.MODULE)
+                self.assertEqual((fact["command"], fact["exit_code"]), (cited, exit_code))
+        self.assertIn("exited with status 1", reading.detail)
+
+    def test_the_projects_own_program_counts_with_any_options_or_chosen_tests(self) -> None:
+        report = '--report "$FOREMAN_TEST_REPORT_DIR"'
+        for configured, command in (
+            (self.MODULE, "./venv/bin/python -m tests.run"),
+            (self.MODULE, "python3.12 -X dev -m tests.run -v tests.test_queue tests.test_store"),
+            (self.MODULE, "timeout 600 ./venv/bin/python -m tests.run --report /tmp/r --jobs=2"),
+            (f"uv run --group test python -m tests.run {report}", "uv run python -m tests.run tests.test_queue"),
+            (f"scripts/test.sh {report} unit", "bash scripts/test.sh --jobs 1"),
+            (f"just verify {report}", "just verify api"),
+            (f"just verify {report} api", "just verify --report /tmp/r api"),
+            ("python -m coverage run -m tests.run --output x.xml", "python -m coverage run -m tests.run tests.test_queue"),
+        ):
+            with self.subTest(command):
+                reading = self.approves(command, test_command=configured)
+                self.assertEqual(reading.outcome, "approve", reading.detail)
+
+    def test_nodes_own_test_runner_needs_only_its_test_option(self) -> None:
+        destination = '"$FOREMAN_TEST_REPORT_DIR/node.xml"'
+        for options in (
+            "",
+            f" --test-reporter=junit --test-reporter-destination={destination}",
+            f" --test-reporter junit --test-reporter-destination {destination}",
+            " --test-concurrency=4",
+            " --test-concurrency 4",
+            " --experimental-test-coverage",
+            " --import tsx test/",
+        ):
+            configured = f"node --test{options}"
+            for command in (
+                "node --test",
+                "node --test test/queue.test.js",
+                "node --test --test-concurrency=1 test/queue.test.js",
+                "node --test-reporter spec --import ./setup.mjs --test test/queue.test.js",
+                configured,
+            ):
+                with self.subTest(configured=configured, command=command):
+                    reading = self.approves(command, test_command=configured)
+                    self.assertEqual(reading.outcome, "approve", reading.detail)
+            for command in (
+                "node server.js",
+                "node server.js --test",
+                "node --import tsx server.js",
+                "node --test-reporter=junit server.js",
+                "node -e 'run()' --test",
+            ):
+                with self.subTest(configured=configured, command=command):
+                    reading = self.approves(command, test_command=configured)
+                    self.assertEqual(reading.outcome, "error")
+                    self.assertIn("the option --test is missing", reading.detail)
+            for command in ("echo node --test", "node --test --help"):
+                with self.subTest(configured=configured, command=command):
+                    self.assertEqual(self.approves(command, test_command=configured).outcome, "error")
+
+    def test_a_command_that_is_not_the_projects_test_program_is_refused_with_what_differs(self) -> None:
+        other = "not `python -m tests.run`"
+        for configured, command, differs in (
+            (self.MODULE, "grep -rn 'python -m tests.run' docs", f"it starts `grep`, {other}"),
+            (self.MODULE, "echo ./venv/bin/python -m tests.run", f"it starts `echo`, {other}"),
+            (self.MODULE, "cat tests/run.py", f"it starts `cat`, {other}"),
+            (self.MODULE, "./venv/bin/python -m tests.runner", f"it starts `python -m tests.runner`, {other}"),
+            (self.MODULE, "./venv/bin/python -m py_compile tests/run.py", f"it starts `python -m py_compile`, {other}"),
+            (self.MODULE, "./venv/bin/python -m pip show tests.run", f"it starts `python -m pip`, {other}"),
+            (self.MODULE, "./venv/bin/python tools/x.py -m tests.run", f"it starts `tools/x.py`, {other}"),
+            (self.MODULE, "./venv/bin/python -c 'import tests.run' -m tests.run", other),
+            (self.MODULE, "./venv/bin/python -m tests.run --list", "with the option --list no test runs"),
+            ("just verify --suite unit", "just verify api", "the option --suite is missing"),
+            ("just verify --suite unit", "just verify --suite slow", "the option --suite has another value than `unit`"),
+            ("just verify api", "just api", "`verify` is missing"),
+            ("just verify api", "just api verify", "`just verify api` must come first"),
+            ("just verify", "make lint", "it starts `make`, not `just`"),
+            ('node --test --output "$DIR"', "node server.js", "the option --test is missing"),
+            ("python -m coverage run -m tests.run", "python -m coverage report", "`run` is missing"),
+            ("python -m coverage run -m tests.run", "python -m django migrate", "the option -m has another value than `coverage`"),
+        ):
+            with self.subTest(command):
+                reading = self.approves(command, test_command=configured)
+                self.assertEqual(reading.outcome, "error")
+                self.assertIn(f"`{command}` is not a command that runs tests", reading.detail)
+                self.assertIn(differs, reading.detail)
+
+    def test_a_run_in_a_form_that_runs_nothing_names_the_option(self) -> None:
+        cited = "./venv/bin/python -m tests.run tests.test_queue"
+        reading = self.approves(cited, ran=[f"{cited} --dry-run"], test_command=self.MODULE)
+        self.assertEqual(reading.outcome, "error")
+        self.assertIn("only in a form that runs no tests: with the option --dry-run no test runs", reading.detail)
 
     def test_what_a_test_run_is(self) -> None:
         def runs(command, configured=""):
