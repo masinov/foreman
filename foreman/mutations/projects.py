@@ -12,11 +12,18 @@ reached over a network refuses them, and the refusal names them
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..definitions.layers import project_definitions
-from ..definitions.workflow_choice import rule_errors, sprint_workflow_error, workflow_use_errors
+from ..definitions.workflow_choice import (
+    label_step_errors,
+    label_steps_nowhere,
+    rule_errors,
+    sprint_workflow_error,
+    workflow_use_errors,
+)
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.actors import person_actor
@@ -285,6 +292,25 @@ class ProjectMutations(MutationBase):
                         f"{' '.join(unnamed)}",
                         field=field,
                     )
+            # A label's needs name a step of some workflow the project's
+            # tasks may run through: its own, a rule's or a waiting task's.
+            try:
+                already = label_steps_nowhere(
+                    self.store, project, ProjectSettings.from_raw(project.settings), workflows
+                )
+            except SettingsError:
+                already = []  # what is stored is not valid; this change corrects it
+            changed = dataclasses.replace(project, workflow_id=workflow_id)
+            nowhere = label_step_errors(self.store, changed, named, workflows, already=already)
+            if nowhere:
+                field = next(
+                    key
+                    for key in ("label_needs", "workflow_rules", "workflow_id", *sorted(route_fields))
+                    if key in (settings or {}) or key in fields
+                )
+                raise SettingError(
+                    f"Invalid settings: {' '.join(nowhere)}", field=field, detail=" ".join(nowhere)
+                )
         if "sprint_workflow" in (settings or {}):
             # The workflow the project's sprints run through: a sprint's
             # (ADR-0053 decision 1), among the project's definitions. A

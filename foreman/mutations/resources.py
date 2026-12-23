@@ -267,33 +267,29 @@ def _refuse_while_needed(
 ) -> None:
     """Refuse a change that leaves a project whose steps need ``resource`` without it."""
 
-    from ..definitions.layers import project_definitions
+    from ..definitions.layers import readable_definitions
     from ..definitions.needs import projects_needing
-    from ..domain.settings import ProjectSettings
+    from ..definitions.workflow_choice import workflows_in_use
 
-    def workflows_of(project):  # noqa: ANN001, ANN202 - a Project
-        defs = project_definitions(store, project.id).workflows
-        ids = [project.workflow_id]
-        try:
-            sprint_wf = ProjectSettings.from_raw(project.settings or {}).sprint_workflow
-            if sprint_wf and sprint_wf not in ids:
-                ids.append(sprint_wf)
-        except ValueError:
-            pass
-        return [defs[wf_id] for wf_id in ids if wf_id in defs]
+    def workflows_of(project, settings):  # noqa: ANN001, ANN202 - a Project and its ProjectSettings
+        # Readable, not usable: another definition that does not load lets nothing go.
+        defs = readable_definitions(store, project.id).workflows
+        used = workflows_in_use(store, project, settings)
+        return [(defs[wf_id], users) for wf_id, users in used.items() if wf_id in defs]
 
-    needing = [
-        found
-        for found in projects_needing(store, resource, workflows_of)
+    needing = {
+        found: why
+        for found, why in projects_needing(store, resource, workflows_of).items()
         if project_id is None or found == project_id
-    ]
+    }
     if resource.place == PLACE_SERVER and project_id is None:
         using = set(store.projects_naming([resource.id]).get(resource.id, []))
-        needing = [found for found in needing if found in using]
+        needing = {found: why for found, why in needing.items() if found in using}
     if needing:
+        whys = "; ".join(f"{found}: {', '.join(why)}" for found, why in needing.items())
         raise MutationError(
-            f"The steps of {', '.join(needing)} need {resource.name} (their workflow's needs "
-            f"or label_needs): change those first, then {to}."
+            f"The steps of {', '.join(needing)} need {resource.name} ({whys}): "
+            f"change those first, then {to}."
         )
 
 

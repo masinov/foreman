@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from pathlib import Path
 
 from ..definitions.layers import project_definitions, workspace_definitions
 from ..definitions.needs import workflow_need_errors
 from ..definitions.roles import RoleLoadError
+from ..definitions.workflow_choice import label_step_errors, label_steps_nowhere
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Project
 from ..domain.policy import POLICY_DECISIONS, PolicyMatrix
@@ -93,6 +95,13 @@ def handle_init(args: argparse.Namespace) -> int:
         if existing is not None:
             # A project not yet registered may use no resource yet (ADR-0051 decision 9).
             unnamed += workflow_need_errors(store, existing, workflow, named)
+            unnamed += label_step_errors(
+                store,
+                dataclasses.replace(existing, workflow_id=workflow_id),
+                named,
+                workflows,
+                already=label_steps_nowhere(store, existing, named, workflows),
+            )
         elif any(step.needs for step in workflow.steps):
             unnamed.append(
                 "its steps need resources, and a project not yet registered may use none; "
