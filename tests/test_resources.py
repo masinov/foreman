@@ -135,7 +135,7 @@ def test_resources_at_the_three_places_are_added_listed_and_removed(
     assert capsys.readouterr().out.splitlines()[-2:] == [
         "Resources",
         f"- merge | project {project.id} | Foreman counts it: 1 holder at once, held by none | "
-        "The project's merge: one merge at a time (built in) | made by Foreman, with the project | "
+        "The project's merge: one merge at a time (built in) | made by: Foreman, with the project | "
         "to remove it: it is kept as long as the project"
     ]
     assert main(["resource", "show", "staging", "--db", database]) == 1

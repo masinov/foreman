@@ -37,7 +37,7 @@ def test_a_resource_says_which_task_made_it_and_how_to_remove_it(database: str, 
     assert f"Made by: task ALP-1\nHow to remove it: {REMOVE}\n" in out
 
     assert main(["resource", "list", *at]) == 0
-    assert f"| recorded only | made by task ALP-1 | to remove it: {REMOVE}" in capsys.readouterr().out
+    assert f"| recorded only | made by: task ALP-1 | to remove it: {REMOVE}" in capsys.readouterr().out
     assert main(["resource", "show", "bucket", *at]) == 0
     assert f"Made by: task ALP-1\nHow to remove it: {REMOVE}\n" in capsys.readouterr().out
     shown = _shown(capsys, "resource", "show", "bucket", *at)["resource"]
@@ -283,4 +283,4 @@ def test_a_resource_of_before_the_migration_is_not_known(database: str, capsys) 
     assert main(["resource", "show", "old", "--db", database]) == 0
     assert "Made by: not known\nHow to remove it: not recorded\n" in capsys.readouterr().out
     assert main(["resource", "list", "--db", database]) == 0
-    assert "made by not known | to remove it: not recorded" in capsys.readouterr().out
+    assert "made by: not known | to remove it: not recorded" in capsys.readouterr().out

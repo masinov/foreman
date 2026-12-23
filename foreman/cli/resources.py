@@ -80,7 +80,7 @@ def _line(resource: dict[str, Any]) -> str:
         parts.append(resource["description"])
     # A server from before these were recorded answers without them.
     if "made_by" in resource:
-        parts.append(f"made by {resource['made_by']['words']}")
+        parts.append(f"made by: {resource['made_by']['words']}")
         parts.append(f"to remove it: {' '.join(resource['remove_how_words'].split())}")
     return "- " + " | ".join(parts)
 
