@@ -16,7 +16,7 @@ import { Spend } from "../../ui/Spend";
 import { finishedByHand } from "../shared/finishWords";
 import { whereWords } from "../shared/resourceWords";
 import { useProjectEngine } from "../shared/useProjectEngine";
-import { stageOf } from "../sprint/taskStage";
+import { restartWait, stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
 import { FrozenFiles } from "./FrozenFiles";
 import { Responsible } from "./Responsible";
@@ -155,6 +155,7 @@ function Details({ task, workflow, onChanged }) {
   const hand = finishedByHand(task);
   const rows = [
     { key: "stage", term: "Status", value: stage.title ? <span title={stage.title}><StatusDot tone={stage.tone}>{stage.word}</StatusDot></span> : <StatusDot tone={stage.tone}>{stage.word}</StatusDot> },
+    restartWait(task) ? { key: "waits", term: "Waits", value: restartWait(task) } : null,
     hand
       ? {
           key: "closed",

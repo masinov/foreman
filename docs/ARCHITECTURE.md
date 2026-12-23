@@ -1986,7 +1986,10 @@ per project (`FOR-N3`).
   project-scoped block), `_explain_waits` still runs `choose_tasks` with no
   free place, so a dependency, `alone` or an overlap with a waiting task
   (only waiting tasks' plans are read there: it runs on every fill) is named
-  before a full place. It is written only
+  before a full place. While newer code waits (`new_code_waits`), the pass with
+  places calls `explain_new_code_wait`, which records `new_code` with the
+  running tasks in the place of `places_taken` (migration 85); the resident
+  engine removes that reason as it starts and stops. It is written only
   where it changed: a write rings every resident engine's doorbell.
   `foreman board`, `--json` and the task payload read it (`start_wait`).
 - A block's scope is a field of its record (`Block.scope`, `scope_set_by`,

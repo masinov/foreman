@@ -33,6 +33,9 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   with; a merge into the checkout they run from no longer reaches them.
 - An engine lets its running tasks end and starts again on the new code by
   itself, in the same process. Nobody has to restart it after a merge.
+- Until they end it starts nothing more, though a place is free. `foreman
+  board`, the sprint's page and the task's page say so and name the tasks it
+  waits for (FOR-372).
 - After a merge that adds a migration, the engine goes on with the old code
   and raises an attention turn. Run `foreman db migrate` and it restarts
   within a minute. `foreman serve <project> --check` says whether it would.
@@ -80,7 +83,10 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   (`definitions_unusable`), `engine.definitions_unusable` on the project's
   record, and "Held" in `foreman engine status` and on the board for as long as
   it lasts. An engine started again does not repeat the notice; another
-  definition that fails is a new one.
+  definition that fails is a new one, and so is one that was corrected and
+  breaks again, also while another still holds the project. The correction of
+  one of several is recorded (`engine.definitions_unusable` with those left)
+  without a notice.
 - Correct it with `foreman role show` and `foreman role set` (or `workflow`),
   or on the settings page, where it is listed with its reason and opens as
   text. The project then goes on by itself (`engine.definitions_usable`).

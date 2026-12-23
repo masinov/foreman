@@ -210,6 +210,43 @@ def test_an_engine_started_again_does_not_say_the_same_again(store: ForemanStore
     assert "workflow 'other'" in _notices(store)[-1].payload["reason"]
 
 
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_definition_that_breaks_again_is_told_again_while_another_stays_broken(
+    store: ForemanStore, restarted: bool
+) -> None:
+    """FOR-F325: what was told of is what has not been usable since, one definition at a time."""
+
+    engine = ForemanOrchestrator(store)
+
+    def passes(times: int = 2) -> int:
+        nonlocal engine
+        for _ in range(times):
+            if restarted:
+                engine.close()
+                engine = ForemanOrchestrator(store)
+            assert engine.run_project("p").stop_reason == "unusable_definitions"
+        return len(_notices(store))
+
+    _store_unchecked(store, "p", "role", "developer", _role(broken=True))
+    _store_unchecked(store, "p", "role", "stray", "not a role")
+    assert passes() == 1
+    save_role(store, "p", _role(), changed_by="a person")
+    # One less is nothing to tell a person, and is on record once.
+    assert passes() == 1
+    held = _events(store, "engine.definitions_unusable")
+    assert [event.payload["told"] for event in held] == [["role:developer", "role:stray"], ["role:stray"]]
+    assert "developer" not in held[-1].payload["reason"]
+    _store_unchecked(store, "p", "role", "developer", _role(broken=True))
+    assert passes() == 2
+    assert "role 'developer'" in _notices(store)[-1].payload["reason"]
+    # Both corrected: over, said once.
+    save_role(store, "p", _role(), changed_by="a person")
+    remove_definition(store, "p", "role", "stray", changed_by="a person")
+    engine._load_workflow_for_project(store.get_project("p"))
+    assert len(_events(store, "engine.definitions_usable")) == 1
+    engine.close()
+
+
 def test_a_task_that_names_a_missing_workflow_during_a_pass_holds_the_next_choice(
     store: ForemanStore,
 ) -> None:

@@ -1638,4 +1638,14 @@ END
 $body$;
 """,
     ),
+    (
+        85,
+        "why a task waits may be new_code: the engine starts nothing more until the running "
+        "tasks end and it restarts onto newer code (task_start_waits.reason, FOR-372)",
+        """
+ALTER TABLE task_start_waits DROP CONSTRAINT task_start_waits_reason_check;
+ALTER TABLE task_start_waits ADD CONSTRAINT task_start_waits_reason_check
+    CHECK (reason IN ('places_taken', 'depends_on', 'overlaps', 'alone', 'queue_held', 'new_code'));
+""",
+    ),
 ]

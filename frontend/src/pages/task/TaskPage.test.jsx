@@ -2350,6 +2350,18 @@ describe("details beyond the usual", () => {
     expect(details).toHaveTextContent(/Priority\s*2/);
   });
 
+  it("says that a task waits for the engine's restart onto new code, and after which tasks", async () => {
+    const start_wait = {
+      reason: "new_code", waits_for: ["FOR-12"], waits_for_ids: ["t12"], paths: [], since: "2026-12-23T18:26:00Z",
+      words: "the engine starts nothing more until FOR-12 ends and it restarts onto new code",
+    };
+    const task = taskDetail({ status: "todo", blocked_kind: null, awaiting_human_gate: false, workflow_current_step: null, start_wait });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveTextContent("Waiting · engine restart");
+    expect(details).toHaveTextContent("The engine starts nothing more until FOR-12 ends and it restarts onto new code.");
+  });
+
   it("says what a finished task's kept working copy holds", async () => {
     const path = "/srv/foreman/.foreman/worktrees/FOR-14";
     const task = taskDetail({ worktree_path: path, worktree_kept: { path, holds: "1 commit on no branch (abc1234 feat: x)" } });

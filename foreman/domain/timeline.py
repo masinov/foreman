@@ -55,8 +55,9 @@ name it; else, when no record of no visit names it, in the visit of its step
 that was open when it started (the run that entered a gate and waited, a
 step still running); else apart (``runs_apart``), each with what it is
 (``as``): the task's ``filing`` (its ``file`` or ``intake`` run), a run
-``before_ledger`` (it started before the ledger's first record: a task that
-ran before the ledgers were kept), or a run ``of_no_visit`` (named only by a
+``before_ledger`` (it started before the ledger's first record, or there is
+none: a run from before the ledgers were kept, or a record Foreman made
+itself, which a task that has not started may have too), or a run ``of_no_visit`` (named only by a
 move or a fact of no visit, or of no step a visit of which was open then: a
 person's record of a block, an unblock or a move).
 """
