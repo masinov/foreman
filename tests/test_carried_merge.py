@@ -10,9 +10,14 @@ file changes and blocked for it.
 from __future__ import annotations
 
 from pathlib import Path
+from unittest import mock
 
+from foreman.engine.builtins.merge import carried_merge_on_record
+from foreman.engine.errors import TaskExecutionError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
+from foreman.engine.workflow_runner import WorkflowRunner
+from foreman.mutations import MutationError, Mutations
 from foreman.repo.git import carried_by_merge, merge_of
 from foreman.store import ForemanStore
 
@@ -211,6 +216,121 @@ class CarriedTaskFinishesTests(OrchestratorTestCase):
         self.assertEqual([c["path"] for c in merges[0].payload["changes"]["files"]], ["a.txt"])
         # Nothing was merged for it: the default branch is where the other task left it.
         self.assertEqual(self.git(repo_path, "rev-parse", "main").stdout.strip(), carried)
+
+    # The engine stops after the carried task's ``engine.merge`` and before its move (FOR-F322).
+
+    def _stopped_after_the_record(self):
+        """A task at its merge step, its carrying merge on record and its move not made."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        store = ForemanStore(db_path)
+        store.initialize()
+        self.addCleanup(store.close)
+        project, _, task = self.seed_project(store, repo_path=repo_path, test_command="test -f a.txt")
+        project.settings["completion_guard_enabled"] = True
+        project.settings["merge_approval"] = "human"
+        store.save_project(project)
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, repo_path)
+            if not (tree / "a.txt").exists():
+                self.write_text(tree / "a.txt", "a\n")
+                self.commit_all(tree, "feat: a")
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        approve = AgentExecutionResult(outcome="approve", detail=reviewed("Approved."))
+        steps = {("developer", n): develop for n in (1, 2)}
+        steps.update({("code_reviewer", n): lambda **_: approve for n in (1, 2, 3)})
+        orchestrator = ForemanOrchestrator(
+            store,
+            roles=self.roles,
+            workflows=self.workflows,
+            agent_executor=ScriptedAgentExecutor(steps),
+        )
+        orchestrator.run_project(project.id)
+        waiting = store.get_task(task.id)
+        carried = self._carry_through_another_branch(repo_path, waiting.branch_name)
+        orchestrator.resume_human_gate(task.id, outcome="approve", defer=True)
+
+        real = WorkflowRunner._record_step_completed
+
+        def stop_after_merge(runner, run, project_, task_, step_def, current, *args, **kwargs):
+            if current == "merge":
+                raise RuntimeError("the engine stopped after the merge was recorded")
+            return real(runner, run, project_, task_, step_def, current, *args, **kwargs)
+
+        with mock.patch.object(WorkflowRunner, "_record_step_completed", stop_after_merge):
+            with self.assertRaises(TaskExecutionError):
+                orchestrator.run_project(project.id)
+        stopped = store.get_task(task.id)
+        # The engine that stopped is gone: its lease with it.
+        orchestrator.leases.release(stopped, project)
+        self.assertEqual((stopped.status, stopped.workflow_current_step), ("in_progress", "merge"))
+        self.assertEqual([m.payload["carried_by"] for m in self._merges(store, task.id)], [carried])
+        return repo_path, store, project, stopped, orchestrator
+
+    def _merges(self, store: ForemanStore, task_id: str) -> list:
+        return [e for e in store.list_events(task_id=task_id) if e.event_type == "engine.merge"]
+
+    def _head(self, repo_path: Path, branch: str) -> str:
+        return self.git(repo_path, "rev-parse", f"refs/heads/{branch}").stdout.strip()
+
+    def test_the_step_run_again_finishes_on_the_recorded_merge(self) -> None:
+        repo_path, store, project, stopped, orchestrator = self._stopped_after_the_record()
+        head = self._head(repo_path, stopped.branch_name)
+        main = self._head(repo_path, "main")
+        steps_before = [r.workflow_step for r in store.list_runs(task_id=stopped.id)]
+
+        orchestrator.recovery.recover_orphaned_tasks(project.id)
+        orchestrator.run_project(project.id)
+
+        finished = store.get_task(stopped.id)
+        self.assertEqual(finished.status, "done", finished.blocked_reason)
+        self.assertEqual(len(self._merges(store, stopped.id)), 1)
+        self.assertEqual(len([f for f in store.facts(stopped.id) if f.name == "merge.landed"]), 1)
+        moves = [(m.outcome, m.to_step) for m in store.transitions(stopped.id) if m.from_step == "merge"]
+        self.assertEqual(moves, [("success", "done")])
+        # The branch was not updated, tested or reviewed again, and nothing was merged.
+        steps = [r.workflow_step for r in store.list_runs(task_id=stopped.id)]
+        for step in ("develop", "test", "review"):
+            self.assertEqual(steps.count(step), steps_before.count(step), step)
+        self.assertEqual(self._head(repo_path, stopped.branch_name), head)
+        self.assertEqual(self._head(repo_path, "main"), main)
+
+    def test_a_branch_with_new_work_is_not_finished_on_the_recorded_merge(self) -> None:
+        _, store, project, stopped, _ = self._stopped_after_the_record()
+        self.assertIsNotNone(carried_merge_on_record(store, project, stopped))
+        tree = Path(stopped.worktree_path)
+        self.write_text(tree / "more.txt", "more\n")
+        self.commit_all(tree, "feat: more")
+        self.assertIsNone(carried_merge_on_record(store, project, stopped))
+
+    def test_a_carried_merge_of_an_earlier_life_is_not_this_steps_result(self) -> None:
+        repo_path, store, project, stopped, orchestrator = self._stopped_after_the_record()
+        mutations = Mutations(store, via="cli", actor="olga")
+        mutations.cancel_task(stopped)
+        cancelled = store.get_task(stopped.id)
+        with self.assertRaises(MutationError):
+            mutations.reopen_task(cancelled)
+        # A task with a merge on record was reopened by versions before
+        # ADR-0053, and its history is still there.
+        with mock.patch.object(Mutations, "_refuse_reopening_merged"):
+            reopened = mutations.reopen_task(store.get_task(stopped.id))
+        # The branch and the merge that carried it are as they were.
+        self.assertIsNotNone(carried_by_merge(repo_path, reopened.branch_name, "main"))
+        self.assertIsNone(carried_merge_on_record(store, project, reopened))
+
+        orchestrator.run_project(project.id)
+        for _ in range(2):
+            if store.get_task(stopped.id).workflow_current_step == "merge_approval":
+                orchestrator.resume_human_gate(stopped.id, outcome="approve", defer=True)
+                orchestrator.run_project(project.id)
+        # It goes on to the guards, which say there is nothing to merge.
+        ended = store.get_task(stopped.id)
+        self.assertEqual(ended.status, "blocked")
+        self.assertIn("no file changes", ended.blocked_reason)
+        self.assertEqual(len(self._merges(store, stopped.id)), 1)
 
 
 class OwnEarlierMergeTests(RepoTestCase):
