@@ -1510,8 +1510,8 @@ returned APPROVE with no test run that passed under `tests`", FOR-239):
 - its command runs tests: the project's `test_command`, that command with
   paths or selectors added, the project's own test program (the script or the
   Python module `test_command` starts, `python -m tests.run`, or `node --test`)
-  with fewer or
-  other options or with chosen tests, or a recognised test runner (pytest, `python -m pytest`, unittest,
+  with fewer or other options or with chosen tests, or a recognised test
+  runner (pytest, `python -m pytest`, unittest,
   `npm|pnpm|yarn test`, vitest, jest, `dotnet test`, `cargo test`, `go test`,
   `mvn|gradle test`, ctest, `make test|check`, tox, nox). `ls`, a grep or a
   build is not a test run. A project that tests with anything else names it
