@@ -61,6 +61,7 @@ role = "_builtin:run_tests"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "done"
@@ -691,6 +692,7 @@ GATE_HEAD = HEAD.replace(
     """[[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 """,
     """[[steps]]
 id = "gate"
@@ -703,6 +705,7 @@ role = "developer"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 """,
 )
 GATE_ROUTES = STANDARD + """

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -120,6 +120,7 @@ class BuiltinExecutorBase:
         interrupt_poll: Callable[[], None] | None = None,
         merge_commit: str | None = None,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
         merges: bool | None = None,
         routes_conflict: bool = True,
         command: str | None = None,
@@ -146,7 +147,9 @@ class BuiltinExecutorBase:
 
         ``requires`` are the merge requirements declared on the running
         workflow's merge step (ADR-0053 decision 3). Without them the guard
-        reads the task's own workflow from the store.
+        reads the task's own workflow from the store. ``merge_gates`` are the
+        gates whose approval is that merge's
+        (:meth:`WorkflowDefinition.merge_gates`), read the same way.
 
         ``merges`` says whether the running workflow has a merge step
         (:attr:`WorkflowDefinition.has_merge_step`): the mark-done step of
@@ -202,6 +205,7 @@ class BuiltinExecutorBase:
                 merge_commit=merge_commit,
                 step_id=step_id,
                 requires=requires,
+                merge_gates=merge_gates,
             )
         if role_id == "_builtin:mark_done":
             return self._mark_done(
@@ -211,6 +215,7 @@ class BuiltinExecutorBase:
                 evidence_builder=evidence_builder,
                 working_dir=task_dir,
                 requires=requires,
+                merge_gates=merge_gates,
                 merges=merges,
             )
         if role_id == "_builtin:route":

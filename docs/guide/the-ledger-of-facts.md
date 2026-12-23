@@ -349,6 +349,16 @@ language):
   `{ name = "code_review", level = "person_said" }`), under the strength order
   `engine_ran > engine_saw > person_said > worker_said > agent_said`. Asking
   for a level below the registry's floor is refused when loaded and when saved.
+- **The tests are never left out.** A `requires` without `tests_passed` is
+  refused when a workflow is loaded or saved (ADR-0053 decision 4). Text
+  already in the database (`kept` in `parse_workflow`: a stored workflow, a
+  task's pinned one) still loads; `workflow_use_errors` refuses it for a task
+  that starts, and the guard's check `tests_not_required` refuses its merge,
+  for every kind of task, and reads the tests all the same.
+- **Whose approval.** `merge_approved` reads only decisions and policy moves
+  at the merge's own gates (`WorkflowDefinition.merge_gates`): the human gates
+  whose approval leads to the merge step directly or through built-in steps
+  alone. A plan's approval is not the merge's.
 - **Shipped workflows.** `development`, `development_planned` and
   `development_tiered` declare `requires = ["tests_passed", "code_review"]`;
   `development_secure` declares
@@ -357,7 +367,8 @@ language):
   workflow (or an older pinned instance) whose merge step omits `requires` is
   given the list the old rules would have applied to it by one function,
   `legacy_merge_requirements` (`foreman/definitions/workflows.py`), which is
-  the only place the old rules remain. Saving the workflow (`save_workflow`)
+  the only place the old rules remain. It needs the workflow's roles, which say
+  whether a security review is one of them, and refuses without them. Saving the workflow (`save_workflow`)
   writes the resolved `requires` list out into the stored TOML.
 - **Evaluation and `merge.guard`.** The guard (`foreman/engine/builtins/completion.py`,
   which names no workflow, step, or kind of review in code) evaluates the

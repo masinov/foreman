@@ -65,6 +65,7 @@ def handle_workflows(args: argparse.Namespace) -> int:
             available_role_ids=set(roles),
             role_outcomes=role_outcomes(roles),
             branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles), ladder_room=ladder_room_of(roles),
+            roles=roles,
         )
     except (RoleLoadError, WorkflowLoadError) as exc:
         print(f"Failed to load workflows: {exc}", file=sys.stderr)

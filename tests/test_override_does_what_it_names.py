@@ -67,6 +67,7 @@ role = "code_reviewer"
 [[steps]]
 id = "land"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "announce"

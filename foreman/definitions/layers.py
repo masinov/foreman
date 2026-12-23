@@ -113,6 +113,7 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
                 write_scopes=write_scopes_of(roles),
                 ladder_room=ladder_room_of(roles),
                 roles=roles,
+                kept=True,
             )
             if workflow.id != workflow_id:
                 raise WorkflowLoadError(

@@ -171,7 +171,7 @@ class SoundnessTests(unittest.TestCase):
         for source, outcome, target in routes:
             text += f'[[transitions]]\nfrom = "{source}"\ntrigger = "completion:{outcome}"\nto = "{target}"\n'
         return load_workflow_text(
-            text, "x", available_role_ids=set(self.roles), role_outcomes=self.outcomes
+            text, "x", available_role_ids=set(self.roles), role_outcomes=self.outcomes, roles=self.roles
         )
 
     def refused(self, message: str, steps, routes) -> None:

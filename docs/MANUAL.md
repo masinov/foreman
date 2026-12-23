@@ -3205,6 +3205,20 @@ ordered `engine_ran > engine_saw > person_said > worker_said > agent_said`),
 never a lower one: asking for a lower level is refused when loaded and when
 saved.
 
+A merge always rests on passed tests (ADR-0053 decision 4), so a merge step's
+`requires` must name `tests_passed`: `[]`, or a list without it, is refused
+when the workflow is saved, naming what is missing. A stored workflow that was
+saved so before this was checked still loads, and the project's other
+workflows go on, but no task starts with it: the task is blocked with the
+reason. A task that had already started with one is stopped at its merge by the
+check `tests_not_required`. It keeps the workflow it started with, so correct
+the workflow and file the work as a new task, or, if the tests passed on the
+commit, pass over that check by name (§14); the tests are read all the same.
+
+`merge_approved` is met only by a decision at a gate before the merge: a human
+gate whose approval leads to the merge step directly or through built-in steps
+alone. The approval of a plan does not count.
+
 Shipped workflows declare what the guard required of them before:
 
 | Shipped workflow | Merge step `requires` |
@@ -3217,7 +3231,9 @@ Shipped workflows declare what the guard required of them before:
 A stored project or workspace workflow whose merge step omits `requires` is
 given the list the old rules would have applied to it when loaded (by one
 function, `legacy_merge_requirements`), and saving the workflow writes the
-list out into the stored TOML.
+list out into the stored TOML. The list includes a security review when one of
+the workflow's roles does one, so such a workflow is refused when it is loaded
+without its roles.
 
 The merge-time **completion guard** (`completion_guard_enabled`, default on)
 evaluates the declared requirements against the ledger of facts for the commit
@@ -3639,6 +3655,7 @@ most pressing part that refuses first.
 | Check | Passing it over lets through |
 |---|---|
 | `frozen_files_touched` | files an earlier step froze, changed after the freeze (for every kind of task, whatever the completion guard's setting) |
+| `tests_not_required` | a workflow whose merge step does not require passed tests, for every kind of task; the tests are read all the same, and refuse by their own name |
 | `no_code_delta` | a feature, fix or refactor task whose branch has no file changes |
 | `docs_only_impl_task` | a feature, fix or refactor task whose change is only documentation or tests |
 | `missing_acceptance_criteria` | a feature, fix or refactor task with no acceptance criteria, and nothing else of its proof |

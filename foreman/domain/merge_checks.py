@@ -42,6 +42,10 @@ MERGE_CHECKS: dict[str, str] = {
         "files an earlier step froze, changed after the freeze (for every kind of task, "
         "whatever the completion guard's setting)"
     ),
+    "tests_not_required": (
+        "a workflow whose merge step does not require passed tests, for every kind of task; "
+        "the tests are read all the same, and refuse by their own name"
+    ),
     "no_code_delta": "a feature, fix or refactor task whose branch has no file changes",
     "docs_only_impl_task": (
         "a feature, fix or refactor task whose change is only documentation or tests"

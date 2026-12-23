@@ -128,7 +128,7 @@ def definitions_with_plan_workflow():
     architect = load_role(ARCHITECT_TOML)
     roles[architect.id] = architect
     workflows = load_workflows(default_workflows_dir(), available_role_ids=set(roles))
-    plan_first = load_workflow(PLAN_WORKFLOW_TOML, available_role_ids=set(roles))
+    plan_first = load_workflow(PLAN_WORKFLOW_TOML, available_role_ids=set(roles), roles=roles)
     workflows[plan_first.id] = plan_first
     return roles, workflows
 

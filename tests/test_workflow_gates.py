@@ -77,6 +77,7 @@ class ShippedWorkflowShapeTests(unittest.TestCase):
                 **{role_id: role.completion.outcomes for role_id, role in roles.items()},
                 architect.id: architect.completion.outcomes,
             },
+            roles={**roles, architect.id: architect},
         )
         self.assertEqual(workflow.get_step("human_approval").policy, "plan_approval")
 

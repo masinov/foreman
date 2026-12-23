@@ -15,7 +15,7 @@ the merge, that no other task holds the merge.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -462,6 +462,7 @@ class MergeStep(BuiltinExecutorBase):
         merge_commit: str | None = None,
         step_id: str = DEFAULT_MERGE_STEP,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
     ) -> BuiltinResult:
         if not task.branch_name:
             return _merge_failed("", "Task branch is not set.")
@@ -568,6 +569,7 @@ class MergeStep(BuiltinExecutorBase):
                 merge_commit=judged,
                 approved=merge_commit is not None,
                 requires=requires,
+                merge_gates=merge_gates,
             )
             if refused is not None:
                 return refused
@@ -720,6 +722,7 @@ class MergeStep(BuiltinExecutorBase):
         merge_commit: str | None = None,
         approved: bool = False,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
     ) -> tuple[BuiltinResult | None, GuardEvaluation | None]:
         """Build the task's evidence and refuse the merge when declared requirements fall short.
 
@@ -789,6 +792,7 @@ class MergeStep(BuiltinExecutorBase):
             store,
             merge_commit,
             requires=requires,
+            merge_gates=merge_gates,
             _out=captured,
         )
         evaluation = captured[0] if captured else None

@@ -196,6 +196,7 @@ export function replacesOutcome(move) {
 // merge_requirements.py), as short as a row needs.
 const CHECK_WORDS = {
   frozen_files_touched: "frozen files unchanged",
+  tests_not_required: "the workflow requires passed tests to merge",
   no_code_delta: "the branch changes files",
   docs_only_impl_task: "the change is not only documentation or tests",
   missing_acceptance_criteria: "the task has acceptance criteria",

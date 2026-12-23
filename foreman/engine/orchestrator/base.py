@@ -121,6 +121,7 @@ class OrchestratorBase:
                     for role_id, role in loaded_roles.items()
                 },
                 branch_roles=branch_role_ids(loaded_roles), write_scopes=write_scopes_of(loaded_roles), ladder_room=ladder_room_of(loaded_roles),
+                roles=loaded_roles,
             )
         )
         self.store = store

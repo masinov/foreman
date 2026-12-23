@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Callable
 
@@ -37,6 +37,7 @@ class MarkDoneStep(BuiltinExecutorBase):
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None = None,
         working_dir: Path | None = None,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
         merges: bool | None = None,
     ) -> BuiltinResult:
         """Mark the task done, once its work is committed and, where its workflow merges, merged.
@@ -125,6 +126,7 @@ class MarkDoneStep(BuiltinExecutorBase):
                             project,
                             store,
                             requires=requires,
+                            merge_gates=merge_gates,
                             _out=captured,
                         )
                         evaluation = captured[0] if captured else None
