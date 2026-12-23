@@ -16,7 +16,11 @@ below), and a project's merges are taken one at a time as its built-in
 command (FOR-250, below), and a backend's steps are capped as a resource
 of the server (FOR-254, below). The dashboard shows them (FOR-341, below): a
 project's on its Resources page, the server's and the workers' under Machines
-and workers. Not yet: a worker's one step as a resource (R4), how long each
+and workers. A resource says which task or person made it and how to remove
+it, and a task lists what it made (FOR-366, below). Not yet: an agent's step
+that says itself what it made outside the repository (today a person records
+it), a policy that gates such a step, and anything that removes a resource
+where it is; a worker's one step as a resource (R4), how long each
 resource kept steps waiting (the rest of R5: the wait is recorded, no page
 reads it), and a job submitted to a manager outside (R6).
 
@@ -42,6 +46,11 @@ reads it), and a job submitted to a manager outside (R6).
   a scheme, such as `env:STAGING_TOKEN`, `file:/etc/foreman/staging.key` or
   `vault:kv/staging`. The secret itself is never recorded; a value with no
   scheme is refused.
+- **Who made it** (`--made-by-task KEY`): the task that made it, by key or
+  id. Without it, the person who records it made it (signed in, by login; else
+  the terminal's operating system user).
+- **How to remove it** (`--remove-how TEXT`): plain words or a command. See
+  [Who made it, and how to remove it](#who-made-it-and-how-to-remove-it).
 
 A server's resource has a name no project or worker resource uses, so a
 name a step asks for means one thing. Two workers may each have a `gpu`.
@@ -60,6 +69,47 @@ name a step asks for means one thing. Two workers may each have a `gpu`.
   `foreman resource remove <name> --project <project>` on one is refused, and
   says how to stop using it.
 - A resource something holds now is not removed until it is given back.
+
+## Who made it, and how to remove it
+
+```bash
+foreman resource add demo-bucket --project alpha --where s3://alpha-demo \
+    --made-by-task ALP-12 --remove-how "aws s3 rb s3://alpha-demo --force"
+
+# Later: set or correct either, by whoever may change that resource
+foreman resource change demo-bucket --project alpha --remove-how "Ask Ana, who owns the account"
+foreman resource change demo-bucket --project alpha --made-by-task ALP-14
+foreman resource change demo-bucket --project alpha --made-by-me       # no task made it
+foreman resource change demo-bucket --project alpha --remove-how ""    # nothing is recorded any more
+```
+
+- **Foreman only records and shows how to remove it. Nothing in Foreman runs
+  that text**, whether it reads like a command or not: a person does what it
+  says. `foreman resource remove` takes the resource out of the registry, and
+  leaves the bucket, the database or the machine where it is.
+- **Never write a secret in it; give a reference.** Everybody who may see the
+  resource reads the text. Where it needs a secret, write where that is kept
+  (`env:STAGING_TOKEN`, `vault:kv/staging`), as for `--secret-ref`, or a
+  variable (`$STAGING_TOKEN`). A text that gives a password, a token or a key
+  its value (`PASSWORD=...`, `--token ...`, `Authorization: Bearer ...`, a
+  login in an address), or that holds a token of a well known shape, is
+  refused. Foreman cannot tell every secret: one that nothing in the text says
+  is a secret is taken.
+- **A change is recorded** on the resource: who made the last one and when
+  (`changed_by`, `changed_at`), also when a worker's number or a backend's cap
+  is set again. `foreman resource show` prints it. Only the last is kept.
+- **Not recorded** is said in words: a resource recorded before FOR-366 was
+  made by "not known" and its removal is "not recorded", until somebody says.
+- **A task of another project is not named** to a project's people: "a task of
+  another project". They do read how to remove a server's resource the project
+  uses.
+- **A task lists what it made** and is still recorded: `foreman task show`, the
+  API (`resources_made`) and the task's page, also after it finished or was
+  cancelled. A resource of another project's is said there without its name.
+- **A deleted task** leaves its key on the resource: "task ALP-12, no longer
+  there".
+- A project's `merge` and a backend's cap are Foreman's own: `resource change`
+  refuses them.
 
 ## Commands
 
@@ -81,12 +131,13 @@ foreman worker change box --resource gpu=4 --drop-resource screen
 # Reading: everything, the server's, a project's (its own and the server's it uses), a worker's
 foreman resource list [--server | --project P | --worker W] [--json]
 foreman resource show <name> [--project P | --worker W] [--json]
+foreman resource change <name> [--project P | --worker W] [--made-by-task KEY | --made-by-me] [--remove-how TEXT]
 foreman resource remove <name> [--project P | --worker W]
 ```
 
 `foreman resource list` prints one line a resource: its name, where it
-lives, who decides its use, its number and who holds it now, and for the
-server's the projects that use it. `foreman worker list` adds each worker's
+lives, who decides its use, its number and who holds it now, for the
+server's the projects that use it, who made it and how to remove it. `foreman worker list` adds each worker's
 resources.
 
 ## On the dashboard
@@ -96,8 +147,9 @@ Both pages read only; a resource is changed at the terminal, as above.
 - **A project's Resources** (`/dashboard/projects/<id>/resources`) lists its
   own, the server's it uses, those of the workers that may serve it, and the
   caps on a backend's steps: how many may hold each, who holds it, who waits
-  and since when. A row opens to the order, and a resource's name leads to its
-  own page, with the project's notes about it. A hold or a wait of another
+  and since when. A row opens to the order, who made the resource and how to
+  remove it, and a resource's name leads to its own page, which says the same,
+  with the project's notes about it. A hold or a wait of another
   project is shown as "Another project", without its task.
 - **Machines and workers** (`/dashboard/machines`), an administrator's, lists
   the workers, and in a tab the server's and the workers' resources with whose
@@ -119,6 +171,13 @@ The API and the CLI read the same service (`foreman/services/resources.py`):
 Each has `held_by` and `waiting` (first asked first): the task or the sprint,
 its step, `kind` (`step`, or `command` for an agent's hold of one command) and
 since when (`acquired_at`, `asked_at`).
+
+Each has `made_by`: its `kind` (`task`, `person`, `foreman` for a project's
+merge, or `unknown`), the task's id, key and title, whether it is still there
+(`task_exists`) or another project's (`another_project`), and `words`, which
+say it in every case. `remove_how` is the text or null, and `remove_how_words`
+says when nothing is recorded. A task (`GET /api/v1/tasks/{id}`) has
+`resources_made`.
 
 ## A step that needs resources
 
@@ -341,4 +400,6 @@ active leases (the one-active-lease index leaves this kind out). Since
 schema version 63 a lease says who holds it (`hold_kind`: `step` or
 `command`) and, for a command, the time it is given back by (`limit_at`);
 a wait says whose it is (`kind`), and a task has at most one open wait of
-each kind. An agent's session login reads the registry and never changes it.
+each kind. Since schema version 82 a resource has who made it (`made_by`, or
+the task's id, key and project, kept without a reference to the task's row),
+`remove_how`, and who last changed it and when. An agent's session login reads the registry and never changes it.

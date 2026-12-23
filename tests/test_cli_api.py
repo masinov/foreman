@@ -556,6 +556,7 @@ def test_worktree_and_manager_session_never_use_credentials_file(
         "changelog alpha",
         "copies alpha",
         "resource add gpu",
+        "resource change gpu --made-by-me",
         "resource max-parallel-steps codex",
         "worker change laptop",
     ],

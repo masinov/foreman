@@ -117,6 +117,15 @@
   overflow-wrap: anywhere;
 }
 
+.resource-origin {
+  max-width: var(--text-measure);
+}
+
+/* A command of several lines keeps them. */
+.resource-origin__how {
+  white-space: pre-wrap;
+}
+
 .resource-who {
   display: flex;
   flex-direction: column;

@@ -42,6 +42,7 @@ from .errors import (
 )
 from .findings import findings_of_tasks, findings_reported_on_tasks
 from .notes import read_note, resolve_about
+from .resources import resources_made_by_task
 from .task_finish import run_actors, task_finish
 from .task_models import test_counts
 from .views import HoldReader, dependencies_of, needed_by, start_waits, task_filed_from, task_source
@@ -319,6 +320,8 @@ class TaskService(Service):
             # The findings accepted into it (ADR-0045), each with its state,
             # and the findings reported while this task ran.
             "findings": findings_of_tasks(self.store, [task]).get(task.id, []),
+            # The resources it made that are still recorded, whatever became of the task.
+            "resources_made": resources_made_by_task(self.store, task),
             "reported_findings": findings_reported_on_tasks(self.store, [task]).get(task.id, []),
             # What a freezing step froze, and the frozen files later steps changed.
             "frozen": self._frozen_payload(task, project),

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from typing import Any
 
 from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
@@ -130,6 +131,17 @@ def describe_finish(finished: dict | None) -> str | None:
     return None
 
 
+def describe_made_resource(made: dict[str, Any]) -> str:
+    """A resource a task made and that is still recorded, with where it is and how to remove it."""
+
+    if made["another_project"]:
+        return "one of another project"
+    where = {"project": "the project", "server": "the server"}.get(
+        made["place"], f"worker {made['worker_name'] or 'no longer there'}"
+    )
+    return f"{made['name']} at {where} | to remove it: {' '.join(made['remove_how_words'].split())}"
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -182,6 +194,9 @@ def handle_task_show(args: argparse.Namespace) -> int:
                 for finding in history["findings"]
             )
         )
+    # A server from before these were recorded answers without them.
+    for made in task.get("resources_made") or ():
+        lines.append(f"Resource it made: {describe_made_resource(made)}")
     lines.append(describe_dependencies(task["dependencies"]))
     filed_from_line = describe_filed_from(task["created_by"], history["filed_from"])
     if filed_from_line:

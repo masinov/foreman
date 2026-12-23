@@ -19,6 +19,7 @@ from ..domain.resources import (
     RESOURCE_LEASE_SECONDS,
     RESOURCE_LEASE_TYPE,
     RESOURCE_WAIT_LAPSE_SECONDS,
+    MakingTask,
     Resource,
     merge_resource_id,
     ResourceTake,
@@ -57,7 +58,24 @@ def _row_to_resource(row: Any) -> Resource:
         secret_ref=row["secret_ref"],
         created_by=row["created_by"],
         created_at=row["created_at"],
+        made_by_task=(
+            MakingTask(
+                task_id=row["made_by_task_id"] or "",
+                task_key=row["made_by_task_key"] or "",
+                project_id=row["made_by_project_id"],
+            )
+            if row["made_by_project_id"] is not None
+            else None
+        ),
+        made_by=row["made_by"],
+        remove_how=row["remove_how"],
+        changed_by=row["changed_by"],
+        changed_at=row["changed_at"],
     )
+
+
+def _making_task_values(task: MakingTask | None) -> tuple[str | None, str | None, str | None]:
+    return (task.task_id, task.task_key, task.project_id) if task is not None else (None, None, None)
 
 
 def _row_to_wait(row: Any) -> ResourceWait:
@@ -98,8 +116,9 @@ class ResourceStore(StoreBase):
                 """
                 INSERT INTO resources (
                     id, name, place, project_id, worker_id, decided_by, holders, manager,
-                    description, location, secret_ref, created_by, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    description, location, secret_ref, created_by, created_at,
+                    made_by, made_by_task_id, made_by_task_key, made_by_project_id, remove_how
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     resource.id,
@@ -115,21 +134,73 @@ class ResourceStore(StoreBase):
                     resource.secret_ref,
                     resource.created_by,
                     resource.created_at,
+                    resource.made_by,
+                    *_making_task_values(resource.made_by_task),
+                    resource.remove_how,
                 ),
             )
 
         self._write(_insert)
         return resource
 
-    def set_resource_holders(self, resource_id: str, holders: int) -> None:
+    def set_resource_holders(
+        self, resource_id: str, holders: int, *, changed_by: str, changed_at: str
+    ) -> None:
         """Change how many may hold a resource Foreman counts."""
 
         self._write(
             lambda connection: connection.execute(
-                "UPDATE resources SET holders = %s WHERE id = %s AND decided_by = 'foreman'",
-                (holders, resource_id),
+                "UPDATE resources SET holders = %s, changed_by = %s, changed_at = %s "
+                "WHERE id = %s AND decided_by = 'foreman'",
+                (holders, changed_by, changed_at, resource_id),
             )
         )
+
+    def change_resource_record(
+        self,
+        resource_id: str,
+        *,
+        maker: tuple[str, MakingTask | None] | None = None,
+        remove_how: str | None = None,
+        changed_by: str,
+        changed_at: str,
+    ) -> bool:
+        """Say who made a resource (an actor, or the task) and how to remove it.
+
+        ``None`` leaves what is recorded. ``False`` when the resource is no longer there.
+        """
+
+        columns, values = ["changed_by", "changed_at"], [changed_by, changed_at]
+        if maker is not None:
+            made_by, task = maker
+            columns += ["made_by", "made_by_task_id", "made_by_task_key", "made_by_project_id"]
+            values += [made_by, *_making_task_values(task)]
+        if remove_how is not None:
+            columns.append("remove_how")
+            values.append(remove_how)
+        assignments = ", ".join(f"{column} = %s" for column in columns)
+        return (
+            self._write(
+                lambda connection: connection.execute(
+                    f"UPDATE resources SET {assignments} WHERE id = %s",  # noqa: S608 - fixed columns
+                    (*values, resource_id),
+                ).rowcount
+            )
+            > 0
+        )
+
+    def resources_made_by(self, task_id: str, task_key: str) -> list[Resource]:
+        """The resources still recorded that a task made.
+
+        By its key too: a deleted task's id may be given to a new one.
+        """
+
+        rows = self._connection.execute(
+            "SELECT * FROM resources WHERE made_by_task_id = %s AND made_by_task_key = %s "
+            f"{_ORDER}",  # noqa: S608 - fixed order
+            (task_id, task_key),
+        ).fetchall()
+        return [_row_to_resource(row) for row in rows]
 
     def get_resource(self, resource_id: str) -> Resource | None:
         row = self._connection.execute(

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..definitions.needs import usable_resources
-from ..domain.models import Lease, Project
+from ..domain.models import Lease, Project, Task
 from ..domain.resources import (
     PLACE_SERVER,
     Resource,
@@ -23,6 +23,7 @@ from ..domain.resources import (
 from ..domain.settings import ProjectSettings
 from ..history.holders import holder_words
 from ..store import ForemanStore
+from .actors import show_actors
 from .errors import NotFoundError
 
 
@@ -47,6 +48,15 @@ class _Owners:
                 else (None, None, None)
             )
         return self._tasks[task_id]
+
+    def making_task(self, task_id: str, task_key: str) -> tuple[str | None, str | None]:
+        """The key and title of the task that made a resource, or nothing once it is gone.
+
+        A deleted task's id may be a new task's, whose key is another.
+        """
+
+        key, title, _step = self.task(task_id)
+        return (key, title) if key in (task_key, task_id) else (None, None)
 
     def sprint(self, instance_id: str | None) -> tuple[str | None, str | None, str | None]:
         """The id, title and step of the sprint a workflow instance is of."""
@@ -129,6 +139,60 @@ def _waiter_payload(wait: ResourceWait, owners: _Owners) -> dict[str, Any]:
     }
 
 
+def _made_by_payload(
+    resource: Resource, owners: _Owners, *, of_project: str | None
+) -> dict[str, Any]:
+    """Which task or person made a resource: ``kind`` is ``task``, ``person``, ``foreman`` or ``unknown``.
+
+    Read for one project, a task of another is said without naming it.
+    ``words`` says it in every case.
+    """
+
+    said: dict[str, Any] = {
+        "kind": "unknown",
+        "task_id": None,
+        "task_key": None,
+        "task_title": None,
+        "project_id": None,
+        #: Whether the task is still there; its key is kept when it is not.
+        "task_exists": False,
+        "another_project": False,
+        "words": "not known",
+    }
+    task = resource.made_by_task
+    if is_merge_resource(resource):
+        return {**said, "kind": "foreman", "words": "Foreman, with the project"}
+    if task is None:
+        # An actor's name alone, so that a surface shows a person by login (services/actors.py).
+        return {**said, "kind": "person", "words": resource.made_by} if resource.made_by else said
+    if of_project is not None and task.project_id != of_project:
+        return {**said, "kind": "task", "another_project": True, "words": "a task of another project"}
+    key, title = owners.making_task(task.task_id, task.task_key)
+    name = key or task.task_key or None
+    words = f"task {name}" if name else "a task"
+    return {
+        **said,
+        "kind": "task",
+        "task_id": task.task_id,
+        "task_key": name,
+        "task_title": title,
+        "project_id": task.project_id,
+        "task_exists": key is not None,
+        "words": words if key else f"{words}, no longer there",
+    }
+
+
+def _remove_how_words(resource: Resource) -> str:
+    """How to remove a resource, or in words that it is not recorded or not removed."""
+
+    backend = backend_of_steps_resource(resource)
+    if is_merge_resource(resource):
+        return "it is kept as long as the project"
+    if backend is not None:
+        return f"foreman resource max-parallel-steps {backend} unlimited"
+    return resource.remove_how or "not recorded"
+
+
 def resource_payload(
     resource: Resource,
     *,
@@ -136,8 +200,9 @@ def resource_payload(
     waiting: list[dict[str, Any]] | None = None,
     worker_names: dict[str, str] | None = None,
     used_by: list[str] | None = None,
+    made_by: dict[str, Any],
 ) -> dict[str, Any]:
-    """One resource: where it lives, who decides its use, its number, who holds it and who waits."""
+    """One resource: where it lives, who made it, who decides its use, its number, who holds it and who waits."""
 
     payload: dict[str, Any] = {
         "id": resource.id,
@@ -154,6 +219,12 @@ def resource_payload(
         "secret_ref": resource.secret_ref or None,
         "created_by": resource.created_by,
         "created_at": resource.created_at,
+        "made_by": made_by,
+        #: As recorded, or None; the words say so when nothing is. Foreman never runs it.
+        "remove_how": resource.remove_how or None,
+        "remove_how_words": _remove_how_words(resource),
+        "changed_by": resource.changed_by or None,
+        "changed_at": resource.changed_at,
         "held_by": list(held_by or []),
         #: The steps (and commands) that wait for it, the first asked first.
         "waiting": list(waiting or []),
@@ -174,8 +245,8 @@ def _payloads(
     """Resources as payloads.
 
     Read for one project (``of_project``), a server's resource does not say
-    which other projects use or hold it: a reader of one project learns
-    nothing of another (ADR-0050 section 2).
+    which other projects use or hold it, nor which task of theirs made it: a
+    reader of one project learns nothing of another (ADR-0050 section 2).
     """
 
     ids = [resource.id for resource in resources]
@@ -197,6 +268,7 @@ def _payloads(
             waiting=[_waiter_payload(wait, owners) for wait in waiting.get(resource.id, [])],
             worker_names=worker_names,
             used_by=used_by.get(resource.id, []),
+            made_by=_made_by_payload(resource, owners, of_project=of_project),
         )
         for resource in resources
     ]
@@ -222,6 +294,18 @@ def _another_projects(entry: dict[str, Any]) -> dict[str, Any]:
         **{key: value if key in _SAID_OF_ANOTHER_PROJECT else None for key, value in entry.items()},
         "another_project": True,
     }
+
+
+def resource_origin(store: ForemanStore, resource: Resource) -> dict[str, Any]:
+    """Which task or person made a resource and how to remove it, as whoever changed it reads it."""
+
+    return show_actors(
+        store,
+        {
+            "made_by": _made_by_payload(resource, _Owners(store), of_project=resource.project_id),
+            "remove_how_words": _remove_how_words(resource),
+        },
+    )
 
 
 def _worker_id(store: ForemanStore, worker_name: str) -> str:
@@ -321,6 +405,38 @@ def show_resource(
     if resource is None:
         raise NotFoundError(f"There is no resource named {cleaned} at {where}.")
     return {"resource": _payloads(store, [resource], of_project=project_id)[0]}
+
+
+def resources_made_by_task(store: ForemanStore, task: Task) -> list[dict[str, Any]]:
+    """The resources a task made that are still recorded, as its own project reads them.
+
+    One of another project is said without naming it (ADR-0050 section 2).
+    ``in_project`` is whether the task's project has it among its resources.
+    """
+
+    made = store.resources_made_by(task.id, task.task_key)
+    project = store.get_project(task.project_id) if made else None
+    if project is None:
+        return []
+    uses = {resource.id for resource in store.server_resources_of_project(project.id)}
+    uses |= {resource.id for resource in _of_workers(store, project)}
+    worker_names = {worker.id: worker.name for worker in store.list_workers()}
+    found: list[dict[str, Any]] = []
+    for resource in made:
+        another = resource.project_id is not None and resource.project_id != project.id
+        found.append(
+            {
+                "id": None if another else resource.id,
+                "name": None if another else resource.name,
+                "place": resource.place,
+                "worker_name": worker_names.get(resource.worker_id or ""),
+                "remove_how": None if another else resource.remove_how or None,
+                "remove_how_words": "not shown here" if another else _remove_how_words(resource),
+                "in_project": resource.project_id == project.id or resource.id in uses,
+                "another_project": another,
+            }
+        )
+    return found
 
 
 def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[str, Any]]:

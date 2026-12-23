@@ -350,7 +350,7 @@ make another token (`docs/guide/signing-in.md`).
 | The database | `db` (every subcommand) |
 | The engine and the dashboard themselves | `run`, `serve`, `dashboard`, `service install` |
 | The project's repository on that machine | `init`, `changelog`, `copies` |
-| Changes to resources | `resource add`, `resource remove`, `resource use`, `resource max-parallel-steps`, `worker change`, `worker add --resource` |
+| Changes to resources | `resource add`, `resource change`, `resource remove`, `resource use`, `resource max-parallel-steps`, `worker change`, `worker add --resource` |
 | Host-level settings (ADR-0017) | `config --set` of a setting that decides what runs on the host: `worktree_setup_command`, `worktree_root`, `steps_run_on` and the like; the refusal names the setting |
 
 `gateway set-key` and `gateway remove-key` also run on the server's machine:
@@ -1099,7 +1099,8 @@ foreman gateway status                                     # on the server: whic
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)
 foreman gateway remove-key anthropic
 foreman gateway usage [<project>]                          # tokens the gateway counted, by task (or sprint) and model
-foreman resource add <name> [--project P | --worker W] [--holders N | --manager NAME] [--description D] [--where W] [--secret-ref env:NAME]
+foreman resource add <name> [--project P | --worker W] [--holders N | --manager NAME] [--description D] [--where W] [--secret-ref env:NAME] [--made-by-task KEY] [--remove-how TEXT]
+foreman resource change <name> [--project P | --worker W] [--made-by-task KEY | --made-by-me] [--remove-how TEXT]  # who made it, how to remove it
 foreman resource list [--server | --project P | --worker W] [--json]  # with their number and who holds them
 foreman resource show <name> [--project P | --worker W] [--json]
 foreman resource remove <name> [--project P | --worker W]  # a project cannot remove the server's
@@ -1114,7 +1115,9 @@ environment, a device, a licence, a GPU, a cluster
 changed only at the server's terminal), at a project, or at a worker's
 machine, and says who decides its use: nobody (recorded only), Foreman
 (`--holders N` at once) or a manager outside (`--manager`). A secret is
-recorded only as a reference (`--secret-ref env:NAME`). A workflow step
+recorded only as a reference (`--secret-ref env:NAME`). It also says which
+task or person made it and how to remove it, which Foreman shows and never
+runs. A workflow step
 holds what it names in `needs` while it runs (section 8, [A step's
 resources](#a-steps-resources-needs)); `foreman board` and `foreman task show`
 say what a waiting step waits for and who holds it. An agent holds one for

@@ -27,6 +27,7 @@ from ..domain.resources import (
     BACKEND_WORDS,
     DECIDED_BY_FOREMAN,
     MERGE_RESOURCE,
+    MakingTask,
     PLACE_PROJECT,
     PLACE_SERVER,
     PLACE_WORKER,
@@ -37,6 +38,7 @@ from ..domain.resources import (
     backend_steps_resource,
     backend_steps_resource_id,
     clean_holders,
+    clean_remove_how,
     clean_resource_name,
     is_merge_resource,
     new_resource_fields,
@@ -159,6 +161,29 @@ def _owner_words(store: ForemanStore, resource: Resource) -> str:
     return "the server"
 
 
+def _making_task(
+    store: ForemanStore, ref: str, person: Person | None, project_id: str | None
+) -> MakingTask:
+    """The task named, by id or key, as the one that made a resource.
+
+    A key two projects have is the task of the resource's own project. A task
+    of a project the person is not in is not said to exist (ADR-0050 section 2).
+    """
+
+    named = store.get_task(ref)
+    found = [named] if named is not None else store.find_tasks_by_key(ref)
+    if person is not None:
+        found = [task for task in found if authority.role_in(store, person, task.project_id) is not None]
+    if len(found) > 1:
+        found = [task for task in found if task.project_id == project_id] or found
+    if not found:
+        raise MutationError(f"There is no task {ref!r}.")
+    if len(found) > 1:
+        where = ", ".join(f"{task.project_id} ({task.id})" for task in found)
+        raise MutationError(f"The key {ref} is in several projects: {where}. Give the task's id instead.")
+    return MakingTask(task_id=found[0].id, task_key=found[0].task_key, project_id=found[0].project_id)
+
+
 def add_resource(
     store: ForemanStore,
     name: str,
@@ -170,6 +195,8 @@ def add_resource(
     description: str | None = None,
     location: str | None = None,
     secret_ref: str | None = None,
+    made_by_task: str | None = None,
+    remove_how: str | None = None,
     person: Person | None = None,
     host_level: bool = False,
     actor: str = "",
@@ -178,7 +205,8 @@ def add_resource(
     """Record a resource at the server, a project or a worker.
 
     A number of ``holders`` makes it Foreman's to count; a ``manager``'s name
-    makes it decided outside Foreman; neither records it only.
+    makes it decided outside Foreman; neither records it only. It was made by
+    the task named (an id or a key), else by the ``actor`` that records it.
     """
 
     place = place_of(store, project_id=project_id, worker_name=worker_name)
@@ -191,10 +219,14 @@ def add_resource(
             description=description,
             location=location,
             secret_ref=secret_ref,
+            remove_how=remove_how,
         )
     except ResourceError as exc:
         raise MutationError(str(exc)) from exc
     _refuse_a_clash(store, cleaned, place)
+    task = (
+        _making_task(store, made_by_task, person, place.project_id) if made_by_task is not None else None
+    )
     resource = Resource(
         id=f"resource-{uuid4().hex[:12]}",
         name=cleaned,
@@ -203,6 +235,8 @@ def add_resource(
         worker_id=place.worker_id,
         created_by=actor,
         created_at=instant_text(now()),
+        made_by_task=task,
+        made_by="" if task is not None else actor,
         **fields,  # type: ignore[arg-type]
     )
     try:
@@ -210,6 +244,78 @@ def add_resource(
     except INTEGRITY_ERRORS as exc:
         raise MutationError(f"{place.words.capitalize()} already has a resource named {cleaned}.") from exc
     return resource
+
+
+def _to_change(store: ForemanStore, cleaned: str, place: Place, refusal: str) -> Resource:
+    """The resource of that name at ``place``; ``refusal`` answers a project that names a server's."""
+
+    resource = store.find_resource(cleaned, project_id=place.project_id, worker_id=place.worker_id)
+    if resource is None:
+        if place.place == PLACE_PROJECT and store.find_resource(cleaned) is not None:
+            raise NotAllowed(refusal)
+        raise MutationError(f"{place.words.capitalize()} has no resource named {cleaned}.")
+    return resource
+
+
+def change_resource(
+    store: ForemanStore,
+    name: str,
+    *,
+    project_id: str | None = None,
+    worker_name: str | None = None,
+    made_by_task: str | None = None,
+    made_by_actor: bool = False,
+    remove_how: str | None = None,
+    person: Person | None = None,
+    host_level: bool = False,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> Resource:
+    """Set or correct which task or person made a resource, and how to remove it.
+
+    ``made_by_actor`` says the ``actor`` made it and no task did. An empty
+    ``remove_how`` takes away what is recorded. Who changed the record last,
+    and when, is kept with it.
+    """
+
+    if made_by_task is None and not made_by_actor and remove_how is None:
+        raise MutationError("Nothing to change: say who made the resource or how to remove it.")
+    if made_by_task is not None and made_by_actor:
+        raise MutationError("A resource was made by a task or by you, not both.")
+    place = place_of(store, project_id=project_id, worker_name=worker_name)
+    cleaned = _name(name)
+    resource = _to_change(
+        store,
+        cleaned,
+        place,
+        f"{cleaned} is a resource of the server: a project cannot change it. An administrator "
+        f"does, at the server's terminal: `foreman resource change {cleaned}`.",
+    )
+    _require(store, person, place, host_level=host_level, to="change a resource there")
+    if is_merge_resource(resource) or backend_of_steps_resource(resource) is not None:
+        raise MutationError(
+            f"{cleaned} is Foreman's own: what made it and how it goes are not recorded by hand."
+        )
+    try:
+        removal = clean_remove_how(remove_how) if remove_how is not None else None
+    except ResourceError as exc:
+        raise MutationError(str(exc)) from exc
+    maker: tuple[str, MakingTask | None] | None = None
+    if made_by_task is not None:
+        maker = ("", _making_task(store, made_by_task, person, place.project_id))
+    elif made_by_actor:
+        maker = (actor, None)
+    changed = store.change_resource_record(
+        resource.id,
+        maker=maker,
+        remove_how=removal,
+        changed_by=actor,
+        changed_at=instant_text(now()),
+    )
+    fresh = store.get_resource(resource.id) if changed else None
+    if fresh is None:
+        raise MutationError(f"{cleaned} was removed meanwhile.")
+    return fresh
 
 
 def remove_resource(
@@ -225,17 +331,14 @@ def remove_resource(
 
     place = place_of(store, project_id=project_id, worker_name=worker_name)
     cleaned = _name(name)
-    resource = store.find_resource(
-        cleaned, project_id=place.project_id, worker_id=place.worker_id
+    resource = _to_change(
+        store,
+        cleaned,
+        place,
+        f"{cleaned} is a resource of the server: a project cannot remove it. To stop "
+        f"the project using it: `foreman resource use {cleaned} --project "
+        f"{place.project_id} --off`.",
     )
-    if resource is None:
-        if place.place == PLACE_PROJECT and store.find_resource(cleaned) is not None:
-            raise NotAllowed(
-                f"{cleaned} is a resource of the server: a project cannot remove it. To stop "
-                f"the project using it: `foreman resource use {cleaned} --project "
-                f"{place.project_id} --off`."
-            )
-        raise MutationError(f"{place.words.capitalize()} has no resource named {cleaned}.")
     _require(store, person, place, host_level=host_level, to="remove a resource there")
     backend = backend_of_steps_resource(resource)
     if backend is not None:
@@ -396,7 +499,9 @@ def set_worker_resources(
                 "to have Foreman count it."
             )
         elif existing.holders != count:
-            store.set_resource_holders(existing.id, count)
+            store.set_resource_holders(
+                existing.id, count, changed_by=actor, changed_at=instant_text(now())
+            )
     for raw in drop:
         remove_resource(
             store, raw, worker_name=worker_name, person=person, host_level=host_level
@@ -473,5 +578,7 @@ def set_max_parallel_steps(
             )
         )
     if existing.holders != count:
-        store.set_resource_holders(resource_id, count)
+        store.set_resource_holders(
+            resource_id, count, changed_by=actor, changed_at=instant_text(now())
+        )
     return store.get_resource(resource_id)

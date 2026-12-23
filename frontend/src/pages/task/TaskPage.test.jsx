@@ -2664,9 +2664,39 @@ describe("task Overview findings", () => {
     expect(fixedLink.closest(".details-list__row")).toHaveTextContent("Fixes findings");
     expect(fixedLink.closest(".details-list__row")).toHaveTextContent("S1 · being fixed");
 
+    expect(within(details).queryByText("Resources made")).toBeNull();
     const repLink = within(details).getByRole("link", { name: /FOR-F11 Side effect in logging helper/ });
     expect(repLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F11");
     expect(repLink.closest(".details-list__row")).toHaveTextContent("Findings reported");
     expect(repLink.closest(".details-list__row")).toHaveTextContent("S3 · open");
+  });
+});
+
+describe("the resources a task made", () => {
+  it("lists those still recorded once it is finished, with how to remove each", async () => {
+    const made = (name, fields) => ({
+      id: `r-${name}`, name, place: "project", worker_name: null, remove_how: null, remove_how_words: "not recorded",
+      in_project: true, another_project: false, ...fields,
+    }); // prettier-ignore
+    const task = taskDetail({
+      status: "done",
+      resources_made: [
+        made("bucket", { remove_how: "aws s3 rb s3://b", remove_how_words: "aws s3 rb s3://b" }),
+        made("spare", { place: "server", in_project: false }),
+        made(null, { id: null, in_project: false, another_project: true }),
+      ],
+    });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    const row = within(details).getByText("Resources made").closest(".details-list__row");
+    const items = within(row).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "bucket · This project · to remove it: aws s3 rb s3://b",
+      "spare · Server · to remove it: not recorded",
+      "A resource of another project",
+    ]);
+    expect(within(row).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/dashboard/projects/foreman/resources/bucket",
+    ]);
   });
 });
