@@ -165,6 +165,9 @@ class ProjectPass(PlacesPass):
             # retention prunes the verdicts it reads (ADR-0045 section 2,
             # rule 5). It never raises: one task's error stops nothing else.
             ReviewFindings(self.store, self.records).collect_waiting(project)
+            # Nor does this: a finished task whose worktree a stopped engine
+            # had not removed, or not forgotten, read from runs retention prunes.
+            self.recovery.finish_done_tasks(project)
             self.retention.prune_old_history(project, settings=settings)
             self.recovery.recover_orphaned_tasks(project.id)
             self.task_worktrees.remove_stale_sandboxes(project)
