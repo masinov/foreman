@@ -24,7 +24,7 @@ from ..history.logs import configure_json_logging
 from ..notifications.delivery import (
     NotificationDeliveryWorker,
 )
-from ..runner.process import EngineShutdown, install_shutdown_handlers
+from ..runner.process import EngineShutdown, held_shutdown, install_shutdown_handlers
 from ..services import Services
 from ..store import ForemanStore, SchemaVersionError, redacted_address
 from ..worker.selfupdate import restart_program
@@ -256,7 +256,9 @@ def handle_serve(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 1
 
-    if result.stop_reason == "new_code":
+    # A stop asked for since the engine ended (while it gave back the lock)
+    # is honoured too: it is not started again.
+    if result.stop_reason == "new_code" and held_shutdown() is None:
         # The lock is released and the store closed: the same process id
         # goes on as the new code, so a service manager sees no stop.
         os.environ[CONTINUES_ENV] = "1"

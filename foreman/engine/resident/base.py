@@ -250,27 +250,35 @@ class ResidentEngineBase:
         self._running_on_request = False
 
     def run(self, *, once: bool = False) -> ServeResult:
-        """Run passes until stopped. Returns why, and with which exit code."""
+        """Run passes until stopped. Returns why, and with which exit code.
+
+        A shutdown signal is a requested stop from the first line logged. Once
+        the loop has ended, however it did, the engine is stopping: a signal
+        is then noted (``process.hold_shutdowns``), so it cannot cut short
+        what is left, here or in the caller that gives back the lock.
+        """
 
         loop = _ServeLoop(once=once)
-        self._log(
-            "serve.started",
-            poll_seconds=self.poll_seconds,
-            once=once,
-            holder_id=self.orchestrator.holder_id,
-        )
-        self.attach()
-        self.orchestrator.backend_available = self._backend_available
-        if not once:
-            # A single pass (`--once`) ends when it ends; nothing would come
-            # back for the tasks a shortened pass left.
-            self.orchestrator.yield_between_tasks = self._has_something_waiting
-            self.orchestrator.new_code_waits = self._new_code_is_ready
-
+        process.raise_shutdowns()
         try:
+            self._log(
+                "serve.started",
+                poll_seconds=self.poll_seconds,
+                once=once,
+                holder_id=self.orchestrator.holder_id,
+            )
+            self.attach()
+            self.orchestrator.backend_available = self._backend_available
+            if not once:
+                # A single pass (`--once`) ends when it ends; nothing would come
+                # back for the tasks a shortened pass left.
+                self.orchestrator.yield_between_tasks = self._has_something_waiting
+                self.orchestrator.new_code_waits = self._new_code_is_ready
             while not self._iterate(loop):
                 pass
+            process.hold_shutdowns()
         except (EngineShutdown, KeyboardInterrupt) as exc:
+            process.hold_shutdowns()
             if self._lock_is_lost():
                 loop.stop("lock_lost", self._lock_lost_reason(), exit_code=1)
                 self._log("serve.lock_lost", level=logging.ERROR, reason=loop.detail)
@@ -282,12 +290,14 @@ class ResidentEngineBase:
                 self._log("serve.stopping", reason=loop.detail)
             process.terminate_all(grace_seconds=2.0)
         except OrchestratorError as exc:
+            process.hold_shutdowns()
             # Not task-scoped: an unknown project or an invalid project
             # configuration will not fix itself, so retrying forever would only
             # hide it. Stop and report.
             loop.stop("error", str(exc), exit_code=1)
             self._log("serve.failed", level=logging.ERROR, reason=loop.detail)
         except Exception as exc:  # noqa: BLE001 - reported with a non-zero exit, not hidden
+            process.hold_shutdowns()
             # A bug in the engine. A supervisor decides from the exit code
             # whether to restart, so this must not look like a clean stop.
             loop.stop("crashed", f"{type(exc).__name__}: {exc}", exit_code=1)
@@ -300,6 +310,7 @@ class ResidentEngineBase:
             process.terminate_all(grace_seconds=2.0)
         finally:
             self._clear_published_waits()
+            self._take_late_stop(loop)
             self._log(
                 "serve.stopped",
                 stop_reason=loop.stop_reason,
@@ -318,6 +329,19 @@ class ResidentEngineBase:
             last_pass_reason=loop.last_pass_reason,
             detail=loop.detail,
         )
+
+    def _take_late_stop(self, loop: _ServeLoop) -> None:
+        """A stop asked for while the loop was ending for another reason is why it ends.
+
+        So an engine about to start again on newer code stays stopped. A
+        failure stays a failure, and a stop is not said twice.
+        """
+
+        late = process.held_shutdown()
+        if late is None or loop.exit_code != 0 or loop.stop_reason == "stopped":
+            return
+        loop.stop("stopped", str(EngineShutdown(late)))
+        self._log("serve.stopping", reason=loop.detail)
 
     def _iterate(self, loop: _ServeLoop) -> bool:
         """One turn of the loop: commands, then a pass or a wait. True ends the loop."""

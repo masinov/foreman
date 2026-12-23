@@ -4349,6 +4349,12 @@ service is a requested state change, not a failure, and a supervisor
 releases the project engine lock on its way out, so a replacement engine can
 start immediately.
 
+This holds from the moment `serve.started` is logged, before the first pass
+too. A signal that arrives while the engine is already ending (a second Ctrl+C,
+or a stop just as it is about to start again on newer code) does not cut the
+end short, and the engine is not started again. A real failure while the engine
+starts is logged as `serve.crashed` or `serve.failed` and exits **1**.
+
 While an agent is silent, the runner wakes every 15 seconds to enforce the
 time and cost gates and to heartbeat the task lease. If another engine has
 taken the lease meanwhile, the run is recorded as `killed`
