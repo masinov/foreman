@@ -1523,6 +1523,16 @@ number of holders, a manager outside).
   names no other project, and adds the resources of the workers that may serve
   it (`definitions/needs.usable_resources`, what its steps may name) and the
   caps on a backend's steps. Each resource has who holds it and who waits.
+- **Who made it and how to remove it (FOR-366).** A resource keeps the task
+  that made it (`MakingTask`: id, key and project, with no foreign key, so a
+  deleted task leaves the record whole) or the actor (`made_by`), and
+  `remove_how`, a text no code runs (migration 82, columns only).
+  `mutations/resources.py` (`add_resource`, `change_resource`) writes them,
+  with who changed the record last; `foreman/domain/written_secrets.py` holds
+  the one rule for a secret's reference, which `--secret-ref` and the removal's
+  text both follow. `resources_made_by_task` is a task's own list. A review's
+  copy of the database does not carry another project's task named there
+  (`store/review_copy.py`).
 - **A step's resources (FOR-249).** A workflow step's `needs` (and the
   project's `label_needs`) are read by `foreman/definitions/needs.py`: the
   names a project may use (its own, the server's it uses, its workers'),

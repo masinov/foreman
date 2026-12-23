@@ -326,6 +326,18 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
                 target.executemany(insert, [tuple(row) for row in batch])
         for name in numbered:
             _number_after_the_copied(target, table, name)
+        if table == "resources" and project_id is not None:
+            _forget_other_projects_makers(target, project_id)
+
+
+def _forget_other_projects_makers(target, project_id: str) -> None:
+    """A server's resource made by another project's task keeps that one did, and not which."""
+
+    target.execute(
+        "UPDATE resources SET made_by_task_id = '', made_by_task_key = '', made_by_project_id = '' "
+        "WHERE made_by_project_id <> %s",
+        (project_id,),
+    )
 
 
 def _rows_wanted(

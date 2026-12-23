@@ -15,7 +15,7 @@ from typing import Any
 from ..domain.errors import ForemanError
 from ..domain.resources import BACKEND_WORDS, backend_steps_name, backend_steps_words
 from ..mutations import resources as resource_changes
-from ..services.resources import list_resources, show_resource
+from ..services.resources import list_resources, resource_origin, show_resource
 from ..store import ForemanStore
 from .acting import acting_name, acting_person
 from .resource_hold import add_hold_parser
@@ -78,7 +78,22 @@ def _line(resource: dict[str, Any]) -> str:
         parts.append(f"taken by every {resource['caps_backend']} step (max_parallel_steps)")
     if resource["description"]:
         parts.append(resource["description"])
+    # A server from before these were recorded answers without them.
+    if "made_by" in resource:
+        parts.append(f"made by {resource['made_by']['words']}")
+        parts.append(f"to remove it: {' '.join(resource['remove_how_words'].split())}")
     return "- " + " | ".join(parts)
+
+
+def _origin_lines(resource: dict[str, Any]) -> list[str]:
+    """Who made a resource and how to remove it; a command of several lines keeps them."""
+
+    if "made_by" not in resource:
+        return []
+    return [
+        f"Made by: {resource['made_by']['words']}",
+        "How to remove it: " + resource["remove_how_words"].replace("\n", "\n  "),
+    ]
 
 
 def handle_resource_add(args: argparse.Namespace) -> int:
@@ -94,11 +109,32 @@ def handle_resource_add(args: argparse.Namespace) -> int:
             description=args.description,
             location=args.where,
             secret_ref=args.secret_ref,
+            made_by_task=args.made_by_task,
+            remove_how=args.remove_how,
             person=acting_person(store),
             host_level=True,
             actor=acting_name(store),
         ),
         "Resource added",
+    )
+
+
+def handle_resource_change(args: argparse.Namespace) -> int:
+    return _change(
+        args,
+        lambda store: resource_changes.change_resource(
+            store,
+            args.name,
+            project_id=args.project,
+            worker_name=args.worker,
+            made_by_task=args.made_by_task,
+            made_by_actor=args.made_by_me,
+            remove_how=args.remove_how,
+            person=acting_person(store),
+            host_level=True,
+            actor=acting_name(store),
+        ),
+        "Resource changed",
     )
 
 
@@ -125,6 +161,7 @@ def _change(args: argparse.Namespace, change: Any, title: str) -> int:
         store.initialize()
         try:
             resource = change(store)
+            shown = _origin_lines(resource_origin(store, resource)) if title != "Resource removed" else []
         except ForemanError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -145,7 +182,7 @@ def _change(args: argparse.Namespace, change: Any, title: str) -> int:
             lines.append(
                 f"A project uses it once it names it: `foreman resource use {resource.name} --project <project>`."
             )
-    print_lines(*lines)
+    print_lines(*lines, *shown)
     return 0
 
 
@@ -309,9 +346,18 @@ def handle_resource_show(args: argparse.Namespace) -> int:
         lines.append(f"Its secret is kept at: {resource['secret_ref']}")
     if "used_by_projects" in resource:
         lines.append(f"Used by: {', '.join(resource['used_by_projects']) or 'no project'}")
+    lines += _origin_lines(resource)
     lines.append(f"Added by {resource['created_by'] or 'the server'} at {resource['created_at']}")
+    if resource.get("changed_at"):
+        lines.append(f"Last changed by {resource['changed_by'] or 'the server'} at {resource['changed_at']}")
     print_lines(*lines)
     return 0
+
+
+REMOVE_HOW_HELP = (
+    "How to remove it, in plain words or as a command. Foreman shows it and never runs it; "
+    "name a secret by where it is kept (`env:STAGING_TOKEN`), never its value."
+)
 
 
 def _add_place_options(parser: argparse.ArgumentParser) -> None:
@@ -353,6 +399,12 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
         "--secret-ref",
         help="Where its secret is kept, such as `env:STAGING_TOKEN`; never the secret itself.",
     )
+    add.add_argument(
+        "--made-by-task",
+        metavar="KEY",
+        help="The task that made it, by key or id. Without it: whoever records it made it.",
+    )
+    add.add_argument("--remove-how", metavar="TEXT", help=REMOVE_HOW_HELP)
     add_db_option(add, help_text=server_db)
     set_handler(add, handle_resource_add, "resource add")
 
@@ -376,6 +428,20 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
     add_json_option(show)
     add_db_option(show, help_text=server_db)
     set_handler(show, handle_resource_show, "resource show")
+
+    change = commands.add_parser(
+        "change", help="Set or correct which task or person made a resource, and how to remove it."
+    )
+    change.add_argument("name", help="The resource's name.")
+    _add_place_options(change)
+    maker = change.add_mutually_exclusive_group()
+    maker.add_argument("--made-by-task", metavar="KEY", help="The task that made it, by key or id.")
+    maker.add_argument("--made-by-me", action="store_true", help="No task made it: you did.")
+    change.add_argument(
+        "--remove-how", metavar="TEXT", help=f"{REMOVE_HOW_HELP} An empty text takes away what is recorded."
+    )
+    add_db_option(change, help_text=server_db)
+    set_handler(change, handle_resource_change, "resource change")
 
     remove = commands.add_parser(
         "remove", help="Remove a resource. A project cannot remove the server's."

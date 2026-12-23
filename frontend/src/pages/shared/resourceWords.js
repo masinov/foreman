@@ -12,6 +12,11 @@ export function resourceTitle(resource) {
   return resource.name;
 }
 
+/** The API's words at the start of a line: "Not known". */
+export function upperFirst(words) {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Whether its title is the name a person gave it, which is set as a name. */
 export function isNamed(resource) {
   return !resource.built_in && !resource.caps_backend;

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
-  ANOTHER, by, CAP, MERGE, note, PROJECT_RESOURCES_URL, projectResources, RESOURCE_NOTES_URL, resourceRoutes, STAGING,
+  ANOTHER, by, CAP, CLUSTER, madeByTask, MERGE, note, PROJECT_RESOURCES_URL, projectResources, RESOURCE_NOTES_URL, resourceRoutes, STAGING,
 } from "../../testing/resourcesFixture"; // prettier-ignore
 import { MEMBER_SESSION } from "../../testing/workspaceFixture";
 
@@ -12,6 +12,7 @@ const STAGING_PAGE = `${LIST}/staging`;
 const table = (name = "Resources") => screen.findByRole("table", { name });
 const row = (within_, name) => within(within_).getByRole("link", { name }).closest("tr");
 const cells = (tr) => within(tr).getAllByRole("cell").map((cell) => cell.textContent);
+const fact = (term) => screen.getByText(term, { selector: "dt" }).nextElementSibling;
 const posts = (fetchImpl) => fetchImpl.calls.filter((call) => call.method === "POST");
 /** What the page does on its own timer, or when the project's stream says something changed. */
 async function readAgain() {
@@ -74,6 +75,21 @@ describe("a project's Resources", () => {
       ["2nd waiting", "FOR-14 Title of FOR-14"],
     ]);
     expect(screen.getByText("The staging environment")).toBeInTheDocument();
+  });
+
+  it("says in an opened row who made it and how to remove it, or that neither is recorded", async () => {
+    const made = { ...STAGING, made_by: madeByTask("FOR-7"), remove_how: "terraform destroy", remove_how_words: "terraform destroy" };
+    renderApp(LIST, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [made, CLUSTER] }) })));
+    const open = (name) => fireEvent.click(screen.getByRole("button", { name: `Who holds ${name} and who waits, in order` }));
+    await table();
+    open("staging");
+    expect(fact("Made by")).toHaveTextContent(/^FOR-7 Title of FOR-7$/);
+    expect(within(fact("Made by")).getByRole("link")).toHaveAttribute("href", "/dashboard/tasks/t-FOR-7");
+    expect(fact("How to remove it")).toHaveTextContent("terraform destroy");
+    open("staging");
+    open("cluster");
+    expect(fact("Made by")).toHaveTextContent("Not known");
+    expect(fact("How to remove it")).toHaveTextContent("Not recorded");
   });
 
   it("shows those of one place, and says so when there are none", async () => {
@@ -223,6 +239,23 @@ describe("a resource's page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "gpu" })).toBeInTheDocument();
     expect(await screen.findByText(/^No notes yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write a note" })).toBeNull();
+  });
+
+  it.each([
+    ["a person", { ...madeByTask(null), kind: "person", task_id: null, task_exists: false, words: "ana" }, "ana"],
+    ["a task no longer there", madeByTask("FOR-7", { task_exists: false, words: "task FOR-7, no longer there" }), "Task FOR-7, no longer there"],
+    [
+      "a task of another project",
+      madeByTask(null, { task_id: null, project_id: null, task_exists: false, another_project: true, words: "a task of another project" }),
+      "A task of another project",
+    ],
+  ])("says it was made by %s, without a link", async (_who, madeBy, words) => {
+    const made = { ...STAGING, made_by: madeBy, remove_how: "one\ntwo", remove_how_words: "one\ntwo" };
+    renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [made] }) })));
+    await screen.findByRole("heading", { level: 1, name: "staging" });
+    expect(fact("Made by").textContent).toBe(words);
+    expect(within(fact("Made by")).queryByRole("link")).toBeNull();
+    expect(fact("How to remove it").textContent).toBe("one\ntwo");
   });
 
   it("says when there is none of that name", async () => {

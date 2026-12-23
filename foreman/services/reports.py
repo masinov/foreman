@@ -30,7 +30,7 @@ from .findings import findings_of_tasks
 from .sprints import SprintService
 from .task_finish import task_finish
 from .views import dependencies_of, serialize_backend_waits, serialize_unusable, task_filed_from
-from .resources import resource_waits
+from .resources import resource_waits, resources_made_by_task
 
 #: The migration since which a visit's number is its own (``tasks.step_visit_numbers``).
 VISITS_NUMBERED_AT = 70
@@ -384,6 +384,8 @@ class ReportService(Service):
                 "waits_for_resources": resource_waits(
                     self.store, project_id=task.project_id
                 ).get(task.id),
+                # The resources it made that are still recorded (FOR-366).
+                "resources_made": resources_made_by_task(self.store, task),
             },
             "filed_from": task_filed_from(
                 self.store, self.store.list_events(task_id=task.id)

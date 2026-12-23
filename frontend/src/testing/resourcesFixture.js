@@ -34,6 +34,18 @@ export function by(key, fields = {}) {
 /** The same of another project, which the API does not name to this one's people. */
 export const ANOTHER = { ...NOBODY, another_project: true, acquired_at: minutesAgo(9), asked_at: minutesAgo(9) };
 
+/** The task that made a resource, as the API names it to the task's own project. */
+export function madeByTask(key, fields = {}) {
+  return {
+    kind: "task", task_id: `t-${key}`, task_key: key, task_title: `Title of ${key}`, project_id: "foreman",
+    task_exists: true, another_project: false, words: `task ${key}`, ...fields,
+  }; // prettier-ignore
+}
+
+export const NOT_KNOWN = madeByTask(null, {
+  kind: "unknown", task_id: null, task_title: null, project_id: null, task_exists: false, words: "not known",
+}); // prettier-ignore
+
 export function resource(name, fields = {}) {
   return {
     id: `resource-${name}`,
@@ -47,6 +59,9 @@ export function resource(name, fields = {}) {
     manager: null,
     description: "",
     location: "",
+    made_by: NOT_KNOWN,
+    remove_how: null,
+    remove_how_words: "not recorded",
     held_by: [],
     waiting: [],
     built_in: false,

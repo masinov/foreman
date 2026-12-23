@@ -14,7 +14,8 @@ one registry, and says two things besides its name:
 
 A recorded resource may say where it is (an address, a bucket's name) and
 where its secret is kept, as a reference such as ``env:STAGING_TOKEN``;
-never the secret itself. A hold of a resource is a lease (``leases``, with
+never the secret itself. It says which task or person made it and how to
+remove it, for a person to read: Foreman never runs that text. A hold of a resource is a lease (``leases``, with
 ``resource_type = "resource"``, the resource's id, and the task and run that
 hold it). A workflow step takes the resources it needs before it starts and
 gives them back when it ends (``foreman.engine.step_resources``); a step that
@@ -43,6 +44,7 @@ from uuid import uuid4
 
 from .errors import ForemanError
 from .models import utc_now_text
+from .written_secrets import holds_written_secret, is_secret_reference
 
 #: Where a resource lives.
 PLACE_SERVER = "server"
@@ -149,6 +151,7 @@ def backend_steps_resource(
         holders=holders,
         description=f"How many {BACKEND_WORDS.get(backend, backend)} steps run at once on this server (max_parallel_steps)",
         created_by=created_by,
+        made_by=created_by,
         created_at=created_at or utc_now_text(),
     )
 
@@ -200,15 +203,25 @@ def is_merge_resource(resource: "Resource") -> bool:
 
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
-#: A reference to a secret: a scheme, a colon, and where it is under that
-#: scheme (``env:NAME``, ``file:/path``, ``vault:kv/staging``).
-_SECRET_REF = re.compile(r"^[a-z][a-z0-9+.-]{0,30}:\S{1,400}$")
 _TEXT_LIMIT = 2000
 _MANAGER_LIMIT = 200
 
 
 class ResourceError(ForemanError):
     """A resource's fields are not valid. The message says why."""
+
+
+@dataclass(frozen=True, slots=True)
+class MakingTask:
+    """The task that made a resource, as it was when that was recorded.
+
+    Kept beside the resource with no reference to the task's row: a task that
+    is deleted leaves its key here, and the project whose people may read it.
+    """
+
+    task_id: str
+    task_key: str
+    project_id: str
 
 
 @dataclass(slots=True)
@@ -234,6 +247,15 @@ class Resource:
     secret_ref: str = ""
     created_by: str = ""
     created_at: str = field(default_factory=utc_now_text)
+    #: The task that made it, or None.
+    made_by_task: MakingTask | None = None
+    #: The actor that made it, when no task did; empty with no task: not known.
+    made_by: str = ""
+    #: How to remove it, in words or as a command. Foreman shows it and never runs it.
+    remove_how: str = ""
+    #: Who last changed the record, and when; empty while it is as it was added.
+    changed_by: str = ""
+    changed_at: str | None = None
 
     @property
     def owner_id(self) -> str | None:
@@ -278,11 +300,26 @@ def clean_secret_ref(value: str | None) -> str:
     text = (value or "").strip()
     if not text:
         return ""
-    if not _SECRET_REF.match(text):
+    if not is_secret_reference(text):
         raise ResourceError(
             "A secret is recorded by reference only, never its value: a scheme and where "
             "the secret is kept, such as `env:STAGING_TOKEN`, `file:/etc/foreman/staging.key` "
             "or `vault:kv/staging`."
+        )
+    return text
+
+
+def clean_remove_how(value: str | None) -> str:
+    """How to remove a resource, kept as written; one that holds a secret written out is refused."""
+
+    text = (value or "").strip()
+    if len(text) > _TEXT_LIMIT:
+        raise ResourceError(f"How to remove it is at most {_TEXT_LIMIT} characters.")
+    if holds_written_secret(text):
+        raise ResourceError(
+            "How to remove it holds a secret written out, and a secret is recorded by reference "
+            "only, never its value: write where it is kept, such as `env:STAGING_TOKEN` or "
+            "`vault:kv/staging`, or a variable, such as `$STAGING_TOKEN`."
         )
     return text
 
@@ -301,6 +338,7 @@ def new_resource_fields(
     description: str | None = None,
     location: str | None = None,
     secret_ref: str | None = None,
+    remove_how: str | None = None,
 ) -> dict[str, object]:
     """Who decides a new resource's use, and its other fields, checked.
 
@@ -327,6 +365,7 @@ def new_resource_fields(
         "description": _clean_text(description, "A description", _TEXT_LIMIT),
         "location": _clean_text(location, "Where it is", _TEXT_LIMIT),
         "secret_ref": clean_secret_ref(secret_ref),
+        "remove_how": clean_remove_how(remove_how),
     }
 
 

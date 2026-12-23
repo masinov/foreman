@@ -90,8 +90,12 @@ since FOR-248, at the server, a project or a worker, with who decides its use
 (`docs/guide/resources.md`), and a workflow step holds the resources it
 needs while it runs since FOR-249; a project's merges are taken one at a
 time as its built-in `merge` resource since FOR-251; an agent holds one for a
-single command (`foreman resource hold`) since FOR-250; which task created a resource and how to
-remove it are still to come.
+single command (`foreman resource hold`) since FOR-250; a resource
+says which task or person made it and how to remove it, in words Foreman
+shows and never runs, and a task lists what it made, since FOR-366. Still to
+come: an agent's step that reports what it made outside the repository, the
+policy that gates it when it touches shared systems, per-run environments,
+and a resource removed by Foreman itself.
 
 ### Stage 5 — navigation: a left bar
 

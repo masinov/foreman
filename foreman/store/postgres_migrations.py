@@ -1532,4 +1532,21 @@ CREATE INDEX idx_facts_step_given ON facts (run_id, seq DESC) WHERE name = 'step
 ALTER TABLE task_merges ADD COLUMN superseded_by TEXT;
 """,
     ),
+    (
+        82,
+        "a resource says which task or person made it, how to remove it, and who last changed "
+        "its record (ADR-0051 decision 9, FOR-366)",
+        """
+-- Columns only: an engine of the version before writes rows without them. A row
+-- with no made_by and no task says its maker is not known. The task is kept by
+-- id, key and project with no reference, so a deleted task leaves the record whole.
+ALTER TABLE resources ADD COLUMN made_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE resources ADD COLUMN made_by_task_id TEXT;
+ALTER TABLE resources ADD COLUMN made_by_task_key TEXT;
+ALTER TABLE resources ADD COLUMN made_by_project_id TEXT;
+ALTER TABLE resources ADD COLUMN remove_how TEXT NOT NULL DEFAULT '';
+ALTER TABLE resources ADD COLUMN changed_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE resources ADD COLUMN changed_at TIMESTAMPTZ;
+""",
+    ),
 ]

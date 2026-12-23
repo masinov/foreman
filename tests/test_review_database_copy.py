@@ -928,6 +928,29 @@ def test_a_database_with_resources_in_every_place_is_copied_without_the_workers(
         copy.drop()
 
 
+def test_a_copy_names_no_task_of_another_project_that_made_a_resource(
+    store: ForemanStore, tmp_path: Path, factory
+) -> None:
+    from foreman.domain.resources import MakingTask
+
+    fill(store)
+    _resources(store)
+    for resource_id, project in (("r-mine", "mine"), ("r-server-mine", "theirs")):
+        store.change_resource_record(
+            resource_id, maker=("", MakingTask(f"t-{project}", f"{project}-1", project)),
+            changed_by="test", changed_at="2026-12-23T00:00:00Z",
+        )  # fmt: skip
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    assert copy is not None, copy_failure(tmp_path / ".review")
+    try:
+        with ForemanStore(copy.location) as held:
+            assert held.get_resource("r-mine").made_by_task == MakingTask("t-mine", "mine-1", "mine")
+            # That a task made it is kept, and not which.
+            assert held.get_resource("r-server-mine").made_by_task == MakingTask("", "", "")
+    finally:
+        copy.drop()
+
+
 def test_every_reference_to_an_emptied_table_is_left_out_of_a_copy(store: ForemanStore) -> None:
     """A new column that names a row of an emptied table must be emptied, or its rows left out, or no copy is made."""
 

@@ -14,6 +14,7 @@ import { Table } from "../../ui/Table";
 import { formatDay, formatTokens, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { finishedByHand } from "../shared/finishWords";
+import { whereWords } from "../shared/resourceWords";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
@@ -202,6 +203,10 @@ function Details({ task, workflow, onChanged }) {
           value: <FindingsSummary projectId={task.project_id} items={task.reported_findings} />,
         }
       : null,
+    // What it made outside the repository and is still recorded, also once the task is finished.
+    task.resources_made?.length
+      ? { key: "resources-made", term: "Resources made", value: <ResourcesMade projectId={task.project_id} items={task.resources_made} /> }
+      : null,
     task.priority
       ? {
           key: "priority",
@@ -290,6 +295,32 @@ export function OverviewTab({ task, changed }) {
         {finished ? null : <Overrides task={task} workflow={workflow.data} onSaved={() => changed(null)} />}
       </aside>
     </div>
+  );
+}
+
+/** The resources this task made that are still recorded, each with how to remove it. */
+function ResourcesMade({ projectId, items }) {
+  return (
+    <ul className="task-details__list">
+      {items.map((item, index) => (
+        <li key={item.id ?? `other-${index}`}>
+          {item.another_project ? (
+            <span className="quiet">A resource of another project</span>
+          ) : (
+            <>
+              {item.in_project ? (
+                <Link className="row-link" href={paths.projectResource(projectId, item)}>
+                  <Mono>{item.name}</Mono>
+                </Link>
+              ) : (
+                <Mono>{item.name}</Mono>
+              )}{" "}
+              <span className="quiet">· {whereWords(item)} · to remove it: {item.remove_how_words}</span>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

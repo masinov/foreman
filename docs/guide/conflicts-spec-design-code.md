@@ -322,3 +322,9 @@ were then.
   a spent usage window is said. The settings list such definitions in a table of
   their own above the others, and open them as text only. Chosen by the
   developer; the owner may change it.
+- 2026-12-23, FOR-366: a resource says who made it and how to remove it, which
+  the drawings of Resources and of a resource's page (navigation draft 06 and
+  14) do not have. Both are in the opened row and under the facts of the
+  resource's page, not in columns: the table is as wide as it was drawn. A
+  task's Details have a "Resources made" row when it made any. Chosen by the
+  developer; the owner may change it.

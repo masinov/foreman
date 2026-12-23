@@ -8,7 +8,7 @@ import { Mono } from "../../ui/Mono";
 import { StatusDot } from "../../ui/StatusDot";
 import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
-import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, whereWords } from "./resourceWords";
+import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, upperFirst, whereWords } from "./resourceWords";
 import { whenSet } from "./workWords";
 
 /**
@@ -98,6 +98,34 @@ function AtOnce({ resource }) {
   return <Mono quiet={!counted}>{text}</Mono>;
 }
 
+/** The task or person that made a resource; a task of another project is not named. */
+function Maker({ madeBy, projectNames }) {
+  // A person's login, as it is written.
+  if (madeBy.kind === "person") return madeBy.words;
+  if (madeBy.kind !== "task" || madeBy.another_project || !madeBy.task_exists) return upperFirst(madeBy.words);
+  return <Who entry={madeBy} titled projectNames={projectNames} />;
+}
+
+/** Who made a resource and how to remove it, which a person does: Foreman only keeps the text. */
+export function ResourceOrigin({ resource, projectNames = null }) {
+  return (
+    <dl className="details-list resource-origin">
+      <div className="details-list__row">
+        <dt>Made by</dt>
+        <dd>
+          <Maker madeBy={resource.made_by} projectNames={projectNames} />
+        </dd>
+      </div>
+      <div className="details-list__row">
+        <dt>How to remove it</dt>
+        <dd className="resource-origin__how">
+          {resource.remove_how ?? upperFirst(resource.remove_how_words)}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 function Opened({ resource, projectNames }) {
   const about = aboutWords(resource);
   return (
@@ -109,6 +137,7 @@ function Opened({ resource, projectNames }) {
         </p>
       ) : null}
       {about ? <p className="quiet resources__about">{about}</p> : null}
+      <ResourceOrigin resource={resource} projectNames={projectNames} />
     </div>
   );
 }

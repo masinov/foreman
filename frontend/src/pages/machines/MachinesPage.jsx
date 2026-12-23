@@ -17,7 +17,7 @@ import { Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { Notes } from "../shared/Notes";
-import { OrderTable, ResourceFacts, ResourceSub, ResourceTable } from "../shared/ResourceTable";
+import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable } from "../shared/ResourceTable";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
 import { whenSet } from "../shared/workWords";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
@@ -421,6 +421,7 @@ function OneResource({ name }) {
         <h1 className="page-title">{title}</h1>
         <ResourceSub resource={resource} />
         <ResourceFacts resource={resource} projectNames={projectNames} />
+        <ResourceOrigin resource={resource} projectNames={projectNames} />
       </div>
       {resource.held_by.length + resource.waiting.length ? (
         <section className="page-section" aria-labelledby="order-title">
