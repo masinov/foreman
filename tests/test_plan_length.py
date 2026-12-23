@@ -253,6 +253,18 @@ class PlanLengthEngineTests(OrchestratorTestCase):
         self.assertEqual(task.acceptance_criteria, "- A blank title is refused")
         self.assertEqual(list(task.frozen.files), [TEST_FILE])
 
+    def test_a_plan_with_an_absolute_path_is_corrected_once_told_which_and_applied(self) -> None:
+        entry = criterion("A blank title is refused")
+        executor, task = self.run_engine(
+            self.planner(plan([entry], [("/etc/x", "w")])), self.planner(plan([entry]), commits=False)
+        )
+        self.assertEqual(task.status, "done", task.blocked_reason)
+        (retry,) = self.events("engine.output_contract_retry")
+        self.assertEqual(retry.payload["reason"], "record_format")
+        problem = "`expected_files` path '/etc/x' must be relative to the repository"
+        self.assertIn(problem, retry.payload["refusal"])
+        self.assertIn(retry.payload["refusal"], executor.capture("planner", 2).prompt)
+
     def test_a_second_plan_over_the_limit_blocks_with_both_numbers(self) -> None:
         executor, task = self.run_engine(
             self.planner(too_long_plan()), self.planner(too_long_plan(7), commits=False)

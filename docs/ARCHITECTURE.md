@@ -710,7 +710,8 @@ The current runtime supports:
   final message. `read_completion` (`foreman/engine/output_contract.py`) reads
   it after the marker check; a missing or malformed record is outcome `error`
   with a detail starting "The step's record is not usable", gets the one
-  corrective retry (`record_format`), then routes as any error.
+  corrective retry (`record_format`), told that detail word for word (also the
+  `refusal` of `engine.output_contract_retry`), then routes as any error.
 - A well-formed record rides on `AgentExecutionResult.record`, is stored in
   `runs.record_json` (migration 30, `Run.record` = `{"kind", "fields"}`) and is
   returned as `record` by `GET /tasks/{id}/runs`.

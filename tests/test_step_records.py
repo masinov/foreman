@@ -267,8 +267,9 @@ class ReadingTests(unittest.TestCase):
         result = AgentExecutionResult(outcome=reading.outcome, detail=reading.detail)
         reason = contract_retry_reason(self.role, result)
         self.assertEqual(reason, "record_format")
-        correction = with_retry_instruction("FIRST", self.role, reason, resumes_session=True)
+        correction = with_retry_instruction("FIRST", self.role, reason, resumes_session=True, refusal=reading.detail)
         self.assertTrue(correction.startswith("### Output Correction"))
+        self.assertIn(reading.detail, correction)
         self.assertIn("```foreman-record", correction)
 
     def test_declaration_parsing_returns_none_for_no_table(self) -> None:
@@ -376,6 +377,16 @@ class EngineRecordTests(OrchestratorTestCase):
         develop = [r for r in store.list_runs(task_id=task.id) if r.workflow_step == "develop"][-1]
         self.assertEqual(develop.outcome, "error")
         self.assertIn("`criteria[1].verified` must be true or false", develop.outcome_detail)
+
+    def test_the_retry_and_its_event_state_every_problem_found_word_for_word(self) -> None:
+        broken = {**GOOD_REPORT, "summary": " ", "extra": 1}
+        store, task, _, runner, _ = self.run_with(f"Did it.\n{fenced(broken)}\nTASK_COMPLETE", bad=True)
+
+        refusal = f"{RECORD_PROBLEM_PREFIX}: `summary` is required and blank; the record has undeclared field(s) extra"
+        (retry,) = [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.output_contract_retry"]
+        self.assertEqual((retry.payload["reason"], retry.payload["refusal"]), ("record_format", refusal))
+        self.assertNotIn(refusal, runner.captures[0].prompt)
+        self.assertIn(refusal, runner.captures[1].prompt)
 
     def test_the_code_reviewers_prompt_shows_the_report_criterion_by_criterion(self) -> None:
         _, task, prompts, _, _ = self.run_with(f"Did it.\n{fenced(GOOD_REPORT)}\nTASK_COMPLETE")

@@ -171,6 +171,13 @@ describe("what a run recorded, in words", () => {
     expect(said.body).toBe(refusal);
   });
 
+  it("shows what was wrong with a record when it was asked for again", () => {
+    const refusal = "The step's record is not usable: the record has undeclared field(s) extra";
+    const said = sayEntry(entry("engine.output_contract_retry", { reason: "record_format", refusal }));
+    expect(said.says).toBe("The step's record could not be used. Asked for it again.");
+    expect(said.body).toBe(refusal);
+  });
+
   it("leaves to the step's facts what they say: its model, its tools, how it started and ended, what came next", () => {
     for (const kind of [
       "workflow.step_started",
