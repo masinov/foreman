@@ -142,7 +142,9 @@ class TaskMerge:
     commit just before it; either is ``None`` where the merge's event did
     not record it. ``superseded_by`` is the event of the correction that
     replaced this record (``human.merge_corrected``), ``None`` for one that
-    stands: a replaced record is kept and counts nowhere.
+    stands: a replaced record is kept and counts nowhere. ``merged_at`` is
+    the commit's time; ``recorded_at`` is when the record was written, which
+    for a merge a person recorded may be much later.
     """
 
     event_id: str
@@ -152,6 +154,7 @@ class TaskMerge:
     sha: str | None = None
     target_before: str | None = None
     superseded_by: str | None = None
+    recorded_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

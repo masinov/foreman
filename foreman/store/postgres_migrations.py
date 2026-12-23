@@ -1573,4 +1573,69 @@ CREATE TABLE agent_resource_reports (
 CREATE INDEX idx_agent_resource_reports_task ON agent_resource_reports (project_id, task_key);
 """,
     ),
+    (
+        84,
+        "a merge record says when it was recorded: task_merges.recorded_at, which retention keeps, "
+        "so whether a merge was recorded since a reopening never depends on its event (FOR-370)",
+        """
+-- Additive only. NULL where nothing says (a correction an engine of the version
+-- before writes, a store moved from SQLite): readers then ask the row's event,
+-- else its merged_at.
+ALTER TABLE task_merges ADD COLUMN recorded_at TIMESTAMPTZ;
+
+-- What is on record already. An event says it itself. Where retention has
+-- pruned the event: a correction's fact, by the record it replaced; for a merge
+-- a person recorded, its run's record, or else the task's last close by hand (a
+-- merge is recorded with that close or after it, and a merged task is not
+-- reopened). Any other merge was recorded when it was made.
+UPDATE task_merges m SET recorded_at = COALESCE(
+    (SELECT CASE WHEN e.event_type = 'engine.merge'
+                 THEN COALESCE((e.payload_json->>'recorded_at')::timestamptz, e.timestamp)
+                 ELSE e.timestamp END
+     FROM events e WHERE e.id = m.event_id),
+    (SELECT f.at FROM task_merges r
+     JOIN tasks t ON t.project_id = r.project_id AND t.task_key = r.task_key
+     JOIN facts f ON f.owner_kind = 'task' AND f.owner_id = t.id AND f.name = 'merge.corrected'
+                 AND f.value_json->'earlier'->>'event_id' = r.event_id
+     WHERE r.superseded_by = m.event_id
+     ORDER BY f.seq DESC LIMIT 1),
+    (SELECT COALESCE(
+                (SELECT (run.record_json->'fields'->>'recorded_at')::timestamptz
+                 FROM runs run WHERE run.id = f.run_id),
+                (SELECT max(tr.at) FROM transitions tr
+                 WHERE tr.owner_kind = 'task' AND tr.owner_id = t.id
+                   AND tr.made_by = 'override' AND tr.outcome = 'complete'))
+     FROM tasks t
+     JOIN facts f ON f.owner_kind = 'task' AND f.owner_id = t.id AND f.name = 'merge.landed'
+                 AND f.level = 'person_said' AND f.value_json->>'sha' = m.sha
+     WHERE t.project_id = m.project_id AND t.task_key = m.task_key
+     ORDER BY f.seq DESC LIMIT 1),
+    m.merged_at
+);
+
+CREATE OR REPLACE FUNCTION events_record_merge() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    IF NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL THEN
+        INSERT INTO task_merges
+            (event_id, project_id, task_key, merged_at, sha, target_before, recorded_at)
+        SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
+               NEW.payload_json->>'sha', NEW.payload_json->>'target_before',
+               COALESCE((NEW.payload_json->>'recorded_at')::timestamptz, NEW.timestamp)
+        FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+          AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
+
+        INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+        SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+        FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+          AND NOT EXISTS (SELECT 1 FROM review_collections c
+                          WHERE c.project_id = t.project_id AND c.task_key = t.task_key)
+          AND NOT EXISTS (SELECT 1 FROM task_merges m
+                          WHERE m.project_id = t.project_id AND m.task_key = t.task_key
+                            AND m.event_id <> NEW.id);
+    END IF;
+    RETURN NULL;
+END
+$body$;
+""",
+    ),
 ]

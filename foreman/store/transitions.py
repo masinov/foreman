@@ -138,6 +138,23 @@ class TransitionStore(StoreBase):
         ).fetchall()
         return [_row_to_transition(row) for row in rows]
 
+    def last_person_move_at(self, task_id: str, outcome: str, event_type: str) -> str | None:
+        """When a person last made the move ``outcome`` (``reopen``, ``complete``) of a task, or None.
+
+        From the ledger of moves, which retention never prunes. The move's
+        audit event (``event_type``) is asked too, for one made before the
+        ledger was kept.
+        """
+
+        row = self._connection.execute(
+            "SELECT max(made.at) AS at FROM ("
+            "SELECT at FROM transitions WHERE owner_kind = 'task' AND owner_id = %s "
+            "AND made_by = 'override' AND outcome = %s "
+            "UNION ALL SELECT timestamp FROM events WHERE task_id = %s AND event_type = %s) AS made",
+            (task_id, outcome, task_id, event_type),
+        ).fetchone()
+        return row["at"] if row is not None else None
+
     def write_moves_alone(self, moves: list[Transition]) -> None:
         """Insert ``moves`` that change no step (a merge waiver), in a transaction of their own.
 

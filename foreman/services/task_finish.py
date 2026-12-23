@@ -18,7 +18,6 @@ from ..domain.hand_merge import (
     MERGE_CORRECTED_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
-    REOPENED_EVENT,
     hand_merged_by,
     is_hand_merge_payload,
     merge_recorded_at,
@@ -26,6 +25,7 @@ from ..domain.hand_merge import (
 )
 from ..definitions.workflows import text_has_merge_step
 from ..domain.models import Event, Run, Task
+from ..history.merges import correction_since_reopen, merged_by_hand, merges_since_reopen, reopened_at
 from ..store import ForemanStore
 
 CLOSED_EVENT = "human.task_completed"
@@ -40,10 +40,10 @@ ENDED_WITHOUT_MERGE = "ended_without_merge"
 MERGE_PASSED_OVER = "merge_passed_over"
 
 
-def _since(event: Event | None, reopened: Event | None) -> Event | None:
+def _since(event: Event | None, reopened: str | None) -> Event | None:
     if event is None:
         return None
-    return event if reopened is None or not_before(event.timestamp, reopened.timestamp) else None
+    return event if reopened is None or not_before(event.timestamp, reopened) else None
 
 
 def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
@@ -65,11 +65,11 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
 
     if task.status != "done":
         return None
-    reopened = store.latest_task_event(task.id, REOPENED_EVENT)
+    reopened = reopened_at(store, task)
     merged = store.last_recorded_merge(task.id)
     if merged is not None and reopened is not None:
         # By when it was recorded: a hand merge's own time is its commit's.
-        merged = merged if not_before(merge_recorded_at(merged), reopened.timestamp) else None
+        merged = merged if not_before(merge_recorded_at(merged), reopened) else None
     closed = _since(store.latest_task_event(task.id, CLOSED_EVENT), reopened)
     reason = closed.payload.get("reason") if closed is not None else None
     correction = _since(store.latest_task_event(task.id, MERGE_CORRECTED_EVENT), reopened)
@@ -93,6 +93,27 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
                 "at": correction.timestamp,
                 "reason": correction.payload.get("reason"),
                 "earlier_sha": (correction.payload.get("earlier") or {}).get("sha"),
+            }
+        return finish
+    kept = merges_since_reopen(store, task)
+    if kept:
+        # Retention has pruned the merge's events: its kept record says it.
+        by_hand = merged_by_hand(store, task)
+        finish = {
+            "how": MERGED_BY_HAND if by_hand else MERGED,
+            "by": by_hand.get("by"),
+            "at": kept[-1].merged_at,
+            "sha": kept[-1].sha,
+            "reason": reason,
+        }
+        corrected = correction_since_reopen(store, task)
+        if corrected is not None:
+            value = corrected.value or {}
+            finish["corrected"] = {
+                "by": corrected.actor,
+                "at": corrected.at,
+                "reason": value.get("reason"),
+                "earlier_sha": (value.get("earlier") or {}).get("sha"),
             }
         return finish
     ended = _since(store.latest_task_event(task.id, ENDED_WITHOUT_MERGE_EVENT), reopened)
