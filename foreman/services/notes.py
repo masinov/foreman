@@ -33,7 +33,7 @@ from ..domain.notes import (
     note_state,
     split_about,
 )
-from ..mutations import MutationError
+from ..mutations import MutationError, authority
 from ..store import ForemanStore
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
@@ -105,14 +105,25 @@ def resolve_about(store: ForemanStore, project: Project, about: str | None) -> t
     return ABOUT_RESOURCE, resource.id
 
 
-def _about_name(store: ForemanStore, note: Note) -> str | None:
+def _serialize_about(store: ForemanStore, note: Note) -> dict[str, Any]:
+    """What a note is about, by id and by name; a worker's resource also names its worker.
+
+    The name is None once the worker or the resource is no longer there. Two
+    workers may each have a resource of one name, so the name alone does not
+    say which (``worker_name``, None for any other subject).
+    """
+
+    name, worker_name = note.about_id, None
     if note.about_kind == ABOUT_WORKER and note.about_id:
         worker = store.get_worker(note.about_id)
-        return worker.name if worker is not None else None
-    if note.about_kind == ABOUT_RESOURCE and note.about_id:
+        name = worker.name if worker is not None else None
+    elif note.about_kind == ABOUT_RESOURCE and note.about_id:
         resource = store.get_resource(note.about_id)
-        return resource.name if resource is not None else None
-    return note.about_id
+        name = resource.name if resource is not None else None
+        if resource is not None and resource.worker_id:
+            worker = store.get_worker(resource.worker_id)
+            worker_name = worker.name if worker is not None else None
+    return {"kind": note.about_kind, "id": note.about_id, "name": name, "worker_name": worker_name}
 
 
 def _task_id(store: ForemanStore, note: Note) -> str | None:
@@ -140,6 +151,26 @@ def _states_now(
         )
         for note in notes
     }
+
+
+def waiting_notes(
+    store: ForemanStore, project_ids: Iterable[str], *, now: datetime
+) -> dict[str, tuple[str, int]]:
+    """By project, the notes that wait for a person: when the newest began to, and how many.
+
+    The same notes ``read_notes`` counts as ``waiting_for_a_person``: one whose
+    date passed or whose finding closed has ended and waits for nobody.
+    """
+
+    notes = store.list_notes_for_projects(project_ids, states=WAITING_FOR_A_PERSON)
+    worked = _states_now(store, notes, now)
+    waiting: dict[str, tuple[str, int]] = {}
+    for note in notes:
+        if worked[note.id] not in WAITING_FOR_A_PERSON:
+            continue
+        newest, number = waiting.get(note.project_id, ("", 0))
+        waiting[note.project_id] = (max(newest, note.wrong_at or note.created_at), number + 1)
+    return waiting
 
 
 def _serialize_decision(decision: NoteDecision) -> dict[str, Any]:
@@ -182,7 +213,7 @@ def serialize_note(
         "project_id": note.project_id,
         "note_key": note.note_key,
         "text": note.text,
-        "about": {"kind": note.about_kind, "id": note.about_id, "name": _about_name(store, note)},
+        "about": _serialize_about(store, note),
         "written_by": {
             "kind": note.author_kind,
             "run_id": note.run_id,
@@ -305,9 +336,18 @@ class NoteService(Service):
         to_decide: bool = False,
     ) -> dict[str, Any]:
         project = self._require_project(project_id)
-        return read_notes(
+        payload = read_notes(
             self.store, project, states=states, about=about, to_decide=to_decide, now=self._now()
         )
+        payload["can_decide"] = self._can_decide(project_id)
+        return payload
+
+    def _can_decide(self, project_id: str) -> bool:
+        """Whether the reader may keep, fix or discard a note of the project: what the mutations ask."""
+
+        if not self._mutations().acting_as_person():
+            return False
+        return self.person is None or authority.allows(self._role_in(project_id), authority.MEMBER)
 
     def get_note(self, project_id: str, ref: str) -> dict[str, Any]:
         self._require_project(project_id)
