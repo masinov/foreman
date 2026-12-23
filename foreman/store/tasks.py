@@ -671,10 +671,11 @@ class TaskStore(StoreBase):
         self._connection.execute(
             f"""
             INSERT INTO task_merges
-                (event_id, project_id, task_key, merged_at, sha, target_before)
+                (event_id, project_id, task_key, merged_at, sha, target_before, recorded_at)
             SELECT e.id, t.project_id, t.task_key, e.timestamp,
                    {fragments.json_text("e.payload_json", "sha")},
-                   {fragments.json_text("e.payload_json", "target_before")}
+                   {fragments.json_text("e.payload_json", "target_before")},
+                   COALESCE(({fragments.json_text("e.payload_json", "recorded_at")})::timestamptz, e.timestamp)
             FROM events e JOIN tasks t ON t.id = e.task_id
             WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
               AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = e.id)

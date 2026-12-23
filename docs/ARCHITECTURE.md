@@ -244,7 +244,9 @@ Primary persisted entities:
   `correct_merge` there (`docs/adr/ADR-0060-a-merge-record-is-corrected-by-its-own-act.md`):
   the same check, its own event (`human.merge_corrected`) and fact
   (`merge.corrected`), a new `task_merges` row, and the earlier row kept with
-  `superseded_by` (migration 81).
+  `superseded_by` (migration 81). Whether a merge was recorded since the task
+  was last reopened is read by `history/merges.py` from `task_merges.recorded_at`
+  (migration 84) and the ledger of moves, never from events retention prunes.
 - a task whose work another task's merge already carried (that task merged
   this task's branch into its own and was merged first) finishes at its merge
   step without merging (FOR-F2): `repo/git.py` `carried_by_merge` finds the
@@ -1782,7 +1784,7 @@ task key). Only the decision is stored; the state is worked out.
   sprint; retention keeps them. `task_merges` keeps every merge of a task
   for good (rule 5): one row per `engine.merge` event, written by triggers on
   `events` in the event's own transaction, with the project, the task's key,
-  the time, `sha` and `target_before`; no foreign key to the task, so
+  the commit's time, `recorded_at`, `sha` and `target_before`; no foreign key to the task, so
   retention (which prunes run by run and event by event, leaving part of a
   task that spans the cutoff) and deleting a task or a sprint leave it.
   `task_merges()` reads a task's rows that stand (not `superseded_by` a
