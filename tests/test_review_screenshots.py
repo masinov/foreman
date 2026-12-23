@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from foreman.mutations import people
+from foreman.store import ForemanStore
+
 _SPEC = importlib.util.spec_from_file_location(
     "review_screenshots", Path(__file__).resolve().parent.parent / "scripts" / "review_screenshots.py"
 )
@@ -59,6 +62,21 @@ class AgentStepTests(unittest.TestCase):
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["FOREMAN_DATABASE_URL"], copy)
         self.assertEqual(env["FOREMAN_TEST_POSTGRES_URL"], copy)
+
+
+def test_a_second_run_on_the_same_copy_signs_the_same_person_in(postgres_server) -> None:
+    """A review sandbox's copy outlives a run (FOR-F299, FOR-F332): the person of the first is still there."""
+
+    name, address = postgres_server.new_database(migrated=True)
+    try:
+        cookies = [review_screenshots.preview_session(address) for _ in range(3)]
+        with ForemanStore(address) as store:
+            assert [person.login for person in store.list_people()] == ["review"]
+            signed_in = people.person_of_session(store, cookies[-1].partition("=")[2])
+        assert signed_in is not None and signed_in.is_administrator
+        assert len(set(cookies)) == 3
+    finally:
+        postgres_server.drop(name)
 
 
 if __name__ == "__main__":
