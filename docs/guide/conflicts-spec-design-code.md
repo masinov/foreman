@@ -254,8 +254,8 @@ were then.
   change (`docs/directions/the-views-as-one-system.md`; ADR-0020, amendment of
   2026-12-23). FOR-339 built the bar, the strip, the path, the switcher, the
   drawer and the project's Activity page, which closes that part. Still ahead
-  of the dashboard: the find field and the words "No engine running" (FOR-341
-  built the pages of Machines and workers and of Resources).
+  of the dashboard: the words "No engine running" (FOR-341
+  built the pages of Machines and workers and of Resources, FOR-344 the find field).
 - 2026-12-23, FOR-339: under the active sprint the bar lists what needs you
   before what runs, as the sprint's page does, where drawing 01 of the
   navigation draft shows a running task first. With at most eight tasks listed,
@@ -307,3 +307,12 @@ were then.
   column About in place of "since"; the sections on roles and other workflows
   stay. "Edit as TOML" is inside Edit steps, as it was. Chosen by the developer;
   the owner may change it.
+- 2026-12-23, FOR-344: the find field and the dashboard-v7 README, which has
+  words for it and no drawing. The README's note key "N-12" is written
+  `FOR-N12`, as notes' keys are. A key opens on Enter, not as it is typed:
+  `FOR-24` begins `FOR-246`. "Sprint 58" is a sprint whose title begins with
+  those words, since sprints have no key; many titles have no number. A finding
+  and a note have no page of their own: a finding opens alone in the Findings
+  tab, a note at its row in the Notes tab. With the bar hidden, the keys lay it
+  over the page until the person leaves it, and it stays hidden after. Chosen by
+  the developer; the owner may change it.

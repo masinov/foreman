@@ -122,7 +122,7 @@ alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
   (built, FOR-341, without the time each resource kept steps waiting); notes beside
   findings (built, FOR-342, without Edit on a kept note); a workflow as a graph with a task's path,
   and a sprint's own (built, FOR-343); finding a thing by its
-  key. A node appears in the bar only when its page exists.
+  key (built, FOR-344). A node appears in the bar only when its page exists.
 - **Later, when their data exists:** tests, docs, statistics, and the
   repository's files and history (one node, Repository, not in the bar until
   either is built).
