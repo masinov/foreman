@@ -1,0 +1,60 @@
+import React, { useEffect } from "react";
+
+import { createFinder } from "../../api/find";
+import { useDelayedFlag, useResource } from "../../api/useResource";
+import { getWorkspace } from "../../api/workspace";
+import { FoundList, placeOfFound } from "../../app/found";
+import { useNavigate } from "../../app/router";
+import { NotFoundPage } from "../status/NotFoundPage";
+
+import "../../styles/status.css";
+
+/**
+ * /dashboard/{key}: a key alone leads to its thing's page, whose own address
+ * takes this one's place (navigation question 24). A key that no project the
+ * person sees has is an address with nothing at it, whether or not another
+ * project has it. A key that several of their projects have lists each.
+ */
+export function KeyPage({ params }) {
+  const navigate = useNavigate();
+  const workspace = useResource(["workspace"], getWorkspace);
+  const projects = workspace.data?.projects ?? null;
+  const found = useResource(
+    ["found-by-key", params.key, projects?.map((project) => project.id)],
+    (client, options) => createFinder(client, projects).byKey(params.key, options),
+    { enabled: Boolean(projects) },
+  );
+  const items = found.data;
+  const place = items?.length === 1 ? placeOfFound(items[0]) : null;
+  useEffect(() => {
+    if (place) navigate(place, { replace: true });
+  }, [place, navigate]);
+
+  const error = found.error ?? (projects ? null : workspace.error);
+  const slow = useDelayedFlag(!items && !error);
+  if (error) {
+    return (
+      <p className="notice notice--error" role="alert">
+        {error}
+      </p>
+    );
+  }
+  if (!items || place) return slow ? <p className="notice">Looking for {params.key}…</p> : null;
+  if (!items.length) return <NotFoundPage />;
+  const names = Object.fromEntries(projects.map((project) => [project.id, project.name]));
+  return (
+    <section className="status-page" aria-labelledby="status-page-title">
+      <h1 className="page-title" id="status-page-title">
+        {params.key.toUpperCase()} is in several projects
+      </h1>
+      {items.map((item) => (
+        <div key={item.id}>
+          <p className="status-page__text" id={`found-in-${item.projectId}`}>
+            {names[item.projectId]}
+          </p>
+          <FoundList items={[item]} labelledBy={`found-in-${item.projectId}`} />
+        </div>
+      ))}
+    </section>
+  );
+}

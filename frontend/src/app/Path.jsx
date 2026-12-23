@@ -35,6 +35,8 @@ export function pathSteps(route, params, { ownProjectId, ownProject, sprint, tas
       people: { label: "People", href: paths.people() },
       "workspace-settings": { label: "Settings", href: paths.workspaceSettings() },
       device: { label: "Sign in the command line", href: paths.device() },
+      // Until the thing is found, whose page then takes this one's place.
+      key: { label: params.key, href: null },
       "not-found": { label: "Not found", href: null },
     }[route.name];
     return page ? [home, { key: route.name, ...page }] : [home];

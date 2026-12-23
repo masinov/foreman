@@ -32,6 +32,9 @@ describe("route table", () => {
     ["/dashboard/tasks/t1/checks", "task-checks", { taskId: "t1" }],
     ["/dashboard/sprints/s1/checks", "sprint-checks", { sprintId: "s1" }],
     ["/dashboard/tasks/t1/activity", "task-activity", { taskId: "t1" }],
+    ["/dashboard/FOR-246", "key", { key: "FOR-246" }],
+    ["/dashboard/for-f62", "key", { key: "for-f62" }],
+    ["/dashboard/FOR-N3/", "key", { key: "FOR-N3" }],
   ])("resolves %s", (pathname, name, params) => {
     const match = matchRoute(pathname);
     expect(match.route.name).toBe(name);
@@ -44,7 +47,7 @@ describe("route table", () => {
   });
 
   it("resolves unknown paths to not-found", () => {
-    for (const pathname of ["/dashboard/nope", "/dashboard/projects", "/dashboard/tasks/t1/extra/more", "/elsewhere"]) {
+    for (const pathname of ["/dashboard/nope", "/dashboard/FOR-", "/dashboard/Sprint%2058", "/dashboard/FOR-1/x", "/dashboard/projects", "/dashboard/tasks/t1/extra/more", "/elsewhere"]) {
       expect(matchRoute(pathname).route.name).toBe("not-found");
     }
   });
@@ -57,6 +60,7 @@ describe("route table", () => {
     expect(paths.projectResource("p", { name: "gpu", worker_name: "box" })).toBe("/dashboard/projects/p/resources/gpu?worker=box");
     expect(paths.machineResource({ name: "staging", worker_name: null })).toBe("/dashboard/machines/resources/staging");
     expect(paths.device()).toBe("/dashboard/device");
+    expect(paths.key("FOR-246")).toBe("/dashboard/FOR-246");
     expect(paths.device("ABCD-EFGH")).toBe("/dashboard/device?code=ABCD-EFGH");
     expect(matchRoute(new URL(paths.device("AB CD"), "http://x").pathname).route.name).toBe("device");
   });

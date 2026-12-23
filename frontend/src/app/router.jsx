@@ -25,7 +25,7 @@ export function RouterProvider({ browser = window, children }) {
   }, [browser]);
 
   const navigate = useCallback(
-    (href, { keepPlace = false } = {}) => {
+    (href, { keepPlace = false, replace = false } = {}) => {
       const url = new URL(href, browser.location.href);
       if (!isAppPath(url.pathname)) {
         browser.location.assign(url.href);
@@ -34,7 +34,9 @@ export function RouterProvider({ browser = window, children }) {
       const target = `${url.pathname}${url.search}${url.hash}`;
       const current = `${browser.location.pathname}${browser.location.search}${browser.location.hash}`;
       if (target !== current) {
-        browser.history.pushState({}, "", target);
+        // An address that only leads to another is not one to go back to.
+        if (replace) browser.history.replaceState({}, "", target);
+        else browser.history.pushState({}, "", target);
       }
       setPathname(url.pathname);
       setSearch(url.search);

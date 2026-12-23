@@ -160,6 +160,10 @@
   /* The strip covers a menu the page scrolled under it; the drawer covers all
      but a dialog. */
   --layer-strip: 12;
+  /* What the find field lists is wider than the bar and lies over the strip. */
+  --layer-bar: 13;
+  --find-list-width: 460px;
+  --find-key-width: 18px;
   --layer-drawer: 18;
   --block-cursor-width: 7px;
   --block-cursor-height: 14px;

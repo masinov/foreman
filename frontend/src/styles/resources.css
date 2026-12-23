@@ -180,6 +180,11 @@
   border-top: var(--line-width) solid var(--color-line-row);
 }
 
+/* The one that was looked up by its key. */
+.note[aria-current] {
+  background: var(--color-selected);
+}
+
 .note__words {
   display: flex;
   flex: 1 1 var(--menu-min-width);

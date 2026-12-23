@@ -23,6 +23,8 @@ export const paths = {
   // Where a person answers the command line's sign-in (`foreman login`); the
   // code it shows is in the query, or typed on the page.
   device: (code = "") => (code ? `${DASHBOARD}/device?code=${enc(code)}` : `${DASHBOARD}/device`),
+  // A key alone leads to its thing's page (navigation question 24).
+  key: (key) => `${DASHBOARD}/${enc(key)}`,
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   projectFindings: (projectId, filters = null) => {
@@ -38,6 +40,8 @@ export const paths = {
     return text ? `${base}?${text}` : base;
   },
   projectNotes: (projectId) => `${paths.project(projectId)}/notes`,
+  // The list, at one note of it.
+  projectNote: (projectId, noteKey) => `${paths.projectNotes(projectId)}?note=${enc(noteKey)}`,
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
   projectResources: (projectId) => `${paths.project(projectId)}/resources`,
   projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,
