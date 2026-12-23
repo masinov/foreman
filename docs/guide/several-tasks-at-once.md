@@ -74,6 +74,19 @@ decision 3; `foreman/engine/selection.py`, `choose_tasks`):
 A task without a plan has no expected files: it runs beside others, and a
 collision is found at merge.
 
+A task can carry `alone` only when its project's `labels` setting names it
+(ADR-0041). A new project, from `foreman init` or the dashboard, names it
+(FOR-256); then `foreman task edit <task> --label alone` gives it to a task.
+A project made before is not changed, nor by running `foreman init` again.
+Its owner adds the label in the project's settings on the dashboard, or at a
+terminal; there `--set labels=` replaces the whole setting, so first read the
+labels it has and give them again beside `alone`:
+
+```bash
+foreman config <project-id>
+foreman config <project-id> --set 'labels={"alone": "nothing else runs beside it: a schema migration, a dependency upgrade, a rename across the repository"}'
+```
+
 ## A task waiting for a person
 
 ADR-0053 decision 6 (FOR-268), amending ADR-0051 decisions 2 and 3: a task

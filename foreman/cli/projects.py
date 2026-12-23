@@ -90,7 +90,12 @@ def handle_init(args: argparse.Namespace) -> int:
         if workflow is None:
             print(f"Unknown workflow: {workflow_id}", file=sys.stderr)
             return 1
-        named = settings_of(existing) if existing is not None else ProjectSettings()
+        # A new project is checked with the labels it will name.
+        named = (
+            settings_of(existing)
+            if existing is not None
+            else ProjectSettings.from_raw(new_project_settings())
+        )
         unnamed = workflow.route_project_errors(labels=named.labels, path_groups=named.path_groups)
         if existing is not None:
             # A project not yet registered may use no resource yet (ADR-0051 decision 9).

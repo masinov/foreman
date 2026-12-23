@@ -1834,6 +1834,47 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(project.settings["merge_approval"], "human")
         self.assertEqual(project.settings["default_model"], "claude-sonnet-5-5")
 
+    def test_a_project_made_by_init_names_alone_and_a_task_can_be_given_it(self) -> None:
+        # FOR-256: the task choice reads the label `alone`, and a task may
+        # carry only a label its project names.
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        repo_path = Path(temp_dir.name) / "target-repo"
+        (repo_path / "docs").mkdir(parents=True)
+        (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        db_path = str(self.new_database())
+        init = ("init", str(repo_path), "--name", "Sample", "--spec", "docs/spec.md", "--db", db_path)
+
+        made = self.run_cli(*init)
+
+        self.assertEqual(made.returncode, 0, made.stderr)
+        with ForemanStore(db_path) as store:
+            project = store.find_project_by_repo_path(str(repo_path))
+            assert project is not None
+            self.assertEqual(list(project.settings["labels"]), ["alone"])
+            sprint = Sprint(id="s1", project_id=project.id, title="S", status="active")
+            store.save_sprint(sprint)
+            store.save_task(Task(id="t1", sprint_id="s1", project_id=project.id, title="Migrate"))
+
+        edited = self.run_cli("task", "edit", "t1", "--label", "alone", "--db", db_path)
+
+        self.assertEqual(edited.returncode, 0, edited.stderr)
+        with ForemanStore(db_path) as store:
+            task = store.get_task("t1")
+            assert task is not None
+            self.assertEqual(task.labels, ["alone"])
+            # A project whose owner removed the label is not given it again.
+            project.settings["labels"] = {}
+            store.save_project(project)
+
+        again = self.run_cli(*init)
+
+        self.assertEqual(again.returncode, 0, again.stderr)
+        with ForemanStore(db_path) as store:
+            project = store.get_project(project.id)
+            assert project is not None
+            self.assertEqual(project.settings["labels"], {})
+
     def test_init_command_on_a_dotnet_repository_writes_no_python(self) -> None:
         # FOR-F1: a .NET repository was given ./venv rules and a Python
         # unittest command; it gets the .NET test command instead.
