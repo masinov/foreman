@@ -21,7 +21,9 @@ gone blocked every matching task in turn, each needing an unblock (FOR-F125).
    one cannot be used, nothing starts for the project. Tasks keep their status:
    the fault is in none of them, and none needs an unblock afterwards. A task
    the engine is running goes on with the definitions it has; one that waits to
-   be resumed is held like the others, whatever workflow it started with.
+   be resumed is held like the others, whatever workflow it started with. That
+   includes one that gave its place back to wait for a resource, the project's
+   merge above all: it stays at that step and goes on from it afterwards.
 2. **It is a result, not an error.** The pass ends with the stop reason
    `unusable_definitions`; the resident engine stays up and looks again.
 3. **It is said once.** One attention notice names each definition and why. The

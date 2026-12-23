@@ -61,7 +61,7 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - An edited or new workflow is used by the tasks that start after it. A task
   that names a workflow made a moment ago starts with it.
 - A stored role or workflow that does not load (a save refuses one, so it was
-  written another way) stops no task under way: the engine logs
+  written another way) cuts no running step and no task that holds its place: the engine logs
   `definitions.change_refused`, starts no other task, and its pass ends as
   held by it (the next section).
 
@@ -88,6 +88,9 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   broken before it, so two broken ones are corrected one after the other.
 - `foreman run` and `foreman serve --once` end with exit status 1 when held;
   `foreman serve <project> --check` refuses, naming the definition.
+- A task under way goes on with the definitions it has. One that gave its place
+  back, to wait for the project's merge or another resource, stays at that step
+  while the project is held, and goes on from it once the definition is corrected.
 - A task of the backlog, of a planned sprint, or one that is blocked, holds
   nothing up with the workflow it names.
 

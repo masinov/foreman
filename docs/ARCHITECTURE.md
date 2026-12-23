@@ -1017,7 +1017,8 @@ workflow check, and `OrchestratorBase.refresh_definitions` before each step of a
 task or a sprint. Never during a step: a place has definitions of its own and
 reloads them between its task's steps. A task's workflow stays the one it
 pinned, loaded with the roles of the moment. Stored definitions that do not load
-leave a task under way on those in force, and the pass starts no other.
+leave a task under way on those in force, and the pass starts no other, nor
+again one that gave its place back to wait for a resource.
 Which definitions keep a project from running is one question,
 `foreman/definitions/usable.py` (`project_unusable`), asked by the pass's check,
 `foreman engine status`, `serve --check` and the dashboard's work status
