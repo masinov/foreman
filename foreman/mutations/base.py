@@ -437,6 +437,15 @@ class MutationBase:
         """
 
         self.store.write_task_change(task)
+        self._take_stored(task)
+
+    def _take_stored(self, task: Task) -> None:
+        """Make ``task`` the task as it is stored now, after its hold, in the change's transaction.
+
+        Nobody else can write it until that transaction ends, so what is set
+        on it next is written over nothing but what was just read.
+        """
+
         stored = self.store.get_task(task.id)
         assert stored is not None  # its hold found it, in this transaction
         for field in dataclasses.fields(task):
