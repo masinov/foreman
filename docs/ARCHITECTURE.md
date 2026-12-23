@@ -1903,6 +1903,7 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `task_title`, `step` of the task in flight), `active_sprint` (`id`,
   `title`, `task_counts` by status, `needs_you`, `spend_usd`, or null),
   `needs_you`, `backlog` (filed and accepted tasks in the backlog),
+  `backlog_needs_you` (what in it waits for a person: requests to answer, findings to decide),
   and `latest_milestone` (or null). Its query count depends on the number of
   projects, never on sprints or tasks.
 - `GET /needs-you` and `GET /projects/{id}/needs-you` return `items`, newest
@@ -2100,10 +2101,10 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 
 | Path | Holds |
 |---|---|
-| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `Shell.jsx` and `Breadcrumb.jsx`, `pages.js` (which routes have a built page) |
+| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives: `Button`, `Table`, `Surface`, `StatusDot`, `Tabs`, `SectionHeading`, `Mono`, `Menu`, `Dialog`, `Field`, `Disclosure`, and `format.js` |
-| `pages/` | `workspace/`, `project/` (Sprints and Activity tabs over one shared head, `ProjectLayout`; the backlog is a page of its own in the same folder), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/`, `manager/`, `shared/` (Needs you, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog and Activity, each a page of its own), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2132,14 +2133,30 @@ colour or a size, if a component uses an inline style, or if a page or
 primitive calls `fetch`.
 
 The workspace page reads `GET /workspace`, `GET /needs-you` and
-`GET /milestones`. The project page's head (title row, engine, Needs you,
-tabs) reads `GET /workspace` for the project, its engine state and backlog
-count, and the project's `needs-you`; the breadcrumb's project switcher reads
-`GET /workspace` too. Needs you, finished sprints and the Activity tab page on
-the server through `usePagedList`; the sprint queue is one unpaged read of the
-active and planned sprints.
+`GET /milestones`. The project page reads `GET /workspace` for the project and its
+work, and the project's `needs-you`. Needs you, finished sprints and Activity
+page on the server through `usePagedList`; the sprint queue is one unpaged read
+of the active and planned sprints.
 
-The addresses of one thing's tabs (a task's four, a project's two, a sprint's
+The frame is on every page. `app/useNavigation.js` is the only place that
+loads for it, a fixed number of reads however many nodes there are: `GET
+/workspace` (the projects, what each does, what waits for the person;
+`backlog_needs_you` is the part of that in the backlog), the session, the
+project's active and planned sprints, one finished sprint for its total, and
+the active sprint's tasks. On a sprint or a task it also reads that one, as
+the page does. Parts of a page that ask for the same key in the same pass share
+one request (`useResource`), so the bar and the page do not ask twice.
+`app/tree.js` turns the answers into nodes, says where a route is in them
+(`trailOf`) and which visible node is nearest to it (`nearest`); a new view adds
+its node and its trail there, its address in `paths.js` and `routes.js`, and
+its page in `pages.js`. Inside a project the bar follows the project's stream as
+the page does; every 20 seconds it reads again what no stream tells it. A
+workspace page shows the project last looked at. That, whether the bar is hidden
+and which side bar is open are kept in `localStorage`. Up to 760px the bar is a
+drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
+other way round.
+
+The addresses of one thing's tabs (a task's four, a sprint's
 two views, the project settings' three) are one page: `app/pages.js` maps
 them to one component and `pageKey` gives them one key, so the head of the
 page stays mounted and is not read again when the tab changes.
