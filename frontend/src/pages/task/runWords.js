@@ -268,6 +268,12 @@ export function sayEntry(entry) {
       return { says: `Merge conflict with ${d.target}`, body: d.error || "", tone: "failed" };
     case "engine.merge_failed":
       return { says: "The merge failed", body: d.error || "", tone: "failed" };
+    case "engine.adr_references":
+      return {
+        says: `Code names a new ADR by the file name it loses at the merge (${plural((d.references || []).length, "place")})`,
+        body: d.detail || "",
+        tone: "failed",
+      };
     case "engine.merge_retest":
       return d.reason === "branch_moved_during_merge"
         ? { says: `Branch moved to ${shortSha(d.head_sha)} while ${shortSha(d.landed_sha)} was merging; returning to test` }

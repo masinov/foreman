@@ -214,3 +214,31 @@ first.
   - uncapped review rounds;
   - locks on shared files;
   - `merge=union`.
+
+## Amendment, 2026-12-23: numbering a decision changes documents only (FOR-360)
+
+Section 3.2 has the merge rewrite the branch's references to a new decision,
+and section 3.4 says that what lands is what was tested. Both did not hold: the
+rewriting reached code, five characters longer, in a merge commit no test runs
+on. In Assay two docstrings grew past the length its own test allows, and the
+default branch failed a test the branch had passed (finding FOR-F346).
+
+- **The merge rewrites references in documents only:** files ending in `.md`,
+  `.markdown`, `.rst` or `.adoc`. It never changes any other file, so the code
+  that lands is the code that was tested.
+- **Code names a new decision by its slug,** `ADR <slug>`: true before and
+  after it is numbered, and shorter than the path. `docs/adr/*-<slug>.md` finds
+  the file.
+- **Foreman enforces it** (principle 4). When a branch brings a decision, the
+  test step looks for code that names a `new-<slug>.md` file. If there is any,
+  the step fails before the tests run, and the task gets each file and line and
+  what to write instead. The merge step looks again, for a workflow without a
+  test step and for a branch tested before this rule.
+- **A decision merged by hand** and still unnumbered is numbered by the next
+  merge that brings one. That task is told about the code that gives a path to
+  it, in files it did not change too.
+
+Rejected: running the tests again on the merge commit when code was rewritten.
+It holds the project's merge for the length of a test run, a failure there
+comes after the review and the approval, and the text that failed is not on
+the branch for the developer to correct.

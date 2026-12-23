@@ -196,7 +196,7 @@ def work_not_in_ref(repo_path: str | Path, tree: str | Path, ref: str) -> tuple[
 def _status_entries(repo_path: str | Path) -> list[tuple[str, str]]:
     """The ``git status`` entries of a worktree: each path with its two status letters."""
 
-    code, raw = _git_bytes(
+    code, raw = git_bytes(
         repo_path, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=no"]
     )
     if code != 0:
@@ -334,7 +334,7 @@ def _hash_file(path: Path) -> str:
 def _index_blobs(repo_path: str | Path) -> dict[str, str]:
     """The object each staged path has in the index (stage 0)."""
 
-    code, raw = _git_bytes(repo_path, ["ls-files", "-s", "-z"])
+    code, raw = git_bytes(repo_path, ["ls-files", "-s", "-z"])
     if code != 0:
         raise GitError(f"git could not read the index of {repo_path}")
     blobs: dict[str, str] = {}
@@ -737,7 +737,7 @@ class FileChange:
 _STATUS_NAMES = {"A": "added", "M": "modified", "D": "deleted", "R": "renamed", "C": "added", "T": "modified"}
 
 
-def _git_bytes(repo_path: str | Path, args: list[str]) -> tuple[int, bytes]:
+def git_bytes(repo_path: str | Path, args: list[str]) -> tuple[int, bytes]:
     """Run git with a fixed argument list and return the exit code and raw stdout.
 
     Nothing goes through a shell, and the output is not stripped, so NUL
@@ -882,10 +882,10 @@ def same_branch_diff(
         if not waived_mb or not current_mb:
             return False
 
-        w_code, w_names = _git_bytes(
+        w_code, w_names = git_bytes(
             repo_path, ["diff", "--name-only", "-z", waived_mb, waiver_head]
         )
-        c_code, c_names = _git_bytes(
+        c_code, c_names = git_bytes(
             repo_path, ["diff", "--name-only", "-z", current_mb, current_head]
         )
         if w_code != 0 or c_code != 0:
@@ -906,10 +906,10 @@ def same_branch_diff(
             diff_args = ["diff", "--binary", "--no-ext-diff", "--no-color"]
             if not same_base_blob:
                 diff_args.append("--unified=0")
-            w_pcode, w_patch = _git_bytes(
+            w_pcode, w_patch = git_bytes(
                 repo_path, [*diff_args, waived_mb, waiver_head, "--", path]
             )
-            c_pcode, c_patch = _git_bytes(
+            c_pcode, c_patch = git_bytes(
                 repo_path, [*diff_args, current_mb, current_head, "--", path]
             )
             if w_pcode != 0 or c_pcode != 0:
@@ -975,7 +975,7 @@ def own_commit_changes(
             continue
         sha, merge = shas[0], len(shas) > 2
         if merge:
-            code, raw = _git_bytes(
+            code, raw = git_bytes(
                 repo_path, ["diff-tree", "-r", "--cc", "--name-status", "-z", "--no-commit-id", sha]
             )
             if code != 0:
@@ -1006,7 +1006,7 @@ def own_commit_changes(
 def _diff_names(repo_path: str | Path, left: str, right: str) -> set[str]:
     """The paths whose content differs between two commits (renames are not followed)."""
 
-    code, raw = _git_bytes(
+    code, raw = git_bytes(
         repo_path, ["diff", "--name-only", "-z", "--no-renames", left, right, "--"]
     )
     if code != 0:
@@ -1017,7 +1017,7 @@ def _diff_names(repo_path: str | Path, left: str, right: str) -> set[str]:
 def _blob_bytes(repo_path: str | Path, revision: str, path: str) -> bytes | None:
     """One file as a commit has it, or None when the commit has no such file."""
 
-    code, raw = _git_bytes(repo_path, ["cat-file", "blob", f"{revision}:{path}"])
+    code, raw = git_bytes(repo_path, ["cat-file", "blob", f"{revision}:{path}"])
     return raw if code == 0 else None
 
 
@@ -1096,7 +1096,7 @@ def _without_clean_renames(
 
     if len(parents) != 2 or not found:
         return found
-    code, raw = _git_bytes(
+    code, raw = git_bytes(
         repo_path,
         [
             "diff-tree", "-r", "--cc", "-M", "--combined-all-paths",
@@ -1169,7 +1169,7 @@ def _with_combined_hunks(
 ) -> list[FileChange]:
     """The changes of a merge that have a hunk of their own (a combined diff names them)."""
 
-    code, raw = _git_bytes(
+    code, raw = git_bytes(
         repo_path, ["diff-tree", "-r", "--cc", "-p", "--no-commit-id", "--no-color", sha]
     )
     if code != 0:
@@ -1223,10 +1223,10 @@ def _diff_changes(
 
     base = tree_command or ["diff"]
     range_arg = " ".join(revisions)
-    code, numstat = _git_bytes(repo_path, [*base, "-r", "--numstat", "-z", "-M", *revisions, "--"])
+    code, numstat = git_bytes(repo_path, [*base, "-r", "--numstat", "-z", "-M", *revisions, "--"])
     if code != 0:
         raise GitError(f"git could not compare {range_arg} in {repo_path}")
-    code, name_status = _git_bytes(
+    code, name_status = git_bytes(
         repo_path, [*base, "-r", "--name-status", "-z", "-M", *revisions, "--"]
     )
     if code != 0:
@@ -1391,7 +1391,7 @@ def file_diff(
     """
 
     paths = [change.path] if change.old_path is None else [change.old_path, change.path]
-    code, output = _git_bytes(
+    code, output = git_bytes(
         repo_path,
         [
             "--literal-pathspecs",
@@ -1846,7 +1846,7 @@ def path_diff(repo_path: str | Path, from_sha: str, to_sha: str, path: str) -> s
     revision or an option.
     """
 
-    code, output = _git_bytes(
+    code, output = git_bytes(
         repo_path, ["--literal-pathspecs", "diff", from_sha, to_sha, "--", path]
     )
     if code != 0:
@@ -1868,7 +1868,7 @@ def tree_entry_at(repo_path: str | Path, ref: str, path: str) -> tuple[str, str]
     repository): that is not the same as the file not being there.
     """
 
-    code, output = _git_bytes(repo_path, ["ls-tree", "-z", ref, "--", path])
+    code, output = git_bytes(repo_path, ["ls-tree", "-z", ref, "--", path])
     if code != 0:
         raise GitError(f"git could not read {path} at {ref[:12]} in {repo_path}")
     for entry in output.split(b"\0"):
@@ -1892,7 +1892,7 @@ def blob_at(repo_path: str | Path, ref: str, path: str) -> str | None:
 def read_blob(repo_path: str | Path, blob: str) -> bytes | None:
     """The bytes of one stored file version, or None when the repository no longer has it."""
 
-    code, output = _git_bytes(repo_path, ["cat-file", "blob", blob])
+    code, output = git_bytes(repo_path, ["cat-file", "blob", blob])
     return output if code == 0 else None
 
 
