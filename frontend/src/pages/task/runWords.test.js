@@ -282,6 +282,17 @@ describe("a run's story", () => {
     expect(narrate([refused[0]])[0]).toMatchObject({ says: "A signal was refused", body: "reason 1" });
   });
 
+  it("says that code names a new ADR's file, and what to write instead", () => {
+    const said = sayEntry(
+      entry("engine.adr_references", {
+        references: [{ path: "app.py", line: 3, text: "docs/adr/new-cache.md", instead: "ADR cache" }],
+        detail: "- app.py:3: `docs/adr/new-cache.md` becomes `ADR cache`",
+      }),
+    );
+    expect(said.says).toBe("Code names a new ADR by the file name it loses at the merge (1 place)");
+    expect(said).toMatchObject({ body: "- app.py:3: `docs/adr/new-cache.md` becomes `ADR cache`", tone: "failed" });
+  });
+
   it("describes merge retest events without calling them a blocked merge", () => {
     const movedAfterApproval = sayEntry(
       entry("engine.merge_retest", {

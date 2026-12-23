@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 from foreman.domain.models import Project, Task
 from foreman.domain.settings import ProjectSettings, SettingsError
 from foreman.engine.builtins import BuiltinExecutor
-from foreman.repo.adrs import MARKER, Adr, render_index, title_and_status
+from foreman.repo.adrs import MARKER, Adr, code_references, render_index, settle, title_and_status
 
 INTRO = "# ADRs\n\nHow to add a decision: write docs/adr/new-<slug>.md.\n\n## Index\n\n| ADR | Title | Status |\n|---|---|---|\n| ADR-0001 | Old | accepted |\n"
 ADR_1 = "# ADR-0001: First Decision\n\n- Status: accepted\n"
@@ -221,6 +222,119 @@ class AdrMergeTests(unittest.TestCase):
         self.assertEqual(self.merge(task).outcome, "success")
         self.assertEqual(self.on_main("other/notes.md"), "See other/new-api.md and new-api.md.")
         self.assertEqual(self.on_main("docs/GUIDE.md"), "Read adr/ADR-0003-api.md, not other/new-api.md.")
+
+    # A project whose own test limits the length of a line, as in finding FOR-F346.
+    LIMIT_TEST = (
+        "import pathlib, sys\n"
+        "long = [p.name for p in pathlib.Path('.').glob('*.py')\n"
+        "        if any(len(line) > 100 for line in p.read_text().splitlines())]\n"
+        "sys.exit(f'lines over 100: {long}' if long else 0)\n"
+    )
+
+    def run_tests(self, task: Task, **kwargs: object):
+        project = Project(id="p", name="P", repo_path=str(self.repo), workflow_id="development",
+                          default_branch="main",
+                          settings={"test_command": f"{sys.executable} check.py"})
+        return BuiltinExecutor()._run_tests(
+            project=project, working_dir=Path(task.worktree_path), task=task, **kwargs)
+
+    def docstring(self, reference: str) -> str:
+        """A line of exactly 100 characters that names the decision."""
+
+        return f'"""{"Kept as decided: ".ljust(100 - 6 - len(reference))}{reference}"""\n'
+
+    def test_a_docstring_just_under_the_line_limit_does_not_break_the_default_branch(self) -> None:
+        self.write(self.repo, "check.py", self.LIMIT_TEST)
+        self.commit(self.repo, "test: a limit of 100")
+        code = self.docstring("docs/adr/new-cache.md")
+        self.assertEqual(len(code.rstrip("\n")), 100)
+        task = self.branch("feat/a", {
+            "docs/adr/new-cache.md": self.decision("Cache"),
+            "cache.py": code,
+            "docs/NOTES.md": "Read docs/adr/new-cache.md.\n",
+        })
+        tree = Path(task.worktree_path)
+        head = git(tree, "rev-parse", "HEAD")
+        limit = [sys.executable, "check.py"]
+        self.assertEqual(subprocess.run(limit, cwd=tree).returncode, 0)
+
+        # The task is told before its tests run what to change, and to what.
+        told = self.run_tests(task)
+        self.assertEqual(told.outcome, "failure")
+        self.assertIn("- cache.py:1: `docs/adr/new-cache.md` becomes `ADR cache`", told.detail)
+        self.assertNotIn("NOTES.md", told.detail)
+        self.assertEqual([e.event_type for e in told.events], ["engine.adr_references"])
+        self.assertEqual(told.events[0].payload["head_sha"], head)
+        self.assertEqual(
+            told.events[0].payload["references"],
+            [{"path": "cache.py", "line": 1, "text": "docs/adr/new-cache.md", "instead": "ADR cache"}],
+        )
+        recorded: list = []
+        self.assertEqual(self.run_tests(task, event_recorder=recorded.append).events, ())
+        self.assertEqual([e.event_type for e in recorded], ["engine.adr_references"])
+
+        # A merge reached without that step does not land it either.
+        before = git(self.repo, "rev-parse", "main")
+        refused = self.merge(task)
+        self.assertEqual(refused.outcome, "failure")
+        self.assertIn("cache.py:1", refused.detail)
+        self.assertEqual(git(self.repo, "rev-parse", "main"), before)
+
+        # Changed as told, it is tested and merged, and what lands is what was tested.
+        self.write(tree, "cache.py", code.replace("docs/adr/new-cache.md", "ADR cache"))
+        self.commit(tree, "docs: name the ADR by its slug")
+        tested = self.run_tests(task)
+        self.assertEqual(tested.outcome, "success", tested.detail)
+        merged = self.merge(task)
+        self.assertEqual(merged.outcome, "success", merged.detail)
+        self.assertEqual(subprocess.run(limit, cwd=self.integration()).returncode, 0)
+        self.assertEqual(self.on_main("cache.py"), git(tree, "show", "HEAD:cache.py"))
+        self.assertEqual(self.on_main("docs/NOTES.md"), "Read docs/adr/ADR-0003-cache.md.")
+
+    def test_a_merge_changes_no_file_that_is_not_a_document(self) -> None:
+        task = self.branch("feat/a", {
+            "docs/adr/new-cache.md": self.decision("Cache"),
+            "app.py": "# ADR cache; not other/new-cache.md\n",
+            "docs/NOTES.md": "Read docs/adr/new-cache.md.\n",
+            "notes/real.py": "x = 1\n",
+        })
+        tree = Path(task.worktree_path)
+        (tree / "docs/LINK.md").symlink_to("../notes/real.py")
+        self.commit(tree, "docs: a link to code")
+        result = self.merge(task)
+        self.assertEqual(result.outcome, "success", result.detail)
+        changed = git(self.repo, "diff", "--name-only", "--no-renames", "feat/a", "main").splitlines()
+        self.assertEqual(changed, ["docs/NOTES.md", "docs/adr/ADR-0003-cache.md", "docs/adr/README.md",
+                                   "docs/adr/new-cache.md"])
+
+    def test_settling_a_tree_leaves_its_code_and_what_a_link_leads_to_alone(self) -> None:
+        names = {"docs/adr/new-cache.md": self.decision("Cache"),
+                 "app.py": "# docs/adr/new-cache.md\n", "other.py": "# docs/adr/new-cache.md\n"}
+        tree = Path(self.branch("feat/a", names).worktree_path)
+        (tree / "LINK.md").symlink_to("other.py")
+        settle(tree, "docs/adr", [*names, "LINK.md"])
+        self.assertEqual((tree / "app.py").read_text(encoding="utf-8"), "# docs/adr/new-cache.md\n")
+        self.assertEqual((tree / "other.py").read_text(encoding="utf-8"), "# docs/adr/new-cache.md\n")
+        self.assertTrue((tree / "docs/adr/ADR-0003-cache.md").is_file())
+
+    def test_code_that_names_a_decision_a_hand_merge_left_unnumbered_is_told(self) -> None:
+        self.write(self.repo, "docs/adr/new-old.md", self.decision("Old"))
+        self.write(self.repo, "app.py", "# docs/adr/new-old.md\nNAME = 'new-old.md'\n")
+        self.write(self.repo, "caf\u00e9.c", "/* x */\n")
+        (self.repo / "caf\u00e9.c").write_bytes(b"/* caf\xe9: ../docs/adr/new-old.md, other/new-old.md */\n")
+        self.commit(self.repo, "feat: merged by hand")
+        # A branch that brings no decision numbers nothing, and is told nothing.
+        plain = self.branch("feat/a", {"other.txt": "x\n"})
+        self.assertEqual(code_references(self.repo, "feat/a", "main", "docs/adr"), ())
+        self.assertEqual(self.merge(plain).outcome, "success")
+        self.branch("feat/b", {"docs/adr/new-two.md": self.decision("Two"), "two.py": "TWO = 'new-two.md'\n"})
+        self.assertEqual(
+            [(r.path, r.line, r.text, r.instead) for r in code_references(self.repo, "feat/b", "main", "docs/adr")],
+            [("app.py", 1, "docs/adr/new-old.md", "ADR old"),
+             ("caf\u00e9.c", 1, "../docs/adr/new-old.md", "ADR old"),
+             ("two.py", 1, "new-two.md", "ADR two")],
+        )
+        self.assertEqual(code_references(self.repo, "feat/b", "main", ""), ())
 
     def test_a_branch_without_decisions_merges_without_the_commit_hook(self) -> None:
         plain = self.branch("feat/a", {"other.txt": "x\n"})

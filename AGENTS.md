@@ -267,9 +267,12 @@ file, so write it for a reader of `git log`.
 
 Create ADRs when a decision becomes an active implementation constraint. Write
 one as `docs/adr/new-<slug>.md` with the title line `# ADR-XXXX: <Title>` and a
-`- Status:` line, and refer to it elsewhere by that path. Never pick a number:
+`- Status:` line. Refer to it by that path in documents (`.md`, `.markdown`,
+`.rst`, `.adoc`), and in any other file (code, tests, configuration) as
+`ADR <slug>`, without `new-` or a path: the merge does not rewrite code, and the
+test step sends back code that names the file. Never pick a number:
 when the task merges, Foreman renames the file to `ADR-NNNN-<slug>.md` (the next
-free number), sets the number in the title, rewrites the references and
+free number), sets the number in the title, rewrites the references in documents and
 regenerates the index in `docs/adr/README.md`: its list, below the
 `foreman:adr-index` line, is generated and never edited; the introduction above
 the line is written by hand (ADR-0040). Good ADR candidates in this repo include:

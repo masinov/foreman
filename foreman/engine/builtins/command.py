@@ -27,6 +27,7 @@ from ...repo.git import (
     GitError,
     branch_exists,
     commits_behind,
+    head_sha,
     is_worktree_clean,
     sync_branch_with_base,
 )
@@ -46,6 +47,7 @@ from ..commands import (
     task_base_of,
 )
 from ..step_postgres import NoTestPostgres, postgres_environment, step_postgres
+from .adr_references import refuse_code_references
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .test_report import read_reports
 
@@ -166,7 +168,9 @@ class CommandStep(BuiltinExecutorBase):
         For a task whose workflow merges into the default branch, a task branch
         behind the default branch is brought up to date in the task's own
         worktree first so the tests run on the merged commit (and a conflict
-        returns to develop without running the tests). ``routes_conflict``
+        returns to develop without running the tests). Code that names a new
+        ADR by the file name the merge changes is a failure, said before the
+        tests run (ADR-0040). ``routes_conflict``
         false says the workflow sends a conflict nowhere from this step: it
         is recorded, and the tests run on the branch as it is.
         """
@@ -208,6 +212,14 @@ class CommandStep(BuiltinExecutorBase):
             )
             if stopped is not None:
                 return stopped
+            refused = self._code_names_a_new_adr(project, task, step_id or "test")
+            if refused is not None:
+                events = (*pre_events, *refused.events)
+                if event_recorder is not None:
+                    for record in events:
+                        event_recorder(record)
+                    events = ()
+                return BuiltinResult(outcome=refused.outcome, detail=refused.detail, events=events)
         return self._run_recorded(
             _TESTS,
             project=project,
@@ -223,6 +235,19 @@ class CommandStep(BuiltinExecutorBase):
             interrupt_poll=interrupt_poll,
             pre_events=tuple(pre_events),
         )
+
+    @staticmethod
+    def _code_names_a_new_adr(project: Project, task: Task, step_id: str) -> BuiltinResult | None:
+        """The refusal of a branch whose code names a new ADR's file; None when git cannot say.
+
+        The merge step looks again, and does not merge what it cannot read.
+        """
+
+        try:
+            head = head_sha(project.repo_path, f"refs/heads/{task.branch_name}")
+            return refuse_code_references(project, task, head, step_id=step_id) if head else None
+        except (GitError, OSError):
+            return None
 
     def _sync_branch_before_tests(
         self,

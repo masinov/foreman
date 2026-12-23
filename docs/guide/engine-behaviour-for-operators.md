@@ -121,6 +121,20 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   its own check (ADR-0026) for commits that land on the default branch while
   tests, review, or merge approval are under way.
 
+## Code that names a new ADR's file goes back before its tests (FOR-360, 2026-12-23)
+
+- The merge renames `docs/adr/new-<slug>.md` and is not tested, so it rewrites
+  the references in documents (`.md`, `.markdown`, `.rst`, `.adoc`) only.
+- When a branch brings a decision and its code names a `new-<slug>.md`, the
+  test step ends as a failure without running the tests. The developer gets
+  each file and line, and what to write instead: `ADR <slug>`. The task's
+  Activity shows the same list (`engine.adr_references`).
+- The merge step looks again and sends the task back the same way: a workflow
+  may have no test step, and a branch may have been tested before this rule.
+- A decision that a merge by hand left as `new-<slug>.md` on the default branch
+  is numbered by the next task that brings one, so that task is told about the
+  code that gives a path to it too, even in files it did not change.
+
 ## A task names its workflow, or the project's rules choose it (FOR-270, 2026-12-08)
 
 - When a task's first step starts its workflow is the one it names (`foreman

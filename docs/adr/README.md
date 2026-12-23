@@ -10,11 +10,16 @@ Do not create speculative ADRs before code depends on them.
 1. Write it as `docs/adr/new-<slug>.md`, with the title line
    `# ADR-XXXX: <Title>` and a `- Status:` line (`accepted`, `proposed`,
    `superseded by ADR-NNNN`; a parenthesis after the word is a note and stays
-   out of the index). Refer to it elsewhere by that path. Do not pick a number.
+   out of the index). Refer to it by that path in documents (`.md`,
+   `.markdown`, `.rst`, `.adoc`), and in any other file (code, tests,
+   configuration) as `ADR <slug>`, which stays true when it is numbered. Do not
+   pick a number.
 2. When the task merges, Foreman gives the file the next free number: it is
    renamed to `ADR-NNNN-<slug>.md`, its title line gets the number, references
-   to the `new-<slug>.md` path are rewritten, and the index below is
+   to the `new-<slug>.md` path in documents are rewritten, and the index below is
    regenerated. All of it is in the merge commit; the branch is not changed.
+   Code is never rewritten there: code that names the `new-<slug>.md` file is
+   sent back to the developer before the tests run, with what to write instead.
 3. Foreman refuses a merge that would leave two ADRs with the same number, and
    names the files.
 4. Never edit the index below by hand. It is generated from each ADR's title and

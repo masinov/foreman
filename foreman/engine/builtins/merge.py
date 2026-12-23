@@ -57,6 +57,7 @@ from ...repo.git import (
 from ...repo.facts import changes_between, merge_facts
 from ...repo.worktrees import WorktreeError, WorktreeManager
 from ...store import ForemanStore
+from .adr_references import refuse_code_references
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .completion import _completion_guard_payload, _frozen_payload, only_stale
 
@@ -584,6 +585,17 @@ class MergeStep(BuiltinExecutorBase):
         # guards run is not merged at its new head, which nothing judged.
         judged = merge_commit or _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
 
+        # Numbering a decision renames its file in the merge commit, which no
+        # test runs on, so it changes documents only: code that names the file
+        # goes back to be changed and tested (ADR-0040).
+        if judged:
+            try:
+                refused = refuse_code_references(project, task, judged, step_id=step_id)
+            except (GitError, OSError) as exc:
+                return _merge_failed(task.branch_name, str(exc))
+            if refused is not None:
+                return refused
+
         # Run full merge preflight in the integration worktree: the tree the
         # merge will actually happen in is the one that has to be clean.
         preflight = merge_preflight(
@@ -632,8 +644,9 @@ class MergeStep(BuiltinExecutorBase):
         branch_head = judged
         # A decision a branch wrote as ``new-<slug>.md`` is numbered in the
         # merge commit, against the default branch as it is now (ADR-0040).
-        # The branch is not touched, so what lands is what was tested, and the
-        # number cannot be taken by a merge that landed since.
+        # The branch is not touched and only documents are changed, so the code
+        # that lands is what was tested, and the number cannot be taken by a
+        # merge that landed since.
         settled: list[Settlement] = []
         adr_dir = settings_of(project).adr_dir
 

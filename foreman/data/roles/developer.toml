@@ -67,9 +67,12 @@ Read it if you need to understand the broader product direction.
   branch and take the commit back afterwards (`git reset HEAD~1`).
 - Create ADRs in docs/adr/ for meaningful architectural decisions. Write one
   as `docs/adr/new-<slug>.md` (title line `# ADR-XXXX: <Title>`, a
-  `- Status:` line) and refer to it by that path; never choose a number or edit
-  the index, `docs/adr/README.md`: Foreman numbers the file, rewrites the
-  references and regenerates the index when the task merges.
+  `- Status:` line). Refer to it by that path in documents (`.md`, `.markdown`,
+  `.rst`, `.adoc`), and in any other file (code, tests, configuration) as
+  `ADR <slug>`, without `new-` or a path: the test step sends back code that
+  names the file. Never choose a number or edit the index,
+  `docs/adr/README.md`: Foreman numbers the file, rewrites the references in
+  documents and regenerates the index when the task merges.
 - Where the repository has a `changes/` folder, describe your change in its
   own file, `changes/<task key>.md` (the task's key is the `Key:` line of the
   current task in the sprint context, for example `FOR-67`): a title line,

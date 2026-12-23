@@ -1260,10 +1260,13 @@ one. Every other writer has a method for its own columns:
   sent back to `test` with the outcome `updated`, ADR-0026). When the merge
   brings a change to the project's `adr_dir` (`docs/adr`), it is made with
   `--no-commit` and `foreman/repo/adrs.py` settles the tree first: each
-  `new-<slug>.md` gets the next free number, references are rewritten, the
-  index is regenerated, and two ADRs with one number refuse the merge
+  `new-<slug>.md` gets the next free number, references in documents are
+  rewritten, the index is regenerated, and two ADRs with one number refuse the merge
   (`engine.merge_blocked`, reason `duplicate_adr_numbers`); all of it lands in
-  the merge commit (ADR-0040). Before each use the tree is brought to the
+  the merge commit (ADR-0040). That commit is not tested, so no other file is
+  changed in it: code that names `new-<slug>.md` is a `failure`
+  (`engine.adr_references`, `foreman/engine/builtins/adr_references.py`) at the
+  test step, before the tests run, and again at the merge. Before each use the tree is brought to the
   default branch's head: a commit made to that branch from another checkout
   moves the ref but not the tree's files, and when the index is exactly an
   earlier commit of the branch, `follow_branch_in_checkout` moves the files on
