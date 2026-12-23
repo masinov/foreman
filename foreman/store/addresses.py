@@ -40,8 +40,12 @@ def require_database_address(text: object) -> str:
     return raw.strip()
 
 
-#: An address anywhere in a text, up to the first space (a quote may be in a password).
-_ADDRESS_IN_TEXT = re.compile(r"(?i)\bpostgres(?:ql)?://[^\s<>]+")
+#: An address anywhere in a text, up to the first space (a quote may be in a password)
+#: or the next address. Whatever stands before it, a letter too: in a text that holds
+#: encoded JSON a line break is written ``\n``, so the address reads ``npostgresql://``.
+#: Two addresses with only such an escape or a comma between them are two, or the
+#: second one's password would be read as a part of the first one's database.
+_ADDRESS_IN_TEXT = re.compile(r"(?i)postgres(?:ql)?://(?:(?!postgres(?:ql)?://)[^\s<>])+")
 #: What may follow an address in a text without being part of it.
 _AFTER_ADDRESS = "\"'),.;:]}"
 #: One string of an encoded JSON document, with its quotes. Nothing else in one holds a quote.
@@ -299,8 +303,7 @@ def redact_json(document: str) -> str:
 
     Each string (a key too) is redacted as it reads and encoded again, so the
     document stays valid. ``redact_text`` over the encoded text would take a
-    part of an escape (``\\"``) into an address, and would miss an address that
-    follows one (``\\npostgresql://``).
+    part of an escape (``\\"``) into an address.
     """
 
     return _JSON_STRING.sub(_redact_json_string, document)

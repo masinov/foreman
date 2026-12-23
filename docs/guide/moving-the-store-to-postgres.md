@@ -178,7 +178,9 @@ only what ADR-0047 quotes them on.
   host, is hidden by a hand reading too. `database_display` is what the API and
   the Machine settings show; every `Database:` line wraps its value itself, and
   `print_lines`
-  redacts any address in a line; `print_json` redacts inside each string of the
+  redacts any address in a line, whatever stands directly before it (in encoded
+  JSON a line break is `\n`, so its `n` does) and up to the next address;
+  `print_json` redacts inside each string of the
   document (`redact_json`), never across the encoded text, so `--json` always
   parses; and a driver error that quotes the address
   (`invalid percent-encoded token`) is scrubbed where the connection is made and
