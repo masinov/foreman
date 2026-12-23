@@ -43,7 +43,10 @@ otherwise, changing nothing. The correction is an event of its own
 which is kept but no longer counts as the task's merge: its commit can then be
 recorded for the task it did carry. The task stays done, and its runs, moves
 and close stay as they were; the merge step's row keeps the commit it recorded.
-`foreman task show` gives both commits. A task closed without a merge has
+`foreman task show` gives both commits. If two records stand since the task was
+last reopened (Foreman before FOR-370 could leave that, once retention had
+pruned the merge's event), the correction replaces both, also when it names the
+commit of one of them. A task closed without a merge has
 nothing to correct: record its merge with `task done --merged`
 (`docs/adr/ADR-0060-a-merge-record-is-corrected-by-its-own-act.md`).
 

@@ -110,6 +110,12 @@ def _links_json(links: Iterable[TaskLink | None]) -> str:
 #: number, and is older than any that has one.
 _MERGE_EVENT = "LEFT JOIN events mev ON mev.id = m.event_id"
 _MERGE_ORDER = "mev.seq NULLS FIRST, m.merged_at, m.event_id"
+#: When a merge was recorded: the row says so itself and is kept. Only a row
+#: with no such time (one written by an engine from before migration 84, or
+#: moved from SQLite) is asked of its event, or else is as old as its commit.
+_MERGE_RECORDED = (
+    "COALESCE(m.recorded_at, (mev.payload_json->>'recorded_at')::timestamptz, mev.timestamp, m.merged_at)"
+)
 #: A merge record that stands: one a person corrected is kept, and read only
 #: as history (``merge_records``).
 _STANDS = "m.superseded_by IS NULL"
@@ -331,7 +337,7 @@ class FindingStore(StoreBase):
         """Every merge record of a task, those a correction replaced included, in the order they were recorded."""
 
         rows = self._connection.execute(
-            "SELECT m.* FROM task_merges m "
+            f"SELECT m.*, {_MERGE_RECORDED} AS was_recorded_at FROM task_merges m "
             f"{_MERGE_EVENT} WHERE m.project_id = %s AND m.task_key = %s "
             f"ORDER BY {_MERGE_ORDER}",
             (project_id, task_key),
@@ -345,30 +351,31 @@ class FindingStore(StoreBase):
                 sha=row["sha"],
                 target_before=row["target_before"],
                 superseded_by=row["superseded_by"],
+                recorded_at=row["was_recorded_at"],
             )
             for row in rows
         ]
 
-    def replace_task_merge(self, earlier: TaskMerge, corrected: TaskMerge) -> bool:
-        """Put ``corrected`` in the place of ``earlier``, which is kept, marked as replaced by it.
+    def replace_task_merges(self, earlier: Sequence[TaskMerge], corrected: TaskMerge) -> bool:
+        """Put ``corrected`` in the place of the ``earlier`` records, which are kept, marked as replaced by it.
 
-        False, writing nothing, when ``earlier`` no longer stands (another
-        correction came first). Inside the caller's transaction, with the
-        correction's event (``corrected.event_id``).
+        False when one of them no longer stands (another correction came
+        first): the caller then undoes its transaction, which this runs
+        inside, with the correction's event (``corrected.event_id``).
         """
 
         connection = self._connection
         if not connection._atomic:
-            raise RuntimeError("replace_task_merge runs inside the correction's own transaction (atomic).")
+            raise RuntimeError("replace_task_merges runs inside the correction's own transaction (atomic).")
         replaced = connection.execute(
-            "UPDATE task_merges SET superseded_by = %s WHERE event_id = %s AND superseded_by IS NULL",
-            (corrected.event_id, earlier.event_id),
+            "UPDATE task_merges SET superseded_by = %s WHERE event_id = ANY(%s) AND superseded_by IS NULL",
+            (corrected.event_id, [merge.event_id for merge in earlier]),
         )
-        if replaced.rowcount != 1:
+        if replaced.rowcount != len(earlier):
             return False
         connection.execute(
-            "INSERT INTO task_merges (event_id, project_id, task_key, merged_at, sha, target_before) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
+            "INSERT INTO task_merges (event_id, project_id, task_key, merged_at, sha, target_before, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
             (
                 corrected.event_id,
                 corrected.project_id,
@@ -376,6 +383,7 @@ class FindingStore(StoreBase):
                 corrected.merged_at,
                 corrected.sha,
                 corrected.target_before,
+                corrected.recorded_at,
             ),
         )
         return True
@@ -389,7 +397,8 @@ class FindingStore(StoreBase):
             where += " AND m.merged_at >= %s"
             params.append(since)
         rows = self._connection.execute(
-            f"SELECT m.* FROM task_merges m {_MERGE_EVENT} {where} ORDER BY {_MERGE_ORDER}",
+            f"SELECT m.*, {_MERGE_RECORDED} AS was_recorded_at FROM task_merges m "
+            f"{_MERGE_EVENT} {where} ORDER BY {_MERGE_ORDER}",
             tuple(params),
         ).fetchall()
         return [
@@ -404,6 +413,7 @@ class FindingStore(StoreBase):
                 ),
                 sha=row["sha"],
                 target_before=row["target_before"],
+                recorded_at=row["was_recorded_at"],
             )
             for row in rows
         ]

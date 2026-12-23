@@ -48,6 +48,13 @@ it did carry.
    stamped with the commit's time (ADR-0049 decision 4), which may be before a
    reopening it was recorded after. Correcting, refusing a second merge and
    `finished` all read the merge recorded last by this rule.
+   *(Amended 2026-12-23, FOR-370: it is read from what retention keeps.
+   `task_merges.recorded_at` (migration 84) says when a merge was recorded and
+   the ledger of moves when the task was reopened. The `engine.merge` event is
+   pruned by its commit's time, so a merge recorded after a reopening could
+   lose it first and be taken for none. A correction replaces every record that
+   stands from the task's present life, so one merge counts; one from before
+   the reopening stands as it did.)*
 
 ## Alternatives
 

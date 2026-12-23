@@ -661,7 +661,9 @@ change. See `docs/guide/closing-a-task-by-hand.md`.
 commit is recorded as a finished task's merge, whoever merged it. The commit is
 checked as `task done --merged` checks one. The correction is recorded as
 `human.merge_corrected`, naming the person, the reason and the earlier record,
-which is kept and no longer counts; the task is not reopened. Only a person may
+which is kept and no longer counts (every record since the task was last
+reopened, if more than one stands); the task is not reopened. It works however
+old the merge's events are: retention does not touch what it reads. Only a person may
 do it, not an agent, a manager's proposal or a script's token.
 
 ### Backlog

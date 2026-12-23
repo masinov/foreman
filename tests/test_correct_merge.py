@@ -21,8 +21,10 @@ from foreman.cli import main
 from foreman.domain.facts import PERSON_SAID
 from foreman.domain.hand_merge import not_before
 from foreman.domain.models import Event, Run, Task
+from foreman.history.merges import merges_since_reopen
 from foreman.mutations import MutationError, Mutations
 from foreman.services.task_finish import task_finish
+from foreman.store.postgres_migrations import POSTGRES_MIGRATIONS
 from sign_in_support import signed_in_dashboard_app
 from test_hand_merge import BRANCH, HandMergeCase, git
 
@@ -272,6 +274,130 @@ class RecordedAfterAReopening(HandMergeCase):
         # What the refusal advises works.
         self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
         self.assertEqual(task_finish(self.store, self.store.get_task("t1"))["sha"], wrong)
+
+    def recorded_and_pruned(self) -> tuple[str, str]:
+        """The finding: the wrong merge recorded after a reopening, its event pruned and the reopening's kept."""
+
+        wrong, right = self.older_merges()
+        self.reopened("complete")
+        self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+        self.store.prune_old_events(project_id="p1", older_than="2026-12-02T00:00:00Z")
+        self.assertEqual(self.events("engine.merge"), [])
+        self.assertEqual(len(self.events("human.task_reopened")), 1)
+        git(self.repo, "branch", "-f", BRANCH, git(self.repo, "rev-parse", f"{right}^2"))
+        return wrong, right
+
+    def test_it_is_still_the_tasks_merge_after_retention_pruned_its_event(self) -> None:
+        wrong, right = self.recorded_and_pruned()
+        finished = task_finish(self.store, self.store.get_task("t1"))
+        self.assertEqual((finished["how"], finished["by"], finished["sha"]), ("merged_by_hand", "ada", wrong))
+        with self.assertRaisesRegex(MutationError, f"already recorded \\(by hand as {wrong[:10]}\\)"):
+            self.person.complete_task(self.store.get_task("t1"), "Again.", merged=right)
+        self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [wrong])
+
+    def test_it_is_corrected_after_retention_pruned_its_event(self) -> None:
+        wrong, right = self.recorded_and_pruned()
+
+        self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+
+        self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [right])
+        self.assertCountEqual([m.sha for m in self.store.merge_records("p1", "P-1")], [wrong, right])
+        (event,) = self.events("human.merge_corrected")
+        self.assertEqual((event.payload["earlier"]["sha"], event.payload["earlier"]["by"]), (wrong, "ada"))
+        # And with every event gone, the correction's and the reopening's too.
+        self.store.prune_old_events(project_id="p1", older_than="2999-01-01T00:00:00Z")
+        finished = task_finish(self.store, self.store.get_task("t1"))
+        self.assertEqual((finished["how"], finished["by"], finished["sha"]), ("merged_by_hand", "ada", right))
+        self.assertEqual((finished["corrected"]["by"], finished["corrected"]["earlier_sha"]), ("ada", wrong))
+
+    def test_two_records_the_old_gap_left_standing_are_both_replaced(self) -> None:
+        """Before FOR-370 the refused correction's advice recorded a second merge beside the wrong one."""
+
+        wrong, right = self.recorded_and_pruned()
+        self.store.save_event(
+            Event(id="ev-second", run_id="rv1", task_id="t1", project_id="p1", event_type="engine.merge",
+                  timestamp="2026-12-01T13:00:00Z",
+                  payload={"sha": right, "target": "main", "by_hand": True, "by": "ada",
+                           "recorded_at": "2999-01-01T00:00:00Z"})
+        )
+        self.assertCountEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [wrong, right])
+
+        self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+
+        self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [right])
+        (event,) = self.events("human.merge_corrected")
+        self.assertEqual(event.payload["earlier"]["sha"], wrong)
+        self.assertEqual([m["event_id"] for m in event.payload["earlier"]["also_replaced"]], ["ev-second"])
+
+    def test_a_merge_before_the_reopening_stays_so_once_the_reopenings_event_is_pruned(self) -> None:
+        wrong, right = self.older_merges()
+        self.reopened("complete")
+        self.store.save_event(
+            Event(id="ev-first", run_id="rv1", task_id="t1", project_id="p1", event_type="engine.merge",
+                  timestamp="2026-12-02T00:00:00Z", payload={"sha": self.base, "target": "main"})
+        )
+        self.person.complete_task(self.store.get_task("t1"), "Finished elsewhere.")
+        self.store.prune_old_events(project_id="p1", older_than="2999-01-01T00:00:00Z")
+
+        with self.assertRaisesRegex(MutationError, "is from before it was reopened"):
+            self.person.correct_merge(self.store.get_task("t1"), wrong, REASON)
+        self.assertEqual(task_finish(self.store, self.store.get_task("t1")), None)
+        # What the refusal advises works, and the earlier life's merge stands.
+        self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+        self.assertCountEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [self.base, wrong])
+
+    def test_a_merge_recorded_meanwhile_is_not_recorded_twice(self) -> None:
+        """Another person records the done task's merge between this one's check and its write."""
+
+        sha = self.merge_by_hand()
+        self.person.complete_task(self.task, "Finished elsewhere.")
+        check = Mutations._check_hand_merge
+        other = Mutations(self.store, via="dashboard", actor="bob", role="human")
+
+        def slow(mutations, task, project, commit):  # type: ignore[no-untyped-def]
+            found = check(mutations, task, project, commit)
+            if mutations is self.person:
+                other.complete_task(self.store.get_task("t1"), "First.", merged=sha)
+            return found
+
+        with mock.patch.object(Mutations, "_check_hand_merge", slow):
+            with self.assertRaisesRegex(MutationError, "already recorded"):
+                self.person.complete_task(self.store.get_task("t1"), "Second.", merged=sha)
+        self.assertEqual(len(self.store.task_merges("p1", "P-1")), 1)
+
+    def test_the_migration_says_when_each_merge_on_record_was_recorded(self) -> None:
+        """Rows from before migration 84, their events kept, pruned, and pruned with their runs."""
+
+        [script] = [sql for version, _, sql in POSTGRES_MIGRATIONS if version == 84]
+        for pruned in ("nothing", "event", "event and run", "every event"):
+            with self.subTest(pruned=pruned):
+                self.setUp()
+                wrong, right = self.older_merges()
+                self.reopened("complete")
+                self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+                git(self.repo, "branch", "-f", BRANCH, git(self.repo, "rev-parse", f"{right}^2"))
+                if pruned == "event and run":
+                    self.store._connection.execute("DELETE FROM review_collections")
+                    self.store.prune_old_runs(project_id="p1", older_than="2026-12-02T00:00:00Z")
+                    self.assertEqual([r.id for r in self.store.list_runs(task_id="t1") if r.role_id == "_builtin:merge"], [])
+                if pruned == "every event":
+                    self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+                if pruned != "nothing":
+                    cut = "2999-01-01T00:00:00Z" if pruned == "every event" else "2026-12-02T00:00:00Z"
+                    self.store.prune_old_events(project_id="p1", older_than=cut)
+                before = [m.recorded_at for m in self.store.merge_records("p1", "P-1")]
+                self.store._connection.execute("ALTER TABLE task_merges DROP COLUMN recorded_at")
+                self.store._connection.executescript(script)
+
+                after = [m.recorded_at for m in self.store.merge_records("p1", "P-1")]
+                if pruned != "event and run":
+                    self.assertEqual(after, before)
+                self.assertEqual(len(merges_since_reopen(self.store, self.store.get_task("t1"))), 1)
+                target = wrong if pruned == "every event" else right
+                if pruned == "every event":
+                    git(self.repo, "branch", "-f", BRANCH, self.head)
+                self.person.correct_merge(self.store.get_task("t1"), target, REASON)
+                self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [target])
 
 
 class TheRefusals(CorrectingCase):

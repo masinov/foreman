@@ -55,6 +55,7 @@ SPECIAL_TYPES: dict[str, str] = {
     "sprints.created_at": "timestamp with time zone",
     "sprints.started_at": "timestamp with time zone",
     "task_merges.merged_at": "timestamp with time zone",
+    "task_merges.recorded_at": "timestamp with time zone",
     "tasks.completed_at": "timestamp with time zone",
     "tasks.created_at": "timestamp with time zone",
     "tasks.paused_at": "timestamp with time zone",
