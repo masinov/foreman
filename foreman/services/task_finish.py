@@ -18,6 +18,7 @@ from ..domain.hand_merge import (
     MERGE_CORRECTED_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
+    REOPENED_EVENT,
     hand_merged_by,
     is_hand_merge_payload,
     merge_recorded_at,
@@ -28,7 +29,6 @@ from ..domain.models import Event, Run, Task
 from ..store import ForemanStore
 
 CLOSED_EVENT = "human.task_completed"
-REOPENED_EVENT = "human.task_reopened"
 GATE_ROLE = "_builtin:human_gate"
 
 #: How a done task finished.

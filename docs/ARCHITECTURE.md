@@ -252,7 +252,10 @@ Primary persisted entities:
   whose carrying merge was reverted since, or one whose only merge is the
   task's own earlier one (a task merged, then opened again): both go on to the
   guards. The event names the branch's own commits and files, not the carrying
-  merge's, and the tasks resting on a changed document are not told twice.
+  merge's, and the tasks resting on a changed document are not told twice. An
+  engine that stops between that event and the step's move finishes the task on
+  the recorded event when it runs the step again (`carried_merge_on_record`),
+  unless the branch has new work or the task was reopened since.
 
 `docs/STATUS.md`, `docs/sprints/current.md`, `docs/sprints/backlog.md` (the
 filed and accepted work, by priority, with keys) and a finished sprint's
