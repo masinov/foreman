@@ -10,6 +10,7 @@ import { factWords, whenWords } from "../settings/workflowWords";
 import { FactLine, Level, MergeGuard, Quote } from "./TimelineFacts";
 import { Given } from "./TimelineGiven";
 import {
+  againWords,
   checkWords,
   commitWord,
   factLines,
@@ -18,7 +19,10 @@ import {
   moveTone,
   notKept,
   personWord,
+  recordActor,
+  recordWords,
   replacesOutcome,
+  restedOnLines,
   stepWord,
   visitCost,
   whenRan,
@@ -114,6 +118,48 @@ function Move({ move, ended = false, stays = false, why = false }) {
       </p>
       {override ? <Override move={move} /> : null}
     </div>
+  );
+}
+
+/** What a move out names as what its outcome was read from, each with its level, who and the commit. */
+function RestedOn({ visit }) {
+  const lines = restedOnLines(visit.move_out);
+  if (!lines) return <p className="timeline__detail">It names no fact it rested on: it was written before moves named them.</p>;
+  if (!lines.length) return <p className="timeline__detail">It names no fact it rested on.</p>;
+  return (
+    <Group title="It rested on">
+      <ul className="timeline__facts">
+        {lines.map(([item, ...more]) =>
+          item.on_record ? (
+            <li key={item.id} className="timeline__fact">
+              <Level level={item.level} />{" "}
+              <div className="timeline__fact-value">
+                {recordWords(item)}, by {recordActor(item)},{" "}
+                {item.subject.commit ? (
+                  <>
+                    at <Mono title={item.subject.commit}>{commitWord(item.subject.commit)}</Mono>
+                  </>
+                ) : (
+                  "about no commit"
+                )}
+                {item.step && (item.step !== visit.step || item.visit !== visit.visit) ? (
+                  <span className="quiet">
+                    {" "}
+                    · {humanize(item.step)}
+                    {item.visit > 1 ? `, visit ${item.visit}` : ""}
+                  </span>
+                ) : null}
+                {more.length ? ` · ${againWords(more.length + 1)}` : ""}
+              </div>
+            </li>
+          ) : (
+            <li key={item.id} className="quiet">
+              <Mono>{item.id}</Mono>, not on record
+            </li>
+          ),
+        )}
+      </ul>
+    </Group>
   );
 }
 
@@ -220,7 +266,10 @@ function VisitRow({ row, rows, task, ended, atNow }) {
       }
     >
       {visit.move_out ? (
-        <Move move={visit.move_out} ended={ended} why={!task} />
+        <>
+          <Move move={visit.move_out} ended={ended} why={!task} />
+          <RestedOn visit={visit} />
+        </>
       ) : (
         <p className="timeline__move-line secondary">{visit.open ? "Still at this step." : "How it left this step is not on record."}</p>
       )}
