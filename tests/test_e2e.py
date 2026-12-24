@@ -35,6 +35,7 @@ except ImportError as exc:  # pragma: no cover - exercised in minimal envs.
     raise unittest.SkipTest("pytest package not installed") from exc
 
 from foreman.domain.models import Project, Sprint, Task
+from foreman.domain.resources import MakingTask, Resource
 from foreman.store import ForemanStore
 from sign_in_support import signed_in_dashboard_app
 
@@ -69,6 +70,8 @@ _SPRINT_ID = "e2e-sprint-1"
 _TASK_TODO_ID = "e2e-task-todo"
 _TASK_IP_ID = "e2e-task-inprogress"
 _TASK_BLOCKED_ID = "e2e-task-blocked"
+#: As long as a resource's name may be.
+_LONG_NAME = "a-rather-long-bucket-name-for-the-phone-width-".ljust(63, "x")
 
 
 def _seed_database(db_path: str) -> None:
@@ -109,6 +112,14 @@ def _seed_database(db_path: str) -> None:
                     blocked_reason="Awaiting human approval" if status == "blocked" else None,
                 )
             )
+        store.save_resource(
+            Resource(
+                id="e2e-resource", name=_LONG_NAME, place="project", project_id=_PROJECT_ID,
+                made_by_task=MakingTask(_TASK_TODO_ID, store.get_task(_TASK_TODO_ID).task_key or "", _PROJECT_ID),
+                remove_how="dropdb staging\ndropuser staging",
+                reported_by="agent:developer",
+            )
+        )
     finally:
         store.close()
 
@@ -231,3 +242,32 @@ class TestNewSprint:
         dialog.get_by_role("button", name="Create sprint").click()
         expect(dialog).not_to_be_visible()
         expect(dashboard_page.get_by_role("main").get_by_text("E2E New Sprint")).to_be_visible()
+
+
+class TestResourcesOnAPhone:
+
+    @pytest.mark.parametrize("page_of", ["", f"/{_LONG_NAME}"], ids=["list", "page"])
+    def test_not_confirmed_beside_a_long_name_is_read_whole(
+        self, page: Page, live_dashboard_url: str, page_of: str
+    ) -> None:
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}/resources{page_of}")
+        mark = page.get_by_role("main").get_by_text("Not confirmed", exact=True)
+        expect(mark).to_be_visible()
+        # On one line, and inside every box it is in: none cuts it off.
+        assert mark.evaluate("""(el) => {
+            const box = el.getBoundingClientRect();
+            const lines = el.getClientRects().length;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            let whole = lines === 1 && range.getClientRects().length === 1 && box.right <= window.innerWidth;
+            for (let up = el.parentElement; up; up = up.parentElement) {
+                if (up.scrollWidth > up.clientWidth && getComputedStyle(up).display !== "inline") whole = false;
+            }
+            return whole;
+        }""")
+
+    def test_how_to_remove_a_resource_keeps_its_lines_on_the_task(self, page: Page, live_dashboard_url: str) -> None:
+        page.goto(f"{live_dashboard_url}/dashboard/tasks/{_TASK_TODO_ID}")
+        text = page.get_by_role("main").get_by_text("dropdb staging")
+        assert text.inner_text() == "dropdb staging\ndropuser staging"

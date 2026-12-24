@@ -355,6 +355,12 @@ def render_event_line(event_type: str, timestamp: str, role_id: str | None, payl
     return f"{line} | {format_event_details(event_type, payload)}"
 
 
+def indented(text: str, spaces: int = 2) -> str:
+    """``text`` as it is, each line after its first ``spaces`` in, so that it reads as part of what it follows."""
+
+    return ("\n" + " " * spaces).join(text.splitlines())
+
+
 def indent_lines(text: str, *, prefix: str = "    ") -> list[str]:
     if not text:
         return [f"{prefix}(empty)"]

@@ -12,7 +12,7 @@ import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Notes } from "../shared/Notes";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
-import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable } from "../shared/ResourceTable";
+import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable, Unconfirmed } from "../shared/ResourceTable";
 
 import "../../styles/resources.css";
 
@@ -159,7 +159,10 @@ export function ProjectResource({ projectId, name }) {
   return (
     <div className="project-page">
       <div className="page-head">
-        <h1 className="page-title">{title}</h1>
+        <div className="resources__title">
+          <h1 className="page-title">{title}</h1>
+          <Unconfirmed resource={resource} />
+        </div>
         <ResourceSub resource={resource} projectName={project?.name} />
         <ResourceFacts resource={resource} />
         <ResourceOrigin resource={resource} />

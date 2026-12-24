@@ -98,6 +98,16 @@ function AtOnce({ resource }) {
   return <Mono quiet={!counted}>{text}</Mono>;
 }
 
+/** That an agent reported a resource and no owner has confirmed it yet. */
+export function Unconfirmed({ resource }) {
+  if (!resource.waits_confirmation) return null;
+  return (
+    <StatusDot tone="attention">
+      Not confirmed
+    </StatusDot>
+  );
+}
+
 /** The task or person that made a resource; a task of another project is not named. */
 function Maker({ madeBy, projectNames }) {
   // A person's login, as it is written.
@@ -195,10 +205,12 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
             >
               <Caret direction={open ? "down" : "right"} />
             </button>
-            <Link className="row-link" href={href(resource)} data-place={resource.id}>
-              {isNamed(resource) ? <Mono>{title}</Mono> : title}
-            </Link>
-            {resource.waits_confirmation ? <StatusDot tone="attention" className="resources__unconfirmed">Not confirmed</StatusDot> : null}
+            <span className="resources__title">
+              <Link className="row-link" href={href(resource)} data-place={resource.id}>
+                {isNamed(resource) ? <Mono>{title}</Mono> : title}
+              </Link>
+              <Unconfirmed resource={resource} />
+            </span>
           </span>
         );
       },

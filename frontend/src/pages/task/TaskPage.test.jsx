@@ -2703,7 +2703,7 @@ describe("the resources a task made", () => {
     const task = taskDetail({
       status: "done",
       resources_made: [
-        made("bucket", { remove_how: "aws s3 rb s3://b", remove_how_words: "aws s3 rb s3://b" }),
+        made("bucket", { remove_how: "aws s3 rb s3://b\nAsk Ana", remove_how_words: "aws s3 rb s3://b\nAsk Ana" }),
         made("spare", { place: "server", in_project: false }),
         made(null, { id: null, in_project: false, another_project: true }),
       ],
@@ -2713,7 +2713,7 @@ describe("the resources a task made", () => {
     const row = within(details).getByText("Resources made").closest(".details-list__row");
     const items = within(row).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      "bucket · This project · to remove it: aws s3 rb s3://b",
+      "bucket · This project · to remove it: aws s3 rb s3://b\nAsk Ana",
       "spare · Server · to remove it: not recorded",
       "A resource of another project",
     ]);

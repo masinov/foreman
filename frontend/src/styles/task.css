@@ -581,6 +581,12 @@
   white-space: nowrap;
 }
 
+/* How to remove a resource, as it was written: several lines stay several. */
+.task-details__lines {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .task-details__list li + li {
   margin-top: var(--space-1);
 }

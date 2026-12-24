@@ -12,7 +12,7 @@ from ..domain.findings import FIELD_LIMITS, SEVERITIES, has_visible, parse_time,
 from ..domain.notes import NOTE_TEXT_LIMIT, NOTE_WRONG_REASON_LIMIT, NoteError, split_about
 from ..domain.resources import REPORT_LIMITS, ResourceError, clean_report
 from ..domain.text import clean_incoming, without_lone_surrogates
-from ..domain.written_secrets import holds_written_secret
+from ..domain.written_secrets import written_secret
 from .base import AgentEvent
 
 SIGNAL_PREFIX = "FOREMAN_SIGNAL:"
@@ -334,10 +334,10 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
     fields = SIGNAL_FIELDS[signal_type]
     if signal_type == SIGNAL_RESOURCE:
         others = {name: value for name, value in payload.items() if name not in fields}
-        if holds_written_secret(json.dumps(others)):
+        if found := written_secret(json.dumps(others)):
             return _rejected(
                 signal_type,
-                "resource holds a secret written out: give where it is kept as 'secret_ref', never its value",
+                f"resource holds a secret written out ({found}): give where it is kept as 'secret_ref', never its value",
                 timestamp,
             )
     kept: dict[str, Any] = {}
