@@ -68,6 +68,53 @@ jobs:
           git config --global init.defaultBranch main
           ./venv/bin/python -m pytest tests -n auto -q
 
+  browser:
+    # The dashboard's browser tests, in a pytest process of their own: the
+    # pytest-playwright plugin they need leaves an event loop running, so it is
+    # off in the ordinary suite, which skips them (docs/TESTING.md). Here a test
+    # that would be skipped fails.
+    runs-on: ubuntu-latest
+    name: dashboard in a browser
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:13
+        env:
+          POSTGRES_PASSWORD: foreman
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:foreman@localhost:5432/postgres
+      FOREMAN_REQUIRE_POSTGRES: "1"
+      FOREMAN_REQUIRE_BROWSER_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m venv venv
+          ./venv/bin/pip install -e ".[dev,e2e]"
+      - name: Install Chromium
+        run: ./venv/bin/python -m playwright install --with-deps chromium
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the dashboard frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Browser tests
+        run: ./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py -v
+
   windows-worker:
     # A worker runs on Windows (ADR-0047 section 5); the server does not. These
     # are the tests of what a worker needs of its system and of its own
