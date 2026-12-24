@@ -89,6 +89,26 @@ for _name, _value in (
 # loop running by design; they are run on their own (docs/TESTING.md).
 _BROWSER_TESTS = "test_e2e.py"
 
+#: Set where the browser tests must run (their CI job): one that would be
+#: skipped, whatever the reason, fails. A run that skips them all passes
+#: otherwise, and nobody sees that they went out of date (FOR-F275).
+REQUIRE_BROWSER_TESTS_ENV = "FOREMAN_REQUIRE_BROWSER_TESTS"
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item):
+    report = yield
+    if (
+        report.skipped
+        and not hasattr(report, "wasxfail")
+        and item.path.name == _BROWSER_TESTS
+        and os.environ.get(REQUIRE_BROWSER_TESTS_ENV) == "1"
+    ):
+        reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
+        report.outcome = "failed"
+        report.longrepr = f"{REQUIRE_BROWSER_TESTS_ENV}=1, and this test was not run: {reason}"
+    return report
+
 
 def _running_loop() -> asyncio.AbstractEventLoop | None:
     try:
