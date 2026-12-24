@@ -184,6 +184,11 @@ sprint's workflow instance (`docs/adr/ADR-0057-sprint-step-on-a-worker.md`). Sti
 to come: an agent's step at the sprint's level (refused in a sprint's workflow
 until it is built).
 
+**Proposed, not decided** (FOR-376, 2026-12-24): releases and deployment, and
+CI checks on a task's branch. The design, its build tasks and the questions for
+the owner are in `docs/proposals/2026-12-24-releases-and-deployment.md`. Nothing
+of it is built before the owner answers and an ADR records the answers.
+
 ### Stage 9 — memory
 
 Lessons from reviews and failed attempts fed back into a project's
@@ -247,7 +252,7 @@ existing tools come before each marked phase, and stage 6 is the largest.
 | 4 | 76–79, ADR | **Stage 2, people:** sign-in and a name on every decision, owner and member; responsible and accepted, handing over, notices, what waits on whom; one manager conversation per person per project, which proposes a sprint's tasks from the spec; requests for others' work, out-of-date changes refused, the record closed at `main` | 2 |
 | 5 | 80–81, ADR | **Stage 4, resources, environments and deployment targets:** resources with where they live, who made them, how to remove them and a reference to their secret; per-run environments; a project's deployment targets (staging, production, a model registry) with their approval policy | 4 |
 | 6 | 82–86, ADR | **Stage 6, the central server and workers:** the database out of the repository (FOR-88), a service user, many users on one server; a worker per machine that connects out; machine labels; several tasks at once and dependencies across sprints; a default retention (FOR-81); a deployment guide. First case: a worker on Windows | 4, 5 |
-| 7 | 87–88, ADR | **Stage 8, releases and deployment through CI/CD:** a version cut behind a gate, the pipeline started for a target and followed, CI checks on a task's branch | 3, 5, 6 |
+| 7 | 87–88, ADR | **Stage 8, releases and deployment through CI/CD:** a version cut behind a gate, the pipeline started for a target and followed, CI checks on a task's branch (proposal, not decided: `docs/proposals/2026-12-24-releases-and-deployment.md`) | 3, 5, 6 |
 | 8 | after | **Stage 7, harnesses** (Codex made real, runner profiles, ladders chosen by facts) and **stage 9, memory** | 2, 6 |
 
 - **Changed from the stage order above (owner, 2026-11-27):** sprint
