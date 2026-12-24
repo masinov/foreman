@@ -287,7 +287,8 @@ class OrchestratorBase:
         #: a task waited until the whole queue had run.
         self.yield_between_tasks: Callable[[], bool] | None = None
         #: Set by a resident engine: True when newer code waits for the tasks
-        #: that run to end. A pass with several places then starts no other;
+        #: that run to end. A pass with several places then starts no other,
+        #: and records that as why the others wait (``new_code``);
         #: one with a single place is ended by ``yield_between_tasks``.
         self.new_code_waits: Callable[[], bool] | None = None
 
@@ -555,13 +556,20 @@ class OrchestratorBase:
         return self._told_unusable[project_id]
 
     def _tell_unusable(self, project: Project, found: Sequence[UnusableDefinition]) -> None:
-        """Say once which definitions keep the project from running: in the log, on record, as a notice."""
+        """Say once which definitions keep the project from running: in the log, on record, as a notice.
+
+        One that is corrected while another still holds the project is no
+        longer told of: when it breaks again a person is told again
+        (FOR-F325). That is put on record, without a notice.
+        """
 
         told = self._told_of(project.id)
-        new = {item.key for item in found} - told
-        if not new:
+        now = {item.key for item in found}
+        if now == told:
             return
-        told |= new
+        new = now - told
+        told.clear()
+        told.update(now)
         reason = unusable_message(found)
         log_event(
             _LOGGER,
@@ -579,6 +587,8 @@ class OrchestratorBase:
                 "told": sorted(told),
             },
         )
+        if not new:
+            return
         self.records.emit_project_event(
             project.id,
             "engine.attention_needed",

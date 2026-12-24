@@ -28,9 +28,10 @@ PULLED_EVENT = "engine.task_pulled"
 #: ADR-0053 decision 6): every place is taken, it depends on a task not done or
 #: is in a chain of dependencies with a task under way or waiting for a person,
 #: its plan's expected files meet those of such a task, it or such a task runs
-#: alone, or a block of the project's scope (or, with one place, a task at a
-#: gate) holds the project's queue.
-SkipReason = Literal["places_taken", "depends_on", "overlaps", "alone", "queue_held"]
+#: alone, a block of the project's scope (or, with one place, a task at a
+#: gate) holds the project's queue, or the engine waits for the running tasks
+#: to end and then restarts onto newer code (ADR-0058).
+SkipReason = Literal["places_taken", "depends_on", "overlaps", "alone", "queue_held", "new_code"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +665,36 @@ class TaskSelector:
         todo = [task for task in sprint_tasks if task.status == "todo" and task_hold(task) is None]
         self._explain_waits(project, sprint_tasks, todo, under_way=holding)
 
+    def explain_new_code_wait(
+        self, project: Project, *, running_ids: Sequence[str], at_gate: Collection[str] = ()
+    ) -> None:
+        """Record why each task not started waits while newer code waits for ``running_ids`` to end.
+
+        No place is given out then, free or not. A task's own reason (a
+        dependency, a conflict) and a block that holds the queue are named
+        first: they hold it after the restart too.
+        """
+
+        sprint = self.store.get_active_sprint(project.id)
+        if sprint is None or sprint_block_over(self.store, sprint) is not None:
+            return
+        sprint_tasks = self.store.list_tasks(sprint_id=sprint.id)
+        held = {task.id for task in sprint_tasks if task_hold(task) is not None}
+        under_way = [
+            task
+            for task in sprint_tasks
+            if task.id in running_ids
+            or (task.id not in held and (task.status == "in_progress" or task.id in at_gate))
+        ]
+        self._explain_waits(
+            project,
+            sprint_tasks,
+            [task for task in sprint_tasks if task.status == "todo" and task.id not in held],
+            under_way=under_way,
+            held_by=queue_holders(sprint_tasks),
+            restarts_after=running_ids,
+        )
+
     def _explain_waits(
         self,
         project: Project,
@@ -672,12 +703,14 @@ class TaskSelector:
         *,
         under_way: Sequence[Task],
         held_by: Sequence[Task] = (),
+        restarts_after: Sequence[str] = (),
     ) -> None:
         """Record why each of ``todo`` waits when none may start.
 
         A conflict with a task under way or waiting is named first (the
-        task's own reason); otherwise every place is taken by ``under_way``,
-        or ``held_by`` hold the project's queue.
+        task's own reason); otherwise ``held_by`` hold the project's queue,
+        or the engine restarts onto newer code once the tasks
+        ``restarts_after`` end, or every place is taken by ``under_way``.
         """
 
         waiting = waiting_tasks(sprint_tasks, holding=[task.id for task in under_way])
@@ -702,10 +735,14 @@ class TaskSelector:
             known=known_tasks(self.store, sprint_tasks),
             expected_files=files,
         )
-        holders = tuple(task.id for task in held_by)
+        instead: tuple[SkipReason, tuple[str, ...]] | None = None
+        if held_by:
+            instead = "queue_held", tuple(task.id for task in held_by)
+        elif restarts_after:
+            instead = "new_code", tuple(restarts_after)
         skipped = [
-            SkippedTask(skip.task, "queue_held", holders)
-            if holders and skip.reason == "places_taken"
+            SkippedTask(skip.task, *instead)
+            if instead is not None and skip.reason == "places_taken"
             else skip
             for skip in choice.skipped
         ]

@@ -67,6 +67,17 @@ export function holdStage(task) {
 }
 
 /**
+ * Why a task not started waits while the engine is about to restart onto newer
+ * code, as the engine recorded it ("The engine starts nothing more until
+ * FOR-358 ends and it restarts onto new code."), or "" when that is not why.
+ */
+export function restartWait(task) {
+  const wait = task.start_wait;
+  if (task.status !== "todo" || wait?.reason !== "new_code") return "";
+  return `${wait.words.charAt(0).toUpperCase()}${wait.words.slice(1)}.`;
+}
+
+/**
  * `{ tone, word, group }` for a task: its status, and where it is under way
  * the step it is at (owner, 2026-11-24: the list's column is its Status).
  * A user's hold says so first (`holdStage`, ADR-0043). A task part-way
@@ -74,7 +85,8 @@ export function holdStage(task) {
  * asked to run next says "Runs next" until it starts; otherwise it is
  * "Waiting" for its turn (`title` says after which task, or that no worker
  * runs the project; `engine` is the project's worker from the workspace).
- * A task not started that waits for another reads "Waiting · FOR-65".
+ * A task not started that waits for another reads "Waiting · FOR-65"; one
+ * held only by the engine's restart onto newer code, "Waiting · engine restart".
  */
 export function stageOf(task, engine = null) {
   const held = holdStage(task);
@@ -144,6 +156,8 @@ export function stageOf(task, engine = null) {
       group: GROUPS.queued,
     };
   }
+  const restart = restartWait(task);
+  if (restart) return { tone: "idle", word: "Waiting · engine restart", title: restart, group: GROUPS.queued };
   return { tone: "idle", word: "Queued", group: GROUPS.queued };
 }
 

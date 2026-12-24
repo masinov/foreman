@@ -344,3 +344,8 @@ were then.
   settings and on the workspace's, where the page returns after a save, and at
   the top of the editor when the workflow is opened. Chosen by the developer;
   the owner may change it.
+- 2026-12-24, FOR-372: a task held only by the engine's restart onto newer
+  code, which the dashboard-v7 screens do not draw. Its Status reads "Waiting ·
+  engine restart", and the reason, with the tasks the engine waits for, is said
+  once above the sprint's list and board and in a "Waits" row of the task's
+  Details. Chosen by the developer; the owner may change it.

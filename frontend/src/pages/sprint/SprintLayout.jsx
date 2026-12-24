@@ -21,7 +21,7 @@ import { SprintWorkflow } from "./SprintWorkflow";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { TaskBoard } from "./TaskBoard";
 import { TaskList } from "./TaskList";
-import { approvalVersion } from "./taskStage";
+import { approvalVersion, restartWait } from "./taskStage";
 
 import "../../styles/lists.css";
 import "../../styles/sprint.css";
@@ -114,6 +114,8 @@ export function SprintLayout({ sprintId, view }) {
   const current = sprint.data;
   const open = current.status === SPRINT_STATUSES.planned || current.status === SPRINT_STATUSES.active;
   const taskList = tasks.data ?? [];
+  // One reason for every task it holds, so it is said once, above them.
+  const restart = taskList.map(restartWait).find(Boolean);
 
   const tabLine = (controls) => (
     <Tabs
@@ -175,6 +177,7 @@ export function SprintLayout({ sprintId, view }) {
                 {workflow.error}
               </p>
             ) : null}
+            {restart ? <p className="notice">{restart}</p> : null}
             {tasks.data && taskList.length === 0 ? (
               <p className="empty">
                 No task is planned into this sprint. {open ? "Add accepted work from the backlog." : ""}

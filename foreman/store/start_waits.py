@@ -42,6 +42,18 @@ class StartWaitStore(StoreBase):
         ).fetchall()
         return {row["task_id"]: _row_to_start_wait(row) for row in rows}
 
+    def clear_start_waits(self, project_id: str, *, reason: str) -> int:
+        """Remove the project's recorded waits of one reason. Returns how many were removed."""
+
+        def _clear(connection: Any) -> int:
+            cursor = connection.execute(
+                "DELETE FROM task_start_waits WHERE project_id = %s AND reason = %s",
+                (project_id, reason),
+            )
+            return int(cursor.rowcount)
+
+        return self._write(_clear)
+
     def record_start_waits(
         self, project_id: str, waits: Mapping[str, StartWait]
     ) -> bool:

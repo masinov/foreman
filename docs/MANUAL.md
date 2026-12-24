@@ -1266,7 +1266,9 @@ unknown project, an invalid `task_selection_mode`) still end the service.
 git checkout keeps the code, roles and workflows it started with. When the
 checkout moves to a commit that changes the `foreman/` package, the engine lets
 the running tasks end, releases the project and starts again in the same
-process (`serve.new_code`). It first asks the new code whether it would start,
+process (`serve.new_code`). Meanwhile a project with several places starts
+nothing more, though a place is free: the board, the sprint's page and the
+task's page say so and name the tasks it waits for. It first asks the new code whether it would start,
 with `foreman serve <project-id> --check`, which checks the database's layout
 and the project's roles and workflows and starts nothing. While the answer is
 no (`foreman db migrate` has not been run, or the code is broken), the engine
@@ -2044,7 +2046,7 @@ The document:
 | `instance` | The workflow it runs through as it was pinned (`id`, `workflow_id`, `digest`, `chosen_by`, `rule_position`, `rule_text`, `started_at`, `ended_at`), or null before its first step. |
 | `entries` | What happened, in order of time, each with a `kind` (below). |
 | `runs_not_kept` | The runs the ledger names that pruning removed, sorted. |
-| `runs_apart` | The task's runs no visit holds, each `{id, role_id, step, status, started_at, as, named_by, kept}`, where `as` is what it is: `filing` (its `file` or `intake` run: the task was filed), `before_ledger` (named nowhere and started before the ledger's first record: all of a task that ran before moves and facts were kept, migrations 68 and 69) or `of_no_visit` (named only by the moves or facts of no visit in `named_by`, or started when no visit of its step was open). Every run of the task on record is in a visit's `runs` or here, once. |
+| `runs_apart` | The task's runs no visit holds, each `{id, role_id, step, status, started_at, as, named_by, kept}`, where `as` is what it is: `filing` (its `file` or `intake` run: the task was filed), `before_ledger` (named nowhere and started before the ledger's first record, or there is no record: a run from before moves and facts were kept, migrations 68 and 69, or a record Foreman made itself, role `_builtin:orchestrator`, such as `document_changed`, which a task that has not started may have too) or `of_no_visit` (named only by the moves or facts of no visit in `named_by`, or started when no visit of its step was open). Every run of the task on record is in a visit's `runs` or here, once. |
 | `database` | The database read, its password hidden. |
 
 An entry of kind **`visit`** is one visit of a step, known by the step and
@@ -2120,8 +2122,11 @@ is "the step's first" only at visit 1; a later visit's says no earlier
 hand-over of the step is on record. A visit whose start is read from the
 ledger says its run is not kept only when it names a run that is gone. A
 filed task prints `Filed: <when>`, and one not started `Not started:
-nothing in the ledger yet.`; a task that ran before the ledger says so,
-lists its runs and points to `foreman task show` and `foreman transcript`;
+nothing in the ledger yet.`, also when Foreman made records about it itself
+(a document it rests on changed): those are listed under `Foreman made 1
+record about this task:`, and are not steps. A task that ran and has no move
+or fact on record says `No move or fact of this task is on record`, lists its
+runs and points to `foreman task show` and `foreman transcript`;
 runs of no visit are listed with what names them; "Nothing on record yet."
 is for a task with no run and no record. A task that has run with no
 workflow instance reads `Workflow: none on record`; "no step has started"
@@ -4171,7 +4176,7 @@ keep the stream alive when idle.
 
 ## 18. Monitoring & history
 
-- `foreman board [project]` — a terminal task board grouped by status, with the places in force and every task whose step is running (`Places:`, `Running (n):`; ADR-0051). A To do task the engine passed over says why, as the engine recorded it, naming the tasks it waits for and since when (`waits=depends on FOR-1, ...`, `waits=its expected files overlap those of FOR-1 (...)`, `waits=every place is taken (FOR-2)`, `waits=the project's queue is held by FOR-1`); a blocked task whose block holds the project says `scope=project`. `--json` carries it as each task's `start_wait` and `block_scope`, as does the API's task payload.
+- `foreman board [project]` — a terminal task board grouped by status, with the places in force and every task whose step is running (`Places:`, `Running (n):`; ADR-0051). A To do task the engine passed over says why, as the engine recorded it, naming the tasks it waits for and since when (`waits=depends on FOR-1, ...`, `waits=its expected files overlap those of FOR-1 (...)`, `waits=every place is taken (FOR-2)`, `waits=the project's queue is held by FOR-1`, `waits=the engine starts nothing more until FOR-2 ends and it restarts onto new code`); a blocked task whose block holds the project says `scope=project`. `--json` carries it as each task's `start_wait` and `block_scope`, as does the API's task payload.
 - `foreman watch <project|--sprint|--run>` — incremental live tail (shares the
   dashboard's persisted-event cursor model).
 - `foreman history <task-id>` — the run + event history for one task.
