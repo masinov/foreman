@@ -4272,6 +4272,10 @@ Events are the append-only truth of what happened. Families:
 - **`engine.note_written`** (`note_key`, `about_kind`, `about_id`, `state`,
   and `finding_key` for a finding's note) / **`engine.note_reported_wrong`**
   (`note_key`, `reason`) — on the run that sent the signal.
+- **`engine.step_notes_failed`** (`worker`, `worker_step_id`, `task_id`,
+  `step`, `error`) — the notes about a worker's machine could not be added when
+  it took a step, and the step went to it without them; on the step's run (the
+  project's, when the run is not known).
 - **`engine.worktree_kept`** (`path`, `holds`) — a worktree that was not
   removed because it holds work on no branch, on the task's latest run (the
   project's, when no task claims the tree).

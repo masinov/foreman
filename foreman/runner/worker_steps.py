@@ -7,7 +7,8 @@ the events the worker sends as they arrive. While it waits it yields
 ``agent.tick``, so the engine keeps its task's lease and hears a person's
 Stop. A worker that stops renewing loses the step, and the step ends with an
 error that says so: a lost worker is shown to a person, never retried in
-silence.
+silence. A step the server ended because it refused the worker's events ends
+with that reason, and is not sent again: the same events would be refused.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from uuid import uuid4
 
 from ..domain.gateway import without_model_keys
 from ..domain.people import instant_of, instant_text
-from ..domain.workers import WorkerStep
+from ..domain.workers import EVENTS_REFUSED, WorkerStep
 from ..store import ForemanStore
 from . import wire
 from .base import AgentEvent, AgentRunConfig, InfrastructureError
@@ -144,6 +145,14 @@ class WorkerStepRunner:
                         "The worker stopped the step" + (f": {detail}" if detail else "."),
                         worker_lost=True,
                     )
+                return
+            if current.state == "lost" and current.result.get(EVENTS_REFUSED):
+                yield _error(
+                    f"The server refused the events the worker {self._worker_name(current)} sent "
+                    f"for this step, and ended it: {current.result[EVENTS_REFUSED]} It is not sent "
+                    "to a worker again by itself, because the same events would be refused again.",
+                    events_refused=True,
+                )
                 return
             if current.state in ("lost", "cancelled"):
                 yield _error(

@@ -425,7 +425,14 @@ Its limits:
   batch of a step's events is refused whole, with the reason, unless every
   event is one a worker's stream may carry (FOR-298; it was a refusal of
   `engine.*` alone, FOR-F121). The check is `domain/workers.py`
-  `refused_worker_event`; see "What a worker's stream may carry" below.
+  `refused_worker_event`; see "What a worker's stream may carry" below. The
+  refusal also ends the step ("When the server refuses a worker's events").
+- **A claim that is answered with an error leaves the step waiting** (FOR-375).
+  What can fail is read before the step is given; after that only the
+  machine's notes are added, and when they cannot be, the worker gets the step
+  without them and the run records `engine.step_notes_failed` with the error.
+  A worker the server failed to give a step waits five seconds before it asks
+  again.
 - **What a step ran with is not kept.** When the server has read a step's
   events they are its own records, and the step's row keeps only who ran it
   and how it ended.
@@ -486,6 +493,24 @@ slept or went away), the step is lost. What happens then (FOR-212):
   worker keeps working and holds what it has to send; once it is back, it
   sends it and nothing is lost. The cost of a long lease is that a machine
   that is really gone is noticed that much later.
+
+## When the server refuses a worker's events
+
+No event a worker of this version sends is refused, so this takes a faulty
+worker or one of a newer version than the server. A refused batch (an event a
+worker may not post, or a body that cannot be read) ends the step at once
+(FOR-375):
+
+- **The run says so, with the reason:** its `agent.error` event carries
+  `events_refused` and "The server refused the events the worker box sent for
+  this step, and ended it: ...", and so do the run's detail and the task's
+  block. For a test or command step it is why the command could not be run.
+- **The step is not sent to a worker again by itself:** the same events would
+  be refused again. The task is blocked at that step, as one whose worker was
+  lost, and Unblock runs it again. Bring the worker and the server to the same
+  version first (`foreman worker run --self-update` does that).
+- **No result is taken from that stream,** even when the step's end was read
+  before the refused batch. The worker ends its harness and sends no commits.
 
 ## The model gateway: model keys stay on the server
 

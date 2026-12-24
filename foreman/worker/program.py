@@ -377,6 +377,9 @@ class Worker:
             )
         except ServerRefused as exc:
             logger.info("The step %s was not taken: %s", step_id, exc)
+            if exc.unreachable:
+                # The step still waits, and a poll offers it again at once.
+                self._sleep(RETRY_SECONDS)
             return False
         channel = _StepChannel(
             call=self._call,

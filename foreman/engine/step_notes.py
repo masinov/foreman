@@ -22,14 +22,15 @@ and writes the updated ``step.given`` fact and run prompt text.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from ..domain.findings import BEING_FIXED, OPEN, OPEN_AGAIN
+from ..domain.findings import BEING_FIXED, OPEN, OPEN_AGAIN, one_line
 from ..domain.given import SECTION, PromptPart, Source, section_after
-from ..domain.models import Project, Task
+from ..domain.models import Event, Project, Task
 from ..domain.notes import (
     ABOUT_BACKEND,
     ABOUT_PROJECT,
@@ -43,14 +44,18 @@ from ..domain.notes import (
     note_state,
 )
 from ..domain.workers import Worker, WorkerStep
+from ..history.records import ENGINE_ROLE, new_id
 from ..runner.command import COMMAND_BACKEND
 from ..store import ForemanStore
+from ..store.addresses import redact_text
 from .limits import resolve_project_settings
 from .step_given import record_claimed_step_given
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..definitions.roles import RoleDefinition
     from .step_given import Handover
+
+logger = logging.getLogger("foreman.engine.step_notes")
 
 #: The states of a finding in which a note tied to it stands.
 _FINDING_STILL_OPEN: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
@@ -61,6 +66,9 @@ STEP_NOTES_PART = "notes"
 WORKING_ROLE_NOTES_PART = "notes_told_to_the_working_role"
 #: Server-only metadata on a queued worker step, stripped before returning config to the worker.
 NOTES_HANDOVER_KEY = "_notes_handover"
+#: A claimed step went to its worker without that machine's notes, and why.
+NOTES_FAILED_EVENT = "engine.step_notes_failed"
+_ERROR_LIMIT = 2000
 
 
 def notes_for_step(
@@ -269,6 +277,61 @@ def apply_notes_to_handover(
         "commit": meta.commit if meta is not None else None,
     }
     return handover, worker_meta
+
+
+def claimed_step_config(store: ForemanStore, worker: Worker, step: WorkerStep) -> dict[str, Any]:
+    """What a worker that has claimed ``step`` is sent; it never raises (FOR-F227).
+
+    The step is the worker's already, so a failure here would leave it held
+    by a worker that was never told. When the machine's notes cannot be added
+    (:func:`apply_worker_claim_notes`), the worker gets the step as it was
+    queued, which is what the run's record says it was given, and the failure
+    is recorded on the run (:data:`NOTES_FAILED_EVENT`).
+    """
+
+    try:
+        return apply_worker_claim_notes(store, worker, step)
+    except Exception as exc:  # noqa: BLE001 - notes are advice: no failure of theirs may cost the step
+        logger.exception("The notes for the worker step %s could not be added.", step.id)
+        try:
+            _record_notes_failure(store, worker, step, exc)
+        except Exception:  # noqa: BLE001 - the same database may be what failed; the log has both
+            logger.exception("The notes failure of the worker step %s could not be recorded.", step.id)
+    return {key: value for key, value in step.config.items() if key != NOTES_HANDOVER_KEY}
+
+
+def _record_notes_failure(
+    store: ForemanStore, worker: Worker, step: WorkerStep, exc: Exception
+) -> None:
+    """Record the failure on the step's run, or on the project when its run is not known."""
+
+    meta = step.config.get(NOTES_HANDOVER_KEY)
+    run_id = meta.get("run_id") if isinstance(meta, dict) else None
+    if run_id:
+        run = store.get_run(str(run_id))
+    else:
+        run = store.get_latest_run(step.task_id) if step.task_id else None
+        if run is not None and run.status != "running":
+            run = None
+    error = one_line(redact_text(f"{type(exc).__name__}: {exc}"))[:_ERROR_LIMIT]
+    store.save_event(
+        Event(
+            id=new_id("event"),
+            run_id=run.id if run is not None else None,
+            task_id=run.task_id if run is not None else None,
+            instance_id=run.instance_id if run is not None else None,
+            project_id=step.project_id,
+            event_type=NOTES_FAILED_EVENT,
+            role_id=ENGINE_ROLE,
+            payload={
+                "worker": worker.name,
+                "worker_step_id": step.id,
+                "task_id": step.task_id,
+                "step": run.workflow_step if run is not None else None,
+                "error": error,
+            },
+        )
+    )
 
 
 def apply_worker_claim_notes(

@@ -416,14 +416,20 @@ class WorkerStore(StoreBase):
 
         return self._write(_finish) > 0
 
-    def lose_worker_step(self, step_id: str, *, fencing: int, at: str) -> bool:
-        """Declare a running step lost: whatever still carries its number is refused."""
+    def lose_worker_step(
+        self, step_id: str, *, fencing: int, at: str, result: dict[str, Any] | None = None
+    ) -> bool:
+        """Declare a running step lost: whatever still carries its number is refused.
+
+        ``result`` is why, when the server ended it itself (``EVENTS_REFUSED``).
+        """
 
         def _lose(connection: Any) -> int:
             return connection.execute(
                 "UPDATE worker_steps SET state = 'lost', fencing = fencing + 1, finished_at = %s, "
-                "step_token_hash = NULL, gateway_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
-                (at, step_id, fencing),
+                "result_json = %s, step_token_hash = NULL, gateway_token_hash = NULL "
+                "WHERE id = %s AND state = 'running' AND fencing = %s",
+                (at, _json_dumps(result or {}), step_id, fencing),
             ).rowcount
 
         return self._write(_lose) > 0

@@ -84,6 +84,11 @@ describe("what a run recorded, in words", () => {
       body: "1 commit on no branch (abc x)",
       tone: "attention",
     });
+    expect(sayEntry(entry("engine.step_notes_failed", { worker: "box", error: "TypeError: x" }))).toEqual({
+      says: "The notes about the worker box could not be added: the step ran without them",
+      body: "TypeError: x",
+      tone: "attention",
+    });
     expect(sayEntry(entry("engine.resource_reported", { name: "demo-db", where: "db.example" }))).toEqual({
       says: "Reported a resource it made: demo-db. An owner confirms it.", body: "db.example", prose: true,
     }); // prettier-ignore

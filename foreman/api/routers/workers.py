@@ -23,7 +23,7 @@ from ...domain.actors import person_actor
 from ...domain.gateway import configured_providers
 from ...engine.command_holds import ACTIONS as HOLD_ACTIONS
 from ...engine.command_holds import CommandHolds, HoldPlace, answer_action
-from ...engine.step_notes import apply_worker_claim_notes
+from ...engine.step_notes import claimed_step_config
 from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
@@ -49,6 +49,15 @@ from ..schemas import (
 
 #: How often a held poll looks for a step.
 _POLL_EVERY_SECONDS = 1.0
+
+
+async def _events_or_refusal(request: Request) -> WorkerEvents | InvalidRequestError:
+    """The batch a worker sent, or why its body is refused, for the route to put on record."""
+
+    try:
+        return await body_as(WorkerEvents)(request)
+    except InvalidRequestError as exc:
+        return exc
 
 
 def build_router(ctx: ApiContext) -> APIRouter:
@@ -189,16 +198,18 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     @router.post("/worker/steps/{step_id}/acquire")
     def acquire(step_id: str, request: Request) -> dict[str, Any]:
+        # What can fail is read before the claim: once the step is the
+        # worker's, an error answered here would leave it held by a worker
+        # that never heard of it, until its lease ran out (FOR-F227).
+        providers = configured_providers()
         with open_store(ctx.db_path) as store:
             worker = the_worker(store, request)
             acquired = workers.acquire_step(store, worker, step_id)
             # Machine notes are added here, on the server, for the worker that
             # claimed the step (ADR-0053 decision 7), and server-only handover
             # metadata is stripped before returning the step configuration.
-            config = apply_worker_claim_notes(store, worker, acquired.step)
-            lease_seconds = workers.step_lease_seconds(store, acquired.step.project_id)
+            config = claimed_step_config(store, worker, acquired.step)
         step = acquired.step
-        providers = configured_providers()
         return {
             "id": step.id,
             "project_id": step.project_id,
@@ -217,7 +228,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 "providers": providers,
                 "token": acquired.gateway_token if providers else None,
             },
-            "lease_seconds": lease_seconds,
+            "lease_seconds": acquired.lease_seconds,
             "renew_seconds": STEP_RENEW_SECONDS,
         }
 
@@ -233,10 +244,22 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     @router.post("/worker/steps/{step_id}/events")
     def events(
-        step_id: str, request: Request, body: WorkerEvents = Depends(body_as(WorkerEvents))
+        step_id: str, request: Request, body: Any = Depends(_events_or_refusal)
     ) -> dict[str, Any]:
+        """Keep a batch of a step's events; one that is refused ends the step.
+
+        The refusal is the server's decision, so the step ends with its
+        reason for the run's record, whether the body or an event in it was
+        refused, rather than when the worker, which gives up, falls silent.
+        """
+
         with open_store(ctx.db_path) as store:
             step = the_step(store, request, step_id)
+            if isinstance(body, InvalidRequestError):
+                # The body says no fencing number that can be read; the
+                # step's credential is of its present holder alone.
+                workers.end_step_with_refused_events(store, step, step.fencing, str(body))
+                raise body
             if step.state == "cancelled" and step.fencing == body.fencing:
                 # The server stopped reading: the worker stops the agent.
                 return {"acknowledged": None, "cancel": True}
@@ -245,6 +268,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
             except workers.WorkerRefused:
                 raise
             except MutationError as exc:
+                workers.end_step_with_refused_events(store, step, body.fencing, str(exc))
                 raise InvalidRequestError(str(exc), field="events") from exc
         return {"acknowledged": acknowledged, "cancel": False}
 
