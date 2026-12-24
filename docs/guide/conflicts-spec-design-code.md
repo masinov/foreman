@@ -271,9 +271,9 @@ were then.
   Chosen by the developer; the owner may change it.
 - 2026-12-23, FOR-341: a project's Resources, Machines and workers, and
   drawings 06, 07, 13 and 14 of the navigation draft. Not shown, because
-  nothing records or serves them yet: "Waited this sprint" and the Waits tab,
-  a worker's restarts, its machine and system (so workers are one list, not
-  grouped by machine), the backends it can run, a machine's Steps and Activity
+  nothing records or serves them yet: "Waited this sprint" and the Waits tab
+  (both shown since FOR-353), a worker's restarts, its machine and system (so
+  workers are one list, not grouped by machine), the backends it can run, a machine's Steps and Activity
   tabs, and a hold's heartbeat. The bar's quiet counts ("1 waiting", the
   number of workers) are left out too: every page would read the registry for
   them, and the README's list of counts has neither. The Backends tab is a task of its own (question
@@ -349,3 +349,10 @@ were then.
   engine restart", and the reason, with the tasks the engine waits for, is said
   once above the sprint's list and board and in a "Waits" row of the task's
   Details. Chosen by the developer; the owner may change it.
+- 2026-12-24, FOR-353: the time a resource kept steps waiting, and drawings 06
+  and 14 of the navigation draft. The drawing names the tab Waits and does not
+  draw it: it lists the resources that kept steps waiting in the active sprint,
+  the longest first. A time reads "42 min", as everywhere in the dashboard, not
+  "42m". The choice of place stands on the tab line, as drawn, for both tabs.
+  Drawing 14's tabs on a resource's page stay out: its holds and waits are a
+  section there. Chosen by the developer; the owner may change it.

@@ -1545,7 +1545,10 @@ number of holders, a manager outside).
   (`foreman/api/routers/resources.py`, reads only). Read for one project, it
   names no other project, and adds the resources of the workers that may serve
   it (`definitions/needs.usable_resources`, what its steps may name) and the
-  caps on a backend's steps. Each resource has who holds it and who waits.
+  caps on a backend's steps. Each resource has who holds it and who waits, and
+  for a project `waited_this_sprint`: the time and number of that project's own
+  waits in the active sprint (`ResourceStore.resources_waited`, which reads
+  `resource_waits` by when each wait was asked; FOR-353).
 - **Who made it and how to remove it (FOR-366).** A resource keeps the task
   that made it (`MakingTask`: id, key and project, with no foreign key, so a
   deleted task leaves the record whole) or the actor (`made_by`), and
