@@ -17,6 +17,7 @@ from ..common import (
     describe_block,
     format_step_visits,
     format_usd,
+    indented,
     print_json,
     print_lines,
     read_or_print,
@@ -142,7 +143,7 @@ def describe_made_resource(made: dict[str, Any]) -> str:
     )
     if made.get("waits_confirmation"):
         where += " | reported by an agent, not yet confirmed"
-    return f"{made['name']} at {where} | to remove it: {' '.join(made['remove_how_words'].split())}"
+    return f"{made['name']} at {where} | to remove it: {indented(made['remove_how_words'])}"
 
 
 def handle_task_show(args: argparse.Namespace) -> int:

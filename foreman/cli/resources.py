@@ -23,6 +23,7 @@ from .common import (
     DB_OPTION_NOTE,
     add_db_option,
     add_json_option,
+    indented,
     print_json,
     print_lines,
     read_or_print,
@@ -71,6 +72,8 @@ def _decided_words(resource: dict[str, Any]) -> str:
 
 
 def _line(resource: dict[str, Any]) -> str:
+    """A resource on one line, and the further lines of how to remove it below."""
+
     parts = [resource["name"], _where(resource), _decided_words(resource)]
     if resource.get("waits_confirmation"):
         parts.append("reported by an agent, not yet confirmed")
@@ -83,7 +86,7 @@ def _line(resource: dict[str, Any]) -> str:
     # A server from before these were recorded answers without them.
     if "made_by" in resource:
         parts.append(f"made by: {resource['made_by']['words']}")
-        parts.append(f"to remove it: {' '.join(resource['remove_how_words'].split())}")
+        parts.append(f"to remove it: {indented(resource['remove_how_words'], 4)}")
     return "- " + " | ".join(parts)
 
 
@@ -94,7 +97,7 @@ def _origin_lines(resource: dict[str, Any]) -> list[str]:
         return []
     return [
         f"Made by: {resource['made_by']['words']}",
-        "How to remove it: " + resource["remove_how_words"].replace("\n", "\n  "),
+        f"How to remove it: {indented(resource['remove_how_words'])}",
     ]
 
 

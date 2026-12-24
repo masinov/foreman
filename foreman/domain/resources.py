@@ -48,7 +48,7 @@ from uuid import uuid4
 from .errors import ForemanError
 from .findings import has_visible
 from .models import utc_now_text
-from .written_secrets import holds_written_secret, is_secret_reference
+from .written_secrets import is_secret_reference, written_secret
 
 #: Where a resource lives.
 PLACE_SERVER = "server"
@@ -337,9 +337,9 @@ def clean_remove_how(value: str | None) -> str:
     text = (value or "").strip()
     if len(text) > _TEXT_LIMIT:
         raise ResourceError(f"How to remove it is at most {_TEXT_LIMIT} characters.")
-    if holds_written_secret(text):
+    if found := written_secret(text):
         raise ResourceError(
-            "How to remove it holds a secret written out, and a secret is recorded by reference "
+            f"How to remove it holds a secret written out ({found}), and a secret is recorded by reference "
             "only, never its value: write where it is kept, such as `env:STAGING_TOKEN` or "
             "`vault:kv/staging`, or a variable, such as `$STAGING_TOKEN`."
         )
@@ -350,9 +350,9 @@ def clean_location(value: str | None) -> str:
     """Where a resource is, on one line; one that holds a secret, as a login in an address, is refused."""
 
     text = _clean_text(value, "Where it is", _TEXT_LIMIT)
-    if holds_written_secret(text):
+    if found := written_secret(text):
         raise ResourceError(
-            "Where it is holds a secret written out, and a secret is recorded by reference only, "
+            f"Where it is holds a secret written out ({found}), and a secret is recorded by reference only, "
             "never its value: leave it out, and say where it is kept as the secret's reference."
         )
     return text
@@ -378,8 +378,8 @@ def clean_report(payload: Mapping[str, object]) -> ResourceReport:
     for name in ("name", "where", "remove_how"):
         if not has_visible(given[name]):
             raise ResourceError(f"resource missing required {name!r}")
-    if holds_written_secret(given["name"]):
-        raise ResourceError("resource's 'name' holds a secret written out")
+    if found := written_secret(given["name"]):
+        raise ResourceError(f"resource's 'name' holds a secret written out ({found})")
     name = given["name"].strip().lower()
     if not _NAME.match(name):
         raise ResourceError(

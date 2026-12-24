@@ -92,12 +92,24 @@ foreman resource change demo-bucket --project alpha --where s3://alpha-2 --secre
   resource reads the text. Where it needs a secret, write where that is kept
   (`env:STAGING_TOKEN`, `vault:kv/staging`), as for `--secret-ref`, or a
   variable (`$STAGING_TOKEN`). A text that gives a password, a token or a key
-  its value (`PASSWORD=...`, `--token ...`, `Authorization: Bearer ...`, a
-  login in an address), or that holds a token of a well known shape, is
-  refused. Foreman cannot tell every secret: one that nothing in the text says
-  is a secret is taken. Where a resource is (`--where`) follows the same rule,
-  and a `--secret-ref` that is the secret itself (`password:...`, an address
-  with a login) is refused.
+  its value (`DB_PASS=...`, `--token ...`, `Bearer ...`, `sshpass -p ...`,
+  `mysql -p...`, a login in an address), or that holds a token of a well known
+  shape, is refused. The refusal names the word before the value, never the
+  value. Where a resource is (`--where`) follows the same rule, and a
+  `--secret-ref` that is the secret itself (`password:...`, `secret:...`,
+  `credentials:...`, an address with a login) is refused.
+- **The check is a help, not a wall.** What it cannot tell:
+  - a secret that nothing in the text says is one is taken (`log in as ana with
+    hunter2`), and so is one given to an option the check does not know
+    (`tool -k hunter2`);
+  - anything with the form of a reference is taken as one, whether or not a
+    secret is kept there: a scheme, a colon and some text, so `password=http:abc`
+    is taken;
+  - after a name and a colon, a word of letters alone with another word after it
+    on the line is read as plain words: `delete the secret: it is unused` is
+    taken, and so is `password: swordfish then delete it`;
+  - one word alone, or one with a digit or a sign in it, is read as a value:
+    `the secret: unused` is refused. Write it another way: `the secret is unused`.
 - **A change is recorded** on the resource: who made the last one and when
   (`changed_by`, `changed_at`), also when a worker's number or a backend's cap
   is set again. `foreman resource show` prints it. Only the last is kept.

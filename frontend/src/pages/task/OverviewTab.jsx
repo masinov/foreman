@@ -320,7 +320,7 @@ function ResourcesMade({ projectId, items }) {
               ) : (
                 <Mono>{item.name}</Mono>
               )}{" "}
-              <span className="quiet">· {whereWords(item)}{item.waits_confirmation ? " · not confirmed" : ""} · to remove it: {item.remove_how_words}</span>
+              <span className="quiet">· {whereWords(item)}{item.waits_confirmation ? " · not confirmed" : ""} · to remove it: <span className="task-details__lines">{item.remove_how_words}</span></span>
             </>
           )}
         </li>
