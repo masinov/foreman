@@ -708,7 +708,8 @@ The current runtime supports:
   (`FOREMAN_TEST_POSTGRES_URL`), named with `--db` or by the environment, and
   never one on the server `foreman db setup` configured, whatever that variable
   says (`may_be_on_same_server` in `foreman/store/addresses.py`: doubt counts as
-  the same server). A configuration that is there and cannot be read refuses
+  the same server, and an address's `host` and `hostaddr` both count, for each of
+  several hosts). A configuration that is there and cannot be read refuses
   every database; a review's sandbox hides the file whole, so there is none to
   read and its copy opens (FOR-F254). `scripts/review_screenshots.py`
   names the copy it serves that way. `service install` is refused with any
