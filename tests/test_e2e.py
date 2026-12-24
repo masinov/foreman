@@ -13,7 +13,9 @@ are when the playwright package is missing. Run them with the plugin on:
 
 Add ``--browser-channel chrome`` to use an installed Google Chrome in place of
 Playwright's Chromium. A Postgres server is needed (``FOREMAN_TEST_POSTGRES_URL``,
-``docs/TESTING.md``), and so is the built frontend.
+``docs/TESTING.md``), and so is the built frontend. CI runs them in a job of
+their own with ``FOREMAN_REQUIRE_BROWSER_TESTS=1``, where a test that would be
+skipped fails (``tests/conftest.py``).
 
 The fixture starts a real uvicorn server with a seeded Postgres database and
 serves the built React frontend assets from
