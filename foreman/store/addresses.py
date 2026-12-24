@@ -227,26 +227,46 @@ def _place(host: str) -> str:
     return _THIS_MACHINE if number.is_loopback or number.is_unspecified else str(number)
 
 
+def _port(port: str) -> str:
+    """One spelling for a port: the usual one when none is given, and no leading zeros, as libpq reads it."""
+
+    port = port.strip()
+    return str(int(port)) if port.isdecimal() else port or "5432"
+
+
 def _places(address: str) -> set[tuple[str, str]] | None:
-    """Every place (host and port) ``address`` may connect to, or ``None`` when it cannot be told."""
+    """Every place (host and port) ``address`` may connect to, or ``None`` when it cannot be told.
+
+    A host with a ``hostaddr`` is two places: libpq connects to the number, and
+    the name still says which server is meant.
+    """
 
     options = _libpq_options(address) if is_database_address(address) else None
     if options is None or "service" in options:
         return None
-    hosts = (options.get("hostaddr") or options.get("host") or "").split(",")
-    ports = (options.get("port") or "").split(",")
-    if len(ports) != len(hosts):
-        ports = ports[:1] * len(hosts)
-    return {(_place(host.strip()), port.strip() or "5432") for host, port in zip(hosts, ports)}
+    hosts, numbers, ports = (options.get(name, "").split(",") for name in ("host", "hostaddr", "port"))
+    count = max(len(hosts), len(numbers))
+    # What is left out, and one port for several hosts, is the same for each.
+    hosts, numbers = (names * count if names == [""] else names for names in (hosts, numbers))
+    ports = ports * count if len(ports) == 1 else ports
+    if not len(hosts) == len(numbers) == len(ports):
+        return None  # libpq refuses lists that do not pair up.
+    return {
+        (_place(name), _port(port))
+        for host, number, port in zip(hosts, numbers, ports)
+        # With neither, the server is this machine's.
+        for name in ({host.strip(), number.strip()} - {""} or {""})
+    }
 
 
 def may_be_on_same_server(address: str, other: str) -> bool:
     """Whether the two addresses may name one server: for a refusal, where doubt counts as yes.
 
     ``on_same_server`` asks for the same spelling and is for a permission. Here
-    the loopback's names, a socket directory's paths and any one of several
-    hosts count, and so does an address that does not say its server. No name
-    is looked up: two DNS names of one server are not seen to be one.
+    the loopback's names, a socket directory's paths, any one of several hosts,
+    and both the ``host`` and the ``hostaddr`` of each count, and so does an
+    address that does not say its server. No name is looked up: two DNS names
+    of one server are not seen to be one.
     """
 
     first, second = _places(address), _places(other)

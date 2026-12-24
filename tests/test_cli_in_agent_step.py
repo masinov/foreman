@@ -232,6 +232,29 @@ def test_which_server_an_address_names(address: str, same_server: bool) -> None:
         # Any of several.
         ("postgresql://spare,live/two", "postgresql://live/one", True),
         ("postgresql://spare:1,live:2/two", "postgresql://live:1/one", False),
+        # A host and its hostaddr are both places (FOR-F319).
+        ("postgresql://live/two?hostaddr=10.0.0.1", "postgresql://live/one", True),
+        ("postgresql://spare/two?hostaddr=10.0.0.1", "postgresql://10.0.0.1/one", True),
+        ("postgresql://spare/two?hostaddr=10.0.0.1", "postgresql://live/one?hostaddr=10.0.0.1", True),
+        ("postgresql://live/two?hostaddr=10.0.0.1", "postgresql://live/one?hostaddr=10.0.0.2", True),
+        ("postgresql://spare/two?hostaddr=10.0.0.1", "postgresql://live/one?hostaddr=10.0.0.2", False),
+        ("postgresql://live:6000/two?hostaddr=10.0.0.1", "postgresql://live/one", False),
+        # A hostaddr alone does not make the address this machine's.
+        ("postgresql:///two?hostaddr=10.0.0.1", "postgresql://localhost/one", False),
+        # Several hosts, each with its own hostaddr and port.
+        ("postgresql://spare,live/two?hostaddr=10.0.0.1,10.0.0.2", "postgresql://live/one", True),
+        ("postgresql://spare,live/two?hostaddr=10.0.0.1,10.0.0.2", "postgresql://10.0.0.2/one", True),
+        ("postgresql://spare:1,live:2/two?hostaddr=10.0.0.1,10.0.0.2", "postgresql://live:2/one", True),
+        ("postgresql://spare:1,live:2/two?hostaddr=10.0.0.1,10.0.0.2", "postgresql://live:1/one", False),
+        ("postgresql://spare,live/two?hostaddr=10.0.0.1,", "postgresql://live/one", True),
+        ("postgresql://spare,live/two?hostaddr=10.0.0.1,", "postgresql://localhost/one", False),
+        ("postgresql:///two?hostaddr=10.0.0.1,10.0.0.2", "postgresql://10.0.0.2/one", True),
+        ("postgresql://spare,live/two?port=6000", "postgresql://live:6000/one", True),
+        # Lists that do not pair up: no telling.
+        ("postgresql://spare,other/two?hostaddr=10.0.0.1", "postgresql://live/one", True),
+        ("postgresql://spare,other/two?port=1,2,3", "postgresql://live/one", True),
+        # One port in two spellings.
+        ("postgresql://live:05432/two", "postgresql://live/one", True),
         # No telling.
         ("postgresql:///two?service=live", "postgresql://h/one", True),
         ("postgresql://h/one", "postgresql:///one?service=live", True),
