@@ -411,7 +411,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
             project = store.get_project("proj-1")
             events = _drain(
                 meta_agent.process_message(
-                    "proj-1", "hi there", store=store, project=project
+                    "proj-1", "hi there", open_store=self._open, project=project
                 )
             )
         # The first turn injects the operating contract and a state header.
@@ -442,7 +442,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
             project = store.get_project("proj-1")
             _drain(
                 meta_agent.process_message(
-                    "proj-1", "what is this?", store=store, project=project,
+                    "proj-1", "what is this?", open_store=self._open, project=project,
                     page_context=context,
                 )
             )
@@ -472,7 +472,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
             project = store.get_project("proj-1")
             _drain(
                 meta_agent.process_message(
-                    "proj-1", "again", store=store, project=project
+                    "proj-1", "again", open_store=self._open, project=project
                 )
             )
         self.assertEqual(captured["session_id"], "sess-existing")
@@ -490,7 +490,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
             project = store.get_project("proj-1")
             events = _drain(
                 meta_agent.process_message(
-                    "proj-1", "do it", store=store, project=project
+                    "proj-1", "do it", open_store=self._open, project=project
                 )
             )
         self.assertEqual(events[-1]["type"], "error")
@@ -513,7 +513,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
         meta_agent._run_claude = self._fake_run([look, {"type": "text_delta", "text": "Hello"}, look])
         with self._open() as store:
             project = store.get_project("proj-1")
-            events = _drain(meta_agent.process_message("proj-1", "hi", store=store, project=project))
+            events = _drain(meta_agent.process_message("proj-1", "hi", open_store=self._open, project=project))
 
         # The stream first names the stored turns it is writing.
         with self._open() as store:
@@ -531,7 +531,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
         with self._open() as store:
             store.start_meta_reply("proj-1", text="first")
             project = store.get_project("proj-1")
-            events = _drain(meta_agent.process_message("proj-1", "second", store=store, project=project))
+            events = _drain(meta_agent.process_message("proj-1", "second", open_store=self._open, project=project))
             turns, _ = store.list_meta_turns("proj-1")
         self.assertEqual(events, [{"type": "error", "message": meta_agent.MANAGER_BUSY}])
         self.assertEqual([t["text"] for t in turns], ["first", ""])
@@ -569,7 +569,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
             project = store.get_project("proj-1")
             _drain(
                 meta_agent.process_message(
-                    "proj-1", "go", store=store, project=project
+                    "proj-1", "go", open_store=self._open, project=project
                 )
             )
         self.assertEqual(captured["model"], "opus-frontier")
@@ -614,7 +614,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
             location = store.location
             project = store.get_project("proj-1")
             events = _drain(
-                meta_agent.process_message("proj-1", "start it", store=store, project=project)
+                meta_agent.process_message("proj-1", "start it", open_store=self._open, project=project)
             )
             turns, _ = store.list_meta_turns("proj-1")
             proposal = store.get_proposal(self.proposal_id)
@@ -641,7 +641,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
         meta_agent._run_claude = self._fake_run([{"type": "text_delta", "text": "Nothing to change."}])
         with self._open() as store:
             project = store.get_project("proj-1")
-            events = _drain(meta_agent.process_message("proj-1", "hi", store=store, project=project))
+            events = _drain(meta_agent.process_message("proj-1", "hi", open_store=self._open, project=project))
         self.assertNotIn("proposal", [event["type"] for event in events])
 
     def test_the_real_runner_passes_the_marks_to_the_process(self) -> None:
@@ -750,8 +750,8 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
         meta_agent._run_claude = _run_claude
         with self._open() as store:
             project = store.get_project("proj-1")
-            _drain(meta_agent.process_message("proj-1", "first", store=store, project=project))
-            _drain(meta_agent.process_message("proj-1", "second", store=store, project=project))
+            _drain(meta_agent.process_message("proj-1", "first", open_store=self._open, project=project))
+            _drain(meta_agent.process_message("proj-1", "second", open_store=self._open, project=project))
 
         first, second = (entry["prompt"] for entry in captured)
         self.assertIn("## OPERATING CONTRACT", first)

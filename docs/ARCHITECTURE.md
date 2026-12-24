@@ -141,11 +141,18 @@ the event cursors) skips none. A committed write rings a `NOTIFY`
 doorbell (sent by the connection seam in `postgres.py`); `store.watch_changes()`
 (`foreman/store/changes.py`) is what the dashboard's event stream waits on: one
 direct listening connection with a slow poll (5 s) as the fallback.
-A stream's generator runs on the dashboard's event loop and never touches the
-database there: `_StreamReader` (`foreman/api/streaming.py`) opens, reads, waits
-and closes on one thread of the stream's own, so a slow read or a full pool holds
-up that stream and no other request. A stream that ends, or is cancelled while a
-call runs, or is garbage-collected, leaves the closing to that thread, which then ends.
+Nothing async in `foreman/api` or `foreman/manager` touches the database itself: it
+would run on the dashboard's event loop and hold up every other request. A route that
+reads before it answers is a plain `def` (the server runs it on a worker thread) or uses
+`run_in_threadpool`. What keeps a store for longer uses a `StoreThread`
+(`foreman/store/thread.py`): one store, opened, used and closed on one thread of its
+owner's own, so a slow read or a full pool holds up that owner and no other request.
+Its owners are a live-update stream (`_StreamReader`, `foreman/api/streaming.py`) and
+a turn of the manager chat (`process_message`, `foreman/manager/agent.py`, whose
+reading and saving is `_TurnRecord`). One that ends, or is cancelled while a call runs,
+or is garbage-collected, leaves the closing to that thread, which then ends; a
+manager's turn has it save the reply as it stands first.
+`tests/test_async_code_opens_no_store.py` reads the async functions and holds the rule.
 A lease row takes its fencing number and its
 expiry on the database's clock (`clock_timestamp()`) in one conditional
 statement, and a write under a lease holds that lease's row until it commits.
