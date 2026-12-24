@@ -7,7 +7,7 @@ import json
 import pytest
 
 from foreman.cli import main
-from foreman.domain.written_secrets import holds_written_secret
+from foreman.domain.written_secrets import is_secret_reference, written_secret
 from foreman.mutations import MutationError, Mutations, NotAllowed, resources, workers
 from foreman.services import Services
 from foreman.services import resources as resource_reads
@@ -156,6 +156,10 @@ def test_a_key_of_two_projects_is_the_resource_s_own_project_s(database: str) ->
         "psql postgresql://ana:hunter2@db/x -c 'DROP DATABASE staging'",
         '{"secret": "two words"}',
         "use sk-live-a-real-secret",
+        "DB_PASS=hunter2 ./drop.sh",
+        "sshpass -p hunter2 ssh box rm -r /data",
+        "mysql -u root -phunter2 -e 'DROP DATABASE staging'",
+        "curl -X DELETE https://x.example -H 'Bearer hunter2'",
     ],
 )
 def test_a_secret_written_out_is_refused(database: str, capsys, text: str) -> None:
@@ -186,10 +190,80 @@ def test_a_secret_written_out_is_refused(database: str, capsys, text: str) -> No
         "aws secretsmanager delete-secret --secret-id staging",
         "psql postgresql://ana@db:5432/x -c 'DROP DATABASE staging'",
         "docker exec -u 1000:1000 box rm /data",
+        # Ordinary words after a secret's name.
+        "delete the secret: it is unused",
+        "ask for the password: Ana has it",
+        "the token: GitHub made it, revoke it there",
+        "the credentials: they’re in the vault",
+        "Bearer tokens are revoked in the console",
+        # Its form is a reference's, so it is taken as one (docs/guide/resources.md).
+        "password=http:abc",
+        # Not a password's options, or no value given.
+        "BYPASS=1 make clean",
+        "sshpass -e ssh -p 22 box rm -r /data",
+        "sshpass -p $BOX_PASSWORD ssh box rm -r /data",
+        "mysql -u root -p staging -e 'DROP DATABASE staging'",
+        "mysql -p$DB_PASS -e 'DROP DATABASE staging'",
+        "curl -H 'Bearer $TOKEN' -X DELETE https://x.example",
+        # What the check cannot tell.
+        "log in as ana with hunter2",
+        "password: swordfish then delete it",
     ],
 )
 def test_a_reference_a_variable_and_plain_words_are_taken(text: str) -> None:
-    assert not holds_written_secret(text)
+    assert written_secret(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "where"),
+    [
+        ("DB_PASS=x", "what follows `DB_PASS`"),
+        ("pass: x", "what follows `pass`"),
+        ("sshpass -p x", "what follows `-p`"),
+        ("sshpass -v -px ssh box", "what follows `-p`"),
+        ("mysql -px", "what follows `-p`"),
+        ("mysqldump -u root \\\n  -p'x' staging", "what follows `-p`"),
+        ("Bearer x", "what follows `Bearer`"),
+        ("Authorization: Bearer x", "what follows `Bearer`"),
+        ("Authorization: Basic x", "what follows `authorization`"),
+        ("curl -u ana:x https://x.example", "what follows `-u`"),
+        ("postgresql://ana:x@db/y", "the login in an address"),
+        ("use sk-live-a-real-secret", "a token of a well known shape"),
+        # One word alone, one with a digit, letters of mixed case, and a line that ends after it.
+        ("password: swordfish", "what follows `password`"),
+        ("password: hunter2 and delete it", "what follows `password`"),
+        ("the token: aBcDeFgH and delete it", "what follows `token`"),
+        ("password: swordfish\nthen delete it", "what follows `password`"),
+        ("PGPASSWORD=swordfish dropdb staging", "what follows `PGPASSWORD`"),
+        # Plain words first do not hide a value after them.
+        ("the secret: it is unused; password: x", "what follows `password`"),
+        # What reads as a name here is a part of the value.
+        ("tool --password hunter2-token=x", "what follows `--password`"),
+    ],
+)
+def test_a_refusal_names_the_word_before_the_value(text: str, where: str) -> None:
+    assert (written_secret(text) or "").lower() == where.lower()
+
+
+@pytest.mark.parametrize("name", ["password", "secret", "credential", "credentials", "token", "api-key"])
+def test_a_secret_s_name_is_not_a_place_it_is_kept(name: str) -> None:
+    assert not is_secret_reference(f"{name}:hunter2")
+    assert is_secret_reference("vault:kv/staging") and is_secret_reference("pass:staging/db")
+
+
+def test_how_to_remove_it_keeps_its_lines(database: str, capsys) -> None:
+    text = "dropdb staging\n\n  dropuser staging\nAsk Ana"
+    with ForemanStore(database) as store:
+        store.initialize()
+        alpha = _project(store)
+        _task(store, alpha, "ALP-1", "develop")
+        resources.add_resource(store, "bucket", project_id=alpha.id, made_by_task="ALP-1", remove_how=text)
+    at = ["--db", database]
+    assert main(["resource", "list", "--project", alpha.id, *at]) == 0
+    assert "| to remove it: dropdb staging\n    \n      dropuser staging\n    Ask Ana\n" in capsys.readouterr().out
+    for command in (["resource", "show", "bucket", "--project", alpha.id], ["task", "show", "ALP-1"]):
+        assert main([*command, *at]) == 0
+        assert "emove it: dropdb staging\n  \n    dropuser staging\n  Ask Ana\n" in capsys.readouterr().out
 
 
 def test_a_task_of_another_project_is_not_named(database: str) -> None:
