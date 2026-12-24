@@ -83,6 +83,11 @@ def refused_worker_event(event_type: str, payload: Mapping[str, Any]) -> str | N
     return None
 
 
+#: In the ``result`` of a step the server ended (state ``lost``) because it
+#: refused a batch of its events: the reason. Only the server writes a lost
+#: step's result, so a worker cannot say it (FOR-F180).
+EVENTS_REFUSED = "events_refused"
+
 STEP_STATES: tuple[str, ...] = ("queued", "running", "finished", "lost", "cancelled")
 
 _SECRET_BYTES = 32

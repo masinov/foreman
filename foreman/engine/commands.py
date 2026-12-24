@@ -349,6 +349,9 @@ class WorkerCommands:
                         + ".",
                     )
                 elif kind == "agent.error":
+                    if payload.get("events_refused"):
+                        # No result is taken from a stream the server refused.
+                        finished = None
                     if not lost:
                         # The problem that lost the worker is the one to say.
                         problem = str(payload.get("error") or "The worker reported an error.")

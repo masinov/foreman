@@ -1069,6 +1069,10 @@ class _NativeRunTally:
             self.final_status = "failed"
             self.failure_type = _failure_type_for_error(payload)
             self.retry_after = optional_string(payload.get("retry_after"))
+            if payload.get("events_refused"):
+                # No result is taken from a stream the server refused, also
+                # when its end was read before the refusal.
+                self.outcome, self.record = "error", None
             self.detail = (
                 optional_string(payload.get("error"))
                 or "\n\n".join(self.message_fragments)
@@ -1130,6 +1134,6 @@ def _failure_type_for_error(payload: Mapping[str, Any]) -> str:
         return "quota"
     if payload.get("preflight_failed"):
         return "preflight"
-    if payload.get("retries_exhausted") or payload.get("worker_lost"):
+    if any(payload.get(flag) for flag in ("retries_exhausted", "worker_lost", "events_refused")):
         return "infrastructure"
     return "agent"
