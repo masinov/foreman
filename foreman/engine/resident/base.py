@@ -17,6 +17,7 @@ from ...domain.models import (
     Task,
 )
 from ...domain.settings import places_in_force
+from ...domain.start_waits import NEW_CODE
 from ..limits import resolve_project_settings
 from ...history.logs import get_logger, log_event
 from ...notifications.delivery import NotificationDeliveryWorker
@@ -707,8 +708,9 @@ class ResidentEngineBase:
         self._backend_waits.clear()
         try:
             self.store.clear_backend_waits(self.project_id)
+            self.store.clear_start_waits(self.project_id, reason=NEW_CODE)
         except Exception as exc:  # noqa: BLE001 - logged; the stop goes on
-            self._log("serve.backend_waits_not_cleared", level=logging.WARNING, reason=str(exc))
+            self._log("serve.published_waits_not_cleared", level=logging.WARNING, reason=str(exc))
 
     def _wait_for_backends_or_change(self) -> None:
         """Wait until the first spent usage window resets, or until the project changes.
@@ -765,8 +767,9 @@ class ResidentEngineBase:
         self._reject_stale_commands(pending=not self._continues)
         # The waits an engine before this one published are not this one's:
         # it tries every backend again (one refused call where a window is
-        # still spent).
+        # still spent), and runs the newer code tasks waited for.
         self.store.clear_backend_waits(self.project_id)
+        self.store.clear_start_waits(self.project_id, reason=NEW_CODE)
 
     def settle_interrupt(self, interrupt: EngineCommandInterrupt) -> None:
         """Finish the command that stopped a step run outside :meth:`run`."""

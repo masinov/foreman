@@ -165,6 +165,33 @@ describe("the list", () => {
     expect(stage("FOR-5").getByText("Waiting · FOR-1")).toBeInTheDocument();
   });
 
+  it("says the engine starts nothing more until it restarts onto new code, naming the tasks it waits for", async () => {
+    const words = "the engine starts nothing more until FOR-1 ends and it restarts onto new code";
+    const start_wait = { reason: "new_code", waits_for: ["FOR-1"], waits_for_ids: ["t1"], paths: [], since: "2026-12-23T18:26:00Z", words };
+    const routes = () =>
+      sprintRoutes({
+        tasks: [
+          taskPayload("t1", "FOR-1", "in_progress", { workflow_current_step: "develop", step_running: true }),
+          taskPayload("t2", "FOR-2", "todo", { start_wait }),
+          taskPayload("t3", "FOR-3", "todo", { start_wait }),
+          taskPayload("t4", "FOR-4", "todo", { waits_for: ["FOR-1"], start_wait: { ...start_wait, reason: "depends_on", words: "depends on FOR-1" } }),
+          taskPayload("t5", "FOR-5", "todo", { start_wait: { ...start_wait, reason: "places_taken", words: "every place is taken (FOR-1)" } }),
+        ],
+      });
+    const sentence = "The engine starts nothing more until FOR-1 ends and it restarts onto new code.";
+    const { unmount } = await renderSprint("/dashboard/sprints/sprint-56", routes());
+    const stage = (key) => within(screen.getByText(key).closest("tr"));
+    // Said once, in words on the page; on each task as its status.
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+    expect(stage("FOR-2").getByText("Waiting · engine restart").closest("[title]")).toHaveAttribute("title", sentence);
+    expect(stage("FOR-3").getByText("Waiting · engine restart")).toBeInTheDocument();
+    expect(stage("FOR-4").getByText("Waiting · FOR-1")).toBeInTheDocument();
+    expect(stage("FOR-5").getByText("Queued")).toBeInTheDocument();
+    unmount();
+    await renderSprint("/dashboard/sprints/sprint-56/board", routes());
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
   it("says Waiting with another task running, Runs next when asked, and that no worker runs", async () => {
     const routes = sprintRoutes({
       tasks: [

@@ -19,7 +19,12 @@ START_WAIT_REASONS: tuple[str, ...] = (
     "overlaps",
     "alone",
     "queue_held",
+    "new_code",
 )
+
+#: The engine starts nothing: it waits for the tasks named to end, and then
+#: restarts onto newer code (ADR-0058). True only while that engine runs.
+NEW_CODE = "new_code"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +67,9 @@ def start_wait_words(wait: StartWait, name: Callable[[str], str]) -> str:
         return f"runs alone, or beside a task that runs alone: {named}"
     if wait.reason == "queue_held":
         return f"the project's queue is held by {named}"
+    if wait.reason == NEW_CODE:
+        ends = f"{named} {'ends' if len(wait.waits_for) == 1 else 'end'} and it restarts"
+        return f"the engine starts nothing more until {ends if named else 'it restarts'} onto new code"
     return wait.reason
 
 
@@ -83,6 +91,7 @@ def as_tuple(values: Sequence[str] | None) -> tuple[str, ...]:
 
 
 __all__ = [
+    "NEW_CODE",
     "START_WAIT_REASONS",
     "StartWait",
     "as_tuple",

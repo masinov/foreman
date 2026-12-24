@@ -174,9 +174,15 @@ running). A run no visit holds is listed apart with what it is (`as`):
   task filed and not started reads `Not started: nothing in the ledger
   yet.`, and once started its filing is not a run before the ledger.
 - `before_ledger`: a run the ledger names nowhere that started before its
-  first record. A task that ran before moves (migration 68) and facts (69)
-  were kept has only these, and the text says so and points to `foreman
-  task show` and `foreman transcript`.
+  first record, or that has no record to start before. Two kinds are: a run
+  from before moves (migration 68) and facts (69) were kept, and a record
+  Foreman made itself (role `_builtin:orchestrator`, such as
+  `document_changed`), which a task that has not started may have too. So the
+  text says when such a run started and never why it is apart. A task with
+  only its filing and Foreman's own records reads `Not started: nothing in the
+  ledger yet.`, then `Foreman made 1 record about this task:`. One that ran
+  reads `No move or fact of this task is on record; 2 runs of it are:`, and
+  points to `foreman task show` and `foreman transcript`.
 - `of_no_visit`: a run named only by a move or a fact of no visit
   (`named_by`), or one that started when no visit of its step was open (a
   person's record of a block, an unblock or a move, when it is a run of

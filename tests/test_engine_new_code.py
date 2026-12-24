@@ -331,6 +331,141 @@ def test_with_several_places_nothing_new_starts_and_the_running_task_ends(
         store.close()
 
 
+def _board(database: str, capsys: pytest.CaptureFixture[str]) -> str:
+    from foreman.cli import main
+
+    capsys.readouterr()
+    assert main(["board", "p", "--db", database]) == 0
+    return capsys.readouterr().out
+
+
+def test_while_newer_code_waits_each_task_says_so_and_names_the_tasks_that_run(
+    database: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """FOR-F352: a place is free, so "every place is taken" would be false."""
+
+    from foreman.services import Services
+    from test_parallel_tasks import _engine, _HeldRunner, _in_background, _seed, _until
+
+    runner = _HeldRunner()
+    with ForemanStore(database) as seeding:
+        seeding.initialize()
+        _seed(seeding, tmp_path, ["Task A", "Task B", "Task C", "Task D"])
+        dependent = seeding.get_task("tD")
+        assert dependent is not None
+        dependent.depends_on_task_ids = ["tB"]
+        seeding.save_task(dependent)
+    store, orchestrator = _engine(database, runner)
+    code_changed = threading.Event()
+    orchestrator.new_code_waits = code_changed.is_set
+
+    def wait_of(task_id: str) -> tuple[str, tuple[str, ...]] | None:
+        wait = store.start_waits("p").get(task_id)
+        return (wait.reason, wait.waits_for) if wait is not None else None
+
+    try:
+        thread, outcome = _in_background(orchestrator.run_project, "p")
+        _until(lambda: runner.has_started("Task A") and runner.has_started("Task B"))
+        _until(lambda: wait_of("tC") == ("places_taken", ("tA", "tB")))
+        full = store.start_waits("p")["tC"]
+
+        # Both places are taken, and one that frees would take nothing: the reason changes at once.
+        code_changed.set()
+        _until(lambda: wait_of("tC") == ("new_code", ("tA", "tB")))
+        both = store.start_waits("p")["tC"]
+        assert both.since != full.since
+
+        runner.release("Task A")
+        _until(lambda: wait_of("tC") == ("new_code", ("tB",)))
+        # What holds a task whatever the engine does is still its own reason.
+        assert wait_of("tD") == ("depends_on", ("tB",))
+        key = store.get_task("tB").task_key or "tB"
+        words = f"the engine starts nothing more until {key} ends and it restarts onto new code"
+        board = _board(database, capsys)
+        assert f"waits={words} (since " in board and "every place is taken" not in board
+        [card] = [task for task in Services(store).sprints.list_sprint_tasks("s")["tasks"] if task["id"] == "tC"]
+        assert (card["start_wait"]["reason"], card["start_wait"]["words"]) == ("new_code", words)
+
+        # The code changed back: the free place is used again, and the reason goes.
+        code_changed.clear()
+        _until(lambda: runner.has_started("Task C") and wait_of("tC") is None)
+        for title in ("Task B", "Task C", "Task D"):
+            runner.release(title)
+        thread.join(timeout=120)
+        assert not thread.is_alive() and "error" not in outcome, outcome
+    finally:
+        store.close()
+
+
+def test_while_newer_code_waits_a_task_that_holds_the_queue_is_still_the_reason(
+    database: str, tmp_path: Path
+) -> None:
+    from foreman.domain.blocks import Block
+    from test_parallel_tasks import _engine, _HeldRunner, _seed
+
+    with ForemanStore(database) as seeding:
+        seeding.initialize()
+        project = _seed(seeding, tmp_path, ["Task A", "Task B", "Task C"])
+        asking = seeding.get_task("tA")
+        assert asking is not None
+        asking.status, asking.blocked_reason = "blocked", "a question"
+        asking.block = Block(kind="question", scope="project", step="develop", resume_at="develop")
+        seeding.save_task(asking)
+        running = seeding.get_task("tB")
+        assert running is not None
+        running.status, running.workflow_current_step = "in_progress", "develop"
+        seeding.save_task(running)
+    store, orchestrator = _engine(database, _HeldRunner())
+    try:
+        orchestrator.selector.explain_new_code_wait(project, running_ids=["tB"])
+        wait = store.start_waits("p")["tC"]
+        assert (wait.reason, wait.waits_for) == ("queue_held", ("tA",))
+    finally:
+        store.close()
+
+
+def test_an_engine_that_stops_or_starts_leaves_no_wait_for_its_restart(database: str, tmp_path: Path) -> None:
+    """The restart came, or never will: a wait for one would be false. Another reason stays."""
+
+    from foreman.domain.start_waits import StartWait
+
+    engine = _resident(database, tmp_path, _StubOrchestrator([_idle()]), _Watch(None))
+    store = engine.store
+    other = _seed_second_task(store)
+
+    def record() -> None:
+        store.record_start_waits(
+            "project-1",
+            {
+                "task-1": StartWait("task-1", "project-1", "new_code", ("x",)),
+                other: StartWait(other, "project-1", "depends_on", ("task-1",)),
+            },
+        )
+
+    seen: list[list[str]] = []
+    run_project = engine.orchestrator.run_project
+
+    def look(*args: object, **kwargs: object) -> ProjectRunResult:
+        seen.append(sorted(store.start_waits("project-1")))
+        record()
+        return run_project(*args, **kwargs)  # type: ignore[arg-type]
+
+    engine.orchestrator.run_project = look  # type: ignore[method-assign]
+    record()
+    engine.run(once=True)
+    left = sorted(store.start_waits("project-1"))
+    store.close()
+    assert (seen, left) == ([[other]], [other])
+
+
+def _seed_second_task(store: ForemanStore) -> str:
+    task = store.get_task("task-1")
+    assert task is not None
+    task.id, task.title, task.task_key = "task-second", "Second", ""
+    store.save_task(task)
+    return task.id
+
+
 # --- The real program -------------------------------------------------------
 
 

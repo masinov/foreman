@@ -400,6 +400,13 @@ class PlacesPass(OrchestratorBase):
                         if not running:
                             final = ("yielded", "")
                             break
+                        # A place may be free: say what holds the others (FOR-F352).
+                        if self.sprints.runs_tasks(project):
+                            self.selector.explain_new_code_wait(
+                                project,
+                                running_ids=list(running),
+                                at_gate=[task.id for task in self._tasks_at_gate(project)],
+                            )
                         fill = False
                     if fill:
                         try:

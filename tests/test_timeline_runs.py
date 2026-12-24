@@ -29,7 +29,9 @@ from foreman.domain.facts import AGENT_SAID, ENGINE_RAN, PERSON_SAID, record_fac
 from foreman.domain.models import Event, Run
 from foreman.domain.transitions import OVERRIDE, STEP, move_task
 from foreman.engine.orchestrator import ForemanOrchestrator
+from foreman.history.records import RunRecords
 from foreman.mutations import Mutations
+from foreman.notifications.delivery import NotificationDispatcher
 from foreman.runner.base import AgentEvent, AgentRunConfig, InfrastructureError
 from foreman.services import Services
 from foreman.store import ForemanStore
@@ -429,7 +431,7 @@ def test_a_visit_after_a_quota_pause_starts_at_its_own_first_record(store: Forem
     assert first["ended_at"] is None and not first["open"]
 
 
-def test_an_empty_ledger_on_a_task_with_runs_says_it_ran_before_the_ledger(
+def test_an_empty_ledger_on_a_task_with_runs_says_so_and_lists_them(
     store: ForemanStore, database: str
 ) -> None:
     _, task = _task(store)
@@ -447,7 +449,8 @@ def test_an_empty_ledger_on_a_task_with_runs_says_it_ran_before_the_ledger(
     }
     text = _cli(database, task.id, as_json=False)
     assert "Nothing on record yet." not in text
-    assert "Nothing in the ledger: this task ran before its moves and facts were kept; 2 runs on record." in text
+    assert "No move or fact of this task is on record; 2 runs of it are:" in text
+    assert "Not started" not in text
     assert "  old-dev develop (developer) completed, started " in text
     assert f"foreman task show {task.task_key}" in text and "foreman transcript <run>" in text
     assert "Workflow: none on record" in text and "no step has started" not in text
@@ -459,6 +462,38 @@ def test_an_empty_ledger_on_a_task_with_runs_says_it_ran_before_the_ledger(
     response = _client(database, "olga").get(f"/api/v1/tasks/{task.id}/timeline")
     assert response.status_code == 200, response.text
     assert response.json() == json.loads(_cli(database, task.id, as_json=True))
+
+
+def test_a_task_with_only_foremans_own_record_reads_as_not_started(store: ForemanStore, database: str) -> None:
+    """FOR-F283: a document it rests on changed. That is no step, so the task has not run."""
+
+    project, _ = _task(store)
+    filed = Mutations(store, via="cli", actor="olga").file_task(
+        project, title="Filed", into=store.list_sprints(project.id)[0], accept=True
+    ).task
+    noted = RunRecords(store, NotificationDispatcher(store)).create_system_run(
+        filed, workflow_step="document_changed", outcome="noted", detail="docs/a.md changed"
+    )
+
+    timeline = _timeline(store, filed.id)
+    assert timeline["entries"] == []
+    assert [run["as"] for run in timeline["runs_apart"]] == ["filing", "before_ledger"]
+    text = _cli(database, filed.id, as_json=False)
+    assert "Not started: nothing in the ledger yet." in text
+    assert "Workflow: not pinned (no step has started)" in text
+    assert "Foreman made 1 record about this task:" in text
+    assert f"  {noted.id} document_changed (_builtin:orchestrator)" in text
+    assert " ran " not in text and "Nothing on record yet." not in text
+
+
+def test_foremans_own_record_before_the_first_move_is_not_said_to_have_run(store: ForemanStore, database: str) -> None:
+    _, task = _task(store)
+    _save_run(store, task, "doc", "document_changed", "_builtin:orchestrator", _at(0))
+    _move(task, None, "develop", "start", _at(2), None)
+    store.save_task(task)
+    text = _cli(database, task.id, as_json=False)
+    assert "Before the ledger: 1 run of this task started before its first record" in text
+    assert "ran before" not in text and "Not started" not in text
 
 
 def _task_without_runs(store: ForemanStore):

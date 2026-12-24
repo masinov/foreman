@@ -130,9 +130,14 @@ overlapping it could start.
 Each time the engine chooses what to start it records, for every To do task
 it passed over, why, in `task_start_waits`: `places_taken` (every place is
 taken, by the tasks named), `depends_on`, `overlaps` (with the paths),
-`alone`, or `queue_held` (a block of the project's scope, or, with one place,
-a task at a gate, holds the queue). A dependency, the `alone` label, or an
-overlap with a blocked or asking task is named before a full place.
+`alone`, `queue_held` (a block of the project's scope, or, with one place,
+a task at a gate, holds the queue), or `new_code` (the engine starts nothing
+more until the tasks named end and it restarts onto newer code, ADR-0058,
+whether a place is free or not). A dependency, the `alone` label, or an
+overlap with a blocked or asking task is named before a full place and before
+the restart, and so is a held queue. With one place the restart is not
+recorded: the running task does take the only place, and the engine restarts
+as soon as it ends. An engine that stops or starts removes `new_code`.
 The record changes only when the reason does, so its `since` is when the task
 began to wait for it, and an unchanged choice writes nothing (a write wakes
 every resident engine). `foreman board` prints it:
@@ -143,7 +148,9 @@ every resident engine). `foreman board` prints it:
 ```
 
 and `foreman board --json` and the task's API payload carry it as
-`start_wait`. Sprint order is the order tasks start in, not
+`start_wait`. The dashboard shows `new_code`: a line above the sprint's list
+and board, the status "Waiting · engine restart", and a "Waits" row in the
+task's Details. Sprint order is the order tasks start in, not
 a dependency. Merges are taken one at a time, as the project's `merge`
 resource (FOR-251), in the order tasks reach the merge step; a sprint's
 checkpoint, changelog and copies are committed in the same turn (FOR-258).

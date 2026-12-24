@@ -12,6 +12,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from ...domain.activity import ENGINE_RECORD_ROLE
 from ...domain.facts import REGISTRY
 from ...services import Services
 from ...store import redacted_address
@@ -59,7 +60,7 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
             + (f", ended {instance['ended_at']}" if instance.get("ended_at") else "")
             + ")"
         )
-    elif timeline["entries"] or any(run.get("as") != "filing" for run in timeline.get("runs_apart") or []):
+    elif _has_run(timeline):
         # It ran: no instance was pinned for it (a task that ran before they were).
         lines.append("Workflow: none on record")
     else:
@@ -70,7 +71,7 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
             f"Pruned: {len(gone)} run{'s' if len(gone) != 1 else ''} no longer kept "
             "(their prompts, transcripts and events); the ledger keeps every visit."
         )
-    lines.extend(_runs_apart_lines(task, timeline.get("runs_apart") or [], bool(timeline["entries"])))
+    lines.extend(_runs_apart_lines(timeline))
     for entry in timeline["entries"]:
         lines.append("")
         kind = entry["kind"]
@@ -405,9 +406,25 @@ def _cut(text: str, limit: int = FIELD_LIMIT) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _runs_apart_lines(task: Mapping[str, Any], runs: list[Mapping[str, Any]], any_entry: bool) -> list[str]:
+def _has_run(timeline: Mapping[str, Any]) -> bool:
+    """Whether the record shows that the task started.
+
+    Its filing and Foreman's own records about it (a document it rests on
+    changed, say) are not steps: with only those it has not started, as the
+    dashboard's Timeline tab reads it (``timelineWords.js`` ``runsApart``).
+    """
+
+    return bool(timeline["entries"]) or any(
+        run.get("as") != "filing" and run.get("role_id") != ENGINE_RECORD_ROLE
+        for run in timeline.get("runs_apart") or []
+    )
+
+
+def _runs_apart_lines(timeline: Mapping[str, Any]) -> list[str]:
     """The runs of no visit, each with what it is: the filing, a run before the ledger, a run of no visit."""
 
+    task = timeline["task"]
+    runs: list[Mapping[str, Any]] = timeline.get("runs_apart") or []
     key = task.get("task_key") or task["id"]
     lines: list[str] = []
     for run in runs:
@@ -416,17 +433,24 @@ def _runs_apart_lines(task: Mapping[str, Any], runs: list[Mapping[str, Any]], an
             lines.append(f"Filed: {run.get('started_at') or '-'}{role} (run {run['id']})")
     before = [run for run in runs if run.get("as") == "before_ledger"]
     other = [run for run in runs if run.get("as") == "of_no_visit"]
-    if not any_entry and not before and not other:
-        lines.append("Not started: nothing in the ledger yet." if lines else "Nothing on record yet.")
-        return lines
+    started = _has_run(timeline)
+    if not started:
+        lines.append("Not started: nothing in the ledger yet." if runs else "Nothing on record yet.")
+        if not before and not other:
+            return lines
     if before:
-        count = f"{len(before)} run{'s' if len(before) != 1 else ''}"
-        if any_entry:
+        # When it started is all the record says of such a run, not why the ledger does not name it.
+        many = len(before) != 1
+        count = f"{len(before)} run{'s' if many else ''}"
+        if timeline["entries"]:
             lines.append(
-                f"Before the ledger: {count} of this task ran before its first record, and the ledger names none of them:"
+                f"Before the ledger: {count} of this task started before its first record, "
+                f"and the ledger does not name {'them' if many else 'it'}:"
             )
+        elif started:
+            lines.append(f"No move or fact of this task is on record; {count} of it {'are' if many else 'is'}:")
         else:
-            lines.append(f"Nothing in the ledger: this task ran before its moves and facts were kept; {count} on record.")
+            lines.append(f"Foreman made {len(before)} record{'s' if many else ''} about this task:")
         lines.extend(_run_brief(run) for run in before)
     if other:
         lines.append(f"Of no visit: {len(other)} run{'s' if len(other) != 1 else ''} no visit's record names:")
