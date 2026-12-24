@@ -262,6 +262,16 @@ foreman config alpha --set label_needs='{"ui": {"test": ["screen"]}}'
   one a task that has not started names. So a label's needs may name a step
   only a rule's workflow has (`security_review` of `development_secure`), and
   the refusal to remove a resource says which workflow and step need it.
+- **A task that has started keeps what it needs.** Removing a resource, or
+  `use --off`, is refused too while an unfinished task has a step still ahead
+  that needs it in the workflow it started with, also through its label and
+  also when the project no longer uses that workflow; the refusal names the
+  task and the step. Ahead are the step the task is at and every step its
+  routes can lead to, a route back included; for a blocked task, what an
+  unblock leads to. Let the task finish, or cancel it: a finished or cancelled
+  task holds nothing. A worker's resource is refused so only when no other
+  worker would do for the step; revoking the worker takes its resources away
+  all the same.
 - **Taken together, given back at the end.** Before the step starts (before
   its visit is counted) the engine takes every resource of the step at once,
   in one fixed order (by the resource's id), or none. Each is a lease: a

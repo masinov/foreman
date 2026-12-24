@@ -460,6 +460,17 @@ class WorkflowDefinition:
                 left_out.append(merge)
         return tuple(left_out)
 
+    def steps_from(self, step_id: str | None) -> tuple[WorkflowStep, ...]:
+        """The step a task is at and every one its routes can still lead to, in the file's order.
+
+        No step (before the first, or to start over), or one the workflow
+        does not have, is the entry step.
+        """
+
+        start = step_id if step_id and self.get_step(step_id) is not None else self.entry_step
+        reached = self._reachable([start], avoiding="")
+        return tuple(step for step in self.steps if step.id in reached)
+
     def _reachable(self, sources: Collection[str], *, avoiding: str) -> set[str]:
         """The steps reached from ``sources`` (themselves included) without entering ``avoiding``."""
 

@@ -171,7 +171,10 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - Removing a resource, or the project's use of a server's, is refused while a
   step of any of those workflows (or of its sprints') or a `label_needs` entry
   needs it; the refusal names the resource, the workflow, the step and what
-  names the workflow (FOR-288).
+  names the workflow (FOR-288). So it is while an unfinished task that has
+  started has a step still ahead that needs it in the workflow it pinned,
+  whether or not the project still uses that workflow; the refusal names the
+  task and the step (FOR-379).
 - `foreman task show` says what chose the workflow (`named by the task`,
   `chosen by workflow rule N: {...}`, `the project's`), and before the first
   step what would choose now; `foreman config` lists the rules in order. The

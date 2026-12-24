@@ -37,6 +37,7 @@ from uuid import uuid4
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..domain.blocks import RESUMING_KINDS
 from ..domain.errors import ForemanError
 from ..domain.models import Project, Task, utc_now_text
 from ..domain.settings import SettingsError, settings_of
@@ -49,6 +50,7 @@ from .roles import RoleDefinition, branch_role_ids, ladder_room_of, role_digest,
 from .workflows import (
     WorkflowDefinition,
     WorkflowLoadError,
+    WorkflowStep,
     load_workflow_text,
     workflow_digest,
     workflow_text,
@@ -232,6 +234,60 @@ def open_task_instances(store: ForemanStore, project_id: str) -> dict[str, Workf
         for instance in store.workflow_instances(project_id, open_only=True)
         if instance.owner_kind == TASK
     }
+
+
+@dataclass(frozen=True, slots=True)
+class StartedTask:
+    """An unfinished task that has its instance, and the steps of its pinned workflow it may still run."""
+
+    task: Task
+    #: The id of the workflow its instance pinned.
+    pinned_workflow: str
+    steps: tuple[WorkflowStep, ...]
+
+
+def started_tasks(store: ForemanStore, project_id: str) -> list[StartedTask]:
+    """The project's unfinished tasks that have started, each with its steps still ahead.
+
+    The pinned text is read without the project's roles: a role changed or
+    removed since says nothing about which steps there are. A text that does
+    not load even so is left out: its task runs no step.
+    """
+
+    found: list[StartedTask] = []
+    for task_id, instance in open_task_instances(store, project_id).items():
+        task = store.get_task(task_id)
+        if task is None or task.status in ("done", "cancelled"):
+            continue
+        try:
+            workflow = load_workflow_text(
+                instance.definition_text, f"workflow {instance.workflow_id!r}", kept=True
+            )
+        except WorkflowLoadError:
+            continue
+        found.append(StartedTask(task, instance.workflow_id, _steps_ahead(task, workflow)))
+    return found
+
+
+def _steps_ahead(task: Task, workflow: WorkflowDefinition) -> tuple[WorkflowStep, ...]:
+    """The step the task is at, or goes on at once unblocked, and every one that can follow it."""
+
+    block = task.block
+    if task.status != "blocked" or (block is not None and block.kind in ("gate", "question")):
+        return workflow.steps_from(task.workflow_current_step)
+    if block is not None and block.kind == "route_unreadable" and block.step:
+        # The step finished: Unblock chooses its route again.
+        after = {
+            step.id
+            for route in workflow.transitions
+            if route.from_step == block.step
+            for step in workflow.steps_from(route.to_step)
+        }
+        return tuple(step for step in workflow.steps if step.id in after)
+    if block is not None and block.kind in RESUMING_KINDS:
+        return workflow.steps_from(block.resume_at or block.step)
+    # Any other block, or one from before blocks were recorded, starts the workflow over.
+    return workflow.steps_from(None)
 
 
 def pin_task_workflow(
@@ -420,6 +476,7 @@ def describe_task_workflow(store: ForemanStore, task: Task) -> TaskWorkflowShown
 
 __all__ = [
     "TASK",
+    "StartedTask",
     "TaskWorkflowError",
     "TaskWorkflowShown",
     "WorkflowLoadError",
@@ -427,5 +484,6 @@ __all__ = [
     "describe_task_workflow",
     "open_task_instances",
     "pin_task_workflow",
+    "started_tasks",
     "task_workflow",
 ]

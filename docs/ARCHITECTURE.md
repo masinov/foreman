@@ -560,7 +560,11 @@ Foreman now has:
   (`definitions/layers.py`), for a step `label_needs` names
   (`label_step_errors`, where the settings, the project's workflow or a
   definition is saved) and for removing a resource
-  (`mutations/resources.py`). `definitions/task_workflow.py` makes the
+  (`mutations/resources.py`), which also reads the pinned workflow of each
+  unfinished task that has started, for the steps still ahead of it
+  (`started_tasks` in `definitions/task_workflow.py`,
+  `started_tasks_needing` in `definitions/needs.py`).
+  `definitions/task_workflow.py` makes the
   choice when it creates the instance (`choose_task_workflow`), checks the
   chosen workflow can run, and records `chosen_by` with the rule's position
   and text (`workflow_instances.rule_position`, `rule_text`); the write
