@@ -32,6 +32,7 @@ finished (`unfinished`), the close (`success`), and a person's `cancel` and
 | `facts_json`, `default_step` | For a route a condition chose (ADR-0041 `when`): the trigger, the facts tried and which held, each fact's value as it was read (a count for `visits:`, else whether it held), what the change facts were read from (the branch head, its merge base, the path groups' patterns, the paths that matched), and the step the default route would have gone to. Empty when no condition chose. |
 | `led_to_json` | For `foreman task move` and a merge waiver: where the task's last outcome had led (`step`, the outcome that led there, and the task's `status` when the person moved it), read from its latest `step` or `policy` move. Empty on every other move (migration 72). |
 | `passed_over_json` | For `foreman task move` and a merge waiver: each check of the merge the person passed over, by its name, with the branch, its head (`commit`) and the default branch's head (`base`) it was passed over at; or `{"check": "merge", "step": ...}` for a move that ended the task past its workflow's merge. Empty on every other move (migration 72). |
+| `rested_on_json` | The records of the ledger its outcome was read from, each `{"kind", "id"}` with kind `fact` or `move` (below, "What a move rested on"). An empty list on a move whose outcome was read from none; `NULL` on every move written before migration 86 (FOR-301), which is not filled in. |
 | `at`, `seq` | When, and the order the ledger lists a task's moves in. |
 
 ## What a move is about
@@ -65,6 +66,42 @@ commits (a fact's subject, a visit's `subject` in the timeline,
 
 Before FOR-294, an engine's move before the branch existed named the
 default branch's head; it now names `no-commit`, as a person's does.
+
+## What a move rested on
+
+Since FOR-301 a move names, by id, the records its outcome was read from
+(`foreman/domain/outcome_facts.py`), so that a reader of the ledger does not
+guess them from the facts beside the move:
+
+| Move out of | Names |
+|---|---|
+| An agent's step, `done` | The run's `report.claims`, when its role returns a report. Not its `step.changes`: the outcome is not read from them. |
+| A review | The run's `review.verdict` and each `review.command`. |
+| The test step, a command step, a sprint's check | The run's `tests.result` or `command.result`. |
+| A gate a person decided (a task's, a sprint's) | The `gate.decision`, written with the move. |
+| A gate a setting answered | Nothing: the move is by `policy` and names the setting. |
+| The merge, landed | `merge.landed`; the approval of the commit it landed at the merge's gate (the `gate.decision`, or the setting's move); what met each requirement of the guard (the tests, the review), or the override that passed it over; and the `merge.guard`. |
+| The merge or the end, refused by the guard | The `merge.guard`. |
+| The merge, the branch having moved past its approval (`updated`) | That approval. |
+| The end of a task | Its `merge.landed`, or the person's move that passed the merge over. |
+| A sprint's creating step | `tasks.created`. |
+
+Every other move names nothing: an outcome read from the run or from git (an
+error, a conflict, a branch brought up to date), a wait, a start, a sprint's
+close (its facts are written after its move), and a person's own move, which
+rests on the person and the reason. A named record is written before the move
+or with it, never after.
+
+At the merge, the approval is named whether or not the workflow requires
+`merge_approved`, by the rule that requirement is judged by
+(`merge_requirements.approval_of`): the merge lands the commit its gate
+approved. The review and the tests are named only where the guard read them,
+so a documentation task's merge, to which no requirement applies, names no
+review. A merge that was on record already (the engine stopped before the
+move) names that merge, though another run wrote it; one another task's merge
+carried names only that. Where no guard's evaluation of the landed commit is on
+record (the guard is off, or the engine stopped before it was written) what it
+would have named is left out.
 
 ## Who can make a move
 

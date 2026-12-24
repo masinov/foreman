@@ -1951,7 +1951,7 @@ good (ADR-0053 decision 2): the two steps, the outcome that fired it, **who
 made it**, the actor, a reason, the commit the step ended on, the run, the
 visit, and when; for a route a condition chose, the facts that held with
 their values as they were and the step the default route would have gone
-to. Who made it is one of three:
+to; and the facts its outcome was read from. Who made it is one of three:
 
 - `step`: the step's own outcome, including a person's answer at a gate
   (named as the actor);
@@ -2070,8 +2070,13 @@ the visit's own number:
 
 A **move** (a visit's `moves` and `move_out`, and an entry of kind `move`)
 is `{id, seq, at, from_step, to_step, outcome, made_by, actor, reason,
-subject, run_id, visit, conditions, led_to, passed_over}`, and `revoked`
-when it passed checks over. `made_by` is `step`, `policy` or `override`, and
+subject, run_id, visit, conditions, rested_on, led_to, passed_over}`, and `revoked`
+when it passed checks over. `rested_on` lists the records of the ledger its
+outcome was read from, each `{kind, id, on_record, name, level, actor, subject,
+step, visit, at}`: a `fact`, or a `move` that counted as one (a setting's
+approval, a check a person passed over), whose `name` is its outcome and whose
+`level` is who made it (`policy`, `override`). It is empty when the outcome was
+read from none, and null on a move written before moves named them. `made_by` is `step`, `policy` or `override`, and
 `actor` the person (by login), the setting, or null. `conditions` is null
 unless a condition chose the route; then it is `{trigger, default_taken,
 held, not_held, default_step, passed_over_step, not_taken, changes?}`, where `held` and
@@ -2132,16 +2137,19 @@ is for a task with no run and no record. A task that has run with no
 workflow instance reads `Workflow: none on record`; "no step has started"
 is for one that has not.
 
-A move does not name the facts its outcome rested on: a route a condition
-chose keeps the conditions it read and their values (`conditions`), which
-are not facts of the ledger, with no level or actor, and a move names no
-fact. The timeline lists the visit's facts beside its move, and does not
-say which of them the outcome rested on.
+A move names the facts its outcome was read from (`rested_on`; since FOR-301):
+a review's move its verdict and the commands the engine saw it run, the merge's
+the merge, its approval, and the tests and the review it rested on. Under **Move
+out** the text lists them (**Rested on**), each with its level, who, the commit
+and the step and visit it is of. A move that names none says "it names no
+fact", and one written before moves named them says so. The conditions of a
+route (`conditions`) are not among them: they say why the route was taken.
 
 The dashboard draws the same document in the task's **Timeline** tab
 (`/dashboard/tasks/<id>/timeline`): the visits numbered in order, each with who
 ran it, when and at what cost, the move out and who made it, the facts in two
-groups with who established each in words, and what the step was given, folded.
+groups with who established each in words, what the move out rested on, and what
+the step was given, folded.
 A step a condition passed over is a row of its own with no number. What the
 record does not hold is said to be missing. A timeline of more than 12 rows
 opens on the latest; **Show the ... earlier** gives the rest.
