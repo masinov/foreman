@@ -20,9 +20,8 @@ and workers. A resource says which task or person made it and how to remove
 it, and a task lists what it made (FOR-366, below). An agent's step reports
 what it made outside the repository, and an owner confirms it (FOR-367,
 below). Not yet: asking for approval before a step makes something in a
-shared system; a worker's one step as a resource (R4), how long each
-resource kept steps waiting (the rest of R5: the wait is recorded, no page
-reads it), and a job submitted to a manager outside (R6).
+shared system; a worker's one step as a resource (R4), and a job submitted
+to a manager outside (R6).
 
 ## What a resource says
 
@@ -206,6 +205,14 @@ Both pages read only; a resource is changed at the terminal, as above.
   remove it, and a resource's name leads to its own page, which says the same,
   with the project's notes about it. A hold or a wait of another
   project is shown as "Another project", without its task.
+- **How long each kept steps waiting** (FOR-353) is in the column "Waited this
+  sprint" ("42 min · 6 waits"), on the resource's own page, and in the tab
+  **Waits**, the longest first: the resource at the top bounds the project.
+  It counts the project's own waits, of its steps, its agents' commands and a
+  sprint's commits, asked while the active sprint was the active one, whichever
+  sprint the task is in now. A wait still open counts up to when its engine
+  last asked. A step that waits for two resources counts for both, so the
+  times are not to be added up. With no active sprint nothing is shown.
 - **Machines and workers** (`/dashboard/machines`), an administrator's, lists
   the workers, and in a tab the server's and the workers' resources with whose
   task holds each. A worker's page has the notes about its machine.
@@ -220,7 +227,10 @@ The API and the CLI read the same service (`foreman/services/resources.py`):
   (`of_workers`) and the caps on a backend's steps (`caps`), for the project's
   people. A server's
   resource read here does not say which other projects use it, and a hold by
-  another project's task is shown without naming it.
+  another project's task is shown without naming it. Each resource has
+  `waited_this_sprint`, `{"seconds": 2520.0, "waits": 6}`: how long it kept
+  this project's own steps waiting in the active sprint, and how many times;
+  null when no sprint is active.
 - `GET /api/v1/projects/{project}/resources/{name}`: one of them.
 
 Each has `held_by` and `waiting` (first asked first): the task or the sprint,

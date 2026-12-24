@@ -10,9 +10,10 @@ import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
+import { Tabs } from "../../ui/Tabs";
 import { Notes } from "../shared/Notes";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
-import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable, Unconfirmed } from "../shared/ResourceTable";
+import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
 
 import "../../styles/resources.css";
 
@@ -53,39 +54,62 @@ export function ProjectResources({ projectId }) {
   const resources = useProjectResources(projectId);
   const placeholder = useDelayedFlag(resources.loading && !resources.data);
   const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
-  // The merge is every project's; until something else is recorded, the page says how that comes.
-  const unconfirmed = (resources.data ?? []).filter((resource) => resource.waits_confirmation).length;
-  const onlyMerge = resources.data?.every((resource) => resource.built_in);
+  const onWaits = useRoute().query.get("tab") === "waits";
+  const href = (resource) => paths.projectResource(projectId, resource);
+  const filters = (
+    <div className="filter-group" role="group" aria-label="Where">
+      {FILTERS.map((entry) => (
+        <Button
+          key={entry.key}
+          variant="quiet"
+          inRow
+          className="filter-group__option"
+          aria-pressed={entry.key === filter}
+          onClick={() => setFilter(entry.key)}
+        >
+          {entry.label}
+        </Button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="project-page">
       <div className="page-head">
-        <div className="project-page__head">
-          <h1 className="page-title">Resources</h1>
-          <div className="filter-group" role="group" aria-label="Where">
-            {FILTERS.map((entry) => (
-              <Button
-                key={entry.key}
-                variant="quiet"
-                inRow
-                className="filter-group__option"
-                aria-pressed={entry.key === filter}
-                onClick={() => setFilter(entry.key)}
-              >
-                {entry.label}
-              </Button>
-            ))}
-          </div>
-        </div>
+        <h1 className="page-title">Resources</h1>
         <p className="page-sub">
           What the project’s steps use that is not unlimited, who decides its use, who holds it now and who waits for it.
         </p>
       </div>
+      <Tabs
+        label="Resources"
+        controls={filters}
+        items={[
+          { href: paths.projectResources(projectId), label: "Now", current: !onWaits },
+          { href: paths.projectResourceWaits(projectId), label: "Waits", current: onWaits },
+        ]}
+      />
       {resources.error ? (
         <p className="notice notice--error" role="alert">
           {resources.error}
         </p>
       ) : null}
+      {onWaits ? (
+        resources.data && <Waits resources={resources.data} shown={shown} href={href} />
+      ) : (
+        <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
+      )}
+    </div>
+  );
+}
+
+/** The tab Now: each resource with who holds it and who waits. */
+function Now({ resources, shown, filter, placeholder, href }) {
+  const unconfirmed = (resources ?? []).filter((resource) => resource.waits_confirmation).length;
+  // The merge is every project's; until something else is recorded, the page says how that comes.
+  const onlyMerge = resources?.every((resource) => resource.built_in);
+  return (
+    <>
       {unconfirmed ? (
         <p className="notice" role="status">
           {unconfirmed === 1 ? "1 resource an agent reported waits" : `${unconfirmed} resources agents reported wait`} for an owner
@@ -97,10 +121,10 @@ export function ProjectResources({ projectId }) {
           caption="Resources"
           resources={shown}
           placeholder={placeholder}
-          href={(resource) => paths.projectResource(projectId, resource)}
+          href={href}
         />
       ) : null}
-      {resources.data && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
+      {resources && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
       {onlyMerge ? (
         <p className="empty">
           Nothing else is recorded yet: a device, a test environment or a licence that tasks share would be here, once it
@@ -110,9 +134,31 @@ export function ProjectResources({ projectId }) {
       {shown.length ? (
         <p className="quiet resources__note">
           A hold is given back when its step ends, however it ends. A waiting task keeps its place in the order.
+          Waits shows how long each resource kept steps waiting, so you can see which one bounds the project.
         </p>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+/** The tab Waits: which resource bounds the project, by the time its steps waited in the active sprint. */
+function Waits({ resources, shown, href }) {
+  // The API says it of every resource, or of none while no sprint is active.
+  if (!resources.some((resource) => resource.waited_this_sprint)) {
+    return <p className="empty">No sprint is active. While one is, this shows how long each resource kept its steps waiting.</p>;
+  }
+  if (!shown.some((resource) => resource.waited_this_sprint?.waits)) {
+    const all = shown.length === resources.length;
+    return <p className="empty">No step has waited for {all ? "a resource" : "one of these"} this sprint.</p>;
+  }
+  return (
+    <>
+      <WaitsTable resources={shown} href={href} />
+      <p className="quiet resources__note">
+        How long this project’s steps waited since the sprint started, the longest first. A step that waits for two
+        resources at once counts for both.
+      </p>
+    </>
   );
 }
 

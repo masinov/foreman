@@ -1,14 +1,16 @@
 import React, { useState } from "react";
 
+import { DECIDERS } from "../../api/resources";
 import { paths } from "../../app/paths";
 import { sprintStep } from "../../app/Path";
 import { Link } from "../../app/router";
 import { Caret } from "../../ui/Caret";
+import { formatDuration } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
 import { StatusDot } from "../../ui/StatusDot";
 import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
-import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, upperFirst, whereWords } from "./resourceWords";
+import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
 import { whenSet } from "./workWords";
 
 /**
@@ -237,6 +239,15 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
           render: (resource) => <span className="secondary">{usedByWords(resource, projectNames)}</span>,
         }
       : null,
+    // Only a project's listing says it, and only while a sprint is active.
+    resources?.some((resource) => resource.waited_this_sprint)
+      ? {
+          key: "waited",
+          header: "Waited this sprint",
+          numeric: true,
+          render: (resource) => (waitedWords(resource) ? <Mono className="secondary">{waitedWords(resource)}</Mono> : null),
+        }
+      : null,
   ].filter(Boolean);
   return (
     <div className="resources" ref={root} tabIndex={-1} role="group" aria-label={caption}>
@@ -250,6 +261,41 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
         renderExpanded={(resource) => <Opened resource={resource} projectNames={projectNames} />}
       />
     </div>
+  );
+}
+
+/** The resources that kept the project's steps waiting in the active sprint, the longest first. */
+export function WaitsTable({ resources, href }) {
+  const rows = resources
+    .filter((resource) => resource.waited_this_sprint?.waits)
+    .sort((a, b) => b.waited_this_sprint.seconds - a.waited_this_sprint.seconds || b.waited_this_sprint.waits - a.waited_this_sprint.waits);
+  if (!rows.length) return null;
+  return (
+    <Table
+      caption="How long each resource kept steps waiting this sprint"
+      stacked
+      rows={rows}
+      columns={[
+        {
+          key: "name",
+          header: "Resource",
+          render: (resource) => (
+            <Link className="row-link" href={href(resource)}>
+              {isNamed(resource) ? <Mono>{resourceTitle(resource)}</Mono> : resourceTitle(resource)}
+            </Link>
+          ),
+        },
+        { key: "where", header: "Where", render: (resource) => <span className="secondary">{whereWords(resource)}</span> },
+        { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
+        { key: "waits", header: "Waits", numeric: true, render: (resource) => <Mono>{resource.waited_this_sprint.waits}</Mono> },
+        {
+          key: "waited",
+          header: "Waited this sprint",
+          numeric: true,
+          render: (resource) => <Mono>{formatDuration(resource.waited_this_sprint.seconds)}</Mono>,
+        },
+      ]}
+    />
   );
 }
 
@@ -283,6 +329,12 @@ export function ResourceFacts({ resource, projectNames = null }) {
           <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />
         </dd>
       </div>
+      {resource.waited_this_sprint && resource.decided_by === DECIDERS.foreman ? (
+        <div className="summary__item">
+          <dt>Waited this sprint</dt>
+          <dd>{waitedWords(resource) ? <Mono className="secondary">{waitedWords(resource)}</Mono> : <span className="quiet">No waits</span>}</dd>
+        </div>
+      ) : null}
       {projectNames ? (
         <div className="summary__item">
           <dt>Used by</dt>

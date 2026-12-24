@@ -1,5 +1,5 @@
 import { DECIDERS, PLACES } from "../../api/resources";
-import { humanize } from "../../ui/format";
+import { formatDuration, humanize, plural } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
 
 // A resource in words, the same on a project's Resources and on the
@@ -43,6 +43,15 @@ export function atOnce(resource) {
 /** What stands for nobody holding it: free where Foreman counts, unknown where it does not. */
 export function freeWords(resource) {
   return resource.decided_by === DECIDERS.foreman ? "Free" : "Not recorded";
+}
+
+/**
+ * "42 min · 6 waits": how long it kept the project's steps waiting in the
+ * active sprint. Empty for none, and where the API does not say.
+ */
+export function waitedWords(resource) {
+  const waited = resource.waited_this_sprint;
+  return waited?.waits ? `${formatDuration(waited.seconds)} · ${plural(waited.waits, "wait")}` : "";
 }
 
 /** "1st waiting", "2nd waiting", "11th waiting". */

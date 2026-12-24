@@ -34,6 +34,7 @@ from .facts import (
     WORKER_SAID,
     Fact,
 )
+from .findings import parse_time
 from .merge_checks import PROOF_CHECKS, PassOver
 from .models import CompletionEvidence
 from .transitions import POLICY, Transition, commit_of
@@ -670,6 +671,18 @@ def _eval_security_review(ctx: EvaluationContext, required_level: str) -> Requir
     )
 
 
+def _later(at: str, than: str) -> bool:
+    """Whether the recorded time ``at`` is after ``than``.
+
+    Compared as times: the store leaves the fraction out of a time on an exact
+    second, so as text ``10:00:00Z`` sorts after ``10:00:00.5Z``. A time that
+    cannot be read is after nothing, so it takes no decision's place.
+    """
+
+    moment, other = parse_time(at), parse_time(than)
+    return moment is not None and other is not None and moment > other
+
+
 def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> RequirementOutcome:
     """Evaluate ``merge_approved`` from ``gate.decision`` (``person_said``) or a ``policy`` transition.
 
@@ -723,7 +736,7 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
                 or not about_head(commit_of(move.subject) or "")
             ):
                 continue
-            if said is not None and move.at <= said.at:
+            if said is not None and not _later(move.at, said.at):
                 break
             return RequirementOutcome(
                 name="merge_approved",

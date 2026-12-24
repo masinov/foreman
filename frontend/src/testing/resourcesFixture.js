@@ -70,15 +70,17 @@ export function resource(name, fields = {}) {
     waiting: [],
     built_in: false,
     caps_backend: null,
+    waited_this_sprint: { seconds: 0, waits: 0 },
     ...fields,
   };
 }
 
-export const MERGE = resource("merge", { place: "project", project_id: "foreman", built_in: true });
+export const MERGE = resource("merge", { place: "project", project_id: "foreman", built_in: true, waited_this_sprint: { seconds: 480, waits: 3 } });
 export const STAGING = resource("staging", {
   description: "The staging environment",
   held_by: [by("FOR-13")],
   waiting: [ANOTHER, by("FOR-14", { step: "review" })],
+  waited_this_sprint: { seconds: 2520.4, waits: 6 },
 });
 export const CLUSTER = resource("cluster", { decided_by: "manager", manager: "slurm at hpc-1", holders: null });
 export const CAP = resource("steps.claude_code", { caps_backend: "claude_code", holders: 4, held_by: [ANOTHER] });
@@ -144,7 +146,9 @@ export const WORKERS = [
 ];
 
 export function resourceRoutes({ resources = projectResources(), notes = [], shared, workers = WORKERS } = {}) {
-  const registry = shared ?? [MERGE, CLUSTER, { ...STAGING, used_by_projects: ["foreman", "other"] }, CAP, GPU];
+  // The server's own listing is of no one project, so it has no project's waits.
+  const ofNoProject = (entry) => ({ ...entry, waited_this_sprint: undefined });
+  const registry = (shared ?? [MERGE, CLUSTER, { ...STAGING, used_by_projects: ["foreman", "other"] }, CAP, GPU]).map(ofNoProject);
   return {
     ...projectRoutes(),
     [PROJECT_RESOURCES_URL]: resources,
@@ -154,6 +158,6 @@ export function resourceRoutes({ resources = projectResources(), notes = [], sha
     [WORKER_NOTES_URL("other")]: { project_id: "other", notes: [] },
     "GET /api/v1/workers": { workers },
     "GET /api/v1/resources": { resources: registry },
-    "GET /api/v1/resources?worker=box": { resources: [GPU] },
+    "GET /api/v1/resources?worker=box": { resources: [ofNoProject(GPU)] },
   };
 }
