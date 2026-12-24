@@ -164,7 +164,10 @@ what the working role was told (ADR-0033).
   `notes_for_step` again with that worker's id so that machine's notes are
   included (and no other worker's) under the same kept-first ordering and
   `max_notes_per_step` cap. Server-only handover metadata is stripped before
-  returning the step configuration to the worker.
+  returning the step configuration to the worker. When this fails, the worker
+  still gets its step, with the text the record already has and without its
+  machine's notes, and the run records `engine.step_notes_failed` (`worker`,
+  `step`, `error`).
 - **Prompt formatting.** Each note is shown with its key (`FOR-N3`), what it
   is about, whether a person kept it or an agent reported it unconfirmed,
   who wrote it (role and task, or person), when, and its text. A working

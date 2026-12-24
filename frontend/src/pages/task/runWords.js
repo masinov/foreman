@@ -329,6 +329,8 @@ export function sayEntry(entry) {
       return { says: `Attempts at ${humanize(d.to_step)} are counted from the start again` };
     case "engine.output_contract_retry":
       return { says: ASKED_AGAIN[d.reason] ?? `Asked again: ${humanize(d.reason).toLowerCase()}`, body: d.refusal || "", prose: Boolean(d.refusal) };
+    case "engine.step_notes_failed":
+      return { says: `The notes about the worker ${d.worker} could not be added: the step ran without them`, body: d.error || "", tone: "attention" };
     case "engine.quota_exhausted":
       return { says: "Stopped by the account's usage limit. The task keeps its place.", body: d.error || "", tone: "failed" };
     case "engine.worktree_removed":

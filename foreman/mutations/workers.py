@@ -23,6 +23,7 @@ from ..domain.resources import Resource
 from ..domain.workers import (
     ENROL_LIFETIME,
     ENROL_TOKEN_PREFIX,
+    EVENTS_REFUSED,
     refused_worker_event,
     MAX_EVENTS_PER_BATCH,
     STEP_LEASE_SECONDS,
@@ -80,6 +81,8 @@ class AcquiredStep:
     #: section 7). It opens the gateway and nothing else: the agent can read
     #: its own environment, and must not find there what ends its step.
     gateway_token: str = ""
+    #: How long it may go unrenewed.
+    lease_seconds: float = STEP_LEASE_SECONDS
 
 
 def add_worker(
@@ -295,7 +298,9 @@ def acquire_step(
     )
     if taken is None:
         raise WorkerRefused("This step was taken by another worker, or is no longer waiting.")
-    return AcquiredStep(step=taken, step_token=token, gateway_token=gateway_token)
+    return AcquiredStep(
+        step=taken, step_token=token, gateway_token=gateway_token, lease_seconds=lease_seconds
+    )
 
 
 def step_of_token(
@@ -426,6 +431,30 @@ def record_step_events(
     if acknowledged is None:
         raise WorkerRefused(_NOT_YOURS)
     return acknowledged
+
+
+#: The most of a refusal's reason that is kept: it can quote what the worker sent.
+_REFUSAL_LIMIT = 2000
+
+
+def end_step_with_refused_events(
+    store: ForemanStore, step: WorkerStep, fencing: int, reason: str, *, now: Clock = _utc_now
+) -> None:
+    """End a step whose events the server refused, keeping why (FOR-F180).
+
+    The worker gives a step up when a batch of it is refused, and would only
+    fall silent: the step would read as a worker that stopped answering, and
+    be sent again to meet the same refusal. The engine reads the reason here
+    (``runner.worker_steps``), records it on the run and sends nothing again.
+    """
+
+    if not store.lose_worker_step(
+        step.id,
+        fencing=fencing,
+        at=instant_text(now()),
+        result={EVENTS_REFUSED: one_line(reason)[:_REFUSAL_LIMIT] or "No reason was given."},
+    ):
+        raise WorkerRefused(_NOT_YOURS)
 
 
 def finish_step(

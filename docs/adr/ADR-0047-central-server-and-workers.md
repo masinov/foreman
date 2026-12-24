@@ -275,6 +275,11 @@ worker is a decision, not a silent retry" above:
 - **A task blocked by a lost step stays at that step** (`workflow.step_lost`),
   and Unblock runs it again. Moving the task to another worker is still a
   person's decision, and still not built.
+- **A step whose events the server refuses is not a lost step** (FOR-375,
+  2026-12-24; Claude's, the owner has not ruled on it). The refusal is the
+  server's own decision, and the same events would be refused again: the step
+  ends at once with the reason on its run, and the task waits at that step for
+  a person instead of being sent to a worker again.
 
 Found building the worker for Windows (FOR-205, 2026-12-05;
 `docs/guide/workers.md`; Claude's, the owner has not ruled on them):

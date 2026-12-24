@@ -414,7 +414,9 @@ Foreman now has:
   `engine.merge` on a built-in step's own run (`is_engine_run`; never from an
   agent's run, and a worker's stream carries only `agent.*`, `signal.*`
   and `command.*` types, not the server's own: `domain/workers.py`
-  `refused_worker_event`, FOR-298),
+  `refused_worker_event`, FOR-298; a refused batch ends the step, `lost` with
+  `EVENTS_REFUSED` in its result, and `runner/worker_steps.py` ends the run
+  with the reason instead of sending it again, FOR-375),
   `step.changes` with `engine.step_changes`, the review's with
   `engine.review_recorded`, a developer's report with its run. Nothing waits
   in memory for the step's closing write (FOR-290). What follows a merge (the
@@ -1895,8 +1897,9 @@ per project (`FOR-N3`).
   citing every note by id (`Source("note", note.id)`).
   `apply_notes_to_handover()` attaches them right before hand-over in
   `engine/agent_step.py` (with the step's held resources from
-  `task_resource_holds`), and `apply_worker_claim_notes()` (called by
-  `api/routers/workers.py` at `POST /worker/steps/{step_id}/acquire` on the server) re-runs
+  `task_resource_holds`), and `apply_worker_claim_notes()` (called through
+  `claimed_step_config()`, which never raises and records
+  `engine.step_notes_failed`, by `api/routers/workers.py` at `POST /worker/steps/{step_id}/acquire` on the server) re-runs
   `notes_for_step()` with the claiming worker's id, strips server-only
   handover metadata, and delegates to `engine/step_given.py`
   `record_claimed_step_given()` to record the updated `step.given` fact and
