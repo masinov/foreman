@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ...definitions.roles import ladder_room_of
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowTransition
 from ...domain.models import Project, Run, Task
-from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
+from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT, MERGE_ROLE
+from ...domain.outcome_facts import MERGE_FACTS, MERGE_LANDED, merge_records, refused_guard, run_records
+from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER, SUCCESS
 from ...domain.settings import ProjectSettings
-from ...definitions.gate_steps import STEP_LOST_EVENT, STEP_TIMED_OUT_EVENT
+from ...definitions.gate_steps import HUMAN_GATE_ROLE, STEP_LOST_EVENT, STEP_TIMED_OUT_EVENT
 from ...domain.blocks import Block, resuming
 from ..gates import blocked_reason_for_unhandled_outcome
 from ..model_selection import resolve_step_model_selection
@@ -19,7 +23,7 @@ from ..step_failures import (
     move_up_line,
     own_failure_type,
 )
-from ...domain.transitions import STEP, move_task
+from ...domain.transitions import STEP, fact_ref, move_ref, move_task
 from ...history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ...mutations import Mutations
 from .base import WorkflowRunnerBase
@@ -307,6 +311,46 @@ class Transitions(WorkflowRunnerBase):
                 return run.model
         return None
 
+    def _rested_on(
+        self, workflow: WorkflowDefinition, task: Task, run: Run, step: str, outcome: str
+    ) -> tuple[Mapping[str, str], ...]:
+        """The records of the ledger ``run``'s outcome was read from (``domain/outcome_facts.py``).
+
+        They are written already, each with the record of what it records
+        (``step_facts.py``), before the move that names them.
+        """
+
+        step_def = workflow.get_step(step)
+        role = step_def.role if step_def is not None else run.role_id
+        if role == HUMAN_GATE_ROLE:
+            # Only a setting's answer comes here, and the move names the setting.
+            return ()
+        facts = self.store.facts(task.id, run_id=run.id)
+        if role == MERGE_ROLE:
+            if outcome == SUCCESS or any(fact.name == MERGE_LANDED for fact in facts):
+                return merge_records(
+                    self.store.facts(task.id, names=MERGE_FACTS),
+                    self.store.transitions(task.id),
+                    workflow.merge_gates(step),
+                )
+            return refused_guard(facts)
+        if role == "_builtin:mark_done":
+            return self._end_rested_on(workflow, task, run) if outcome == SUCCESS else refused_guard(facts)
+        return run_records(facts, outcome)
+
+    def _end_rested_on(
+        self, workflow: WorkflowDefinition, task: Task, run: Run
+    ) -> tuple[Mapping[str, str], ...]:
+        """What a task's end rested on: its merge, or the person's move that passed the merge over."""
+
+        for event in self.store.list_events(run_id=run.id):
+            if event.event_type == ENDED_WITHOUT_MERGE_EVENT:
+                passed = event.payload.get("merge_passed_over") or {}
+                return (move_ref(passed["transition_id"]),) if passed.get("transition_id") else ()
+        if not workflow.has_merge_step:
+            return ()
+        return tuple(fact_ref(fact.id) for fact in self.store.facts(task.id, names=(MERGE_LANDED,))[-1:])
+
     def _follow_transition(
         self,
         project: Project,
@@ -340,6 +384,8 @@ class Transitions(WorkflowRunnerBase):
         setting answered: ``policy``, ``merge_approval=auto``).
         """
 
+        rested_on = self._rested_on(workflow, task, run, step, outcome)
+
         def move(to_step: str | None, *, again: bool = False, choice: RouteChoice | None = None) -> None:
             move_task(
                 task,
@@ -353,6 +399,7 @@ class Transitions(WorkflowRunnerBase):
                 run_id=run.id,
                 route=route_record(choice),
                 again=again,
+                rested_on=rested_on,
             )
 
         # Where the routes depend on facts, the first whose facts all hold.

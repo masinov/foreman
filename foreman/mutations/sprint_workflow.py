@@ -73,7 +73,8 @@ from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, PERSON_SAID, Fact, make_fac
 from ..domain.holds import LevelBlock
 from ..domain.models import FINISHED_TASK_STATUSES, Project, Sprint, utc_now_text
 from ..domain.settings import settings_of
-from ..domain.transitions import NO_COMMIT, OVERRIDE, POLICY, STEP, move_task
+from ..domain.outcome_facts import run_records
+from ..domain.transitions import NO_COMMIT, OVERRIDE, POLICY, STEP, fact_ref, move_task
 from ..domain.workflow_instances import SprintPlace
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
@@ -299,7 +300,8 @@ class SprintSteps:
                         self._block(sprint, step, ended.detail)
                         return HELD
                     self._follow(
-                        project, place, workflow, step, ended.outcome, made_by=STEP, run_id=ended.run_id
+                        project, place, workflow, step, ended.outcome, made_by=STEP, run_id=ended.run_id,
+                        rested_on=self._check_result(sprint, ended.run_id, ended.outcome),
                     )
                     continue
                 if step.role == CREATE_TASKS_ROLE:
@@ -310,7 +312,9 @@ class SprintSteps:
                                 project, sprint, place, workflow, step, subject=self._subject(project)
                             )
                             self._follow(
-                                project, place, workflow, step, made.outcome, made_by=STEP, reason=made.reason
+                                project, place, workflow, step, made.outcome, made_by=STEP, reason=made.reason,
+                                # The fact of what it created, queued on the place; none when it created none.
+                                rested_on=[fact_ref(fact.id) for fact in place.pending_facts],
                             )
                     except SprintTasksError as exc:
                         self._block(sprint, step, str(exc))
@@ -397,7 +401,7 @@ class SprintSteps:
                 continue
             if step.role == HUMAN_GATE_ROLE:
                 passed = self._passed_over(sprint, workflow, pass_over)
-                record_fact(
+                decision = record_fact(
                     place,
                     "gate.decision",
                     {"decision": "approve", **({"note": note} if note else {})},
@@ -418,10 +422,14 @@ class SprintSteps:
                         reason=note or f"finished with the check {names} failing: passed over",
                         led_to={"step": step.id, "outcome": "approve"},
                         passed_over=passed,
+                        rested_on=[fact_ref(decision.id)],
                     )
                     self.store.write_sprint_place(place)
                 else:
-                    self._follow(project, place, workflow, step, "approve", made_by=STEP, actor=actor)
+                    self._follow(
+                        project, place, workflow, step, "approve", made_by=STEP, actor=actor,
+                        rested_on=[fact_ref(decision.id)],
+                    )
                 continue
             if step.role == CLOSE_SPRINT_ROLE:
                 return self.close(project, sprint, place, step)
@@ -451,7 +459,7 @@ class SprintSteps:
                 f"Gate {step.id!r} of workflow {workflow.id!r} has no route for 'deny': "
                 "it cannot send the sprint back."
             )
-        record_fact(
+        decision = record_fact(
             place,
             "gate.decision",
             {"decision": "deny", **({"note": note} if note else {})},
@@ -460,7 +468,10 @@ class SprintSteps:
             step=step.id,
             subject=self._subject(project),
         )
-        self._follow(project, place, workflow, step, "deny", made_by=STEP, actor=actor, reason=note)
+        self._follow(
+            project, place, workflow, step, "deny", made_by=STEP, actor=actor, reason=note,
+            rested_on=[fact_ref(decision.id)],
+        )
 
     def visits_since_a_person(self, sprint: Sprint, step_id: str) -> int:
         """How often the sprint entered ``step_id`` since a person last decided: what its ``max_visits`` caps.
@@ -710,6 +721,7 @@ class SprintSteps:
         actor: str | None = None,
         reason: str | None = None,
         run_id: str | None = None,
+        rested_on: Sequence[Mapping[str, str]] = (),
     ) -> None:
         """Take the route of ``step``'s ``outcome`` and write the move, with what is queued on the place."""
 
@@ -720,7 +732,7 @@ class SprintSteps:
             )
         self._move(
             project, place, route.to_step, outcome=outcome, made_by=made_by, actor=actor,
-            reason=reason, run_id=run_id, again=route.to_step == step.id,
+            reason=reason, run_id=run_id, again=route.to_step == step.id, rested_on=rested_on,
         )
         self.store.write_sprint_place(place)
 
@@ -738,6 +750,7 @@ class SprintSteps:
         again: bool = False,
         led_to: Mapping[str, Any] | None = None,
         passed_over: tuple[Mapping[str, Any], ...] | None = None,
+        rested_on: Sequence[Mapping[str, str]] = (),
     ) -> None:
         """Move the sprint's place (``move_task``) and count the visit of the step it enters."""
 
@@ -753,9 +766,17 @@ class SprintSteps:
             again=again,
             led_to=led_to,
             passed_over=passed_over,
+            rested_on=rested_on,
         )
         if moved is not None:
             place.enter(to_step)
+
+    def _check_result(self, sprint: Sprint, run_id: str | None, outcome: str) -> Sequence[Mapping[str, str]]:
+        """The result a check's outcome was read from: the fact its run wrote (``domain/outcome_facts.py``)."""
+
+        if run_id is None:
+            return ()
+        return run_records(self.store.facts(sprint.id, owner_kind="sprint", run_id=run_id), outcome)
 
     def _tasks_step_before(
         self, sprint: Sprint, workflow: WorkflowDefinition, step: WorkflowStep

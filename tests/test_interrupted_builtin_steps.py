@@ -110,6 +110,14 @@ class AMergeThatLandedIsNotMergedAgain(_Finished):
         store, repo, project, task = self._stopped_after("merge")
         self._recovered_and_run(store, repo, project)
         self.assert_merged_once(store, repo, task)
+        # The run that finished the step wrote no merge: its move names the one on record, and what it rested on.
+        move = next(m for m in store.transitions(task.id) if (m.from_step, m.outcome) == ("merge", "success"))
+        facts = {fact.id: fact for fact in store.facts(task.id)}
+        named = [facts[ref["id"]] for ref in move.rested_on if ref["kind"] == "fact"]
+        self.assertEqual(
+            [fact.name for fact in named], ["merge.landed", "tests.result", "review.verdict", "merge.guard"]
+        )
+        self.assertNotEqual(named[0].run_id, move.run_id)
 
     def test_a_merge_of_another_head_is_not_this_heads_merge(self) -> None:
         """The earlier merge is matched by the branch head, not by the task alone."""

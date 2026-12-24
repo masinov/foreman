@@ -29,7 +29,9 @@ one kind:
   said (``worker_said``, ``agent_said``, ``person_said``), each with its
   actor, a review's claims about its tests shown with what the review check
   saw of them; the moves made while the task stayed at the step (a merge
-  waiver); and its move out, with who made it, the conditions that held
+  waiver); and its move out, with who made it, the records of the ledger its
+  outcome was read from (``rested_on``: each with its level, actor and
+  commit; null for a move written before moves named them), the conditions that held
   and, for a route a condition chose over the default, the default's step
   passed over and why; and the checks a person passed over.
 - ``block``: a block and its end (``block.started``, ``block.ended``), with
@@ -191,6 +193,10 @@ def _when(text: str | None) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
+def _by_id(transitions: Sequence[Transition], facts: Sequence[Fact]) -> dict[str, Fact | Transition]:
+    return {record.id: record for record in [*transitions, *facts]}
+
+
 def _ends_visit(move: Transition) -> bool:
     """Whether ``move`` leaves the visit it is made from.
 
@@ -263,14 +269,49 @@ def _conditions(move: Transition, routes: Sequence[Mapping[str, Any]] = ()) -> d
 
 @dataclass(frozen=True, slots=True)
 class _Ledger:
-    """What a move is read with beside itself: the overrides withdrawn, and its pinned workflow's routes."""
+    """What a move is read with beside itself: the overrides withdrawn, its pinned workflow's routes, the records it names."""
 
     revoked: frozenset[str]
     instance_id: str | None = None
     routes: Sequence[Mapping[str, Any]] = ()
+    #: The owner's facts and moves by id: what a move names is read from them.
+    by_id: Mapping[str, Fact | Transition] = field(default_factory=dict)
 
     def routes_of(self, move: Transition) -> Sequence[Mapping[str, Any]]:
         return self.routes if self.instance_id and move.instance_id == self.instance_id else ()
+
+
+def _rested_on(move: Transition, ledger: _Ledger) -> list[dict[str, Any]] | None:
+    """The records ``move`` names as what its outcome was read from, each with who established it and its commit.
+
+    None for a move written before moves named them: which they were is not
+    on record, and is not worked out from what stands beside the move. A
+    record that is a move (a setting's approval, a check a person passed
+    over) has who made it as its level and its outcome as its name.
+    """
+
+    if move.rested_on is None:
+        return None
+    shown: list[dict[str, Any]] = []
+    for ref in move.rested_on:
+        record = ledger.by_id.get(ref["id"])
+        entry: dict[str, Any] = {"kind": ref["kind"], "id": ref["id"], "on_record": record is not None}
+        if isinstance(record, Fact):
+            entry.update(
+                name=record.name, level=record.level, step=record.step, subject=record.subject.as_dict()
+            )
+        elif record is not None:
+            commit = commit_of(record.subject)
+            entry.update(
+                name=record.outcome,
+                level=record.made_by,
+                step=record.from_step,
+                subject={"commit": commit} if commit else {},
+            )
+        if record is not None:
+            entry.update(actor=record.actor, visit=record.visit, at=record.at)
+        shown.append(entry)
+    return shown
 
 
 def _move(move: Transition, ledger: _Ledger) -> dict[str, Any]:
@@ -290,6 +331,7 @@ def _move(move: Transition, ledger: _Ledger) -> dict[str, Any]:
         "run_id": move.run_id,
         "visit": move.visit,
         "conditions": _conditions(move, ledger.routes_of(move)),
+        "rested_on": _rested_on(move, ledger),
         "led_to": dict(move.led_to) if move.led_to is not None else None,
         "passed_over": [dict(entry) for entry in move.passed_over or ()],
     }
@@ -549,7 +591,7 @@ def build_timeline(
     passed over.
     """
 
-    ledger = _Ledger(frozenset(revoked), str(instance["id"]) if instance is not None else None, tuple(routes))
+    ledger = _Ledger(frozenset(revoked), str(instance["id"]) if instance is not None else None, tuple(routes), _by_id(transitions, facts))
     records = {run.id: run for run in runs}
     since = _when(numbered_since) if numbered_since else None
 
@@ -658,7 +700,7 @@ def build_sprint_visits(
     check's), each in the visit of its step it started in.
     """
 
-    ledger = _Ledger(frozenset(revoked), str(instance["id"]))
+    ledger = _Ledger(frozenset(revoked), str(instance["id"]), by_id=_by_id(transitions, facts))
     records = {run.id: run for run in runs}
     ordered = sorted(transitions, key=lambda move: move.seq or 0)
     entries: list[tuple[datetime, int, dict[str, Any]]] = []
