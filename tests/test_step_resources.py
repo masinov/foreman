@@ -14,13 +14,16 @@ import pytest
 
 from engine_support import SEEDED_CRITERIA
 from foreman.cli import main
-from foreman.definitions.layers import DefinitionError, save_workflow
+from foreman.definitions.layers import DefinitionError, remove_definition, save_workflow
 from foreman.definitions.needs import plans_for_step, workflow_need_errors
+from foreman.definitions.task_workflow import pin_task_workflow
 from foreman.definitions.usable import project_unusable
 from foreman.definitions.workflows import WorkflowLoadError, load_workflow_text
+from foreman.domain.blocks import Block, resuming
 from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import RESOURCE_LEASE_TYPE
 from foreman.domain.settings import ProjectSettings, SettingsError
+from foreman.domain.transitions import OVERRIDE, move_task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.step_resources import RESOURCE_WAIT_EVENT, RESOURCE_WAITED_EVENT
 from foreman.mutations import MutationError, Mutations
@@ -365,6 +368,204 @@ def test_a_resource_a_rules_or_a_waiting_tasks_workflow_needs_is_not_removed(
         use(None)
         resources.remove_resource(store, "staging", host_level=True)
         resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+
+#: A workflow of two steps before the merge, each with the needs a test gives it.
+_THREE_STEPS = """
+[workflow]
+id = "{id}"
+name = "Three"
+methodology = "development"
+
+[[steps]]
+id = "first"
+role = "_builtin:command"
+command = "true"
+{first}
+
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+{test}
+
+[[steps]]
+id = "merge"
+role = "_builtin:merge"
+
+[[steps]]
+id = "done"
+role = "_builtin:mark_done"
+
+[[transitions]]
+from = "first"
+trigger = "completion:success"
+to = "test"
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "merge"
+
+[[transitions]]
+from = "merge"
+trigger = "completion:success"
+to = "done"
+{more}
+"""
+
+_BACK_TO_FIRST = """
+[[transitions]]
+from = "merge"
+trigger = "completion:conflict"
+to = "first"
+"""
+
+
+def _started(
+    store: ForemanStore,
+    project: Project,
+    *,
+    first: str = "",
+    test: str = "",
+    more: str = "",
+    step: str | None = "first",
+) -> None:
+    """Task tA starts through workflow ``own``, which it alone names and the project no longer has after."""
+
+    text = _THREE_STEPS.format(id="own", first=first, test=test, more=more)
+    save_workflow(store, project.id, text, changed_by="tests")
+    store.set_task_named_workflow("tA", "own")
+    pin_task_workflow(store, store.get_task("tA"))
+    remove_definition(store, project.id, "workflow", "own", changed_by="tests")
+    _at(store, step)
+
+
+def _at(store: ForemanStore, step: str | None, *, status: str = "in_progress", block: Block | None = None) -> None:
+    task = store.get_task("tA")
+    move_task(task, step, made_by=OVERRIDE, outcome="move", actor="tests", reason="a test's place")
+    task.status, task.block = status, block
+    task.blocked_reason = "Blocked." if status == "blocked" else None
+    store.save_task(task)
+    assert store.get_task("tA").workflow_current_step == step
+
+
+@pytest.mark.parametrize("step", [None, "first", "test"])
+def test_a_resource_a_started_tasks_pinned_workflow_needs_ahead_is_not_removed(
+    database: str, tmp_path: Path, step: str | None
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, _ = _secure_project(store, tmp_path)
+        _staging(store, project)
+        _started(store, project, test='needs = ["staging", "vault"]', step=step)
+
+        says = r"task KA-1 at step 'test' of the workflow it started with, 'own'"
+        with pytest.raises(MutationError, match=f"need staging .*{says}.*stop using it"):
+            resources.use_server_resource(store, "staging", project.id, use=False)
+        with pytest.raises(MutationError, match=f"need staging .*{says}.*remove it"):
+            resources.remove_resource(store, "staging", host_level=True)
+        with pytest.raises(MutationError, match=f"need vault .*{says}"):
+            resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+
+@pytest.mark.parametrize("ended", ["done", "cancelled"])
+def test_a_finished_or_cancelled_task_holds_no_resource(
+    database: str, tmp_path: Path, ended: str
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, _ = _secure_project(store, tmp_path)
+        _staging(store, project)
+        # The project no longer has the workflow, and the task ends short of the step.
+        _started(store, project, test='needs = ["staging", "vault"]')
+        with pytest.raises(MutationError, match="task KA-1"):
+            resources.remove_resource(store, "staging", host_level=True)
+        _at(store, "first", status=ended)
+        resources.use_server_resource(store, "staging", project.id, use=False)
+        resources.remove_resource(store, "staging", host_level=True)
+        resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+
+def test_a_step_behind_a_started_task_holds_no_resource_unless_a_route_leads_back(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, _ = _secure_project(store, tmp_path)
+        _started(store, project, first='needs = ["vault"]', more=_BACK_TO_FIRST, step="test")
+        with pytest.raises(MutationError, match="task KA-1 at step 'first'"):
+            resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+        # Past the merge nothing leads back.
+        _at(store, "done")
+        resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+
+def test_a_blocked_tasks_steps_ahead_are_those_an_unblock_leads_to(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, _ = _secure_project(store, tmp_path)
+        _started(store, project, first='needs = ["vault"]')
+
+        def remove() -> None:
+            resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+        # The first two start the workflow over, whatever step the task shows; the third goes on at the step.
+        for block in (Block(kind="agent_blocker", step="test"), None, resuming("step_lost", "first")):
+            _at(store, "test", status="blocked", block=block)
+            with pytest.raises(MutationError, match="task KA-1 at step 'first'"):
+                remove()
+        # Each of these goes on after the step that needs it.
+        for block in (
+            resuming("step_lost", "test"),
+            Block(kind="step_cap", step="test"),
+            Block(kind="route_unreadable", step="first"),
+        ):
+            _at(store, None, status="blocked", block=block)
+            remove()
+            resources.add_resource(store, "vault", holders=1, project_id=project.id, host_level=True)
+
+
+def test_a_resource_a_started_tasks_label_adds_to_a_step_ahead_names_the_task(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+        change({"label_needs": {"security": {"test": ["vault"]}}})
+        _started(store, project)
+
+        def refusal() -> str:
+            with pytest.raises(MutationError, match="need vault") as refused:
+                resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+            return str(refused.value)
+
+        assert "KA-1" not in refusal()  # It does not carry the label.
+        task = store.get_task("tA")
+        task.labels = ["security"]
+        store.save_task(task)
+        assert "task KA-1 at step 'test' (its label 'security') of the workflow it started with" in refusal()
+        _at(store, "done")
+        assert "KA-1" not in refusal()
+
+
+def test_the_last_workers_resource_a_started_task_needs_is_not_taken_away(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+        for name in ("box", "other"):
+            assert main(["worker", "add", name, "--resource", "screen=1", "--db", database]) == 0
+        change({"tests_run_on": "worker"})
+        _started(store, project, test='needs = ["screen"]')
+        # The other worker's does as well.
+        resources.set_worker_resources(store, "box", drop=["screen"], host_level=True)
+        with pytest.raises(MutationError, match="need screen .*task KA-1 at step 'test'"):
+            resources.set_worker_resources(store, "other", drop=["screen"], host_level=True)
+        _at(store, "merge")
+        resources.set_worker_resources(store, "other", drop=["screen"], host_level=True)
 
 
 # --- Held for the step, and given back ---------------------------------------

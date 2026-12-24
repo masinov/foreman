@@ -437,7 +437,7 @@ def remove_resource(
     person: Person | None = None,
     host_level: bool = False,
 ) -> Resource:
-    """Remove a resource. One something holds now is kept until it is given back."""
+    """Remove a resource. One something holds now, or a step still needs, is kept."""
 
     place = place_of(store, project_id=project_id, worker_name=worker_name)
     cleaned = _name(name)
@@ -467,9 +467,7 @@ def remove_resource(
             f"{cleaned} is held now ({len(held)} holder{'s' if len(held) != 1 else ''}): "
             "remove it once it is given back."
         )
-    if resource.place != PLACE_WORKER and not resource.waits_confirmation:
-        # A worker's may be another worker's too; what is left is checked
-        # where the workflow is loaded.
+    if not resource.waits_confirmation:
         _refuse_while_needed(store, resource, to="remove it")
     store.delete_resource(resource.id)
     return resource
@@ -478,10 +476,15 @@ def remove_resource(
 def _refuse_while_needed(
     store: ForemanStore, resource: Resource, *, to: str, project_id: str | None = None
 ) -> None:
-    """Refuse a change that leaves a project whose steps need ``resource`` without it."""
+    """Refuse a change that leaves a project's next tasks, or one that has started, without ``resource``.
+
+    A task that has started runs the workflow it pinned, which the project
+    may no longer use: only the steps still ahead of it count.
+    """
 
     from ..definitions.layers import readable_definitions
-    from ..definitions.needs import projects_needing
+    from ..definitions.needs import projects_needing, started_tasks_needing
+    from ..definitions.task_workflow import started_tasks
     from ..definitions.workflow_choice import workflows_in_use
 
     def workflows_of(project, settings):  # noqa: ANN001, ANN202 - a Project and its ProjectSettings
@@ -490,19 +493,31 @@ def _refuse_while_needed(
         used = workflows_in_use(store, project, settings)
         return [(defs[wf_id], users) for wf_id, users in used.items() if wf_id in defs]
 
-    needing = {
-        found: why
-        for found, why in projects_needing(store, resource, workflows_of).items()
-        if project_id is None or found == project_id
-    }
-    if resource.place == PLACE_SERVER and project_id is None:
+    def tasks_of(project):  # noqa: ANN001, ANN202 - a Project
+        if project_id is not None and project.id != project_id:
+            return []
+        return [(found.task, found.pinned_workflow, found.steps) for found in started_tasks(store, project.id)]
+
+    # A worker's may be another worker's too: for the next tasks, what is left
+    # is checked where the workflow is loaded.
+    of_next = projects_needing(store, resource, workflows_of) if resource.place != PLACE_WORKER else {}
+    of_started = started_tasks_needing(store, resource, tasks_of)
+    needing = {found: [*of_next.get(found, []), *of_started.get(found, [])] for found in {**of_next, **of_started}}
+    if project_id is not None:
+        needing = {found: why for found, why in needing.items() if found == project_id}
+    elif resource.place == PLACE_SERVER:
         using = set(store.projects_naming([resource.id]).get(resource.id, []))
         needing = {found: why for found, why in needing.items() if found in using}
     if needing:
         whys = "; ".join(f"{found}: {', '.join(why)}" for found, why in needing.items())
+        first = []
+        if any(found in of_next for found in needing):
+            first.append("change the workflows and settings named")
+        if any(found in of_started for found in needing):
+            first.append("let the tasks that have started finish, or cancel them")
         raise MutationError(
             f"The steps of {', '.join(needing)} need {resource.name} ({whys}): "
-            f"change those first, then {to}."
+            f"{' and '.join(first)}, then {to}."
         )
 
 

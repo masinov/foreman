@@ -10,9 +10,11 @@ a choice, and taking it picks the worker that runs the step.
 A workflow is checked against a project wherever it is loaded for one: when
 the project's engine starts on it, when it is saved, when the project
 changes its workflow or its labels' needs, and when a resource it names is
-removed from the project's use. A name the project may not use refuses it,
-saying which step and what to do. A resource an agent reported is not one a
-step may name until an owner confirms it (ADR agents-report-resources).
+removed from the project's use (there, the workflow each started task pinned
+counts too, for the steps still ahead of the task). A name the project may
+not use refuses it, saying which step and what to do. A resource an agent
+reported is not one a step may name until an owner confirms it (ADR
+agents-report-resources).
 
 A project's tasks may run through several workflows (its own, its rules',
 the one a task names; ADR-0053 decision 1), so ``label_needs`` is read
@@ -298,6 +300,61 @@ def projects_needing(
             steps = [repr(step_id) for step_id, names in by_step.items() if resource.name in names]
             if steps:
                 needing.append(f"label_needs[{label!r}] at step {', '.join(steps)}")
+        if needing:
+            found[project.id] = needing
+    return found
+
+
+def started_tasks_needing(
+    store: ForemanStore,
+    resource: Resource,
+    tasks_of: Callable[[Project], Iterable[tuple[Task, str, Sequence[WorkflowStep]]]],
+) -> dict[str, list[str]]:
+    """The projects with a started task that still needs ``resource``, each with the tasks and their steps.
+
+    ``tasks_of`` gives a project's unfinished tasks that have started, each
+    with its workflow's id and the steps still ahead of it. What the task's
+    labels add counts. A worker's resource is needed when no other worker
+    would do for the step.
+    """
+
+    found: dict[str, list[str]] = {}
+    for project in store.list_projects():
+        if resource.place == PLACE_PROJECT and resource.project_id != project.id:
+            continue
+        try:
+            settings = ProjectSettings.from_raw(project.settings or {})
+        except ValueError:
+            continue
+        usable = usable_resources(store, project, settings) if resource.place == PLACE_WORKER else None
+        needing: list[str] = []
+        for task, workflow_id, steps in tasks_of(project):
+            at: list[str] = []
+            for step in steps:
+                names = step_needs(step, task.labels or [], settings)
+                if resource.name not in names:
+                    continue
+                if usable is not None:
+                    of_workers = [name for name in names if name in usable.of_workers]
+                    if (
+                        resource.name not in of_workers
+                        or _workers_with_all(usable, of_workers) != [resource.worker_id]
+                    ):
+                        continue
+                words = repr(step.id)
+                if resource.name not in step.needs:
+                    adding = [
+                        repr(label)
+                        for label in task.labels or []
+                        if resource.name in settings.label_needs.get(label, {}).get(step.id, ())
+                    ]
+                    words += f" (its label {', '.join(adding)})"
+                at.append(words)
+            if at:
+                needing.append(
+                    f"task {task.task_key or task.id} at step {', '.join(at)} of the workflow it "
+                    f"started with, {workflow_id!r}"
+                )
         if needing:
             found[project.id] = needing
     return found
