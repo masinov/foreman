@@ -372,7 +372,7 @@ def test_a_manager_session_is_given_its_own_login_and_it_ends_with_the_session(
             return [
                 line
                 async for line in meta_agent.process_message(
-                    "proj-1", "hi", store=store, project=project
+                    "proj-1", "hi", open_store=lambda: ForemanStore(served_address), project=project
                 )
             ]
 

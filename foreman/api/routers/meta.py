@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ...services.errors import NotFoundError, InvalidRequestError
 from ...manager.agent import (
@@ -19,10 +18,12 @@ from ...manager.agent import (
 from ...manager.digest import build_attention_digest
 from ...manager.planning import PlanningError, planning_request, settle_plan
 from ...domain.actors import person_actor
+from ...domain.models import Project
 from ...services.actors import show_actors
 from ..context import (
     ACTING_PERSON,
     ApiContext,
+    open_shared_store,
     open_store,
     read_json_body,
 )
@@ -40,10 +41,28 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     router = APIRouter()
 
-    @router.post("/projects/{project_id}/meta/message")
-    async def meta_message(project_id: str, request: Request) -> StreamingResponse:
-        ctx.require_manager()
-        data = await read_json_body(request)
+    # Neither route that starts a reply is async: what it reads of the database
+    # first, it reads on a worker thread. The reply then streams on the event
+    # loop, and ``process_message`` keeps its database on a thread of its own.
+    def _reply(project: Project, message: str, **turn: Any) -> StreamingResponse:
+        return StreamingResponse(
+            meta_process_message(
+                project.id,
+                message,
+                open_store=lambda: open_shared_store(ctx.db_path),
+                project=project,
+                **turn,
+            ),
+            media_type="application/x-ndjson",
+            headers={"X-Accel-Buffering": "no"},
+        )
+
+    @router.post(
+        "/projects/{project_id}/meta/message", dependencies=[Depends(ctx.require_manager)]
+    )
+    def meta_message(
+        project_id: str, data: dict[str, Any] = Depends(read_json_body)
+    ) -> StreamingResponse:
         message = str(data.get("message", "")).strip()
         plan = data.get("plan")
         if plan is not None and not isinstance(plan, dict):
@@ -55,53 +74,32 @@ def build_router(ctx: ApiContext) -> APIRouter:
         except ValueError as exc:
             raise InvalidRequestError(str(exc)) from exc
 
-        # Validate up front; the streaming generator opens its own store so it
-        # can keep state available for the full turn (history + session writes).
         with open_store(ctx.db_path) as store:
-            found = store.get_project(project_id)
-            if found is None:
+            project = store.get_project(project_id)
+            if project is None:
                 raise NotFoundError(f"Project not found: {project_id}")
             _refuse_while_answering(store, project_id)
+            planned = None
             if plan is not None:
                 # Refused here, before a turn starts: a sprint with no goal
                 # or a task already underway is not something to plan.
                 try:
-                    planning_request(store, found, plan)
+                    planned = planning_request(store, project, plan)
                 except PlanningError as exc:
                     raise InvalidRequestError(str(exc)) from exc
 
         person = ACTING_PERSON.get()
         actor = person_actor(person.id) if person is not None else None
-
-        async def _stream():
-            with open_store(ctx.db_path) as store:
-                project = store.get_project(project_id)
-                if project is None:
-                    yield (json.dumps({
-                        "type": "error",
-                        "message": f"Project not found: {project_id}",
-                    }) + "\n").encode("utf-8")
-                    return
-                planned = planning_request(store, project, plan) if plan is not None else None
-                async for chunk in meta_process_message(
-                    project_id,
-                    planned.says if planned else message,
-                    store=store,
-                    project=project,
-                    page_context=page_context,
-                    origin="plan" if planned else "chat",
-                    instructions=planned.instructions if planned else None,
-                    after_turn=(
-                        (lambda turn_id: settle_plan(store, project, planned, turn_id)) if planned else None
-                    ),
-                    actor=actor,
-                ):
-                    yield chunk.encode("utf-8")
-
-        return StreamingResponse(
-            _stream(),
-            media_type="application/x-ndjson",
-            headers={"X-Accel-Buffering": "no"},
+        if planned is None:
+            return _reply(project, message, page_context=page_context, actor=actor)
+        return _reply(
+            project,
+            planned.says,
+            page_context=page_context,
+            origin="plan",
+            instructions=planned.instructions,
+            after_turn=lambda store, turn_id: settle_plan(store, project, planned, turn_id),
+            actor=actor,
         )
 
     @router.get("/projects/{project_id}/meta/history")
@@ -144,11 +142,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
             )
         return {"project_id": project_id, "cleared": True, "declined_proposals": declined}
 
-    @router.post("/projects/{project_id}/meta/supervise")
-    async def meta_supervise(project_id: str, request: Request):
-
-        ctx.require_manager()
-        data = await read_json_body(request)
+    @router.post(
+        "/projects/{project_id}/meta/supervise", dependencies=[Depends(ctx.require_manager)]
+    )
+    def meta_supervise(
+        project_id: str, data: dict[str, Any] = Depends(read_json_body)
+    ) -> Response:
         event_id = str(data.get("event_id", "")).strip()
         if not event_id:
             raise InvalidRequestError("event_id is required.")
@@ -174,35 +173,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
                     {"error": "supervision event already consumed"},
                     status_code=409,
                 )
-            trigger = str(event.payload.get("trigger", "task_blocked"))
-            task_id = event.payload.get("task_id")
-
-        async def _stream():
-            with open_store(ctx.db_path) as store:
-                project = store.get_project(project_id)
-                if project is None:
-                    yield (json.dumps({
-                        "type": "error",
-                        "message": f"Project not found: {project_id}",
-                    }) + "\n").encode("utf-8")
-                    return
-                digest = build_attention_digest(
-                    store, project, trigger=trigger, task_id=task_id
-                )
-                async for chunk in meta_process_message(
-                    project_id,
-                    digest,
-                    store=store,
-                    project=project,
-                    origin="supervision",
-                    consumed_event_id=event_id,
-                ):
-                    yield chunk.encode("utf-8")
-
-        return StreamingResponse(
-            _stream(),
-            media_type="application/x-ndjson",
-            headers={"X-Accel-Buffering": "no"},
-        )
+            digest = build_attention_digest(
+                store,
+                project,
+                trigger=str(event.payload.get("trigger", "task_blocked")),
+                task_id=event.payload.get("task_id"),
+            )
+        return _reply(project, digest, origin="supervision", consumed_event_id=event_id)
 
     return router

@@ -170,6 +170,11 @@ Moving an old install's SQLite file is `tests/test_move_to_postgres.py`.
 That a live-update stream keeps the database off the dashboard's event loop is
 `tests/test_live_updates_off_the_loop.py`: it takes every connection of the shared
 pool while a stream reads, and asks for another page.
+`tests/test_manager_chat_off_the_loop.py` does the same for a manager's reply, and
+covers a reply whose reader leaves. `tests/test_async_code_opens_no_store.py` reads every
+async function of `foreman/api` and `foreman/manager`, routes included, and fails on one
+that opens or uses a store itself; an async route it names becomes a plain `def`, or runs
+the call on a worker thread.
 
 ### A Postgres for an agent's steps
 

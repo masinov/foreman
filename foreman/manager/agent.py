@@ -27,20 +27,26 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import sys
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Collection
+from contextlib import aclosing
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
 from ..domain.childenv import AGENT_STEP_ENV
-from ..store import DATABASE_ERRORS
-from ..store.session_login import lacks_session_database, session_database
+from ..store import DATABASE_ERRORS, ForemanStore
+from ..store.session_login import SessionLogin, lacks_session_database, session_database
+from ..store.thread import StoreThread
 from ..store.meta import REPLY_IN_PROGRESS, REPLY_INTERRUPTED
 from ..runner.env import agent_environment
+
+_LOGGER = logging.getLogger(__name__)
 
 #: The one folder a manager session can write to, relative to the project's
 #: repository: where it puts a proposal document before proposing it.
@@ -610,18 +616,119 @@ async def _no_database_events():
     yield {"type": "error", "message": NO_SESSION_LOGIN}
 
 
+class _TurnRecord:
+    """One turn as the database holds it: its stored message and reply, and its session's login.
+
+    Every method runs on the turn's ``StoreThread``. A call the turn was
+    cancelled in runs on to its end there, and ``finish`` comes after it: so
+    what that call stored or made is known here, and is finished too.
+    """
+
+    def __init__(self, project: Any, *, origin: str, actor: str | None) -> None:
+        self._project = project
+        self._origin = origin
+        self._actor = actor
+        self._login: SessionLogin | None = None
+        #: The Claude Code session the turn goes on from, if there is one.
+        self.session_id: str | None = None
+        self.message_id: str | None = None
+        self.reply_id: str | None = None
+
+    def start(self, store: ForemanStore, message: str, tool_uses: list[dict[str, Any]]) -> str | None:
+        """Store the message and an empty reply marked in progress, or say why not."""
+
+        project_id = self._project.id
+        if store.get_project(project_id) is None:
+            return f"Project not found: {project_id}"
+        self.session_id = store.get_meta_session(project_id)
+        started = store.start_meta_reply(
+            project_id, text=message, tool_uses=tool_uses, origin=self._origin, actor=self._actor
+        )
+        if started is None:
+            return MANAGER_BUSY
+        self.message_id, self.reply_id = started
+        return None
+
+    def state_header(self, store: ForemanStore) -> str:
+        return build_state_header(store, self._project)
+
+    def open_session(self, store: ForemanStore) -> dict[str, str] | None:
+        """The environment of the turn's session, or None when it can be given no database.
+
+        A Postgres address holds the server's login; the session gets a role of
+        its own. A server that would not make one leaves it no database: it is
+        told so, and never falls back to a file it may find (FOR-F56, F63).
+        """
+
+        assert self.message_id is not None
+        location, self._login = session_database(store.location)
+        if lacks_session_database(store.location, location):
+            return None
+        return manager_session_env(self._project.id, self.message_id, location)
+
+    def new_proposals(self, store: ForemanStore, announced: Collection[str]) -> list[str]:
+        """The proposals made in this turn and not among ``announced``, oldest first."""
+
+        return [
+            proposal.id
+            for proposal in store.list_turn_proposals(self.message_id)
+            if proposal.id not in announced
+        ]
+
+    def save_progress(self, store: ForemanStore, text: str, tool_uses: list[dict[str, Any]]) -> None:
+        try:
+            store.update_meta_turn(self.reply_id, text=text, tool_uses=[*tool_uses, REPLY_IN_PROGRESS])
+        except DATABASE_ERRORS:
+            # Only what others see while the reply is written; its end is saved.
+            pass
+
+    def finish(
+        self,
+        store: ForemanStore,
+        *,
+        text: str,
+        tool_uses: list[dict[str, Any]],
+        announced: Collection[str],
+        session_id: str | None,
+        interrupted: bool,
+    ) -> None:
+        """End the session's login and save the reply as it ended."""
+
+        if self._login is not None:
+            self._login.drop()
+        if self.reply_id is None:
+            return
+        try:
+            if session_id and session_id != self.session_id:
+                store.save_meta_session(self._project.id, session_id)
+            # A proposal stored just before the stream broke still belongs to
+            # this turn's record, so the conversation shows it again.
+            try:
+                missed = self.new_proposals(store, announced)
+            except Exception:  # noqa: BLE001 - never lose the turn over this read
+                missed = []
+            ended = [*tool_uses, *({"proposal_id": proposal_id} for proposal_id in missed)]
+            if interrupted:
+                ended.append(REPLY_INTERRUPTED)
+            store.update_meta_turn(self.reply_id, text=text, tool_uses=ended)
+        except Exception:
+            # Said here: nobody waits for the end of a turn that was cancelled.
+            _LOGGER.exception("The end of the manager's reply %s was not saved.", self.reply_id)
+            raise
+
+
 async def process_message(
     project_id: str,
     message: str,
     *,
-    store: Any,
+    open_store: Callable[[], ForemanStore],
     project: Any,
     executable: str = "claude",
     origin: str = "chat",
     consumed_event_id: str | None = None,
     page_context: str | None = None,
     instructions: str | None = None,
-    after_turn: Callable[[str], list[str]] | None = None,
+    after_turn: Callable[[ForemanStore, str], list[str]] | None = None,
     actor: str | None = None,
 ) -> AsyncIterator[str]:
     """Stream NDJSON events for one user message turn, persisting both turns.
@@ -634,6 +741,12 @@ async def process_message(
     ``interrupted`` if the stream errored or was cancelled, so a crash never
     silently drops a turn.
 
+    The generator runs on the server's event loop and never uses the database
+    there: ``open_store`` opens the turn's store on a thread of the turn's own
+    (``store/thread.py``), which does all of the turn's reading and saving
+    (``_TurnRecord``) and closes it. A turn that is cancelled leaves its end to that
+    thread and does not wait.
+
     ``origin`` flags the turn provenance (``"chat"`` or ``"supervision"``).
     ``consumed_event_id`` records, in the user turn metadata, the
     ``engine.attention_needed`` event that triggered a supervision turn so it
@@ -645,7 +758,7 @@ async def process_message(
 
     ``instructions`` is what the manager is told for this turn beyond
     ``message``; it too goes into the prompt and is not stored. ``after_turn``
-    is called with the turn's id when the reply has ended without an error,
+    is called with the store and the turn's id when the reply has ended without an error,
     and returns the ids of proposals it settled, which are announced again so
     the conversation shows them as they now are (planning, ``foreman.manager.planning``).
     """
@@ -668,138 +781,110 @@ async def process_message(
         }) + "\n"
         return
 
-    session_id = store.get_meta_session(project_id)
-    is_first_turn = session_id is None
-
-    # The message and an empty reply marked in progress are stored before the
-    # model is asked: the message survives a failure, and anyone else looking
-    # at the conversation sees that it is being answered.
-    user_tool_uses: list[dict[str, Any]] = []
-    if consumed_event_id:
-        user_tool_uses.append({"consumed_event_id": consumed_event_id})
-    started = store.start_meta_reply(
-        project_id, text=message, tool_uses=user_tool_uses, origin=origin, actor=actor
-    )
-    if started is None:
-        yield json.dumps({"type": "error", "message": MANAGER_BUSY}) + "\n"
-        return
-    user_turn_id, reply_turn_id = started
-    # The stored ids of this message and its reply, so a client showing the
-    # reply as it streams knows which turns of the history they are.
-    yield json.dumps({"type": "turn", "message_id": user_turn_id, "reply_id": reply_turn_id}) + "\n"
-
-    state_header = build_state_header(store, project)
-    parts = [state_header, "---"]
-    if is_first_turn:
-        parts += [build_operating_contract(project), "---"]
-    else:
-        parts += [PROPOSING_REMINDER, "---"]
-    if page_context:
-        parts.append(page_context)
-    parts.append(message)
-    if instructions:
-        parts.append(instructions)
-    prompt = "\n\n".join(parts)
-
     model = (project.settings or {}).get("meta_agent_model") or None
 
+    database = StoreThread(open_store, name="foreman-manager")
+    turn = _TurnRecord(project, origin=origin, actor=actor)
     assistant_text = ""
     tool_uses: list[dict[str, Any]] = []
-    interrupted = False
-    new_session_id = session_id
-    # A Postgres address holds the server's login; the session gets a role of its own.
-    session_location, session_login = await asyncio.to_thread(
-        session_database, getattr(store, "location", None)
-    )
-    session_env = manager_session_env(project_id, user_turn_id, session_location)
-    # A server that would not make the session a login leaves it no database:
-    # it is told so, and never falls back to a file it may find (FOR-F56, F63).
-    no_database = lacks_session_database(getattr(store, "location", None), session_location)
-    announced: set[str] = set()
-
+    announced: list[str] = []
+    new_session_id: str | None = None
+    # Until the reply has ended without an error, whatever ends the turn cuts it short.
+    interrupted = True
     saved_at = 0.0
 
-    def save_progress() -> None:
-        """Save the reply as it stands, at most every REPLY_SAVE_SECONDS."""
-        nonlocal saved_at
-        now = time.monotonic()
-        if now - saved_at < REPLY_SAVE_SECONDS:
-            return
-        saved_at = now
-        try:
-            store.update_meta_turn(
-                reply_turn_id, text=assistant_text, tool_uses=[*tool_uses, REPLY_IN_PROGRESS]
-            )
-        except DATABASE_ERRORS:
-            # Only what others see while the reply is written; its end is saved.
-            pass
-
-    def new_proposals() -> list[str]:
+    async def new_proposals() -> list[str]:
         """Proposals made in this turn and not announced yet, oldest first."""
-        fresh = [
-            proposal.id
-            for proposal in store.list_turn_proposals(user_turn_id)
-            if proposal.id not in announced
-        ]
-        for proposal_id in fresh:
-            announced.add(proposal_id)
-            tool_uses.append({"proposal_id": proposal_id})
+        fresh = await database.call(turn.new_proposals, announced)
+        announced.extend(fresh)
+        tool_uses.extend({"proposal_id": proposal_id} for proposal_id in fresh)
         return fresh
 
     try:
-        async for event in (
-            _no_database_events()
-            if no_database
-            else _run_claude(
-                session_id,
-                prompt,
-                repo_path=project.repo_path,
-                executable=executable,
-                model=model,
-                env=session_env,
-            )
-        ):
-            etype = event["type"]
-            if etype == "text_delta":
-                assistant_text += event["text"]
-                yield json.dumps({"type": "text_delta", "text": event["text"]}) + "\n"
-            elif etype == "tool_use":
-                tool_uses.append({"name": event["name"], "input": event["input"]})
-                yield json.dumps({"type": "tool_use", "name": event["name"]}) + "\n"
-            elif etype == "session":
-                new_session_id = event["session_id"]
-            elif etype == "error":
-                interrupted = True
-                yield json.dumps({"type": "error", "message": event["message"]}) + "\n"
-            for proposal_id in new_proposals():
-                yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
-            save_progress()
-        for proposal_id in new_proposals():
-            yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
-        if after_turn is not None and not interrupted:
-            for proposal_id in after_turn(user_turn_id):
-                yield json.dumps({"type": "proposal", "proposal_id": proposal_id, "settled": True}) + "\n"
-    except (asyncio.CancelledError, GeneratorExit):
-        interrupted = True
-        raise
-    except Exception as exc:  # noqa: BLE001 - surface any backend failure as a turn error
-        interrupted = True
-        yield json.dumps({"type": "error", "message": f"Meta-agent stream failed: {exc}"}) + "\n"
-    finally:
-        if session_login is not None:
-            session_login.drop()
-        if new_session_id and new_session_id != session_id:
-            store.save_meta_session(project_id, new_session_id)
-        # A proposal stored just before the stream broke still belongs to
-        # this turn's record, so the conversation shows it again.
-        try:
-            new_proposals()
-        except Exception:  # noqa: BLE001 - never lose the turn over this read
-            pass
-        persisted_tool_uses = list(tool_uses)
-        if interrupted:
-            persisted_tool_uses.append(REPLY_INTERRUPTED)
-        store.update_meta_turn(reply_turn_id, text=assistant_text, tool_uses=persisted_tool_uses)
+        # The message and an empty reply marked in progress are stored before the
+        # model is asked: the message survives a failure, and anyone else looking
+        # at the conversation sees that it is being answered.
+        refusal = await database.call(
+            turn.start, message, [{"consumed_event_id": consumed_event_id}] if consumed_event_id else []
+        )
+        if refusal is not None:
+            yield json.dumps({"type": "error", "message": refusal}) + "\n"
+            return
+        new_session_id = turn.session_id
+        # The stored ids of this message and its reply, so a client showing the
+        # reply as it streams knows which turns of the history they are.
+        yield json.dumps({"type": "turn", "message_id": turn.message_id, "reply_id": turn.reply_id}) + "\n"
 
+        parts = [await database.call(turn.state_header), "---"]
+        if turn.session_id is None:
+            parts += [build_operating_contract(project), "---"]
+        else:
+            parts += [PROPOSING_REMINDER, "---"]
+        if page_context:
+            parts.append(page_context)
+        parts.append(message)
+        if instructions:
+            parts.append(instructions)
+        session_env = await database.call(turn.open_session)
+
+        failed = False
+        try:
+            reply = (
+                _no_database_events()
+                if session_env is None
+                else _run_claude(
+                    turn.session_id,
+                    "\n\n".join(parts),
+                    repo_path=project.repo_path,
+                    executable=executable,
+                    model=model,
+                    env=session_env,
+                )
+            )
+            # Closed whatever ends the turn, so the process ends before the turn's
+            # end is saved, also when a call to the database is what was cancelled.
+            async with aclosing(reply):
+                async for event in reply:
+                    etype = event["type"]
+                    if etype == "text_delta":
+                        assistant_text += event["text"]
+                        yield json.dumps({"type": "text_delta", "text": event["text"]}) + "\n"
+                    elif etype == "tool_use":
+                        tool_uses.append({"name": event["name"], "input": event["input"]})
+                        yield json.dumps({"type": "tool_use", "name": event["name"]}) + "\n"
+                    elif etype == "session":
+                        new_session_id = event["session_id"]
+                    elif etype == "error":
+                        failed = True
+                        yield json.dumps({"type": "error", "message": event["message"]}) + "\n"
+                    for proposal_id in await new_proposals():
+                        yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
+                    if time.monotonic() - saved_at >= REPLY_SAVE_SECONDS:
+                        saved_at = time.monotonic()
+                        await database.call(turn.save_progress, assistant_text, tool_uses)
+            for proposal_id in await new_proposals():
+                yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
+            if after_turn is not None and not failed:
+                for proposal_id in await database.call(after_turn, turn.message_id):
+                    yield json.dumps({"type": "proposal", "proposal_id": proposal_id, "settled": True}) + "\n"
+            interrupted = failed
+        except Exception as exc:  # noqa: BLE001 - surface any backend failure as a turn error
+            yield json.dumps({"type": "error", "message": f"Meta-agent stream failed: {exc}"}) + "\n"
+    finally:
+        # Asked for and not awaited: a turn that was cancelled, or is being
+        # collected, may wait for nothing any more.
+        ending = database.close(
+            partial(
+                turn.finish,
+                text=assistant_text,
+                tool_uses=tool_uses,
+                announced=announced,
+                session_id=new_session_id,
+                interrupted=interrupted,
+            )
+        )
+
+    # Who follows the stream to its end finds the reply saved.
+    await asyncio.shield(asyncio.wrap_future(ending))
     if not interrupted:
         yield json.dumps({"type": "done", "session_id": new_session_id}) + "\n"

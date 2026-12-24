@@ -441,7 +441,7 @@ def test_a_manager_session_without_a_login_says_so_and_runs_nothing(monkeypatch,
                 return getattr(real, name)
 
         async def drain():
-            return [line async for line in meta_agent.process_message("p", "hi", store=OnServer(), project=project)]
+            return [line async for line in meta_agent.process_message("p", "hi", open_store=OnServer, project=project)]
 
         lines = asyncio.run(drain())
     assert ran == []
