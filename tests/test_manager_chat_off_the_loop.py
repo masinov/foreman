@@ -60,6 +60,9 @@ class HeldReply:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.go_on = asyncio.Event()
+        #: Set when the next part is asked for: the database work of the first
+        #: is then done, and what is held after that is the second's.
+        self.first_part_done = asyncio.Event()
         self.ended = False
         self.env: dict[str, str] = {}
 
@@ -67,6 +70,7 @@ class HeldReply:
             self.env = env
             try:
                 yield {"type": "text_delta", "text": "one "}
+                self.first_part_done.set()
                 await self.go_on.wait()
                 yield {"type": "text_delta", "text": "two"}
                 yield {"type": "session", "session_id": "session-1"}
@@ -119,7 +123,7 @@ def test_another_request_is_answered_while_a_reply_waits_for_the_database(
     async def main() -> None:
         reply = HeldReply(monkeypatch)
         call = Call(app, path, json=sent)
-        await until(lambda: b"one " in call.body, "the reply began")
+        await until(reply.first_part_done.is_set, "the reply's first part is done")
         with held_pool(project) as held:
             reply.go_on.set()
             # Either the reply waits for a connection, or it stopped this loop
@@ -169,7 +173,7 @@ def test_a_person_who_goes_while_the_reply_waits_leaves_it_saved_as_cut_short(
     async def main() -> None:
         reply = HeldReply(monkeypatch)
         call = Call(app, MESSAGE[0], json=MESSAGE[1])
-        await until(lambda: b"one " in call.body, "the reply began")
+        await until(reply.first_part_done.is_set, "the reply's first part is done")
         with held_pool(project) as held:
             reply.go_on.set()
             await until(lambda: held.waiting() > 0, "the reply waits for the database")
