@@ -9,13 +9,14 @@ routes, the streams nested in them, their dependencies and the middleware.
 It fails when one of them, by itself,
 
 - calls something that opens a store, directly or through the plain functions
-  it calls (followed through imports, by name), or
+  it calls (followed by name, through imports and through names given to it,
+  such as a router's ``with_api = ctx.with_api``), or
 - uses a store it holds: calls a method of ``store``, or hands ``store`` to a call.
 
 What it hands to a worker thread (``run_in_threadpool(_read, token)``) it does
 not call, so that passes. So does a plain ``def`` route, which the server runs on a
 worker thread. What cannot be seen by name (a store under another name, a
-function held in a variable) is for the tests that watch the connection
+function handed over as an argument) is for the tests that watch the connection
 (``test_live_updates_off_the_loop.py``, ``test_manager_chat_off_the_loop.py``).
 """
 
@@ -72,6 +73,27 @@ class Module:
         return found
 
     @cached_property
+    def assigned(self) -> dict[str, list[ast.expr]]:
+        """What each name is assigned, anywhere in the module: ``with_api = ctx.with_api``."""
+
+        found: dict[str, list[ast.expr]] = {}
+
+        def assign(target: ast.expr, value: ast.expr) -> None:
+            if isinstance(target, ast.Name):
+                found.setdefault(target.id, []).append(value)
+            elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+                for one, its_value in zip(target.elts, value.elts):
+                    assign(one, its_value)
+
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    assign(target, node.value)
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                assign(node.target, node.value)
+        return found
+
+    @cached_property
     def imports(self) -> dict[str, tuple[str, str]]:
         """Each imported name: the module it comes from and its name there."""
 
@@ -94,6 +116,8 @@ class Code:
     def __init__(self) -> None:
         self._modules: dict[str, Module | None] = {}
         self._opens: dict[tuple[Module, str], bool] = {}
+        self._opening_methods: set[str] = set()
+        self._find_opening_methods()
 
     def module(self, name: str) -> Module | None:
         if name not in self._modules:
@@ -113,19 +137,26 @@ class Code:
         ]
         return [module for name in names if (module := self.module(name)) is not None]
 
-    @cached_property
-    def opening_methods(self) -> set[str]:
-        """The plain methods of the scanned classes that open a store (``ctx.with_store``)."""
+    def _find_opening_methods(self) -> None:
+        """The plain methods of the scanned classes that open a store (``ctx.with_store``).
 
-        return {
-            item.name
-            for module in self.scanned
-            for node in ast.walk(module.tree)
-            if isinstance(node, ast.ClassDef)
-            for item in node.body
-            if isinstance(item, ast.FunctionDef)
-            and any(self.call_opens(module, call, methods=False) for call in own_calls(item))
-        }
+        A method may open one through another, so they are looked for until no more are found.
+        """
+
+        while True:
+            found = {
+                item.name
+                for module in self.scanned
+                for node in ast.walk(module.tree)
+                if isinstance(node, ast.ClassDef)
+                for item in node.body
+                if isinstance(item, ast.FunctionDef)
+                and any(self.opening(module, call.func) for call in own_calls(item))
+            }
+            self._opens.clear()  # Answered while fewer methods were known.
+            if found <= self._opening_methods:
+                return
+            self._opening_methods |= found
 
     def opens(self, module: Module, name: str) -> bool:
         """Whether calling what ``name`` means in this module opens a store."""
@@ -138,11 +169,12 @@ class Code:
                 if name in module.imports
                 else (module.name, name) in OPENERS
                 or any(
-                    self.call_opens(module, call, methods=False)
+                    self.opening(module, call.func)
                     for function in module.functions.get(name, [])
                     if isinstance(function, ast.FunctionDef)
                     for call in own_calls(function)
                 )
+                or any(self.opening(module, value) for value in module.assigned.get(name, []))
             )
         return self._opens[key]
 
@@ -152,15 +184,20 @@ class Code:
         module = self.module(module_name)
         return module is not None and self.opens(module, name)
 
-    def call_opens(self, module: Module, call: ast.Call, *, methods: bool = True) -> bool:
-        called = call.func
+    def opening(self, module: Module, called: ast.expr) -> bool:
+        """Whether calling this expression opens a store."""
+
         if isinstance(called, ast.Name):
             return self.opens(module, called.id)
         if isinstance(called, ast.Attribute):
             if isinstance(called.value, ast.Name) and called.value.id in module.imports:
                 package, name = module.imports[called.value.id]
                 return self.imported_opens(f"{package}.{name}", called.attr)
-            return methods and called.attr in self.opening_methods
+            return called.attr in self._opening_methods
+        if isinstance(called, ast.Lambda):
+            return any(self.opening(module, call.func) for call in own_calls(called))
+        if isinstance(called, ast.Call) and ast.unparse(called.func) in ("partial", "functools.partial"):
+            return bool(called.args) and self.opening(module, called.args[0])
         return False
 
     def faults(self, module: Module) -> list[str]:
@@ -172,7 +209,7 @@ class Code:
                 if not isinstance(function, ast.AsyncFunctionDef):
                     continue
                 for call in own_calls(function):
-                    if self.call_opens(module, call) or _uses_a_store(call):
+                    if self.opening(module, call.func) or _uses_a_store(call):
                         found.append(
                             f"{module.name}:{call.lineno} {function.name}: {ast.unparse(call.func)}(...)"
                         )
@@ -226,6 +263,7 @@ def test_every_async_route_of_the_dashboard_is_read(code: Code, database: str) -
 
 
 ROUTER = """
+from functools import partial
 from starlette.concurrency import run_in_threadpool
 from ...store import ForemanStore
 from ..context import ApiContext, open_store
@@ -238,7 +276,15 @@ def _found(ctx, project_id):
 def _found_further(ctx, project_id):
     return _found(ctx, project_id)
 
+def _found_by_method(ctx, project_id):
+    return ctx.with_api(lambda api: api.projects.get_project(project_id))
+
 def build_router(ctx, router):
+    with_api = ctx.with_api
+    with_store = ctx.with_store
+    again = with_api
+    read = lambda: with_store(lambda store: None)
+    bound = partial(_found, ctx)
 """
 
 
@@ -249,7 +295,13 @@ def build_router(ctx, router):
         "ForemanStore(ctx.db_path)",
         "context.open_shared_store(ctx.db_path)",
         "ctx.with_store(lambda store: None)",
+        "with_api(lambda api: api.projects.get_project('p1'))",
+        "with_store(lambda store: None)",
+        "again(lambda api: None)",
+        "read()",
+        "bound('p1')",
         "_found_further(ctx, 'p1')",
+        "_found_by_method(ctx, 'p1')",
         "store.get_project('p1')",
         "events(store=store)",
     ],
@@ -262,10 +314,31 @@ def test_it_sees_a_store_used_on_the_event_loop(code: Code, body: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "module, route, uses",
+    [
+        ("projects", "stream_project_events", "with_api"),
+        ("sprints", "stream_sprint_events", "with_api"),
+        ("access", "list_tokens", "with_store"),
+        ("meta", "meta_message", "open_store"),
+        ("meta", "meta_supervise", "open_store"),
+    ],
+)
+def test_it_names_a_real_route_that_is_made_async_again(code: Code, module: str, route: str, uses: str) -> None:
+    name = f"foreman.api.routers.{module}"
+    source = (ROOT / "foreman/api/routers" / f"{module}.py").read_text()
+    plain = f"    def {route}("
+    assert source.count(plain) == 1
+    assert code.faults(Module(name, source)) == []
+    faults = code.faults(Module(name, source.replace(plain, f"    async def {route}(")))
+    assert any(f" {route}: {uses}(...)" in fault for fault in faults), faults
+
+
+@pytest.mark.parametrize(
     "written",
     [
         "    async def route():\n        await run_in_threadpool(_found, ctx, 'p1')\n",
         "    def route():\n        return _found(ctx, 'p1')\n",
+        "    async def route():\n        await run_in_threadpool(with_api, lambda api: api.projects.get_project('p1'))\n",
         "    async def route():\n        await run_in_threadpool(ctx.with_store, lambda store: store.get_project('p1'))\n",
         "    async def route():\n        def read():\n            return _found(ctx, 'p1')\n        await run_in_threadpool(read)\n",
     ],
