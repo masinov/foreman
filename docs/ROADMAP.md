@@ -126,7 +126,7 @@ alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
 - **Built next,** one view at a time, each so that it can be changed without
   the others: the bar, the strip, the switcher and the drawer (built, FOR-339); a task's
   Timeline tab (built, FOR-340); a project's Resources, and Machines and workers
-  (built, FOR-341, without the time each resource kept steps waiting); notes beside
+  (built, FOR-341; the time each resource kept steps waiting, FOR-353); notes beside
   findings (built, FOR-342, without Edit on a kept note); a workflow as a graph with a task's path,
   and a sprint's own (built, FOR-343); finding a thing by its
   key (built, FOR-344). A node appears in the bar only when its page exists.

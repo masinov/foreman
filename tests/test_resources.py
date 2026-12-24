@@ -359,6 +359,98 @@ def test_a_resource_says_who_holds_it_and_who_waits_and_names_no_other_project(d
         assert "ALP" not in json.dumps(of_beta) and alpha.id not in json.dumps(of_beta["held_by"])
 
 
+def _wait(store: ForemanStore, project, task_id: str, asked: str, waited: dict[str, float], *, blocking=(), kind="step"):
+    """A wait as ``take_resources`` leaves it: finished, or open while something blocks it."""
+
+    with store._connection as connection:
+        connection.execute(
+            "INSERT INTO resource_waits (id, project_id, task_id, step, holder_id, needs, resource_ids, "
+            "blocking_ids, waited, asked_at, seen_at, ended_at, outcome, kind) "
+            "VALUES (%s, %s, %s, 'test', 'e', '{}', '{}', %s, CAST(%s AS JSONB), %s, %s, %s, %s, %s)",
+            (
+                f"w-{task_id}-{asked}", project.id, task_id, list(blocking), json.dumps(waited), asked, asked,
+                None if blocking else asked, None if blocking else "taken", kind,
+            ),  # fmt: skip
+        )
+
+
+def test_a_project_reads_how_long_each_resource_kept_its_steps_waiting_in_the_active_sprint(database: str) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        ada = _person(store, "ada")
+        alpha, beta = _project(store, "Alpha", by=ada), _project(store, "Beta")
+        staging = resources.add_resource(store, "staging", holders=1, host_level=True)
+        lab = resources.add_resource(store, "lab", holders=1, project_id=alpha.id, host_level=True)
+        for project in (alpha, beta):
+            resources.use_server_resource(store, "staging", project.id)
+
+        def waited() -> dict[str, object]:
+            listed = resource_reads.list_resources(store, project_id=alpha.id)
+            return {item["name"]: item["waited_this_sprint"] for item in (*listed["resources"], *listed["uses"])}
+
+        # No sprint is active: not "none", but nothing to say.
+        assert waited() == {"merge": None, "lab": None, "staging": None}
+
+        for project in (alpha, beta):
+            store.save_sprint(
+                Sprint(
+                    id=f"s-{project.id}", project_id=project.id, title="Now", status="active",
+                    started_at="2026-12-10T00:00:00+00:00",
+                )  # fmt: skip
+            )
+        nothing = {"seconds": 0.0, "waits": 0}
+        assert waited() == {"merge": nothing, "lab": nothing, "staging": nothing}
+
+        _wait(store, alpha, "t-1", "2026-12-09T23:00:00+00:00", {staging.id: 900.0})  # before the sprint
+        _wait(store, alpha, "t-1", "2026-12-11T10:00:00+00:00", {staging.id: 60.25, lab.id: 5.0})
+        _wait(store, alpha, "t-2", "2026-12-11T11:00:00+00:00", {staging.id: 30.0}, kind="command")
+        _wait(store, alpha, "t-3", "2026-12-11T12:00:00+00:00", {lab.id: 10.0}, blocking=[lab.id])
+        _wait(store, alpha, "t-4", "2026-12-11T12:00:00+00:00", {}, blocking=[lab.id])  # just asked
+        _wait(store, beta, "t-beta", "2026-12-11T12:00:00+00:00", {staging.id: 7000.0})
+        assert waited() == {
+            "merge": nothing, "lab": {"seconds": 15.0, "waits": 3}, "staging": {"seconds": 90.2, "waits": 2},
+        }  # fmt: skip
+
+        # Reopened after another sprint ran: that one's waits are not this one's.
+        store.save_sprint(
+            Sprint(
+                id="s-between", project_id=alpha.id, title="Between", status="completed",
+                started_at="2026-12-11T10:30:00+00:00", completed_at="2026-12-11T11:30:00+00:00",
+            )  # fmt: skip
+        )
+        assert waited()["staging"] == {"seconds": 60.2, "waits": 1}
+
+        # The server's whole registry is of no one project.
+        assert "waited_this_sprint" not in resource_reads.show_resource(store, "staging")["resource"]
+
+    client = _client(database, "ada")
+    answer = client.get(f"{BASE}/projects/{alpha.id}/resources")
+    assert answer.json()["uses"][0]["waited_this_sprint"] == {"seconds": 60.2, "waits": 1}
+    assert "beta" not in answer.text.lower() and "7000" not in answer.text
+    one = client.get(f"{BASE}/projects/{alpha.id}/resources/lab").json()["resource"]
+    assert one["waited_this_sprint"] == {"seconds": 15.0, "waits": 3}
+
+
+def test_the_time_a_step_waited_is_read_once_it_took_its_turn(database: str) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        alpha = _project(store, "Alpha")
+        lab = resources.add_resource(store, "lab", holders=1, project_id=alpha.id, host_level=True)
+        first, second = _task(store, alpha, "ALP-1", "test"), _task(store, alpha, "ALP-2", "test")
+
+        def waited() -> dict[str, float]:
+            return resource_reads.show_resource(store, "lab", project_id=alpha.id)["resource"]["waited_this_sprint"]
+
+        assert _ask(store, alpha, first, "lab", lab.id).ready
+        assert not _ask(store, alpha, second, "lab", lab.id).ready
+        assert waited() == {"seconds": 0.0, "waits": 1}
+        with store._connection as connection:
+            connection.execute("UPDATE resource_waits SET seen_at = seen_at - interval '20 seconds'")
+        store.release_resource_leases(task_id=first.id, holder_id="engine", lease_token="t")
+        assert _ask(store, alpha, second, "lab", lab.id).ready
+        assert waited()["waits"] == 1 and 20.0 <= waited()["seconds"] < 60.0
+
+
 def test_a_hold_of_a_task_no_longer_there_makes_up_no_key(database: str) -> None:
     with ForemanStore(database) as store:
         store.initialize()

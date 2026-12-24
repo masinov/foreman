@@ -252,6 +252,8 @@ def _payloads(
     Read for one project (``of_project``), a server's resource does not say
     which other projects use or hold it, nor which task of theirs made it: a
     reader of one project learns nothing of another (ADR-0050 section 2).
+    Each then says how long it kept that project's own steps waiting in the
+    active sprint (``waited_this_sprint``), or None when no sprint is active.
     """
 
     ids = [resource.id for resource in resources]
@@ -278,7 +280,13 @@ def _payloads(
         for resource in resources
     ]
     if of_project is not None:
+        sprint = store.get_active_sprint(of_project)
+        waited = store.resources_waited(sprint.id, ids) if sprint is not None else {}
         for payload in payloads:
+            seconds, waits = waited.get(payload["id"], (0.0, 0))
+            payload["waited_this_sprint"] = (
+                {"seconds": round(seconds, 1), "waits": waits} if sprint is not None else None
+            )
             payload.pop("used_by_projects", None)
             for who in ("held_by", "waiting"):
                 payload[who] = [

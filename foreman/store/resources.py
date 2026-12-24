@@ -809,6 +809,44 @@ class ResourceStore(StoreBase):
         ).fetchall()
         return [_row_to_wait(row) for row in rows]
 
+    def resources_waited(
+        self, sprint_id: str, resource_ids: Sequence[str]
+    ) -> dict[str, tuple[float, int]]:
+        """For each resource that kept the sprint's project waiting: the seconds, and the number of waits.
+
+        Of the project's own waits only, a step's and a command's alike,
+        finished or still open, those asked while this sprint was the active
+        one: since it started, and not while a sprint started after it ran
+        (this one was reopened). A task counts by when it waited, not by the
+        sprint it is in now. The time is as recorded: an open wait's is up to
+        when its engine last asked.
+        """
+
+        rows = self._connection.execute(
+            """
+            SELECT b.resource_id, count(*) AS waits,
+                   COALESCE(sum(CAST(w.waited->>b.resource_id AS DOUBLE PRECISION)), 0) AS seconds
+            FROM sprints s
+            JOIN resource_waits w ON w.project_id = s.project_id
+                 AND w.asked_at >= COALESCE(s.started_at, s.created_at)
+            CROSS JOIN LATERAL (
+                SELECT jsonb_object_keys(w.waited) AS resource_id
+                UNION SELECT unnest(w.blocking_ids)
+            ) AS b
+            WHERE s.id = %s AND b.resource_id = ANY(%s)
+              AND NOT EXISTS (
+                SELECT 1 FROM sprints o
+                WHERE o.project_id = s.project_id AND o.id <> s.id
+                  AND o.started_at > COALESCE(s.started_at, s.created_at)
+                  AND w.asked_at >= o.started_at
+                  AND (o.completed_at IS NULL OR w.asked_at < o.completed_at)
+              )
+            GROUP BY b.resource_id
+            """,
+            (sprint_id, list(resource_ids)),
+        ).fetchall()
+        return {row["resource_id"]: (float(row["seconds"]), int(row["waits"])) for row in rows}
+
     @retried_on_lock
     def renew_resource_leases(
         self,

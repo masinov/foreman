@@ -44,6 +44,8 @@ export const paths = {
   projectNote: (projectId, noteKey) => `${paths.projectNotes(projectId)}?note=${enc(noteKey)}`,
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
   projectResources: (projectId) => `${paths.project(projectId)}/resources`,
+  // A query, not a path: a resource may be named "waits".
+  projectResourceWaits: (projectId) => `${paths.projectResources(projectId)}?tab=waits`,
   projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,
   projectFinishedSprints: (projectId) => `${paths.project(projectId)}/finished-sprints`,
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,

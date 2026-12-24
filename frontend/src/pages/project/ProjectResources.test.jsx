@@ -27,9 +27,9 @@ describe("a project's Resources", () => {
   it("shows its own, the server's and the workers', with how many, who holds and who waits", async () => {
     renderApp(LIST, createFakeFetch(resourceRoutes()));
     const list = await table();
-    expect(cells(row(list, "Merge"))).toEqual(["Merge", "This project", "Foreman", "1", "Free", "Nobody"]);
+    expect(cells(row(list, "Merge"))).toEqual(["Merge", "This project", "Foreman", "1", "Free", "Nobody", "8 min · 3 waits"]);
     expect(cells(row(list, "cluster"))).toEqual(
-      ["cluster", "Server", "A manager outside (slurm at hpc-1)", "not counted", "Not recorded", "Nobody"],
+      ["cluster", "Server", "A manager outside (slurm at hpc-1)", "not counted", "Not recorded", "Nobody", ""],
     ); // prettier-ignore
     expect(cells(row(list, "Claude Code steps")).slice(1, 4)).toEqual(["Server", "Foreman", "4"]);
     expect(cells(row(list, "gpu")).slice(1, 4)).toEqual(["Worker box", "Foreman", "2"]);
@@ -59,6 +59,34 @@ describe("a project's Resources", () => {
     const held = within(row(await table(), "staging")).getAllByRole("cell")[4];
     expect(held).toHaveTextContent(/^A task no longer there since /);
     expect(within(held).queryByRole("link")).toBeNull();
+  });
+
+  it("shows how long each kept steps waiting this sprint, and in the tab Waits which did longest", async () => {
+    renderApp(LIST, createFakeFetch(resourceRoutes()));
+    const list = await table();
+    expect(within(list).getByRole("columnheader", { name: "Waited this sprint" })).toBeInTheDocument();
+    expect(cells(row(list, "staging")).at(-1)).toBe("42 min · 6 waits");
+    expect(within(row(list, "gpu")).getAllByRole("cell").at(-1)).toBeEmptyDOMElement();
+
+    fireEvent.click(screen.getByRole("link", { name: "Waits" }));
+    const waits = await table("How long each resource kept steps waiting this sprint");
+    expect(screen.getByRole("link", { name: "Waits" })).toHaveAttribute("aria-current", "page");
+    expect(within(waits).getAllByRole("row").slice(1).map(cells)).toEqual([
+      ["staging", "Server", "1", "6", "42 min"],
+      ["Merge", "This project", "1", "3", "8 min"],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Workers" }));
+    expect(screen.getByText("No step has waited for one of these this sprint.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Now" }));
+    expect(within(await table()).getByRole("link", { name: "gpu" })).toBeInTheDocument();
+  });
+
+  it("says no sprint is active instead of that nothing waited", async () => {
+    const none = { ...MERGE, waited_this_sprint: null };
+    renderApp(`${LIST}?tab=waits`, createFakeFetch(resourceRoutes({ resources: { resources: [none], uses: [], of_workers: [], caps: [] } })));
+    expect(await screen.findByText(/^No sprint is active\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Now" }));
+    expect(within(await table()).queryByRole("columnheader", { name: "Waited this sprint" })).toBeNull();
   });
 
   it("opens a row in place to show the order", async () => {
@@ -164,6 +192,7 @@ describe("a resource's page", () => {
     renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes({ notes })));
     expect(await screen.findByRole("heading", { level: 1, name: "staging" })).toBeInTheDocument();
     expect(screen.getByText(/Recorded at the server; Foreman decides its use\./)).toBeInTheDocument();
+    expect(fact("Waited this sprint")).toHaveTextContent(/^42 min · 6 waits$/);
     expect(screen.getByRole("table", { name: "Who holds staging and who waits, in order" })).toBeInTheDocument();
     const section = screen.getByRole("region", { name: "Notes about this resource" });
     await within(section).findByText("“Text of FOR-N1”");
