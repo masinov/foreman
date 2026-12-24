@@ -62,6 +62,7 @@ def _row_to_transition(row: Any) -> Transition:
         default_step=row["default_step"],
         led_to=_facts(row["led_to_json"]),
         passed_over=_entries(row["passed_over_json"]),
+        rested_on=_entries(row["rested_on_json"]),
         at=_text(row["at"]) or "",
     )
 
@@ -71,11 +72,11 @@ INSERT_TRANSITION_SQL = """
     INSERT INTO transitions (
         id, project_id, owner_kind, owner_id, instance_id, from_step, to_step,
         outcome, made_by, actor, reason, subject, run_id, visit, facts_json,
-        default_step, led_to_json, passed_over_json, at
+        default_step, led_to_json, passed_over_json, rested_on_json, at
     ) VALUES (
         %s, %s, %s, %s,
         (SELECT id FROM workflow_instances WHERE owner_kind = %s AND owner_id = %s),
-        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
     )
     ON CONFLICT (id) DO NOTHING
 """
@@ -104,6 +105,7 @@ def transition_parameters(move: Transition) -> tuple[Any, ...]:
         move.default_step,
         _json_dumps(dict(move.led_to)) if move.led_to is not None else None,
         _json_dumps([dict(entry) for entry in move.passed_over]) if move.passed_over else None,
+        _json_dumps([dict(ref) for ref in move.rested_on]) if move.rested_on is not None else None,
         move.at,
     )
 

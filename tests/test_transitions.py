@@ -52,6 +52,7 @@ def test_the_table_has_the_fields_named_and_who_made_a_move_is_a_closed_list(sto
     assert {
         "instance_id", "from_step", "to_step", "outcome", "made_by", "actor", "reason",
         "subject", "run_id", "visit", "at", "facts_json", "default_step",
+        "rested_on_json",
     } <= columns
     assert MADE_BY == ("step", "policy", "override")
     with pytest.raises(Exception):

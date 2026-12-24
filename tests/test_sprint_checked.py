@@ -274,6 +274,11 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertEqual(shown["created_by_step"]["step"], "fix")
         move = next(m for m in self.store.transitions("s", owner_kind="sprint") if m.outcome == "created")
         self.assertIn(fix.task_key, move.reason)
+        # Each move names the fact its outcome was read from (FOR-301).
+        self.assertEqual(
+            [[ref["id"] for ref in m.rested_on] for m in self.store.transitions("s", owner_kind="sprint")],
+            [[], [], [results[0].id], [created.id], [], [results[1].id]],
+        )
 
         # The engine blames no task: no finding names who let the defect in.
         self.assertEqual(self.store.list_escape_findings("p"), [])
@@ -456,6 +461,7 @@ class SprintCheckedTests(unittest.TestCase):
         finish = next(m for m in self.store.transitions("s", owner_kind="sprint") if m.to_step == "close")
         self.assertEqual((finish.from_step, finish.made_by, finish.actor), ("stuck", "override", "olga"))
         self.assertEqual(finish.reason, "the flaky suite, known")
+        self.assertEqual([ref["id"] for ref in finish.rested_on], [self.sprint_facts("gate.decision")[-1].id])
         [passed] = finish.passed_over
         failing = self.sprint_facts("tests.result")[-1]
         self.assertEqual(passed["check"], "check")
@@ -477,6 +483,7 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertEqual(self.moves()[-1], ("stuck", "tasks", "deny", "step"))
         deny = self.store.transitions("s", owner_kind="sprint")[-1]
         self.assertEqual(deny.actor, "olga")
+        self.assertEqual([ref["id"] for ref in deny.rested_on], [self.sprint_facts("gate.decision")[-1].id])
         self.assertEqual(self.sprint_facts("gate.decision")[-1].value["decision"], "deny")
         # Sending back is a gate's answer: refused where the sprint is not at a gate.
         with self.assertRaisesRegex(MutationError, "not at a gate"):

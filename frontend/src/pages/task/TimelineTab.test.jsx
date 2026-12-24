@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { TASK_ID, taskDetail, TASK_URL, taskRoutes } from "../../testing/taskFixture";
-import { fact, manyVisits, move, storyEntries, TIMELINE_URL, timelinePayload, visit, visitRun } from "../../testing/timelineFixture";
+import { fact, manyVisits, move, named, SECOND, storyEntries, TIMELINE_URL, timelinePayload, visit, visitRun } from "../../testing/timelineFixture";
 import { ROWS_SHOWN } from "./TimelineTab";
 
 const PATH = `/dashboard/tasks/${TASK_ID}/timeline`;
@@ -220,6 +220,44 @@ describe("a task's timeline", () => {
     expect(review).toHaveTextContent("No reason is on record.");
     expect(review).toHaveTextContent("Where the outcome would have led is not on record. It passed over no check.");
     expect(screen.getByText("The workflow it ran through is not on record.")).toBeInTheDocument();
+  });
+
+  it("shows what a move rested on, each with its level, who and the commit", async () => {
+    const command = () => named("review.command", "engine_saw", "code_reviewer", SECOND, "review");
+    const entries = [
+      ...storyEntries(),
+      visit("review", 2, {
+        move_out: move("review", "merge", "approve", {
+          visit: 2,
+          rested_on: [named("review.verdict", "agent_said", "code_reviewer", SECOND, "review", { visit: 2 }), command(), command(), { kind: "fact", id: "fact-gone", on_record: false }],
+        }),
+      }),
+    ];
+    const { row } = await renderTimeline(timelinePayload(entries));
+    const merge = within(row("7 · Merge")).getByRole("region", { name: "It rested on" });
+    expect(within(merge).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Engine ran the merge, by Foreman, at 3f9c2a1",
+      "Policy a setting’s approval, by merge_approval=auto, at 77b2d10 · Merge approval",
+      "Engine ran the tests’ result, by Foreman, at 77b2d10 · Test, visit 2",
+      "Override a person’s override, by mia, at 77b2d10 · Review",
+      "Engine ran the check of what the merge requires, by Foreman, at 77b2d10",
+    ]);
+    const review = within(row("8 · Review")).getByRole("region", { name: "It rested on" });
+    expect(within(review).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Agent said the review’s verdict, by Code reviewer, at 77b2d10",
+      "Engine saw a command the review ran, by Code reviewer, at 77b2d10 · Review · 2 times",
+      "fact-gone, not on record",
+    ]);
+  });
+
+  it("says that a move names no fact, and that one written before could not", async () => {
+    const entries = [
+      visit("develop", 1, { move_out: move("develop", "test", "error") }),
+      visit("test", 1, { move_out: move("test", "review", "success", { rested_on: null }) }),
+    ];
+    const { row } = await renderTimeline(timelinePayload(entries));
+    expect(within(row("1 · Develop")).getByText("It names no fact it rested on.")).toBeInTheDocument();
+    expect(row("2 · Test")).toHaveTextContent("It names no fact it rested on: it was written before moves named them.");
   });
 
   it("shows a block, a move and a fact of no visit where they happened", async () => {

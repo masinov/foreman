@@ -181,6 +181,39 @@ export function personWord(actor) {
   return name === "a user" ? "a person who is not named" : name;
 }
 
+// The records a move can name as what its outcome was read from
+// (foreman/domain/outcome_facts.py): facts, and moves where a move is what counted.
+const RECORD_WORDS = {
+  "merge.landed": "the merge",
+  "merge.guard": "the check of what the merge requires",
+  "gate.decision": "the decision at the gate",
+  "review.verdict": "the review’s verdict",
+  "review.command": "a command the review ran",
+  "tests.result": "the tests’ result",
+  "command.result": "the command’s result",
+  "report.claims": "the agent’s report",
+  "tasks.created": "the tasks it created",
+};
+
+export function recordWords(item) {
+  if (item.kind === "move") return item.level === "policy" ? "a setting’s approval" : "a person’s override";
+  return RECORD_WORDS[item.name] ?? humanize(item.name.replace(/\./g, " ")).toLowerCase();
+}
+
+/** Who established a record a move names. */
+export function recordActor(item) {
+  if (!item.actor) return "somebody not on record";
+  if (item.level === "person_said" || item.level === "override") return personWord(item.actor);
+  if (item.level === "policy") return item.actor;
+  return item.actor === "foreman" || builtinOf(item.actor) ? "Foreman" : humanize(item.actor);
+}
+
+/** The records a move names, one line for those that read alike (a review's commands), or null when it says of none. */
+export function restedOnLines(move) {
+  if (!move.rested_on) return null;
+  return seenOnce(move.rested_on, (item) => (item.on_record ? { ...item, id: null, at: null } : item.id));
+}
+
 /** A person's reason for a move; one that is only the action's name gives none. */
 export function moveReason(move) {
   const reason = String(move.reason ?? "").trim();

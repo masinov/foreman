@@ -5,7 +5,8 @@ the two steps, the outcome that fired it, who made it, the actor, a reason,
 the subject (the commit the move is about, or ``NO_COMMIT``), the run whose outcome it was,
 the visit's number and when. For a route a condition chose: the facts that
 held, with their values as they were, and the step the default route would
-have gone to.
+have gone to. And the records of the ledger its outcome was read from, by
+id (``rested_on``, ``domain/outcome_facts.py``).
 
 ``move_task`` is the one function that changes the step a task, or a
 sprint's instance, is at (ADR-0053 decision 1: one kind of workflow, at the
@@ -25,7 +26,7 @@ and events leaves them (a row keeps its run's id when the run is gone).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -72,6 +73,24 @@ def commit_of(subject: str | None) -> str | None:
     return subject if subject and subject != NO_COMMIT else None
 
 
+#: What a move can name as what its outcome was read from: a fact, or a move
+#: that counted as one (a setting's approval, a check a person passed over).
+FACT_REF = "fact"
+MOVE_REF = "move"
+
+
+def fact_ref(fact_id: str) -> dict[str, str]:
+    """A fact of the ledger, as a move names it."""
+
+    return {"kind": FACT_REF, "id": fact_id}
+
+
+def move_ref(transition_id: str) -> dict[str, str]:
+    """A move of the ledger, as another move names it."""
+
+    return {"kind": MOVE_REF, "id": transition_id}
+
+
 class TransitionError(ValueError):
     """A move that cannot be recorded as asked."""
 
@@ -105,6 +124,10 @@ class Transition:
     #: For a person's move to a step or a waiver: each check passed over,
     #: as ``PassOver.as_dict`` records it (``domain/merge_checks.py``).
     passed_over: tuple[Mapping[str, Any], ...] | None = None
+    #: The records its outcome was read from, each ``{"kind", "id"}``
+    #: (:func:`fact_ref`, :func:`move_ref`); empty when it was read from none.
+    #: ``None`` only on a row written before moves named them (migration 86).
+    rested_on: tuple[Mapping[str, str], ...] | None = None
     #: The workflow instance the move belongs to; the store fills it in, in
     #: the transaction that writes the row (none before the task's first step).
     instance_id: str | None = None
@@ -131,6 +154,7 @@ class Transition:
             "passed_over": (
                 [dict(entry) for entry in self.passed_over] if self.passed_over is not None else None
             ),
+            "rested_on": [dict(ref) for ref in self.rested_on] if self.rested_on is not None else None,
             "at": self.at,
         }
 
@@ -157,6 +181,7 @@ def move_task(
     again: bool = False,
     led_to: Mapping[str, Any] | None = None,
     passed_over: tuple[Mapping[str, Any], ...] | None = None,
+    rested_on: Iterable[Mapping[str, str]] = (),
 ) -> Transition | None:
     """Move ``task`` (a task, or a sprint's place) to ``to_step`` and queue the move's transition on it.
 
@@ -171,7 +196,9 @@ def move_task(
     ``actor`` names the person for a gate's answer and an override, and the
     setting with its value for a policy (``merge_approval=auto``).
     ``led_to`` and ``passed_over`` are an override's: where the task's last
-    outcome had led, and the checks the person passed over.
+    outcome had led, and the checks the person passed over. ``rested_on``
+    names the records of the ledger the outcome was read from
+    (``domain/outcome_facts.py``): none, unless the caller says so.
     """
 
     if made_by not in MADE_BY:
@@ -205,6 +232,7 @@ def move_task(
         default_step=route.default_step if route is not None else None,
         led_to=dict(led_to) if led_to is not None else None,
         passed_over=tuple(dict(entry) for entry in passed_over) if passed_over else None,
+        rested_on=tuple(dict(ref) for ref in rested_on),
     )
     task.workflow_current_step = to_step
     task.pending_moves.append(transition)

@@ -212,14 +212,27 @@ parts; `attempts 1: prompt <digest>; 2: fallback <digest>`.
 
 ## What a move rested on
 
-A move whose route a condition chose keeps the conditions it read
+A move names the records of the ledger its outcome was read from
+(`transitions.rested_on_json`, migration 86, FOR-301; which they are for each
+step: `docs/guide/the-ledger-of-moves.md`). The timeline finds each by its id
+and shows it as `rested_on`, with its level, its actor, the commit it is about
+and the step and visit it was established at: at the merge, the merge, its
+approval, and the tests and the review the guard was met by. A record that is
+a move (a setting's approval, a check a person passed over) has who made it
+(`policy`, `override`) as its level and its outcome as its name.
+
+`rested_on` is empty for a move whose outcome was read from no record, and
+null for one written before moves named them. The text says "it names no
+fact" of both, and of the second why; the tab the same. Neither is worked out
+from the facts that stand beside the move. The text says it of a visit's move
+out only.
+
+A move whose route a condition chose keeps the conditions it read too
 (`transitions.facts_json`: the trigger, the conditions that held and not,
 their values, and, for a path condition, the changes read at a commit), and
 the text names that commit. Those conditions are not facts of the ledger:
-they have no level and no actor, and a move names no fact (no fact's id),
-so which of the visit's facts an outcome rested on (a review's verdict, a
-merge's) is not on record. The timeline does not guess it; the task's
-facts are listed under its visit, beside the move.
+they have no level and no actor, and say why the route was taken, not what
+the outcome was read from.
 
 ## Blocks
 

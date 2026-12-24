@@ -1648,4 +1648,16 @@ ALTER TABLE task_start_waits ADD CONSTRAINT task_start_waits_reason_check
     CHECK (reason IN ('places_taken', 'depends_on', 'overlaps', 'alone', 'queue_held', 'new_code'));
 """,
     ),
+    (
+        86,
+        "a move names the records of the ledger its outcome was read from: "
+        "transitions.rested_on_json (ADR-0053 decision 2, FOR-301)",
+        """
+-- A list of {"kind": "fact" or "move", "id": ...}; an empty one is a move whose
+-- outcome was read from no record. NULL on every move written before, and on
+-- one an engine of the version before writes: which records it rested on is not
+-- known, and is not filled in. Additive only.
+ALTER TABLE transitions ADD COLUMN rested_on_json JSONB;
+""",
+    ),
 ]
