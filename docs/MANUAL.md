@@ -3300,8 +3300,11 @@ commit, pass over that check by name (§14); the tests are read all the same.
 
 `merge_approved` is met only by a decision at a gate before the merge: a human
 gate whose approval leads to the merge step directly or through built-in steps
-alone. The approval of a plan does not count. A workflow whose merge step
-names `merge_approved` while no such gate leads to it (there is none, or an
+alone. The approval of a plan does not count. The latest decision about the
+commit counts, at whichever of those gates: a denial takes away an earlier
+approval of the same commit, a person's or a setting's, until it is approved
+again. A decision about another commit changes nothing. A workflow whose merge
+step names `merge_approved` while no such gate leads to it (there is none, or an
 agent's step comes between the approval and the merge), or asks for it at a
 level above `person_said`, could never merge: it is refused when it is saved,
 and the refusal says between which steps the gate is missing. One stored
