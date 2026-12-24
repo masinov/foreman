@@ -745,7 +745,10 @@ The current runtime supports:
   it after the marker check; a missing or malformed record is outcome `error`
   with a detail starting "The step's record is not usable", gets the one
   corrective retry (`record_format`), told that detail word for word (also the
-  `refusal` of `engine.output_contract_retry`), then routes as any error.
+  `refusal` of `engine.output_contract_retry`), then routes as any error. A
+  question (`question_format`) or a decision (`decision_format`) that cannot be
+  read is told its problem the same way (`refusal_told`); a message with no
+  decision line gets one sentence, never the message itself.
 - A well-formed record rides on `AgentExecutionResult.record`, is stored in
   `runs.record_json` (migration 30, `Run.record` = `{"kind", "fields"}`) and is
   returned as `record` by `GET /tasks/{id}/runs`.

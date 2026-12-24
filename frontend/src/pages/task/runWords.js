@@ -50,6 +50,7 @@ const REFUSED_TOOL = /No such tool available:\s*([\w-]+)/;
 const ASKED_AGAIN = {
   missing_completion_marker: "The answer did not end with the completion marker. Asked again.",
   decision_format: "The decision was not in the required form. Asked again.",
+  question_format: "The question was not in the required form. Asked again.",
   approved_unread: "It approved a change it was shown only part of, without opening a file. Asked to read it.",
   verdict_agreement: "The review was refused: its verdict did not agree with its decision. Asked to review again.",
   record_format: "The step's record could not be used. Asked for it again.",
