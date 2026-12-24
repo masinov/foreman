@@ -388,7 +388,11 @@ Foreman now has:
   `history/routes.py` gives a move its facts; `history/subjects.py`
   (`move_subject`, FOR-294) gives every move its subject, the engine's and
   a person's alike: the branch head, else the recorded merge, else
-  `NO_COMMIT`. The table has no reference to
+  `NO_COMMIT`. A move names the facts its outcome was read from by id
+  (`rested_on`, `rested_on_json`, migration 86, FOR-301): `domain/outcome_facts.py`
+  picks them, pure, from what `Transitions._rested_on`
+  (`engine/workflow_runner/transitions.py`) and `mutations/sprint_workflow.py` read;
+  a person's decision at a gate is named by `mutations/gates.py`, which writes both. The table has no reference to
   tasks, runs or instances and refuses delete and update (trigger
   `transitions_kept`): pruning and deletion leave it. A task's timeline
   reads it (below). `tests/test_transitions.py` guards the one writer by reading
@@ -458,8 +462,8 @@ Foreman now has:
   compared by name with the step's previous visit), the engine's facts
   beside what was said (a review's `review.tests` beside its
   `review.command`), the moves made at the step and the move out (who made
-  it, the conditions and the default step passed over, the checks passed
-  over); the blocks between visits (`block.started` with its
+  it, the facts it names as what its outcome was read from, the conditions and
+  the default step passed over, the checks passed over); the blocks between visits (`block.started` with its
   `block.ended`); and the moves and facts of no visit. It reads nothing
   pruning removes: `RunStore.runs_on_record` only says who ran each run still
   kept (its role, backend, model and cost) and which runs, prompts and events

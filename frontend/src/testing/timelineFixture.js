@@ -33,9 +33,16 @@ export function move(from, to, outcome, fields = {}) {
     visit: 1,
     conditions: null,
     led_to: null,
+    rested_on: [],
     passed_over: [],
     ...fields,
   };
+}
+
+/** A record a move names, as the timeline shows it. */
+export function named(name, level, actor, commit, step, fields = {}) {
+  ids += 1;
+  return { kind: "fact", id: `named-${ids}`, on_record: true, name, level, actor, subject: commit ? { commit } : {}, step, visit: 1, at: at("10:30"), ...fields };
 }
 
 export function visitRun(id, role, fields = {}) {
@@ -218,7 +225,15 @@ export function storyEntries() {
         }),
         fact("merge.landed", "engine_ran", { sha: MERGED, target: "main" }, { commit: MERGED }),
       ],
-      move_out: move("merge", null, "success"),
+      move_out: move("merge", null, "success", {
+        rested_on: [
+          named("merge.landed", "engine_ran", "_builtin:merge", MERGED, "merge"),
+          named("approve", "policy", "merge_approval=auto", SECOND, "merge_approval", { kind: "move" }),
+          named("tests.result", "engine_ran", "_builtin:run_tests", SECOND, "test", { visit: 2 }),
+          named("move", "override", "mia", SECOND, "review", { kind: "move" }),
+          named("merge.guard", "engine_ran", "_builtin:merge", SECOND, "merge"),
+        ],
+      }),
     }),
   ];
 }

@@ -35,7 +35,7 @@ from ..domain.policy import GATE_DECISIONS, PolicyDecision, PolicyMatrix
 from ..history.records import RunRecords, new_id
 from ..history.subjects import move_subject
 from ..domain.facts import PERSON_SAID, record_fact
-from ..domain.transitions import STEP, move_task
+from ..domain.transitions import STEP, fact_ref, move_task
 from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.git import GitError, head_sha
@@ -396,6 +396,18 @@ def record_gate_decision(
     )
     task.status = "in_progress"
     task.blocked_reason = None
+    # The person's decision is a fact of the gate step, theirs, written with
+    # the move, which names it (ADR-0053 decision 3). A gate a setting answers writes none.
+    decision = record_fact(
+        task,
+        "gate.decision",
+        {"decision": outcome, "note": note, "policy": gate_step.policy if gate_step else None},
+        level=PERSON_SAID,
+        actor=(decided_by or "").strip() or "human",
+        step=stop.paused_step,
+        run_id=run.id,
+        subject=version.branch_sha,
+    )
     # The person's answer is the gate's outcome: the task moves to the step
     # it leads to, with the person named, in the write that records it.
     # Run now (not ``deferred``), the step is started from there; a crash
@@ -413,20 +425,9 @@ def record_gate_decision(
         run_id=run.id,
         route=route_record(stop.route),
         again=True,
+        rested_on=(fact_ref(decision.id),),
     )
     task.workflow_carried_output = carried_output if deferred else None
-    # The person's decision is a fact of the gate step, theirs, written with
-    # the move (ADR-0053 decision 3). A gate a setting answers writes none.
-    record_fact(
-        task,
-        "gate.decision",
-        {"decision": outcome, "note": note, "policy": gate_step.policy if gate_step else None},
-        level=PERSON_SAID,
-        actor=(decided_by or "").strip() or "human",
-        step=stop.paused_step,
-        run_id=run.id,
-        subject=version.branch_sha,
-    )
     save(task)
     return GateRecord(
         task=task, carried_output=carried_output, version=version, version_named=named

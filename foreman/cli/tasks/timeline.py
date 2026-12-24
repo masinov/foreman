@@ -135,6 +135,7 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     move = visit.get("move_out")
     if move is not None:
         lines.append("  Move out: " + _move_line(move))
+        lines.extend(_rested_on_lines(move, indent="    "))
         lines.extend(_move_detail(move, indent="    "))
     return lines
 
@@ -289,6 +290,29 @@ def _move_line(move: Mapping[str, Any]) -> str:
     if move.get("made_by") != "step" and move.get("reason") and move["reason"] != move["outcome"]:
         line += f": {move['reason']}"
     return line
+
+
+def _rested_on_lines(move: Mapping[str, Any], *, indent: str) -> list[str]:
+    """The records a move out names as what its outcome was read from; that it names none, when it does not."""
+
+    named = move.get("rested_on")
+    if named is None:
+        return [f"{indent}Rested on: it names no fact (written before moves named them)"]
+    if not named:
+        return [f"{indent}Rested on: it names no fact"]
+    lines = [f"{indent}Rested on:"]
+    for item in named:
+        if not item.get("on_record"):
+            lines.append(f"{indent}  {item['kind']} {item['id']}: not on record")
+            continue
+        commit = (item.get("subject") or {}).get("commit")
+        at = f", {item['step']}" if item.get("step") else ""
+        at += f" visit {item['visit']}" if at and item.get("visit") is not None else ""
+        lines.append(
+            f"{indent}  {item['name']} [{item['level']}{' by ' + item['actor'] if item.get('actor') else ''}]"
+            f" about {'commit ' + _short(commit) if commit else 'no commit'}{at} ({item['id']})"
+        )
+    return lines
 
 
 def _move_detail(move: Mapping[str, Any], *, indent: str) -> list[str]:

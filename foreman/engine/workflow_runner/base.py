@@ -13,6 +13,7 @@ from ...definitions.workflows import WorkflowDefinition, WorkflowLoadError, Work
 from ...domain.blocks import ENGINE_SCOPE_SETTER, PROJECT_SCOPED_KINDS, Block
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task, utc_now_text
+from ...domain.outcome_facts import GATE_DECISION, approval_records
 from ...domain.outcomes import (
     ASK,
     ERROR,
@@ -472,6 +473,13 @@ class WorkflowRunnerBase:
                     "head_sha": now_at,
                     "gate_step": gate_step,
                 }
+                # The approval the branch has moved past is what this end was read from.
+                approved_by = approval_records(
+                    self.store.facts(current_task.id, names=(GATE_DECISION,)),
+                    self.store.transitions(current_task.id),
+                    approved,
+                    {gate_step},
+                )
                 # Where the routes depend on facts, the one they choose.
                 updated, choice = resolve_route(
                     workflow, project, current_task, current_step, "completion:updated", store=self.store
@@ -497,6 +505,7 @@ class WorkflowRunnerBase:
                         subject=now_at,
                         run_id=run.id,
                         route=route_record(choice),
+                        rested_on=approved_by,
                     )
                     current_task.workflow_carried_output = None
                     self.tasks.save(current_task)
@@ -504,7 +513,14 @@ class WorkflowRunnerBase:
                     carried_output = None
                     continue
                 # Back to the gate, for a person to decide on the new head.
-                move_task(current_task, gate_step, made_by=STEP, outcome="updated", subject=now_at)
+                move_task(
+                    current_task,
+                    gate_step,
+                    made_by=STEP,
+                    outcome="updated",
+                    subject=now_at,
+                    rested_on=approved_by,
+                )
                 current_task.workflow_carried_output = None
                 self._block_at_step(
                     current_task,

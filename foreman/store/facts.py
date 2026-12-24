@@ -140,12 +140,23 @@ class FactStore(StoreBase):
         self._write_immediate(_write)
         return run
 
-    def facts(self, owner_id: str, *, owner_kind: str = "task") -> list[Fact]:
-        """An owner's facts, in the order they were written."""
+    def facts(
+        self,
+        owner_id: str,
+        *,
+        owner_kind: str = "task",
+        run_id: str | None = None,
+        names: Sequence[str] | None = None,
+    ) -> list[Fact]:
+        """An owner's facts, in the order they were written; those of one run, or of some names, when asked."""
 
+        where, values = "owner_kind = %s AND owner_id = %s", [owner_kind, owner_id]
+        if run_id is not None:
+            where, values = f"{where} AND run_id = %s", [*values, run_id]
+        if names is not None:
+            where, values = f"{where} AND name = ANY(%s)", [*values, list(names)]
         rows = self._connection.execute(
-            "SELECT * FROM facts WHERE owner_kind = %s AND owner_id = %s ORDER BY seq",
-            (owner_kind, owner_id),
+            f"SELECT * FROM facts WHERE {where} ORDER BY seq", tuple(values)
         ).fetchall()
         return [_row_to_fact(row) for row in rows]
 

@@ -770,6 +770,31 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
     )
 
 
+def approval_of(
+    facts: Sequence[Fact], transitions: Sequence[Transition], commit: str, merge_gates: Collection[str]
+) -> RequirementOutcome | None:
+    """The approval of ``commit`` that counts at ``merge_gates``, a person's or a setting's, or None.
+
+    By the rule ``merge_approved`` is judged by, for a merge whose workflow
+    does not declare it: what the merge landed was approved all the same.
+    """
+
+    outcome = _eval_merge_approved(
+        EvaluationContext(
+            task_type="",
+            has_criteria=False,
+            head_sha=commit,
+            facts=facts,
+            transitions=transitions,
+            evidence=None,
+            pass_over_for=lambda check: None,
+            merge_gates=merge_gates,
+        ),
+        PERSON_SAID,
+    )
+    return outcome if outcome.status == "met" else None
+
+
 #: Every named requirement a workflow's merge step may declare in ``requires``.
 #: Closed: a name not here is refused when the workflow is loaded or saved.
 REQUIREMENTS: dict[str, RequirementSpec] = {
@@ -926,6 +951,7 @@ __all__ = [
     "RequirementOutcome",
     "RequirementSpec",
     "STRICT_REQUIREMENTS",
+    "approval_of",
     "evaluate_requirements",
     "level_allowed",
     "level_meets",
