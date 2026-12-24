@@ -5,7 +5,8 @@ merge. FOR-F230: a merge step whose ``requires`` leaves out the tests is
 refused where a workflow is saved or a task starts with it; a task already
 pinned to one is told so at its merge. FOR-F231: the list an older workflow is
 given is never made without the roles that say whether it reviews security.
-FOR-F309: the latest decision about a commit is the one that counts.
+FOR-F309: the latest decision about a commit is the one that counts, FOR-F370:
+by its time, not by the text of it.
 """
 
 from __future__ import annotations
@@ -210,12 +211,15 @@ def test_a_plans_approval_does_not_approve_the_merge_and_the_merge_gates_does(
     assert merged.outcome == "success", merged.detail
 
 
-def _approval(*decided, gates=("merge_approval",), head: str = "a" * 40) -> RequirementOutcome:
-    """``merge_approved`` for ``head`` after ``decided``, in order: (who, outcome, gate, commit)."""
+def _approval(*decided, gates=("merge_approval",), head: str = "a" * 40, times=()) -> RequirementOutcome:
+    """``merge_approved`` for ``head`` after ``decided``, in order: (who, outcome, gate, commit).
+
+    Each is a second after the one before it, or at its own of ``times``.
+    """
 
     facts, moves = [], []
     for number, (by, outcome, gate, commit) in enumerate(decided, start=1):
-        at = f"2026-12-23T10:00:{number:02d}.000000Z"
+        at = times[number - 1] if times else f"2026-12-23T10:00:{number:02d}.000000Z"
         if by == "person":
             facts.append(
                 make_fact(
@@ -277,6 +281,34 @@ def test_the_latest_decision_about_the_commit_is_the_merges(decided, status: str
             if denied
             else "Merge has not been approved for this commit."
         )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "status"),
+    [
+        (("policy", "approve"), ("person", "deny"), "unmet"),
+        (("person", "deny"), ("policy", "approve"), "met"),
+    ],
+)
+@pytest.mark.parametrize(
+    "times",
+    [
+        # As the store reads them back: no fraction on an exact second, so the
+        # earlier of these two is the later one as text.
+        ("2026-12-23T10:00:00Z", "2026-12-23T10:00:00.500000Z"),
+        ("2026-12-23T10:00:00.500000Z", "2026-12-23T10:00:01Z"),
+    ],
+)
+def test_decisions_within_a_second_are_ordered_by_time_not_text(first, second, status: str, times) -> None:
+    """FOR-F370: a person's decision and a policy's move, one of them on an exact second."""
+
+    decided = [(*who_and_what, GATE, HEAD) for who_and_what in (first, second)]
+    assert _approval(*decided, times=times).status == status
+
+
+def test_a_policys_move_whose_time_cannot_be_read_does_not_outrank_a_denial() -> None:
+    decided = [("person", "deny", GATE, HEAD), ("policy", "approve", GATE, HEAD)]
+    assert _approval(*decided, times=("2026-12-23T10:00:00Z", "zzz")).status == "unmet"
 
 
 def test_a_denied_commit_is_not_merged_until_it_is_approved_again(store: ForemanStore, tmp_path: Path) -> None:
