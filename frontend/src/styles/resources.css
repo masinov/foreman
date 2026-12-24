@@ -57,12 +57,23 @@
   white-space: nowrap;
 }
 
-.resources__unconfirmed {
-  margin-left: var(--space-2);
+/* A name and its mark: where the two do not fit, the mark takes a line of its own. */
+.resources__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resources__name .resources__title {
+  flex-wrap: nowrap;
 }
 
 .resources__toggle {
   display: inline-flex;
+  flex: none;
   align-items: center;
   align-self: center;
   justify-content: center;
@@ -110,6 +121,18 @@
   .resource-order,
   .workers__doing {
     min-width: 0;
+  }
+
+  .resources__name {
+    white-space: normal;
+  }
+
+  .resources__name .resources__title {
+    flex-wrap: wrap;
+  }
+
+  .resources__toggle {
+    align-self: flex-start;
   }
 
   .resources__opened {

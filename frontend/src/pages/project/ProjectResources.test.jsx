@@ -277,6 +277,17 @@ describe("a resource's page", () => {
     expect(fact("How to remove it").textContent).toBe("one\ntwo");
   });
 
+  it("marks one an agent reported until an owner confirms it", async () => {
+    const reported = { ...STAGING, reported_by: "agent:developer", waits_confirmation: true };
+    const { unmount } = renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [reported] }) })));
+    await screen.findByRole("heading", { level: 1, name: "staging" });
+    expect(screen.getByText("Not confirmed")).toBeInTheDocument();
+    unmount();
+    renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes()));
+    await screen.findByRole("heading", { level: 1, name: "staging" });
+    expect(screen.queryByText("Not confirmed")).toBeNull();
+  });
+
   it("says when there is none of that name", async () => {
     renderApp(`${LIST}/nothing`, createFakeFetch(resourceRoutes()));
     expect(await screen.findByRole("heading", { level: 1, name: "There is no resource nothing here" })).toBeInTheDocument();
