@@ -17,19 +17,21 @@ import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { ListPager } from "../../ui/ListPager";
+import { ControlLine } from "../../ui/ControlLine";
 import { LongText } from "../../ui/LongText";
-import { Menu } from "../../ui/Menu";
+import { MoreMenu } from "../../ui/Menu";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
-import { Table } from "../../ui/Table";
-import { formatDay, plural, shortSha } from "../../ui/format";
+import { CellLine, Table } from "../../ui/Table";
+import { formatDay, humanize, plural, shortSha } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
 import { Select } from "../../ui/Select";
 import { Checkbox } from "../../ui/Checkbox";
 import { ReasonDialog } from "../shared/ReasonDialog";
+import { makerWords } from "../shared/words";
 import {
   AcceptFindingsDialog,
   DuplicateFindingDialog,
@@ -59,22 +61,22 @@ const SEVERITY_OPTIONS = [
   { value: "S4", label: "S4" },
 ];
 
-const SEVERITY_TONES = {
-  S1: "tone-failed",
-  S2: "tone-attention",
-  S3: "secondary",
-  S4: "quiet",
-};
+// Colour only while it waits for a person: a decided one is quiet whatever it was.
+const SEVERITY_TONES = { S1: "failed", S2: "attention" };
+
+const isUndecided = (finding) => UNDECIDED_FINDING_STATES.has(finding.state);
+const severityTone = (finding) => (isUndecided(finding) && SEVERITY_TONES[finding.severity]) || "idle";
+const reporter = (finding) => makerWords(finding.reported_by || finding.source, { agent: finding.source !== "person" });
+
+/** Whether its detail says its title again: a review's is the start of the text, cut at some length. */
+function titleIsInDetail(finding) {
+  const start = finding.title.replace(/(…|\.\.\.)$/, "").trim();
+  return Boolean(finding.detail?.trim().startsWith(start));
+}
 
 function stateTone(finding) {
-  if (UNDECIDED_FINDING_STATES.has(finding.state)) {
-    if (finding.severity === "S1") return "failed";
-    if (finding.severity === "S2") return "attention";
-    return "idle";
-  }
   if (finding.state === "being_fixed") return "running";
-  if (finding.state === "fixed" || finding.state === "closed_by_hand") return "passed";
-  return "idle";
+  return severityTone(finding);
 }
 
 function splitParam(text) {
@@ -127,12 +129,13 @@ function FindingDetailRow({
   const waitsWords = escapeWaitingWords(esc);
   const foundTask = full.found_at?.task;
   const commit = full.found_at?.reviewed_commit || full.found_at?.commit;
+  const reportedOn = formatDay(full.created_at);
   const rows = [
     full.detail
       ? {
           key: "detail",
           term: "Detail",
-          value: <LongText className="findings__text">{full.detail}</LongText>,
+          value: <p className="findings__text">{full.detail}</p>,
         }
       : null,
     full.evidence
@@ -149,6 +152,11 @@ function FindingDetailRow({
           value: <Mono>{full.path}</Mono>,
         }
       : null,
+    {
+      key: "reported",
+      term: "Reported",
+      value: `${reporter(full)}${reportedOn ? `, ${reportedOn}` : ""}`,
+    },
     foundTask || commit || full.found_at?.run_id
       ? {
           key: "found",
@@ -158,8 +166,8 @@ function FindingDetailRow({
               {foundTask ? <TaskRef item={foundTask} /> : null}
               {commit ? (
                 <>
-                  {foundTask ? " · " : ""}
-                  {full.source === "review" ? "Reviewed " : "Commit "}
+                  {foundTask ? ", " : ""}
+                  {full.source === "review" ? "reviewed " : "commit "}
                   <Mono quiet>{shortSha(commit)}</Mono>
                 </>
               ) : null}
@@ -201,8 +209,8 @@ function FindingDetailRow({
               )}
               {full.decided_by || full.decided_at ? (
                 <span className="quiet">
-                  {" "}
-                  · {full.decided_by || "user"}
+
+                  , {full.decided_by || "user"}
                   {formatDay(full.decided_at) ? ` on ${formatDay(full.decided_at)}` : ""}
                 </span>
               ) : null}
@@ -219,8 +227,8 @@ function FindingDetailRow({
               {full.sighting_list.map((entry, index) => (
                 <li key={`${entry.timestamp}-${index}`}>
                   <span className="secondary">{formatDay(entry.timestamp) || entry.timestamp}</span>
-                  {" · "}
-                  {entry.reported_by || entry.source}
+                  {", "}
+                  {reporter(entry)}
                   {entry.found_task_key ? (
                     <>
                       {" on "}
@@ -258,10 +266,10 @@ function FindingDetailRow({
                 <div className="findings__escape-summary">
                   <span>
                     Introduced by <Figures>{esc.introduced_by}</Figures>
-                    {esc.missed_by_words ? ` · missed by ${esc.missed_by_words}` : ""}
+                    {esc.missed_by_words ? `, missed by ${esc.missed_by_words}` : ""}
                     {waitsWords ? (
                       <>
-                        {" · "}
+                        {". "}
                         <span className={esc.is_escape && !esc.closed ? "tone-attention" : "quiet"}>
                           {waitsWords}
                         </span>
@@ -322,7 +330,7 @@ function FindingDetailRow({
  * person's decisions and escape-log actions. Viewers without the right to
  * decide see no controls.
  */
-export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) {
+export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   const client = useApiClient();
   const navigate = useNavigate();
   const { query } = useRoute();
@@ -503,7 +511,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
               onChange={toggleAll}
             />
           ),
-          className: "backlog__select",
           render: (finding) =>
             UNDECIDED_FINDING_STATES.has(finding.state) ? (
               <Checkbox
@@ -515,6 +522,12 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
         }
       : null,
     {
+      key: "severity",
+      header: <span className="visually-hidden">Severity</span>,
+      className: "findings__severity",
+      render: (finding) => <Status tone={severityTone(finding)}>{finding.severity}</Status>,
+    },
+    {
       key: "key",
       header: "Key",
       className: "backlog__key",
@@ -523,31 +536,25 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
     {
       key: "title",
       phone: "main",
+      fill: true,
       header: "Finding",
       render: (finding) => {
         const open = expanded.has(finding.id);
         return (
-          <div className="findings__title-cell">
+          <CellLine whole={open && !titleIsInDetail(finding)} cutOnPhone>
             <button
               type="button"
-              className="row-link"
+              className="row-link cell-line__text"
               aria-expanded={open}
               onClick={() => toggleExpanded(finding)}
             >
               {finding.title}
             </button>
-            {finding.escape?.is_escape ? <span className="quiet findings__tag">escape</span> : null}
-          </div>
+            {finding.escape?.is_escape ? <span className="quiet">Escape</span> : null}
+            {finding.sightings > 0 ? <Figures quiet>{plural(finding.sightings, "sighting")}</Figures> : null}
+          </CellLine>
         );
       },
-    },
-    {
-      key: "severity",
-      header: "Severity",
-      className: "findings__severity",
-      render: (finding) => (
-        <Figures className={SEVERITY_TONES[finding.severity] || ""}>{finding.severity}</Figures>
-      ),
     },
     {
       key: "state",
@@ -555,72 +562,55 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       header: "State",
       className: "findings__state",
       render: (finding) => (
-        <Status tone={stateTone(finding)}>{finding.state_words}</Status>
+        <Status tone={stateTone(finding)}>{humanize(finding.state_words)}</Status>
       ),
     },
     {
       key: "from",
-      header: "Reported",
-      className: "backlog__by",
-      render: (finding) => (
-        <span className="secondary">
-          {finding.reported_by || finding.source}
-          {formatDay(finding.created_at) ? `, ${formatDay(finding.created_at)}` : ""}
-        </span>
-      ),
+      header: "Reported by",
+      className: "findings__by",
+      render: (finding) => <span className="quiet">{reporter(finding)}</span>,
     },
     {
-      key: "sightings",
-      header: "Sightings",
+      key: "date",
+      phone: "beside",
+      header: "Date",
+      className: "backlog__date",
       numeric: true,
-      className: "findings__sightings",
-      render: (finding) => (finding.sightings > 0 ? <Figures quiet>{finding.sightings}</Figures> : null),
+      render: (finding) => <Figures quiet>{formatDay(finding.created_at)}</Figures>,
     },
     canDecide
       ? {
           key: "action",
-          header: "Action",
-          className: "backlog__actions findings__actions",
+          header: <span className="visually-hidden">Action</span>,
+          className: "backlog__actions",
           actions: true,
           render: (finding) => {
             const undecided = UNDECIDED_FINDING_STATES.has(finding.state);
-            const menuItems = undecided
-              ? [
-                  {
-                    key: "decline",
-                    label: "Decline",
-                    onSelect: () => setDeclining(finding),
-                  },
-                  {
-                    key: "duplicate",
-                    label: "Mark duplicate",
-                    onSelect: () => setDuplicating(finding),
-                  },
-                  {
-                    key: "severity",
-                    label: "Correct severity",
-                    onSelect: () => setRegrading(finding),
-                  },
-                  {
-                    key: "escape",
-                    label: finding.escape?.introduced_by ? "Edit escape" : "Set escape",
-                    onSelect: () => setEditingEscape(finding),
-                  },
-                ]
-              : [
-                  {
-                    key: "severity",
-                    label: "Correct severity",
-                    onSelect: () => setRegrading(finding),
-                  },
-                  {
-                    key: "escape",
-                    label: finding.escape?.introduced_by ? "Edit escape" : "Set escape",
-                    onSelect: () => setEditingEscape(finding),
-                  },
-                ];
+            const open = expanded.has(finding.id);
+            const menuItems = [
+              {
+                key: "open",
+                icon: open ? "chevron-down" : "chevron-right",
+                label: open ? "Close finding" : "Open finding",
+                onSelect: () => toggleExpanded(finding),
+              },
+              { key: "severity", icon: "edit", label: "Correct severity", onSelect: () => setRegrading(finding) },
+              undecided
+                ? { key: "duplicate", icon: "link", label: "Mark duplicate", onSelect: () => setDuplicating(finding) }
+                : null,
+              {
+                key: "escape",
+                icon: "branch",
+                label: finding.escape?.introduced_by ? "Edit escape" : "Set escape",
+                onSelect: () => setEditingEscape(finding),
+              },
+              undecided
+                ? { key: "decline", icon: "close", label: "Decline", danger: true, divider: true, onSelect: () => setDeclining(finding) }
+                : null,
+            ].filter(Boolean);
             return (
-              <span className="findings__row-buttons">
+              <span className="row-buttons">
                 {undecided ? (
                   <Button
                     variant="ordinary"
@@ -641,11 +631,10 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
                     Undo
                   </Button>
                 )}
-                <Menu
+                <MoreMenu
+                  small
                   label={`Actions for ${finding.finding_key}`}
-                  trigger="More"
                   triggerLabel={`Actions for ${finding.finding_key}`}
-                  triggerClassName="menu__trigger--button findings__more"
                   disabled={busy}
                   items={menuItems}
                 />
@@ -662,77 +651,77 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
     </Button>
   ) : null;
 
+  const selection =
+    canDecide && chosen.length > 0 ? (
+      <>
+        <span className="quiet">{chosen.length} selected</span>
+        <Button variant="primary" disabled={busy} onClick={() => setAccepting(chosen)}>
+          Accept as one task
+        </Button>
+      </>
+    ) : null;
+
   return (
     <Page className="findings" ref={root}>
-      {tabLine ? tabLine(tabControl) : null}
+      {tabLine(tabControl)}
+      <ControlLine actions={selection}>
+        <Field
+          label="Filter findings"
+          hideLabel
+          type="search"
+          placeholder="Filter findings"
+          value={filterText}
+          onChange={(event) => {
+            setFilterText(event.target.value);
+            // Filtering is of the whole list again.
+            if (named) navigate(paths.projectFindings(projectId, { q: event.target.value }), { keepPlace: true });
+          }}
+          className="control-line__filter"
+        />
+        <Select
+          aria-label="Filter by state"
+          value={stateFilter}
+          onChange={(event) => {
+            const value = event.target.value;
+            setStateFilter(value);
+            applyUrlFilters({ state: value });
+          }}
+        >
+          {STATE_OPTIONS.map((opt) => (
+            <option key={opt.value || "all"} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label="Filter by severity"
+          value={severityFilter}
+          onChange={(event) => {
+            const value = event.target.value;
+            setSeverityFilter(value);
+            applyUrlFilters({ severity: value });
+          }}
+        >
+          {SEVERITY_OPTIONS.map((opt) => (
+            <option key={opt.value || "all"} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </Select>
+        <Button
+          variant="ghost"
+          className="filter-group__option"
+          aria-pressed={onlyEscapes}
+          onClick={() => {
+            const next = !onlyEscapes;
+            setOnlyEscapes(next);
+            applyUrlFilters({ escapes: next });
+          }}
+        >
+          Only escapes
+        </Button>
+      </ControlLine>
       <Section>
-        {!tabLine && tabControl ? <div className="findings__standalone">{tabControl}</div> : null}
-
-        <div className="findings__bar">
-          <div className="findings__filters">
-            <Field
-              label="Filter findings"
-              hideLabel
-              type="search"
-              placeholder="Filter findings"
-              value={filterText}
-              onChange={(event) => {
-                setFilterText(event.target.value);
-                // Filtering is of the whole list again.
-                if (named) navigate(paths.projectFindings(projectId, { q: event.target.value }), { keepPlace: true });
-              }}
-              className="backlog__filter"
-            />
-            <Select
-              aria-label="Filter by state" className="findings__select"
-              value={stateFilter}
-              onChange={(event) => {
-                const value = event.target.value;
-                setStateFilter(value);
-                applyUrlFilters({ state: value });
-              }}
-            >
-              {STATE_OPTIONS.map((opt) => (
-                <option key={opt.value || "all"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Filter by severity" className="findings__select"
-              value={severityFilter}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSeverityFilter(value);
-                applyUrlFilters({ severity: value });
-              }}
-            >
-              {SEVERITY_OPTIONS.map((opt) => (
-                <option key={opt.value || "all"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-            <Button
-              className="filter-group__option"
-              aria-pressed={onlyEscapes}
-              onClick={() => {
-                const next = !onlyEscapes;
-                setOnlyEscapes(next);
-                applyUrlFilters({ escapes: next });
-              }}
-            >
-            Only escapes
-            </Button>
-          </div>
-
-          {canDecide && chosen.length > 0 ? (
-            <Button variant="ordinary" disabled={busy} onClick={() => setAccepting(chosen)}>
-              Accept selected ({chosen.length})
-            </Button>
-          ) : null}
-        </div>
-
         {named ? (
           <p className="notice">
             Only {named.toUpperCase()} is shown.{" "}
@@ -759,6 +748,9 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
             columns={columns}
             rows={items}
             selected={(row) => selected.has(row.id)}
+            finished={(row) => !isUndecided(row) && row.state !== "being_fixed"}
+            onRowClick={toggleExpanded}
+            className="findings__table"
             isExpanded={(row) => expanded.has(row.id)}
             renderExpanded={(row) => (
               <FindingDetailRow

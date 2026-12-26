@@ -542,6 +542,228 @@ class TestSprintListAndBoard:
         expect(page.get_by_role("button", name="Fold Queued")).to_be_visible()
 
 
+_NO_ESCAPE = {
+    "introduced_by": None, "missed_by": None, "missed_by_words": None, "missing_check": None, "kind": None,
+    "is_escape": False, "counted": True, "reason": None, "closed": None, "waits_for": [], "check": None,
+}
+#: A review's finding: its title is the start of its text, cut at some length.
+_LONG_TEXT = (
+    "On a phone the sprint's Activity hides the seconds of a duration (.activity-table__seconds is display: none in "
+    "frontend/src/styles/activity.css), with no other way to read them in that row, though the README says nothing a "
+    "person can see today is lost. The rule is in the shared table, so it is the same on a project's page. LAST WORDS"
+)
+
+
+def _finding(number: int, title: str, **more: object) -> dict:
+    return {
+        "id": f"f{number}", "project_id": _PROJECT_ID, "finding_key": f"E2E-F{number}", "title": title, "detail": None,
+        "severity": "S3", "evidence": None, "path": None, "source": "agent", "reported_by": "agent:developer",
+        "found_at": {"task": None, "run_id": None, "commit": None, "reviewed_commit": None}, "came_back_from": None,
+        "state": "open", "state_words": "open", "decision": None, "task": None, "duplicate_of": None,
+        "decline_reason": None, "decided_by": None, "decided_at": None, "sightings": 0,
+        "created_at": "2024-12-24T10:00:00Z", "escape": _NO_ESCAPE, "can_decide": True, **more,
+    }
+
+
+_FINDINGS = [
+    _finding(416, "A refund is sent twice when the provider answers late", severity="S1", source="person", reported_by="ana"),
+    _finding(431, _LONG_TEXT[:250] + "…", severity="S2", detail=_LONG_TEXT, source="review", reported_by="code_reviewer",
+             sightings=12, escape={**_NO_ESCAPE, "introduced_by": "E2E-10", "is_escape": True, "waits_for": ["fix"]}),
+    _finding(408, "The fare table is read again for every row"),
+    _finding(407, "A ship can be deleted while a sailing still points at it", state="open_again", state_words="open again"),
+    _finding(404, "Two spellings of one port are counted as two ports", state="being_fixed", state_words="being fixed",
+             decision="accepted"),
+    _finding(401, "A name with an apostrophe is refused", state="closed_by_hand", state_words="closed by hand",
+             decision="accepted"),
+    *(_finding(300 - n, f"Finding number {n} of a long list") for n in range(43)),
+    _finding(200, "The last of the page"),
+]
+
+
+def _filed(number: int, title: str, state: str, **more: object) -> dict:
+    return {
+        "id": f"t{number}", "task_key": f"E2E-{number}", "title": title, "task_type": "feature", "state": state,
+        "created_by": "agent:code_reviewer", "source": None, "carried_from": None, "responsible": None,
+        "created_at": "2024-12-08T10:00:00Z", **more,
+    }
+
+
+_FILED = [
+    _filed(281, "Retry the webhook on a timeout", "filed"),
+    _filed(286, "A note a person keeps is reviewed again after a set time, and is not kept for good", "accepted"),
+    _filed(382, "Foreman tells a person when CI fails", "accepted",
+           carried_from={"id": "s", "title": "The backlog's remaining work: branches kept current, and the command step"},
+           responsible={"login": "ana", "name": "Ana Example"}),
+]
+
+
+def _note(number: int, text: str, state: str = "reported", **more: object) -> dict:
+    return {
+        "id": f"n{number}", "note_key": f"E2E-N{number}", "project_id": _PROJECT_ID, "text": text, "state": state,
+        "about": {"kind": "project", "id": None, "name": None, "worker_name": None},
+        "written_by": {"kind": "run", "person": None, "role_id": "developer", "task_key": "E2E-13", "task_id": "t13"},
+        "kept_by": None, "kept_at": None, "kept_for": [], "kept_for_all": False, "reported_wrong": None,
+        "discarded": None, "finding": None, "ends_at": None, "given_to": {"count": 2, "last": None},
+        "created_at": "2024-12-24T10:00:00Z", **more,
+    }
+
+
+_NOTES = [
+    _note(1, "When Codex says its window is spent, wait for the time it names", "reported_wrong",
+          about={"kind": "backend", "id": "codex", "name": "codex", "worker_name": None},
+          reported_wrong={"reason": "It resets when Codex says", "role_id": "code_reviewer"}),
+    _note(2, "When the staging server answers 503 for the first minute after a deploy, wait and ask it again: it is "
+             "still loading its data, and a restart makes it start over"),
+    _note(3, "When you change the schema, run the migration on a copy first", "kept", kept_by="ana",
+          kept_at="2024-12-25T10:00:00Z"),
+    _note(4, "When a test needs the clock, freeze it", "kept", kept_by="ana", kept_at="2024-12-25T10:00:00Z"),
+    _note(5, "No longer so", "discarded", discarded={"by": "ana", "reason": "It was fixed", "at": None}),
+]
+
+
+class TestBacklogFindingsAndNotes:
+    """The Backlog's three tabs as drawn (docs/design/look/06 and 08), on a desktop and a phone."""
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    def _open(self, page: Page, url: str, tab: str, width: int, height: int = 900) -> None:
+        api = f"**/api/v1/projects/{_PROJECT_ID}"
+        counts = {"open": 260}
+        page.route(f"{api}/findings?**", lambda route: route.fulfill(json={
+            "project_id": _PROJECT_ID, "counts": counts, "findings": _FINDINGS, "total": 260, "can_decide": True}))
+        page.route(f"{api}/findings/f*", lambda route: route.fulfill(
+            json=next(each for each in _FINDINGS if route.request.url.endswith("/" + each["id"]))))
+        page.route(f"{api}/backlog?**", lambda route: route.fulfill(json={
+            "project_id": _PROJECT_ID, "triage": "auto", "foreman": {"starts": True, "limit": 5, "started": 1, "ready": 0},
+            "counts": {"filed": 1, "accepted": 2, "declined": 0}, "tasks": _FILED, "total": 3}))
+        page.route(f"{api}/sprints?**", lambda route: route.fulfill(json={"total": 1, "sprints": [
+            {"id": "s", "status": "active", "title": "Foreman left alone overnight: what went wrong in use, fixed, and the server run as a service"}]}))
+        page.route(f"{api}/notes", lambda route: route.fulfill(json={
+            "project_id": _PROJECT_ID, "notes": _NOTES, "waiting_for_a_person": 2, "can_decide": True}))
+        page.route(f"{api}/settings", lambda route: route.fulfill(json={
+            "effective": {"notes": True, "note_acceptance": "reported", "max_notes_per_step": 8}}))
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto(f"{url}/dashboard/projects/{_PROJECT_ID}/{tab}")
+        first = {"findings": "E2E-F416", "backlog": "E2E-281", "notes": "E2E-N1"}[tab]
+        expect(page.get_by_role("main").get_by_text(first, exact=True)).to_be_visible()
+
+    @pytest.mark.parametrize("width", [1440, 1100, 390])
+    @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
+    def test_nothing_is_wider_than_the_page_or_cut_off(
+        self, page: Page, live_dashboard_url: str, tab: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        if tab == "backlog":
+            # What to plan into and its button are on one line, with nothing selected too.
+            assert page.evaluate("""() => {
+                const middle = (each) => { const at = each.getBoundingClientRect(); return Math.round(at.top + at.height / 2); };
+                const line = document.querySelector(".control-line__actions");
+                return Math.abs(middle(line.querySelector("select")) - middle(line.querySelector("button")));
+            }""") <= 2
+        if tab != "notes":
+            # With a selection its line is at its fullest.
+            page.get_by_role("main").get_by_role("checkbox").nth(1).check()
+        assert page.evaluate("""() => {
+            const main = document.querySelector("main"), out = [];
+            if (document.documentElement.scrollWidth > window.innerWidth || main.scrollWidth > main.clientWidth) out.push("page");
+            for (const box of main.querySelectorAll(".table-scroll")) if (box.scrollWidth > box.clientWidth) out.push("table");
+            for (const each of main.querySelectorAll("button, select, input, a")) {
+                const at = each.getBoundingClientRect();
+                if (at.width && (at.right > window.innerWidth - 15 || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
+            }
+            return out;
+        }""") == []
+
+    @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
+    def test_one_left_edge(self, page: Page, live_dashboard_url: str, tab: str) -> None:
+        self._open(page, live_dashboard_url, tab, 1440)
+        row = ".note__text" if tab == "notes" else "tbody .checkbox"
+        assert page.evaluate("""(row) => {
+            const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
+            const seen = ["h1", ".tabs__link", ".control-line > :first-child", ".section-heading", row, "thead .checkbox"];
+            return [...new Set(seen.map((each) => main.querySelector(each)).filter(Boolean)
+                .map((each) => Math.round(each.getBoundingClientRect().left - start)))];
+        }""", row) == [24]
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_a_finding_is_one_line_that_opens_to_its_whole_text(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, "findings", width)
+        title = page.get_by_role("button", name=re.compile("^On a phone the sprint's Activity"))
+        assert title.bounding_box()["height"] <= 24
+        rows = page.locator(".findings__table > tbody > tr").evaluate_all(
+            "(rows) => [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))]")
+        # 44px with its buttons in it; on a phone two lines, the second as tall as its buttons.
+        assert max(rows) <= (44 if width == 1440 else 70)
+        title.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("main").get_by_text(re.compile("LAST WORDS$"))).to_be_visible()
+        expect(title).to_be_focused()
+        assert title.evaluate("el => getComputedStyle(el).boxShadow") != "none"
+        page.keyboard.press("Enter")
+        expect(page.get_by_text(re.compile("LAST WORDS$"))).to_have_count(0)
+
+    def test_a_rows_buttons_show_to_the_pointer_and_the_keyboard_and_move_nothing(
+        self, page: Page, live_dashboard_url: str
+    ) -> None:
+        self._open(page, live_dashboard_url, "findings", 1440)
+        row = page.get_by_role("row").filter(has_text="E2E-F408")
+        buttons = row.locator(".row-buttons")
+        page.mouse.move(5, 5)
+        expect(buttons).to_have_css("opacity", "0")
+        before = row.bounding_box()
+        row.hover()
+        expect(buttons).to_have_css("opacity", "1")
+        assert row.bounding_box() == before
+        page.mouse.move(5, 5)
+        expect(buttons).to_have_css("opacity", "0")
+        row.get_by_role("checkbox").focus()
+        for name in ("The fare table is read again for every row", "Accept E2E-F408", "Actions for E2E-F408"):
+            page.keyboard.press("Tab")
+            expect(row.get_by_role("button", name=name)).to_be_focused()
+            expect(buttons).to_have_css("opacity", "1")
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_the_menu_of_the_last_row_is_whole_in_the_window(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, "findings", width)
+        row = page.get_by_role("row").filter(has_text="E2E-F200")
+        row.scroll_into_view_if_needed()
+        row.hover()
+        row.get_by_role("button", name="Actions for E2E-F200").click()
+        menu = page.get_by_role("menu")
+        expect(menu.get_by_role("menuitem")).to_have_text(
+            ["Open finding", "Correct severity", "Mark duplicate", "Set escape", "Decline"])
+        assert menu.evaluate("""(el) => {
+            const box = el.getBoundingClientRect();
+            const seen = (x, y) => el.contains(document.elementFromPoint(x, y));
+            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
+                && seen(box.left + 12, box.top + 12) && seen(box.right - 12, box.bottom - 12);
+        }""")
+        # The keyboard works it: up from the first is the last, Escape gives the button back.
+        page.keyboard.press("ArrowUp")
+        expect(menu.get_by_role("menuitem", name="Decline")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(row.get_by_role("button", name="Actions for E2E-F200")).to_be_focused()
+
+    @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
+    def test_a_finger_reaches_every_action(self, browser, live_dashboard_url: str, tab: str) -> None:
+        context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+        try:
+            page = context.new_page()
+            self._open(page, live_dashboard_url, tab, 390, 844)
+            actions = page.locator(".note__actions" if tab == "notes" else "td.table__actions > *")
+            assert actions.count() > 1
+            assert set(actions.evaluate_all("(all) => all.map((each) => getComputedStyle(each).opacity)")) == {"1"}
+        finally:
+            context.close()
+
+
 class TestATasksChanges:
     """A task's Changes as drawn (docs/design/look/14 and 08): the list of files, and a long diff beside or under it."""
 
@@ -621,18 +843,23 @@ class TestATasksChanges:
         }""")
         assert drawn == {"edges": [24, 24, 24, 24], "under": [0, 0], "beside": 0}
 
-    @pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
-    def test_on_a_phone_a_file_is_reached_and_left_by_touch(self, page: Page, live_dashboard_url: str) -> None:
-        self._open(page, live_dashboard_url, 390)
-        file = page.get_by_role("button", name=self.FILES[4])
-        heading = page.get_by_role("heading", name=self.FILES[4])
-        assert file.bounding_box()["y"] < page.get_by_role("group", name="Diff").bounding_box()["y"]
-        file.tap()
-        expect(heading).to_be_focused()
-        expect(heading).to_be_in_viewport(ratio=1)
-        page.get_by_role("button", name="Files", exact=True).tap()
-        expect(file).to_be_focused()
-        expect(file).to_be_in_viewport(ratio=1)
+    def test_on_a_phone_a_file_is_reached_and_left_by_touch(self, browser, live_dashboard_url: str) -> None:
+        context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+        try:
+            page = context.new_page()
+            self._open(page, live_dashboard_url, 390)
+            file = page.get_by_role("button", name=self.FILES[4])
+            heading = page.get_by_role("heading", name=self.FILES[4])
+            assert file.bounding_box()["y"] < page.get_by_role("group", name="Diff").bounding_box()["y"]
+            file.tap()
+            expect(heading).to_be_focused()
+            expect(heading).to_be_in_viewport(ratio=1)
+            page.get_by_role("button", name="Files", exact=True).tap()
+            expect(file).to_be_focused()
+            expect(file).to_be_in_viewport(ratio=1)
+            page.unroute_all(behavior="ignoreErrors")
+        finally:
+            context.close()
 
     def test_a_file_and_the_diff_show_the_focus(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, 1440)

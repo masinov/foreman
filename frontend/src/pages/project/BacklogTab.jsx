@@ -10,8 +10,10 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
+import { ControlLine } from "../../ui/ControlLine";
 import { Field } from "../../ui/Field";
 import { Figures } from "../../ui/Figures";
+import { MoreMenu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
@@ -20,6 +22,7 @@ import { useNotice } from "../../ui/Toast";
 import { Select } from "../../ui/Select";
 import { Checkbox } from "../../ui/Checkbox";
 import { ReasonDialog } from "../shared/ReasonDialog";
+import { makerWords } from "../shared/words";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { PlanNewSprintDialog } from "./PlanNewSprintDialog";
 
@@ -35,7 +38,7 @@ function filedBy(task) {
   if (source && (source.reporter || source.system)) {
     return [source.reporter, source.system ? `via ${source.system}` : null].filter(Boolean).join(" ");
   }
-  return task.created_by || "unknown";
+  return makerWords(task.created_by) || "unknown";
 }
 
 function TaskLink({ task }) {
@@ -68,7 +71,7 @@ function Notice({ notice }) {
  * Paging and the filter are the server's; the list is reloaded after every
  * change through `onChanged`, which also re-reads the count in the project head.
  */
-export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
+export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   const client = useApiClient();
   const [filter, setFilter] = useState("");
   const trimmed = filter.trim();
@@ -211,16 +214,12 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       onChange={() => toggle(task)}
     />
   );
-  const by = (task) => {
-    const when = formatDay(task.created_at);
-    return (
-      <span className="quiet">
-        {filedBy(task)}
-        {when ? `, ${when}` : ""}
-        {task.responsible ? ` · responsible: ${task.responsible.name || task.responsible.login}` : ""}
-      </span>
-    );
-  };
+  const by = (task) => (
+    <span className="quiet">
+      {filedBy(task)}
+      {task.responsible ? `, responsible: ${task.responsible.name || task.responsible.login}` : ""}
+    </span>
+  );
   const decline = (task) => (
     <Button
       small
@@ -231,13 +230,32 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       Decline
     </Button>
   );
-  const type = (task) => <span className="secondary">{humanize(task.task_type)}</span>;
   const keyColumn = {
     key: "key",
     header: "Key",
     className: "backlog__key",
     render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
   };
+
+  // After its title, the same for a request and for work.
+  const factColumns = [
+    {
+      key: "type",
+      header: "Type",
+      className: "backlog__type",
+      render: (task) => <span className="secondary">{humanize(task.task_type)}</span>,
+    },
+    { key: "by", header: "Filed by", className: "backlog__by", render: by },
+    {
+      key: "date",
+      phone: "beside",
+      header: "Date",
+      className: "backlog__date",
+      numeric: true,
+      render: (task) => <Figures quiet>{formatDay(task.created_at)}</Figures>,
+    },
+  ];
+  const actionHeader = <span className="visually-hidden">Action</span>;
 
   const requestColumns = [
     {
@@ -252,20 +270,18 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
           onChange={() => toggleGroup(requests, allRequestsChosen)}
         />
       ),
-      className: "backlog__select",
       render: pick,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Request", render: (task) => <TaskLink task={task} /> },
-    { key: "type", header: "Type", className: "backlog__type", render: type },
-    { key: "by", header: "Filed by", className: "backlog__by", render: by },
+    { key: "title", phone: "main", header: "Request", className: "backlog__title", render: (task) => <TaskLink task={task} /> },
+    ...factColumns,
     {
       key: "action",
-      header: "Action",
-      className: "backlog__actions", actions: true,
+      header: actionHeader,
+      className: "backlog__actions",
+      actions: true,
       render: (task) => (
-        <>
-          {decline(task)}
+        <span className="row-buttons">
           <Button
             variant="ordinary"
             small
@@ -275,7 +291,17 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
           >
             Accept
           </Button>
-        </>
+          <MoreMenu
+            small
+            label={`Actions for ${task.title}`}
+            triggerLabel={`Actions for ${task.title}`}
+            disabled={busy}
+            items={[
+              { key: "open", icon: "chevron-right", label: "Open task", href: paths.task(task.id) },
+              { key: "decline", icon: "close", label: "Decline", danger: true, divider: true, onSelect: () => setDeclining(task) },
+            ]}
+          />
+        </span>
       ),
     },
   ];
@@ -293,23 +319,23 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
           onChange={() => toggleGroup(work, allChosen)}
         />
       ),
-      className: "backlog__select",
       render: pick,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Task", render: (task) => <TaskLink task={task} /> },
-    { key: "type", header: "Type", className: "backlog__type", render: type },
-    { key: "by", header: "Filed by", className: "backlog__by", render: by },
-    { key: "action", header: "Action", className: "backlog__actions", actions: true, render: decline },
+    { key: "title", phone: "main", header: "Task", className: "backlog__title", render: (task) => <TaskLink task={task} /> },
+    ...factColumns,
+    { key: "action", header: actionHeader, className: "backlog__actions", actions: true, render: decline },
   ];
 
   const planInto = (
-    <div className="backlog__plan">
+    <>
+      {chosen.length > 0 ? <span className="quiet">{chosen.length} selected</span> : null}
       <label className="backlog__plan-label" htmlFor="backlog-plan-into">
         Plan selected into
       </label>
       <Select
         id="backlog-plan-into"
+        className="backlog__plan-into"
         value={effectiveTarget}
         onChange={(event) => setTarget(event.target.value)}
       >
@@ -320,11 +346,12 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
           </option>
         ))}
       </Select>
-      <Button disabled={chosen.length === 0 || busy} onClick={planSelected}>
+      <Button variant={chosen.length > 0 ? "primary" : "ordinary"} disabled={chosen.length === 0 || busy} onClick={planSelected}>
         Plan
       </Button>
-    </div>
+    </>
   );
+  const rowState = { selected: (task) => selected.has(task.id), rowHref: (task) => paths.task(task.id) };
   // What Foreman has done with this backlog, where it starts work itself.
   const foremanNote = !foreman.starts
     ? undefined
@@ -334,42 +361,43 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
 
   return (
     <Page className="backlog">
-      {tabLine ? tabLine(<Button icon="plus" onClick={() => setFiling(true)}>New task</Button>) : null}
-      <Section>
-        <div className="backlog__bar">
-          <Field
-            label="Filter the backlog"
-            hideLabel
-            type="search"
-            placeholder="Filter the backlog"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            className="backlog__filter"
-          />
-          {tabLine ? null : (
-            <Button icon="plus" onClick={() => setFiling(true)}>
-              New task
-            </Button>
-          )}
-        </div>
-        <Notice notice={notice} />
-        {list.error ? (
-          <p className="notice notice--error" role="alert">
-            {list.error}
-          </p>
-        ) : null}
-        {placeholder ? <Table caption="Backlog" columns={workColumns} placeholderRows={3} /> : null}
-        {sprints.error ? (
-          <p className="notice notice--error" role="alert">
-            {sprints.error}
-          </p>
-        ) : null}
-      </Section>
+      {tabLine(
+        <Button icon="plus" onClick={() => setFiling(true)}>
+          New task
+        </Button>,
+      )}
+      <ControlLine actions={planInto}>
+        <Field
+          label="Filter the backlog"
+          hideLabel
+          type="search"
+          placeholder="Filter the backlog"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          className="control-line__filter"
+        />
+      </ControlLine>
+      <Notice notice={notice} />
+      {list.error ? (
+        <p className="notice notice--error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
+      {sprints.error ? (
+        <p className="notice notice--error" role="alert">
+          {sprints.error}
+        </p>
+      ) : null}
+      {placeholder ? (
+        <Section>
+          <Table caption="Backlog" columns={workColumns} placeholderRows={3} />
+        </Section>
+      ) : null}
 
       {list.items && foreman.starts && (requests.length > 0 || (counts.filed ?? 0) > 0) ? (
-        <Section className="backlog__group" id="backlog-requests" title="Requests" count={counts.filed ?? 0} attention>
+        <Section id="backlog-requests" title="Requests" count={counts.filed ?? 0} attention>
           {requests.length > 0 ? (
-            <Table caption="Requests" columns={requestColumns} rows={requests} />
+            <Table caption="Requests" columns={requestColumns} rows={requests} {...rowState} />
           ) : (
             <p className="empty">No request matches “{q}”.</p>
           )}
@@ -377,9 +405,10 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       ) : null}
 
       {list.items ? (
-        <Section className="backlog__group" id="backlog-work" title="Backlog" count={workCount} note={foremanNote} actions={planInto}>
+        // The tab says what it is; it has a heading only where the requests are a list beside it.
+        <Section id="backlog-work" title="Backlog" hideTitle={!foreman.starts} count={workCount} note={foremanNote}>
           {work.length > 0 ? (
-            <Table caption="Backlog" columns={workColumns} rows={work} />
+            <Table caption="Backlog" columns={workColumns} rows={work} {...rowState} />
           ) : (
             <p className="empty">{q ? `Nothing in the backlog matches “${q}”.` : "The backlog is empty."}</p>
           )}

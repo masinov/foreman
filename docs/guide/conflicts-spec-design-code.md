@@ -420,6 +420,13 @@ were then.
   step began. "since 14:06" beside a resource is when the step began to wait, which
   is what the API records, not when the holder took it. Chosen by the developer; the
   owner may change it.
+- 2026-12-26, FOR-389: drawing 06 leaves out a finding's state, its sightings and
+  the mark of an escape. The state keeps a column, and the other two follow the
+  title. The menu keeps the product's words (Correct severity, Mark duplicate)
+  and Set escape, and has no keys S and D: no page listens for them. On a phone a
+  finding's row leaves out who reported it, which the open row says. Declining a
+  request in the backlog is in the row's menu, as for a finding, not a button of
+  its own. Chosen by the developer; the owner may change it.
 - 2026-12-26, FOR-387: a task's Overview and Timeline follow drawings 04, 05, 08
   and 16 where dashboard-v7 or the code differed. The branch's name is in the
   details, not under the title, where its commit is (the name shows on hover, and

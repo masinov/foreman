@@ -1,3 +1,5 @@
+import { humanize } from "../../ui/format";
+
 // Words shared by the pages that show sprints. Plain words, no engine
 // jargon (design README, Words). A sprint's work has its own words
 // (workWords.js).
@@ -14,6 +16,12 @@ const COUNT_WORDS = [
   // so: the parts add up to the number of rows.
   ["cancelled", "cancelled"],
 ];
+
+/** Who made something: an agent by its role ("agent:code_reviewer" is "Code reviewer"), anyone else as they are named. */
+export function makerWords(name, { agent = false } = {}) {
+  const role = /^agent:(.+)$/.exec(name ?? "")?.[1];
+  return role || agent ? humanize(role ?? name) : (name ?? "");
+}
 
 export function describeTaskCounts(counts) {
   const needYou = (counts?.blocked || 0) + (counts?.triage || 0);

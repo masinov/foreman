@@ -20,8 +20,11 @@ a,
   transition: background-color var(--motion-fast) ease;
 }
 
-.table tbody tr.table__row--pickable:hover td {
-  background-color: var(--color-hover);
+/* At phone width a row is a block, and its cells have no ground of their own. */
+@media (min-width: 641px) {
+  .table tbody tr.table__row--pickable:hover td {
+    background-color: var(--color-hover);
+  }
 }
 
 /* Working: the status dot breathes while something is running. */

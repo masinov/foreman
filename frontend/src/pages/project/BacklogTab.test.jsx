@@ -46,7 +46,8 @@ describe("the backlog tab", () => {
     // What an agent filed is in the same list, saying who filed it.
     expect(rows).toHaveLength(4);
     expect(within(rows[0]).getByRole("link", { name: FILED.title })).toHaveAttribute("href", "/dashboard/tasks/task-filed");
-    expect(within(rows[0]).getByText(/manager, 9 Nov/)).toBeInTheDocument();
+    expect(within(rows[0]).getByText("manager")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("9 Nov")).toBeInTheDocument();
     expect(within(rows[1]).getByRole("link", { name: ACCEPTED[0].title })).toHaveAttribute("href", "/dashboard/tasks/task-a");
     expect(within(rows[1]).getByText(/carried from Sprint 56: engine truthfulness/)).toBeInTheDocument();
     expect(within(rows[2]).getByText(/ada via github/)).toBeInTheDocument();
@@ -60,7 +61,7 @@ describe("the backlog tab", () => {
     });
     await renderBacklog(backlogRoutes([named, ACCEPTED[2]]));
     const rows = within(backlogSection()).getAllByRole("row").slice(1);
-    expect(within(rows[0]).getByText(/9 Nov · responsible: Ana Example/)).toBeInTheDocument();
+    expect(within(rows[0]).getByText(/, responsible: Ana Example$/)).toBeInTheDocument();
     expect(rows[1]).not.toHaveTextContent("responsible");
   });
 
@@ -69,7 +70,8 @@ describe("the backlog tab", () => {
     const requests = requestsSection();
     expect(within(requests).getByRole("link", { name: FILED.title })).toBeInTheDocument();
     expect(within(requests).getByRole("button", { name: `Accept ${FILED.title}` })).toBeInTheDocument();
-    expect(within(requests).getByRole("button", { name: `Decline ${FILED.title}` })).toBeInTheDocument();
+    fireEvent.click(within(requests).getByRole("button", { name: `Actions for ${FILED.title}` }));
+    expect(within(requests).getByRole("menuitem", { name: "Decline" })).toBeInTheDocument();
 
     const backlog = backlogSection();
     expect(within(backlog).getAllByRole("row").slice(1)).toHaveLength(3);
@@ -105,7 +107,7 @@ describe("the backlog tab", () => {
   it("says the backlog is empty when it is", async () => {
     await renderBacklog(backlogRoutes([]));
     expect(within(backlogSection()).getByText("The backlog is empty.")).toBeInTheDocument();
-    expect(within(backlogSection()).getByRole("button", { name: "Plan" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Plan" })).toBeDisabled();
   });
 
   it("shows an API failure as a sentence", async () => {
@@ -130,8 +132,11 @@ describe("accepting and declining a request", () => {
       ...(await (await fetchImpl("/api/v1/workspace")).json()),
     };
 
-    fireEvent.click(within(requestsSection()).getByRole("button", { name: `${button} ${FILED.title}` }));
-    if (button === "Decline") {
+    if (button === "Accept") {
+      fireEvent.click(within(requestsSection()).getByRole("button", { name: `Accept ${FILED.title}` }));
+    } else {
+      fireEvent.click(within(requestsSection()).getByRole("button", { name: `Actions for ${FILED.title}` }));
+      fireEvent.click(within(requestsSection()).getByRole("menuitem", { name: "Decline" }));
       const dialog = screen.getByRole("dialog", { name: `Decline ${FILED.task_key || FILED.title}` });
       fireEvent.click(within(dialog).getByRole("button", { name: "Decline task" }));
     }
@@ -170,7 +175,7 @@ describe("selecting and planning", () => {
   it("has accessible checkboxes, a select-all, and Plan disabled with nothing selected", async () => {
     await renderBacklog();
     const section = backlogSection();
-    const plan = within(section).getByRole("button", { name: "Plan" });
+    const plan = screen.getByRole("button", { name: "Plan" });
     const all = within(section).getByRole("checkbox", { name: "Select every task in the backlog" });
     expect(plan).toBeDisabled();
 
@@ -195,7 +200,7 @@ describe("selecting and planning", () => {
 
   it("lists a new sprint and every planned or active sprint to plan into", async () => {
     await renderBacklog();
-    const select = within(backlogSection()).getByRole("combobox", { name: "Plan selected into" });
+    const select = screen.getByRole("combobox", { name: "Plan selected into" });
     expect(within(select).getAllByRole("option").map((option) => [option.value, option.textContent])).toEqual([
       ["new", "A new sprint"],
       ["sprint-56", "Sprint 56: engine truthfulness (active)"],
@@ -214,11 +219,11 @@ describe("selecting and planning", () => {
     const section = backlogSection();
     fireEvent.click(within(section).getByRole("checkbox", { name: `Select: ${ACCEPTED[0].title}` }));
     fireEvent.click(within(section).getByRole("checkbox", { name: `Select: ${ACCEPTED[2].title}` }));
-    fireEvent.change(within(section).getByRole("combobox", { name: "Plan selected into" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Plan selected into" }), {
       target: { value: "sprint-57" },
     });
     routes[backlogUrl()] = backlogPayload([FILED, ACCEPTED[1]]);
-    fireEvent.click(within(section).getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
 
     expect(await screen.findByText("2 tasks planned into Sprint 57: next.")).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/backlog/plan")[0].body).toEqual({
@@ -228,7 +233,7 @@ describe("selecting and planning", () => {
     // The header, and the two tasks that were not planned.
     await waitFor(() => expect(within(backlogSection()).getAllByRole("row")).toHaveLength(3));
     expect(within(backlogSection()).queryByRole("link", { name: ACCEPTED[0].title })).toBeNull();
-    expect(within(backlogSection()).getByRole("button", { name: "Plan" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Plan" })).toBeDisabled();
   });
 
   it("shows a refusal to plan into an existing sprint as a sentence", async () => {
@@ -240,10 +245,10 @@ describe("selecting and planning", () => {
     await renderBacklog(routes);
     const section = backlogSection();
     fireEvent.click(within(section).getByRole("checkbox", { name: `Select: ${ACCEPTED[0].title}` }));
-    fireEvent.change(within(section).getByRole("combobox", { name: "Plan selected into" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Plan selected into" }), {
       target: { value: "sprint-56" },
     });
-    fireEvent.click(within(section).getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sprint sprint-56 is completed and cannot take tasks.");
     expect(within(section).getByRole("checkbox", { name: `Select: ${ACCEPTED[0].title}` })).toBeChecked();
   });
@@ -257,7 +262,7 @@ describe("selecting and planning", () => {
     };
     const { fetchImpl } = await renderBacklog(routes);
     fireEvent.click(within(backlogSection()).getByRole("checkbox", { name: `Select: ${ACCEPTED[1].title}` }));
-    fireEvent.click(within(backlogSection()).getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Plan into a new sprint" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create sprint and plan" }));
@@ -285,7 +290,7 @@ describe("selecting and planning", () => {
     });
     await renderBacklog(routes);
     fireEvent.click(within(backlogSection()).getByRole("checkbox", { name: `Select: ${ACCEPTED[1].title}` }));
-    fireEvent.click(within(backlogSection()).getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     const dialog = await screen.findByRole("dialog", { name: "Plan into a new sprint" });
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Sprint 58" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create sprint and plan" }));
@@ -385,7 +390,7 @@ describe("paging and filtering", () => {
   it("falls back to A new sprint when a chosen sprint disappears after reload", async () => {
     const routes = backlogRoutes();
     const { fetchImpl } = await renderBacklog(routes);
-    const select = within(backlogSection()).getByRole("combobox", { name: "Plan selected into" });
+    const select = screen.getByRole("combobox", { name: "Plan selected into" });
     fireEvent.change(select, { target: { value: "sprint-57" } });
     expect(select).toHaveValue("sprint-57");
 

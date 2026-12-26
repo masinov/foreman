@@ -55,12 +55,15 @@ const cellClass = (column) =>
 
 /**
  * One line of a cell, cut with an ellipsis where the column ends and never
- * before; at phone width it is read whole. Its links and `.cell-line__text`
- * give way; whatever else is in it keeps its width.
+ * before; at phone width it is read whole, unless `cutOnPhone` says that the
+ * row opens to it. Its links and `.cell-line__text` give way; whatever else is
+ * in it keeps its width. `whole` shows all of it, on as many lines as it needs,
+ * while its row is open.
  */
-export function CellLine({ className = "", children, ...rest }) {
+export function CellLine({ className = "", whole = false, cutOnPhone = false, children, ...rest }) {
+  const classes = ["cell-line", whole ? "cell-line--whole" : "", cutOnPhone ? "cell-line--cut" : "", className];
   return (
-    <span className={["cell-line", className].filter(Boolean).join(" ")} {...rest}>
+    <span className={classes.filter(Boolean).join(" ")} {...rest}>
       {children}
     </span>
   );
