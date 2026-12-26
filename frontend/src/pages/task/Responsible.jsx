@@ -146,7 +146,7 @@ export function Responsible({ task, onChanged }) {
           {person.name && person.login ? (
             <span className="secondary">
               {" "}
-              · <span>{person.login}</span>
+              (<span>{person.login}</span>)
             </span>
           ) : null}
         </>

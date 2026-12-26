@@ -1,5 +1,5 @@
 import { stepRows } from "../task/taskWords";
-import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testCountWords, whoWord } from "./activityWords";
+import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testCountWords, testResultWords, whoWord } from "./activityWords";
 
 // A run as the task's own record has it (`workflow_step`, `agent_backend`).
 const run = (fields) => ({ status: "completed", agent_backend: "claude_code", model: "sonnet-5-5", ...fields });
@@ -93,6 +93,15 @@ describe("how a step of a task ended, in its row", () => {
     expect(testCountWords({ tests: 1, passed: 1, failed: 0, skipped: 0 })).toBe("1 test");
     expect(testCountWords(undefined)).toBe("");
   });
+
+  it("says how a test run ended with its counts, never a skipped test as passed", () => {
+    expect(testResultWords({ tests: 1599, passed: 1598, failed: 0, skipped: 1 })).toBe("1,598 passed, 1 skipped");
+    expect(testResultWords({ tests: 1599, failed: 0, skipped: 1 })).toBe("1,598 passed, 1 skipped");
+    expect(testResultWords({ tests: 1412, passed: 1399, failed: 2, skipped: 11 }, false)).toBe("2 of 1,412 failed, 11 skipped");
+    // A command that ended badly though no test failed did not pass.
+    expect(testResultWords({ tests: 10, passed: 10, failed: 0, skipped: 0 }, false)).toBe("Failed, though 10 passed");
+    expect(testResultWords(null)).toBe("");
+  });
 });
 
 describe("how a run ended", () => {
@@ -176,7 +185,7 @@ describe("a step on Overview", () => {
       ],
     };
     const review = stepRows(task, workflow).find((row) => row.id === "review");
-    expect(review.result).toEqual({ tone: "passed", word: "Approved after 1 send-back" });
+    expect(review.result).toEqual({ tone: "passed", word: "Approved, 1 send-back" });
     expect(review.runs).toBe(2);
   });
 });
@@ -198,7 +207,7 @@ describe("a step on Overview, after the engine took a route", () => {
       }),
     ];
     const [row] = stepRows({ status: "done", runs }, workflow);
-    expect([row.result.word, row.by, row.runs]).toEqual(["Done in 1 min", "Developer", 1]);
+    expect([row.result.word, row.took, row.by, row.runs]).toEqual(["Done", "1 min", "Developer", 1]);
   });
 
   it("says a route step took a route, and counts its own runs as its attempts", () => {

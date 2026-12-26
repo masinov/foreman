@@ -55,7 +55,6 @@
   display: flex;
   flex: 999 1 var(--column-min-width);
   flex-direction: column;
-  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -74,6 +73,11 @@
   padding: 0;
   list-style: none;
   color: var(--color-text-secondary);
+}
+
+/* What went well is said, not stressed. */
+.decision__facts .tone-passed {
+  color: inherit;
 }
 
 .decision__detail {
@@ -96,25 +100,43 @@
 .decision__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.task__tab-size {
-  color: var(--color-text-quiet);
+.task-steps__step {
+  width: var(--task-step-width);
+  font-weight: var(--font-weight-medium);
 }
 
-.task-steps__step {
+.task-steps__step,
+.task-steps__by {
   white-space: nowrap;
 }
 
-
-.task-checks-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-5);
-  color: var(--color-text-secondary);
+/* A smaller face on the same baseline would make its line, and the row, taller. */
+.task-steps__result .mono,
+.decision__fact .mono {
+  line-height: 1;
 }
 
+/* The result has what the others leave it. */
+.task-steps__result {
+  width: 100%;
+}
+
+.task-steps__by {
+  min-width: var(--task-by-width);
+}
+
+.task-steps .table__number {
+  min-width: var(--task-figure-width);
+}
+
+/* A result is a sentence, wherever its colour comes from. */
+.task-steps__result .status {
+  white-space: normal;
+}
 
 .guidance {
   display: flex;
@@ -166,6 +188,48 @@
   font-size: var(--font-size-label);
 }
 
+/* What the details name: its key and where it stands, its title under them. */
+.detail-refs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detail-refs__item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-refs__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+}
+
+.detail-refs__title {
+  color: var(--color-text-secondary);
+}
+
+/* In a label's row the two stand together, as a value does. */
+.details-list .detail-refs__line {
+  justify-content: flex-start;
+}
+
+.details-group > .detail-refs {
+  padding-block: var(--details-row-padding);
+}
+
+.task-details__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
 .task-details__list {
   margin: 0;
   padding: 0;
@@ -181,6 +245,18 @@
 .with-details__main .task-text {
   max-width: var(--text-measure);
   color: var(--color-text-secondary);
+}
+
+/* Its lists have a little air between their items, and quiet marks. */
+.task-text li + li {
+  margin-top: var(--space-2);
+}
+
+.task-criteria {
+  margin: 0;
+  padding-left: var(--space-5);
+  line-height: var(--line-height-prose);
+  white-space: normal;
 }
 
 /* Changes: the files on the left, the picked file's diff beside them. The
@@ -456,13 +532,14 @@
   flex-direction: column;
   gap: var(--space-3);
   max-width: var(--manager-width);
+  padding-top: var(--space-2);
 }
 
 /* A label and its control share the row evenly, so the control is as wide
    as what it holds and no wider. */
 .overrides__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: center;
   gap: var(--space-1) var(--space-3);
 }
@@ -629,7 +706,7 @@
 }
 
 .run-report__severity--s2 {
-  color: var(--color-attention);
+  color: var(--color-text);
 }
 
 /* How a criterion was checked: what it ran, what it read, what it took from the report. */
@@ -655,6 +732,11 @@
    (a button styled as a row link, ui.css). */
 .rests-on__open {
   text-align: left;
+}
+
+.rests-on__heading {
+  margin-left: var(--space-3);
+  color: var(--color-text-secondary);
 }
 
 .rests-on__text {
@@ -687,6 +769,12 @@
    a field for an answer in words. */
 .decision--question {
   align-items: flex-start;
+}
+
+/* What an agent wrote is read as prose, however wide the page is. */
+.decision--question .decision__body {
+  max-width: var(--text-measure);
+  gap: var(--space-1);
 }
 
 .question__options {
@@ -728,6 +816,11 @@
 
 /* The files a step froze, inside the criteria area: a muted list. */
 .task-frozen {
+  max-width: var(--text-measure);
+  margin-top: var(--space-4);
+}
+
+.task-frozen > .task-details__list {
   margin-top: var(--space-2);
 }
 

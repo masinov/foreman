@@ -270,7 +270,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           onChange={() => toggleGroup(requests, allRequestsChosen)}
         />
       ),
-      className: "backlog__select",
       render: pick,
     },
     keyColumn,
@@ -320,7 +319,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           onChange={() => toggleGroup(work, allChosen)}
         />
       ),
-      className: "backlog__select",
       render: pick,
     },
     keyColumn,

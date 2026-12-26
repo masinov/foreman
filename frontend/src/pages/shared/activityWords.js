@@ -244,6 +244,22 @@ export function testCountWords(counts) {
 }
 
 /**
+ * What a test run counted and how it ended: "5,458 passed, 11 skipped",
+ * "2 of 1,412 failed", where the step already says it is of tests. Empty when nothing was counted. A run that failed
+ * though every test it counted passed says both.
+ */
+export function testResultWords(counts, passed = true) {
+  if (!counts || !Number.isFinite(Number(counts.tests))) return "";
+  const failed = Number(counts.failed) || 0;
+  const skipped = Number(counts.skipped) || 0;
+  const tests = formatCount(counts.tests);
+  // The count of tests holds the skipped ones, which did not pass.
+  const passes = formatCount(Number(counts.passed ?? counts.tests - failed - skipped));
+  const said = [failed ? `${formatCount(failed)} of ${tests} failed` : `${passes} passed`, skipped ? `${formatCount(skipped)} skipped` : ""].filter(Boolean).join(", ");
+  return !passed && !failed ? `Failed, though ${said}` : said;
+}
+
+/**
  * How a test run ended, in one sentence, as its log line and the Checks tab
  * say it: "186 tests passed in 2 min 58 s at 6332732", "3 of 186 tests
  * failed (exit code 1) in 12 s at 6332732". Without a report the count is

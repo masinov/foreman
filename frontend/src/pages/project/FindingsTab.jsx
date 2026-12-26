@@ -511,7 +511,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
               onChange={toggleAll}
             />
           ),
-          className: "backlog__select",
           render: (finding) =>
             UNDECIDED_FINDING_STATES.has(finding.state) ? (
               <Checkbox

@@ -8,6 +8,7 @@ import { paths } from "../../app/paths";
 import { Link, useOptionalNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
+import { WithCommits } from "../../ui/WithCommits";
 import { formatDay, formatDuration, humanize } from "../../ui/format";
 import { decisionSentence, taskName } from "../shared/decisionWords";
 import { MERGE_APPROVAL, versionToken, versionWords } from "../shared/gateVersion";
@@ -47,6 +48,9 @@ const DONE_WORDS = {
   },
 };
 
+/** What an earlier run left is coloured only when it failed: nobody is asked about it. */
+const pastTone = (run) => (runResult(run).tone === "failed" ? "failed" : "idle");
+
 function Fact({ tone, word, children }) {
   return (
     <li className="decision__fact">
@@ -66,7 +70,7 @@ function MergeFacts({ checks }) {
   return (
     <>
       <Fact tone={tests.tone} word={`Tests ${tests.word.toLowerCase()}`}>
-        {tests.detail}
+        <WithCommits text={tests.detail} commits={[checks.facts.tests?.commit]} />
       </Fact>
       {reviewed ? (
         <Fact tone={reviewed.tone} word={`Review ${reviewed.word.toLowerCase()}`}>
@@ -91,7 +95,7 @@ function StepBeforeFacts({ task }) {
   return (
     <>
       {before ? (
-        <Fact tone={runResult(before).tone} word={`${humanize(before.workflow_step)}: ${runResult(before).word.toLowerCase()}`}>
+        <Fact tone={pastTone(before)} word={`${humanize(before.workflow_step)}: ${runResult(before).word.toLowerCase()}`}>
           {[runBy(before, task) ? `by ${runBy(before, task)}` : "", formatDuration(runSeconds(before)) ? `in ${formatDuration(runSeconds(before))}` : ""]
             .filter(Boolean)
             .join(" ")}
@@ -130,7 +134,7 @@ function UnblockFacts({ task }) {
     <>
       {task.workflow_current_step ? <Fact tone="idle">{`Stopped at ${humanize(task.workflow_current_step)}`}</Fact> : null}
       {last ? (
-        <Fact tone={runResult(last).tone} word={`Last run: ${humanize(last.workflow_step)}, ${runResult(last).word.toLowerCase()}`}>
+        <Fact tone={pastTone(last)} word={`Last run: ${humanize(last.workflow_step)}, ${runResult(last).word.toLowerCase()}`}>
           {runBy(last, task) ? `by ${runBy(last, task)}` : ""}
         </Fact>
       ) : null}
@@ -181,7 +185,7 @@ function VersionFacts({ seen, onLook }) {
           ) : null}
           {". "}
           <Button variant="ghost" small onClick={onLook}>
-            {merge ? `Look at ${now}` : "Look at the new plan"}
+            {merge ? <span>Look at <Mono>{now}</Mono></span> : "Look at the new plan"}
           </Button>
         </li>
       ) : null}

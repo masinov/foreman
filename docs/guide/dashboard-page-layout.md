@@ -51,10 +51,16 @@ value goes:
 | `"beside"` | the right of the first line: a date |
 | `"end"` | the right of the second line: a status |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
+| `"value"` | with `phoneRows="labels"`: beside the name |
 | none | the second line |
 
 A row's actions go to the right of the second line. `stacked` gives every value
-its header; `phoneRows={false}` keeps a table that fits a phone.
+its header; `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
+a list whose first column is a short name (a task's Steps): the name is a column
+at the left, its `"value"` and `"end"` are beside it, and the rest under them.
+
+A commit, path or command is in `Mono`; `<Mono code>` is a command. A commit named
+inside a sentence is set in mono by `<WithCommits text commits />`.
 
 ## A long title in a list
 

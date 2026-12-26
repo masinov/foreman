@@ -20,11 +20,11 @@ export const ROWS_SHOWN = 12;
 /** The words used before each fact, said once. */
 function Legend() {
   return (
-    <dl className="timeline__legend">
+    <dl className="timeline__facts" aria-label="Who established a fact">
       {LEGEND.map(([level, meaning]) => (
-        <div key={level} className="timeline__legend-item">
-          <dt className={`timeline-level timeline-level--${level}`}>{LEVEL_WORDS[level]}</dt>
-          <dd>{meaning}</dd>
+        <div key={level} className="timeline__fact">
+          <dt className="timeline-level">{LEVEL_WORDS[level]}</dt>
+          <dd className="timeline__fact-value">{meaning}</dd>
         </div>
       ))}
     </dl>
@@ -48,7 +48,7 @@ function Pinned({ timeline }) {
   return (
     <p className="timeline__about">
       Workflow {instance.workflow_id} <Mono quiet>{String(instance.digest ?? "").slice(0, 7)}</Mono>, pinned {formatDayTime(instance.started_at)}
-      {chosen ? `; ${chosen}` : ""}
+      {chosen ? `, ${chosen}` : ""}
       {instance.rule_text ? <> “{instance.rule_text}”</> : null}.{" "}
       <Link className="timeline__link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
         See its path on the workflow
@@ -60,7 +60,6 @@ function Pinned({ timeline }) {
 /** The task's runs that no visit holds, so that every run is accounted for. */
 function RunsApart({ timeline, taskId }) {
   const words = runsApartWords(timeline);
-  if (!words) return null;
   return (
     <p className="timeline__about">
       {words}{" "}
@@ -98,6 +97,7 @@ export function TimelineTab({ task, revision }) {
   const placeholder = useDelayedFlag(timeline.loading && !timeline.data);
 
   const listId = useId();
+  const aboutId = useId();
   const [all, setAll] = useState(false);
   // The first row shown when the timeline was first read. A row that arrives
   // later is added at the end; none is taken from the top of what is being read.
@@ -128,18 +128,25 @@ export function TimelineTab({ task, revision }) {
   const overrides = overridesIn(rows.slice(0, hidden));
   const ended = ["done", "cancelled"].includes(data.task.status);
   const last = rows[rows.length - 1];
+  const apart = runsApartWords(data) ? <RunsApart timeline={data} taskId={task.id} /> : null;
   return (
-    <Section className="timeline" label="What happened">
+    <>
       {timeline.error ? (
         <p className="notice notice--error" role="alert">
           {timeline.error}
         </p>
       ) : null}
-      {rows.length ? <Legend /> : null}
-      <Pinned timeline={data} />
-      <RunsApart timeline={data} taskId={task.id} />
-      {rows.length ? (
-        <>
+      {hidden || !rows.length || apart ? (
+        <Section className="timeline__before" label="Before the first row">
+          {rows.length ? null : (
+            <p className="empty">
+              {ran
+                ? "No move or fact of this task is on record."
+                : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
+            </p>
+          )}
+          {rows.length ? null : <Pinned timeline={data} />}
+          {apart}
           {hidden ? (
             <button
               type="button"
@@ -153,19 +160,29 @@ export function TimelineTab({ task, revision }) {
               {overrides ? `, with ${plural(overrides, "move")} by a person` : ""}
             </button>
           ) : null}
+        </Section>
+      ) : null}
+      {rows.length ? (
+        <>
           <ol className="timeline__rows" id={listId} aria-label="Timeline">
             {shown.map((row) => (
               <TimelineRow key={row.key} row={row} rows={rows} task={task} ended={ended && row === last} />
             ))}
           </ol>
+          <section className="timeline__row timeline__row--about" aria-labelledby={aboutId}>
+            <div className="timeline__at">
+              <h3 className="timeline__step" id={aboutId}>
+                About this timeline
+              </h3>
+            </div>
+            <div className="timeline__what">
+              <Pinned timeline={data} />
+              <Legend />
+              <p className="timeline__detail">A move that names nobody was made by the step, on its outcome.</p>
+            </div>
+          </section>
         </>
-      ) : (
-        <p className="empty">
-          {ran
-            ? "No move or fact of this task is on record."
-            : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
-        </p>
-      )}
-    </Section>
+      ) : null}
+    </>
   );
 }

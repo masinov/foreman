@@ -13,12 +13,13 @@ import { Section } from "../../ui/Section";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
-import { formatDay, formatTokens, humanize } from "../../ui/format";
+import { formatDay, formatMoney, formatTokens, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { finishedByHand } from "../shared/finishWords";
 import { whereWords } from "../shared/resourceWords";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { restartWait, stageOf } from "../sprint/taskStage";
+import { DetailRefs } from "./DetailRefs";
 import { Overrides } from "./Overrides";
 import { FrozenFiles } from "./FrozenFiles";
 import { Responsible } from "./Responsible";
@@ -26,22 +27,68 @@ import { Plan, PlannedCriteria, planCoversCriteria } from "./Plan";
 import { RestsOn } from "./RestsOn";
 import { filedBy, stepRows, whoDecides } from "./taskWords";
 
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Where a task is, its status and its step apart: "Running, Develop". */
+const stageWords = (stage) => [stage.status, stage.step].filter(Boolean).join(", ");
+
+/** How a step's result is drawn: colour only where the task is, or where it failed. What is over is secondary text. */
+function resultClass({ stage, result }) {
+  if (stage === "here" && result.tone !== "idle") return `status status--${result.tone}`;
+  if (stage === "ended") return result.tone === "failed" ? "status status--failed" : "secondary";
+  return "quiet";
+}
+
 function Steps({ task, workflow }) {
   const engine = useProjectEngine(task.project_id);
+  const rows = workflow.data ? stepRows(task, workflow.data, engine) : [];
   const columns = [
-    { key: "step", header: "Step", className: "task-steps__step", render: (row) => row.label },
+    {
+      key: "step",
+      header: "Step",
+      className: "task-steps__step",
+      render: (row) => <span className={row.stage === "ahead" ? "quiet" : undefined}>{row.label}</span>,
+    },
     {
       key: "result",
       header: "Result",
+      phone: "value",
+      className: "task-steps__result",
       render: (row) => (
-        <span className={`tone-${row.result.tone}`} title={row.result.title || undefined}>
+        <span className={resultClass(row)} title={row.result.title || undefined}>
           {row.result.word}
+          {row.result.sha ? (
+            <>
+              {" "}
+              <Mono>{row.result.sha}</Mono>
+            </>
+          ) : null}
         </span>
       ),
     },
-    { key: "by", header: "By", className: "secondary", render: (row) => (row.byTitle ? <span title={row.byTitle}>{row.by}</span> : row.by) },
-    { key: "runs", header: "Attempts", numeric: true, render: (row) => (row.runs ? <Figures quiet>{row.runs}</Figures> : null) },
-  ];
+    {
+      key: "by",
+      header: "By",
+      className: "task-steps__by",
+      render: (row) => (row.by ? <span className={row.stage === "ahead" ? "quiet" : "secondary"} title={row.byTitle || undefined}>{row.by}</span> : null),
+    },
+    // Said once a step was attempted again; without it each was attempted once.
+    rows.some((row) => row.runs > 1)
+      ? { key: "runs", header: "Attempts", numeric: true, phone: "labelled", render: (row) => (row.runs ? <Figures quiet>{row.runs}</Figures> : null) }
+      : null,
+    { key: "took", header: "Took", numeric: true, phone: "end", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
+    {
+      key: "spend",
+      header: "Spend",
+      numeric: true,
+      render: (row) =>
+        Number(row.cost) ? (
+          <span title={row.runs > 1 ? `The last attempt; all ${row.runs} cost ${formatMoney(row.spent)}` : undefined}>
+            <Spend amount={row.cost} where="row" quiet />
+          </span>
+        ) : null,
+    },
+  ].filter(Boolean);
   return (
     <Section id="task-steps" title="Steps" hideTitle>
       {workflow.error ? (
@@ -49,12 +96,11 @@ function Steps({ task, workflow }) {
           {workflow.error}
         </p>
       ) : null}
-      {workflow.data ? <Table caption="Steps" phoneRows={false} columns={columns} rows={stepRows(task, workflow.data, engine)} /> : null}
+      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={rows} /> : null}
     </Section>
   );
 }
 
-/** Whether the agent has read a note, in words. */
 function SprintLink({ task }) {
   const sprint = useResource(
     ["sprint", task.sprint_id],
@@ -69,35 +115,23 @@ function SprintLink({ task }) {
 /** Tasks this one waits for, or that wait for it: each a link, saying whether it is finished. */
 function Dependencies({ items, engine }) {
   return (
-    <ul className="task-details__list">
-      {items.map((item) => {
-        if (!item.title) {
-          return (
-            <li key={item.id} className="quiet">
-              A task that no longer exists
-            </li>
-          );
-        }
-        const stage = stageOf(item, engine);
-        return (
-          <li key={item.id}>
-            <Link className="row-link" href={paths.task(item.id)}>
-              {item.task_key ? <Figures quiet>{item.task_key}</Figures> : null} {item.title}
-            </Link>{" "}
-            <span className={item.status === "done" ? "tone-passed" : "quiet"}>
-              {item.status === "done" ? "done" : stage.word.toLowerCase()}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <DetailRefs
+      items={items.map((item) =>
+        item.title
+          ? {
+              id: item.id,
+              name: item.task_key || item.title,
+              href: paths.task(item.id),
+              label: item.task_key ? item.title : "",
+              state: item.status === "done" ? "done" : lowerFirst(stageWords(stageOf(item, engine))),
+              title: item.task_key ? item.title : "",
+            }
+          : { id: item.id, name: <span className="quiet">A task that no longer exists</span> },
+      )}
+    />
   );
 }
 
-/**
- * What the engine keeps about a task that a person rarely needs: closed
- * until asked for.
- */
 /** What was filed: the description and the acceptance criteria, as written. */
 function Filed({ task, onChanged }) {
   return (
@@ -152,14 +186,14 @@ function Details({ task, workflow, onChanged }) {
   const when = formatDay(task.created_at);
   // A person who finished it by hand: merged, or closed without a merge (`finished`).
   const hand = finishedByHand(task);
-  const rows = [
+  const standing = [
     {
       key: "stage",
       term: "Status",
       value: (
         <>
-          <span title={stage.wait ? undefined : stage.title || undefined}>
-            <Status tone={stage.tone}>{stage.word}</Status>
+          <span className="task-details__status" title={stage.wait ? undefined : stage.title || undefined}>
+            <Status tone={stage.tone}>{stage.status}</Status> {stage.step ? <span className="secondary">{stage.step}</span> : null}
           </span>
           {stage.wait ? (
             <span className="task-details__wait" title={stage.wait.title}>
@@ -183,6 +217,28 @@ function Details({ task, workflow, onChanged }) {
         }
       : null,
     { key: "sprint", term: "Sprint", value: <SprintLink task={task} /> },
+    task.dependencies?.length
+      ? { key: "depends", term: "Depends on", value: <Dependencies items={task.dependencies} engine={engine} /> }
+      : null,
+    // What waits for it: what holding it holds too (ADR-0043).
+    task.needed_by?.length
+      ? { key: "needed", term: "Needed by", value: <Dependencies items={task.needed_by} engine={engine} /> }
+      : null,
+    { key: "responsible", term: "Responsible", value: <Responsible task={task} onChanged={onChanged} /> },
+    {
+      key: "filed",
+      term: "Filed by",
+      value:
+        who || when ? (
+          <>
+            {who}
+            {task.filed_from ? <FiledFrom from={task.filed_from} /> : null}
+            {when ? `${who || task.filed_from ? " " : ""}on ${when}` : ""}
+          </>
+        ) : null,
+    },
+  ];
+  const running = [
     { key: "workflow", term: "Workflow", value: workflow.data ? workflow.data.name || workflow.data.id : null },
     {
       key: "decides",
@@ -197,31 +253,6 @@ function Details({ task, workflow, onChanged }) {
         </ul>
       ) : null,
     },
-    task.dependencies?.length
-      ? { key: "depends", term: "Depends on", value: <Dependencies items={task.dependencies} engine={engine} /> }
-      : null,
-    // What waits for it: what holding it holds too (ADR-0043).
-    task.needed_by?.length
-      ? { key: "needed", term: "Needed by", value: <Dependencies items={task.needed_by} engine={engine} /> }
-      : null,
-    task.findings?.length
-      ? {
-          key: "fixes-findings",
-          term: "Fixes findings",
-          value: <FindingsSummary projectId={task.project_id} items={task.findings} />,
-        }
-      : null,
-    task.reported_findings?.length
-      ? {
-          key: "reported-findings",
-          term: "Findings reported",
-          value: <FindingsSummary projectId={task.project_id} items={task.reported_findings} />,
-        }
-      : null,
-    // What it made outside the repository and is still recorded, also once the task is finished.
-    task.resources_made?.length
-      ? { key: "resources-made", term: "Resources made", value: <ResourcesMade projectId={task.project_id} items={task.resources_made} /> }
-      : null,
     task.priority
       ? {
           key: "priority",
@@ -258,26 +289,63 @@ function Details({ task, workflow, onChanged }) {
           ),
         }
       : null,
-    {
-      key: "filed",
-      term: "Filed by",
-      value:
-        who || when ? (
-          <span className="secondary">
-            {who}
-            {task.filed_from ? <FiledFrom from={task.filed_from} /> : null}
-            {when ? `${who || task.filed_from ? " " : ""}on ${when}` : ""}
-          </span>
-        ) : null,
-    },
-    { key: "responsible", term: "Responsible", value: <Responsible task={task} onChanged={onChanged} /> },
     task.assigned_role ? { key: "role", term: "Last role", value: humanize(task.assigned_role) } : null,
-  ].filter((row) => row && row.value !== null);
+  ];
+  const said = (rows) => rows.filter((row) => row && row.value !== null);
+  // What it fixes, reported and made has long names: each a group of its own, with the column's whole width.
+  const groups = [
+    { id: "task-fixes", title: "Fixes findings", items: task.findings, refs: findingRefs },
+    { id: "task-reported", title: "Findings reported", items: task.reported_findings, refs: findingRefs },
+    // What it made outside the repository and is still recorded, also once the task is finished.
+    { id: "task-resources", title: "Resources made", items: task.resources_made, refs: resourceRefs },
+  ].filter((group) => group.items?.length);
 
   return (
-    <DetailsGroup id="task-details" title="Details" hideTitle>
-      <DetailsList rows={rows} />
-    </DetailsGroup>
+    <>
+      <DetailsGroup id="task-details" title="Details" hideTitle>
+        <DetailsList rows={said(standing)} />
+      </DetailsGroup>
+      <DetailsGroup id="task-run-details" title="How it runs" hideTitle>
+        <DetailsList rows={said(running)} />
+      </DetailsGroup>
+      {groups.map((group) => (
+        <DetailsGroup key={group.id} id={group.id} title={group.title} count={group.items.length}>
+          <DetailRefs fold items={group.refs(task.project_id, group.items)} />
+        </DetailsGroup>
+      ))}
+    </>
+  );
+}
+
+/** Findings fixed by or reported on this task, each linked to the Findings tab. */
+function findingRefs(projectId, items) {
+  return items.map((item) => ({
+    id: item.id,
+    name: item.finding_key,
+    href: paths.projectFindings(projectId, { q: item.finding_key }),
+    label: item.title,
+    state: `${item.severity}, ${lowerFirst(item.state_words || humanize(item.state))}`,
+    title: item.title,
+  }));
+}
+
+/** The resources this task made that are still recorded, each with how to remove it. */
+function resourceRefs(projectId, items) {
+  return items.map((item, index) =>
+    item.another_project
+      ? { id: item.id ?? `other-${index}`, name: <span className="quiet">A resource of another project</span> }
+      : {
+          id: item.id ?? `other-${index}`,
+          name: item.name,
+          href: item.in_project ? paths.projectResource(projectId, item) : null,
+          state: item.waits_confirmation ? "not confirmed" : "",
+          title: whereWords(item),
+          more: (
+            <p className="quiet">
+              To remove it: <span className="task-details__lines">{item.remove_how_words}</span>
+            </p>
+          ),
+        },
   );
 }
 
@@ -308,49 +376,5 @@ export function OverviewTab({ task, changed }) {
       <Filed task={task} onChanged={changed} />
       <RestsOn task={task} onChanged={changed} />
     </WithDetails>
-  );
-}
-
-/** The resources this task made that are still recorded, each with how to remove it. */
-function ResourcesMade({ projectId, items }) {
-  return (
-    <ul className="task-details__list">
-      {items.map((item, index) => (
-        <li key={item.id ?? `other-${index}`}>
-          {item.another_project ? (
-            <span className="quiet">A resource of another project</span>
-          ) : (
-            <>
-              {item.in_project ? (
-                <Link className="row-link" href={paths.projectResource(projectId, item)}>
-                  <span>{item.name}</span>
-                </Link>
-              ) : (
-                <span>{item.name}</span>
-              )}{" "}
-              <span className="quiet">· {whereWords(item)}{item.waits_confirmation ? " · not confirmed" : ""} · to remove it: <span className="task-details__lines">{item.remove_how_words}</span></span>
-            </>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Findings fixed by or reported on this task, each linked to the Findings tab. */
-function FindingsSummary({ projectId, items }) {
-  return (
-    <ul className="task-details__list">
-      {items.map((item) => (
-        <li key={item.id}>
-          <Link className="row-link" href={paths.projectFindings(projectId, { q: item.finding_key })}>
-            <Figures quiet>{item.finding_key}</Figures> {item.title}
-          </Link>{" "}
-          <span className="quiet">
-            {item.severity} · {item.state_words || humanize(item.state)}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }

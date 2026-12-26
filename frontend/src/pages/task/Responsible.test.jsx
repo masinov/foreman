@@ -36,7 +36,7 @@ const puts = (fetchImpl) => fetchImpl.calls.filter((call) => call.method === "PU
 describe("the task's responsible person", () => {
   it("is shown by name and login, or as the project's owners when nobody is named", async () => {
     const named = await renderTask(routesAs("administrator", ANA));
-    expect(named.row).toHaveTextContent("Ana Example · ana");
+    expect(named.row).toHaveTextContent("Ana Example (ana)");
   });
 
   it("is the project's owners when nobody is named", async () => {
@@ -64,7 +64,7 @@ describe("the task's responsible person", () => {
     fireEvent.change(choice, { target: { value: "person-ana" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(row).toHaveTextContent("Ana Example · ana"));
+    await waitFor(() => expect(row).toHaveTextContent("Ana Example (ana)"));
     expect(puts(fetchImpl)).toEqual([{ responsible: "person-ana" }]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -116,7 +116,7 @@ describe("the task's responsible person", () => {
     // The session says who is signed in before anything could be offered.
     await waitFor(() => expect(other.fetchImpl.calls.some((call) => call.url === "/api/v1/session")).toBe(true));
     await screen.findAllByText("Ana Example");
-    expect(other.row).toHaveTextContent("Ada Lovelace · ada");
+    expect(other.row).toHaveTextContent("Ada Lovelace (ada)");
     expect(within(other.row).queryByRole("button")).toBeNull();
     expect(other.fetchImpl.calls.some((call) => call.url === MEMBERS_URL)).toBe(false);
   });

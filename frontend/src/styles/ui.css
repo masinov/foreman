@@ -185,6 +185,15 @@
   color: var(--color-text-quiet);
 }
 
+.mono--code {
+  padding: var(--line-width) calc(var(--space-1) + var(--line-width));
+  border-radius: var(--radius-code);
+  background: var(--color-code);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--color-text);
+}
+
 /* Figures: keys, times, counts, durations and amounts, in the text's face with
    figures of one width. */
 .figures {
@@ -670,6 +679,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Beside its label what is done is plain text, as every value is. */
+.details-list .status--passed {
+  color: var(--color-text);
+}
+
 /* Table: one header line, faint lines between rows, none after the last. The
    text keeps the page's edge; a row's ground under the pointer, or when it is
    selected, reaches past it on both sides, and the lines beside it give way. */
@@ -990,6 +1004,31 @@
   .table--lines > tbody > tr > .table__cell--labelled[data-header]::before {
     content: attr(data-header) " ";
     color: var(--color-text-quiet);
+  }
+
+  /* With no column labels to stand under, the first row is as near the tabs as in any list. */
+  .section--plain:has(> .visually-hidden:first-child + .table-scroll) {
+    padding-top: var(--space-2);
+  }
+
+  /* A short name and what is beside it: the rest stand under the value. */
+  .table--labels > tbody > tr {
+    padding-left: calc(var(--phone-label-width) + var(--space-3));
+  }
+
+  .table.table--labels.table--lines > tbody > tr > .table__cell--main {
+    flex: 0 0 var(--phone-label-width);
+    margin-left: calc(-1 * (var(--phone-label-width) + var(--space-3)));
+  }
+
+  .table.table--labels.table--lines > tbody > tr > .table__cell--value {
+    flex: 1 1 0;
+    order: 1;
+  }
+
+  .table.table--labels.table--lines > tbody > tr > .table__cell--end {
+    order: 1;
+    white-space: nowrap;
   }
 
   .table--lines > tbody > .table__row--selected {
@@ -1486,15 +1525,17 @@ button.row-link:disabled {
   border-color: var(--color-text-quiet);
 }
 
+/* A radio button is "indeterminate" too, while none of its group is chosen:
+   it is then empty, as an unanswered question is. */
 .checkbox:checked,
-.checkbox:indeterminate {
+.checkbox:indeterminate:not(.checkbox--radio) {
   border-color: transparent;
   background-color: var(--color-primary);
   background-image: var(--image-check);
   background-origin: border-box;
 }
 
-.checkbox:indeterminate {
+.checkbox:indeterminate:not(.checkbox--radio) {
   background-image: var(--image-check-some);
 }
 
