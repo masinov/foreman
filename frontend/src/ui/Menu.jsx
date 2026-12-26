@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Link } from "../app/router";
 import { Caret } from "./Caret";
@@ -20,6 +20,9 @@ import { Icon } from "./Icon";
  * person is on. What cannot be undone is `danger`, and comes last after a line
  * (`divider`). `shortcut` is the key that does the same, shown at the right;
  * the page listens for it.
+ *
+ * In a table, which scrolls inside itself and would cut the list off, the list
+ * floats over the page beside its button, on the side that has room for it.
  */
 export function Menu({ label, trigger, triggerLabel, items, className = "", triggerClassName = "", caret = true, ...triggerProps }) {
   const [open, setOpen] = useState(false);
@@ -27,6 +30,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   const [towardsStart, setTowardsStart] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
+  const listRef = useRef(null);
   const itemRefs = useRef([]);
   const menuId = useId();
 
@@ -54,6 +58,33 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
     setOpen(false);
     if (refocus) triggerRef.current?.focus();
   }
+
+  // Before the focus moves into the list: it must be shown by then.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!open || !list?.showPopover || !rootRef.current.closest(".table-scroll")) return undefined;
+    list.setAttribute("popover", "manual");
+    list.classList.add("menu__list--floating");
+    list.showPopover();
+    function place() {
+      const button = triggerRef.current.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = list;
+      const gap = 4;
+      const below = button.bottom + gap;
+      const above = button.top - gap - height;
+      const top = below + height > window.innerHeight && above >= 0 ? above : below;
+      const left = towardsStart ? button.right - width : button.left;
+      list.style.setProperty("--menu-top", `${top}px`);
+      list.style.setProperty("--menu-left", `${Math.max(gap, Math.min(left, window.innerWidth - width - gap))}px`);
+    }
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, towardsStart]);
 
   useEffect(() => {
     if (open && focusIndex >= 0) itemRefs.current[focusIndex]?.focus();
@@ -156,7 +187,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
         {caret && !triggerProps.disabled ? <Caret /> : null}
       </button>
       {open ? (
-        <ul className={towardsStart ? "menu__list menu__list--end" : "menu__list"} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
+        <ul ref={listRef} className={towardsStart ? "menu__list menu__list--end" : "menu__list"} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
           {items.map((item, index) => {
             if (item.kind === "heading") {
               return (

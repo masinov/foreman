@@ -80,18 +80,18 @@ describe("the Notes tab", () => {
     expect(actions("FOR-N3")).toEqual(["Keep", "Discard"]);
     expect(actions("FOR-N4")).toEqual(["Discard"]);
 
-    expect(item("FOR-N1")).toHaveTextContent("Reported wrong · hidden from steps until you decide");
-    expect(item("FOR-N1")).toHaveTextContent(/about the backend Codex · .*reported wrong by Code reviewer: “It resets when Codex says”/);
-    expect(item("FOR-N2")).toHaveTextContent("Reported by an agent · not kept");
+    expect(item("FOR-N1")).toHaveTextContent("Reported wrong, hidden from steps until you decide");
+    expect(item("FOR-N1")).toHaveTextContent(/about the backend Codex .*reported wrong by Code reviewer: “It resets when Codex says”/);
+    expect(item("FOR-N2")).toHaveTextContent("Reported by an agent, not kept");
     expect(item("FOR-N2")).toHaveTextContent(
-      /about the resource staging · by Developer in FOR-13, .* · for this project’s steps that hold it · given to 2 steps/,
+      /about the resource staging by Developer in FOR-13, .* for this project’s steps that hold it given to 2 steps/,
     );
     expect(within(item("FOR-N2")).getByRole("link", { name: "staging" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/staging");
     expect(within(item("FOR-N2")).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
-    expect(item("FOR-N3")).toHaveTextContent(/about the machine box .* until the finding FOR-F62 is closed · for this project’s steps on box/);
+    expect(item("FOR-N3")).toHaveTextContent(/about the machine box .* until the finding FOR-F62 is closed for this project’s steps on box/);
     expect(within(item("FOR-N3")).getByRole("link", { name: "FOR-F62" })).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F62");
-    expect(item("FOR-N4")).toHaveTextContent(/Kept by ana.*about the project · by ana, .* · for this project’s steps · given to no step yet/);
-    expect(item("FOR-N5")).toHaveTextContent(/about the resource gpu of box .* kept 5 Dec 2024 · until 12 Dec 2024 · for every project’s steps that hold it/);
+    expect(item("FOR-N4")).toHaveTextContent(/Kept by ana.*about the project by ana, .* for this project’s steps given to no step yet/);
+    expect(item("FOR-N5")).toHaveTextContent(/about the resource gpu of box .* kept 5 Dec 2024 until 12 Dec 2024 for every project’s steps that hold it/);
     expect(within(item("FOR-N5")).getByRole("link", { name: "gpu" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/gpu?worker=box");
   });
 
