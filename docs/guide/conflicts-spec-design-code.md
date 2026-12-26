@@ -392,3 +392,20 @@ were then.
   drawn over the page instead, because the browser's takes 8px from every line that
   must reach the edge. It can be dragged; a click on its track does nothing.
   Chosen by the developer; the owner may change it.
+- 2026-12-26, FOR-385: where the drawings of the workspace, a project's page and
+  Activity move what dashboard-v7 places, the drawings are followed. The sprints are
+  one section, "Sprints", with the latest five finished ones open under the queue and
+  a link to all of them; dashboard-v7 has "Active and planned" and a folded
+  "Finished" that is filtered and paged in place, which is now on the Finished
+  sprints page only. Activity's filter is on a line under the title, not on the title
+  row. Stop all and Block all are under "…". The rows of Needs you that are decided
+  elsewhere have a Review button. What was only on hover in Activity (a tag, a
+  reason) also stands in the row. Chosen by the developer from the drawings; the
+  owner may change it.
+- 2026-12-26, FOR-385: where the drawings leave out something the product shows, it
+  stays: a project's Work row, and in the workspace's projects the path, the branch,
+  the counts of tasks, Needs you and the words of the last change, in a second line
+  or a column. On a phone they open under the project's two lines. The words for
+  what happened ("Started", "Finished") and the column "State" are dashboard-v7's;
+  the drawings say "Sprint started" and "Status". Chosen by the developer; the
+  owner may change it.

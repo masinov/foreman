@@ -48,12 +48,33 @@ value goes:
 |---|---|
 | `"main"` | the first line; the first column when none says so |
 | `"pick"` | the check box before it. The header's, which picks every row, stands over the list as "Select all" |
+| `"beside"` | the right of the first line: a date |
 | `"end"` | the right of the second line: a status |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
 | none | the second line |
 
 A row's actions go to the right of the second line. `stacked` gives every value
 its header; `phoneRows={false}` keeps a table that fits a phone.
+
+## A long title in a list
+
+A title is never cut by its own words (at a colon, say): it is whole in one column, and
+where the column ends it has an ellipsis. Put it in a `CellLine` (`ui/Table.jsx`), whose
+links and `.cell-line__text` give way while the rest of the line keeps its width, and
+mark the column `fill`, so that it takes what the others leave. On a phone it is read
+whole.
+
+## Controls without tabs
+
+`ControlLine` (`ui/ControlLine.jsx`) holds a page's filter under its title, over the
+same full-width line that tabs would draw.
+
+## A list by day
+
+`ActivityDays` (`pages/shared/ActivityTable.jsx`) takes what `ActivityTable` takes and
+draws a `Section` for each day in the reader's time zone, with the time alone at the
+left of a row. Give it every item loaded so far, not a page of them: a day that a page
+cut then goes on under its own heading.
 
 ## Checking it
 
