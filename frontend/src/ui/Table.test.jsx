@@ -92,4 +92,30 @@ describe("Table", () => {
     rerender(<Table caption="Things" columns={columns} rows={rows} />);
     expect(within(first).getAllByRole("cell")[0]).not.toHaveAttribute("data-header");
   });
+
+  it("says where each value goes in a phone's two-line row: the first column leads unless another does", () => {
+    const placed = (table) => [...table.querySelectorAll("tbody tr:first-child td")].map((cell) => [cell.className, cell.dataset.header]);
+    const { unmount } = render(<Table caption="Things" columns={columns} rows={rows} />);
+    expect(screen.getByRole("table")).toHaveClass("table--lines");
+    expect(placed(screen.getByRole("table"))).toEqual([["table__cell--main", undefined], ["number", undefined]]);
+    unmount();
+    const own = [
+      { key: "pick", header: "Pick", phone: "pick", render: () => null },
+      { key: "name", header: "Name", phone: "main", render: (row) => row.name },
+      { key: "count", header: "Count", phone: "labelled", render: (row) => row.count },
+      { key: "state", header: "State", phone: "end", render: () => "Open" },
+    ];
+    render(<Table caption="Things" columns={own} rows={rows} />);
+    expect(placed(screen.getByRole("table"))).toEqual([
+      ["table__cell--pick", undefined],
+      ["table__cell--main", undefined],
+      ["table__cell--labelled", "Count"],
+      ["table__cell--end", undefined],
+    ]);
+  });
+
+  it("stays a table on a phone when it is told to", () => {
+    render(<Table caption="Things" columns={columns} rows={rows} phoneRows={false} />);
+    expect(screen.getByRole("table")).not.toHaveClass("table--lines");
+  });
 });

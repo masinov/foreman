@@ -13,8 +13,7 @@ import { Caret } from "./Caret";
  * an error): monospace, quieter, and folded to its first three lines, with
  * the same "Show all" when there is more.
  *
- * `lines`, where a page knows how many lines fit (the sprint's goal beside
- * its Details), folds it to that many instead.
+ * `lines` folds it to that many instead, where a page wants its own number.
  *
  * The control must not read as one more line of the text above it: it has
  * the look of everything that opens more in place (`expander` in ui.css),

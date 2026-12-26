@@ -1,8 +1,8 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { RouterProvider } from "../app/router";
-import { Menu } from "./Menu";
+import { Menu, MoreMenu } from "./Menu";
 
 function renderMenu(onSelect = vi.fn()) {
   window.history.replaceState({}, "", "/dashboard/projects/b");
@@ -107,5 +107,17 @@ describe("Menu", () => {
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({ left: window.innerWidth - 60, width: 50 });
     fireEvent.click(trigger);
     expect(screen.getByRole("menu")).toHaveClass("menu__list--end");
+  });
+
+  it("is an icon named More, with no angle, as MoreMenu", () => {
+    const onSelect = vi.fn();
+    render(<MoreMenu label="Task actions" items={[{ key: "block", label: "Block task", onSelect }]} />);
+    const button = screen.getByRole("button", { name: "More" });
+    expect(button.querySelectorAll("svg")).toHaveLength(1);
+    expect(button).toHaveTextContent("");
+    fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole("menu", { name: "Task actions" })).getByRole("menuitem", { name: "Block task" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
   });
 });

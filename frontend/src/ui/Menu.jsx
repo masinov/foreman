@@ -11,7 +11,8 @@ import { Icon } from "./Icon";
  * button.
  *
  * `label` names the menu; the button is named by `trigger` (its content) or
- * `triggerLabel`. Other props go to the button.
+ * `triggerLabel`. `caret` false leaves out its angle, where the button is an
+ * icon or a line of its own. Other props go to the button.
  *
  * `items` are `{ key, label, detail?, icon?, shortcut?, href?, onSelect?,
  * current?, danger?, divider? }`. An item with `href` is a link (it can open
@@ -20,7 +21,7 @@ import { Icon } from "./Icon";
  * (`divider`). `shortcut` is the key that does the same, shown at the right;
  * the page listens for it.
  */
-export function Menu({ label, trigger, triggerLabel, items, className = "", triggerClassName = "", ...triggerProps }) {
+export function Menu({ label, trigger, triggerLabel, items, className = "", triggerClassName = "", caret = true, ...triggerProps }) {
   const [open, setOpen] = useState(false);
   const [focusIndex, setFocusIndex] = useState(0);
   const [towardsStart, setTowardsStart] = useState(false);
@@ -152,7 +153,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
         onKeyDown={handleTriggerKeyDown}
       >
         {trigger}
-        {triggerProps.disabled ? null : <Caret />}
+        {caret && !triggerProps.disabled ? <Caret /> : null}
       </button>
       {open ? (
         <ul className={towardsStart ? "menu__list menu__list--end" : "menu__list"} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
@@ -221,5 +222,21 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** What else may be done here, behind an icon: the last of a group of buttons. */
+export function MoreMenu({ label, triggerLabel = "More", small = false, className = "", ...menu }) {
+  return (
+    <Menu
+      label={label}
+      className={className}
+      caret={false}
+      trigger={<Icon name="more" />}
+      triggerLabel={triggerLabel}
+      title={triggerLabel}
+      triggerClassName={["menu__trigger--button menu__trigger--icon", small ? "menu__trigger--small" : ""].filter(Boolean).join(" ")}
+      {...menu}
+    />
   );
 }
