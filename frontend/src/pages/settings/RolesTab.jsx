@@ -40,7 +40,7 @@ export function RolesTab({ projectId = null }) {
     <Section
       id="project-roles"
       title="Roles"
-      actions={canEdit ? <Button onClick={() => setStarting(true)}>New role</Button> : null}
+      actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New role</Button> : null}
     >
       {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
       <BrokenDefinitions kind="role" projectId={projectId} broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
@@ -55,43 +55,36 @@ export function RolesTab({ projectId = null }) {
             render: (role) => (
               <>
                 {role.name}
-                {ORIGIN[role.origin] ? <span className="definition__origin"> {ORIGIN[role.origin]}</span> : null}
+                {ORIGIN[role.origin] ? <span className="quiet"> {ORIGIN[role.origin]}</span> : null}
               </>
             ),
           },
           {
             key: "model",
             header: "Model",
-            className: "definition__nowrap",
+            className: "definition__nowrap secondary",
             render: (role) =>
-              role.models?.length ? (
-                <span>{role.models.join(" › ")}</span>
-              ) : role.model ? (
-                <span>{role.model}</span>
-              ) : projectId ? (
-                "Project default"
-              ) : (
-                "Each project's default"
-              ),
+              (role.models?.length ? role.models.join(", then ") : role.model) || (projectId ? "Project default" : "Each project's default"),
           },
-          { key: "tools", phone: "labelled", header: "Tools", render: (role) => toolsWords(role.tools) },
-          { key: "ends", phone: "labelled", header: "Ends with", render: endsWords },
+          { key: "tools", phone: "opened", header: "Tools", className: "secondary", render: (role) => toolsWords(role.tools) },
+          { key: "ends", phone: "opened", header: "Ends with", className: "secondary", render: endsWords },
           {
             key: "used",
-            phone: "labelled",
+            phone: "opened",
             header: "Used by",
+            className: "secondary",
             render: (role) =>
-              role.used_by.length ? role.used_by.join(", ") : <span className="setting-row__none">No workflow</span>,
+              role.used_by.length ? role.used_by.join(", ") : <span className="quiet">No workflow</span>,
           },
-          { key: "backend", header: "Runs on", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
+          { key: "backend", header: "Runs on", className: "definition__nowrap secondary", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
           ...(canEdit
             ? [
               {
                 key: "open",
                 header: <span className="visually-hidden">Actions</span>,
-                className: "settings-block__action",
+                actions: true,
                 render: (role) => (
-                  <Button small variant="ghost" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+                  <Button small aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
                       Edit
                   </Button>
                 ),

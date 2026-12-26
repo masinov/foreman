@@ -108,6 +108,22 @@ describe("General: every field reads its real value", () => {
   });
 });
 
+describe("General: what each field says of itself", () => {
+  it("names each group with its sentence, and an empty field says what empty means", async () => {
+    await renderGeneral();
+    const limits = screen.getByRole("region", { name: "Limits" });
+    expect(limits.querySelector(".section__aside")).toHaveTextContent(/^Limits.+\.$/);
+    const spend = screen.getByLabelText("Spend per task");
+    fireEvent.change(spend, { target: { value: "" } });
+    expect(spend).toHaveAttribute("placeholder", "No limit");
+  });
+
+  it("reads a field's unit and its hint to a screen reader", async () => {
+    await renderGeneral();
+    expect(screen.getByLabelText("Give up after")).toHaveAccessibleDescription(/minutes/);
+  });
+});
+
 describe("General: host-level values are read-only", () => {
   it("shows them as text with the terminal sentence and offers no control", async () => {
     await renderGeneral();
@@ -348,6 +364,12 @@ describe("Workflow tab", () => {
     return fetchImpl;
   }
 
+  /** Done now and then, so it is under More. */
+  function openAnotherWorkflow() {
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Use another workflow" }));
+  }
+
   function rowsOf(table) {
     return within(table)
       .getAllByRole("row")
@@ -362,29 +384,15 @@ describe("Workflow tab", () => {
     expect(document.querySelector(".engine")).toBeNull();
   });
 
-  it("says each step's kind, where each of its ends leads, who answers a gate and what it holds", async () => {
+  it("says who does each step, where each of its ends leads, who answers a gate and what it holds", async () => {
     await renderWorkflow();
     const rows = rowsOf(screen.getByRole("table", { name: "Steps of the workflow" }));
-    const goes = (outcome, to, carried = "") => `${outcome} → : goes to ${to}${carried ? ", with its output" : ""}`;
     expect(rows).toEqual([
-      ["Develop", "agent · developer", goes("done", "Test"), "", ""],
-      ["Test", "command · ./venv/bin/python -m unittest", goes("passed", "Review") + goes("failed", "Develop", "carried"), "", ""],
-      [
-        "Review",
-        "agent · code reviewer",
-        goes("approved", "Merge approval") + goes("denied", "Develop", "carried") + goes("steered", "Develop", "carried"),
-        "",
-        "",
-      ],
-      [
-        "Merge approval",
-        "gate · merge_approval",
-        goes("approved", "Merge") + goes("denied", "Develop", "carried") + goes("steered", "Develop", "carried"),
-        "answered by merge_approval: Foreman",
-        "",
-      ],
-      ["Merge", "merge", goes("merged", "Done") + goes("conflict", "Develop", "carried") + goes("failed", "Develop", "carried"), "", "the project's merge"],
-      ["Done", "end", "The last step", "", ""],
+      ["Develop", "Developer", "Done to Test", ""],
+      ["Test", "./venv/bin/python -m unittest", "Passed to Review, failed to Develop with its output", ""],
+      ["Review", "Code reviewer", "Approved to Merge approval, denied or steered to Develop with its output", ""],
+      ["Merge approval", "Foreman, set by Approve merges", "Approved to Merge, denied or steered to Develop with its output", ""],
+      ["Merge", "Foreman", "Merged to Done, conflict or failed to Develop with its output", "Merge"],
     ]);
   });
 
@@ -392,8 +400,8 @@ describe("Workflow tab", () => {
     await renderWorkflow(settingsRoutes({ workflow: PLANNED, workflows: [PLANNED] }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
     const plan = within(table).getByRole("row", { name: /^Plan/ });
-    expect(plan).toHaveTextContent("freezes the files it commits");
-    expect(plan).toHaveTextContent("at most 3 visits");
+    expect(plan).toHaveTextContent("Freezes the files it commits");
+    expect(plan).toHaveTextContent("At most 3 visits");
     // A step with neither says nothing of them.
     const develop = within(table).getByRole("row", { name: /^Develop/ });
     expect(develop).not.toHaveTextContent(/freezes|visit/);
@@ -404,7 +412,7 @@ describe("Workflow tab", () => {
     const once = { ...PLANNED, steps: PLANNED.steps.map((step) => (step.id === "develop" ? { ...step, max_visits: 1 } : step)) };
     await renderWorkflow(settingsRoutes({ workflow: once, workflows: [once] }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
-    expect(within(table).getByRole("row", { name: /^Develop/ })).toHaveTextContent("at most 1 visit");
+    expect(within(table).getByRole("row", { name: /^Develop/ })).toHaveTextContent("At most 1 visit");
     expect(within(table).getByRole("row", { name: /^Develop/ })).not.toHaveTextContent("visits");
   });
 
@@ -418,8 +426,7 @@ describe("Workflow tab", () => {
     await renderWorkflow(settingsRoutes({ workflow: LIGHT }));
     const rows = rowsOf(screen.getByRole("table", { name: "Steps of the workflow" }));
     expect(rows.map((row) => row[0])).toEqual(["Draft", "Plan approval", "Ship"]);
-    expect(rows[1][1]).toBe("gate · plan_approval");
-    expect(rows[1][3]).toBe("answered by plan_approval: A user");
+    expect(rows[1][1]).toBe("A user, set by Approve plans");
     expect(rows[2][2]).toBe("The last step");
     expect(screen.getByRole("heading", { name: /Light Review/ })).toBeInTheDocument();
     expect(screen.queryByText("Review")).toBeNull();
@@ -456,7 +463,7 @@ describe("Workflow tab", () => {
   it("asks for confirmation before changing the workflow, then changes it through the API", async () => {
     const fetchImpl = await renderWorkflow();
     fetchImpl.routes[SAVE_URL] = settingsPayload();
-    fireEvent.click(screen.getByRole("button", { name: "Use another workflow" }));
+    openAnotherWorkflow();
     const dialog = await screen.findByRole("dialog", { name: "Use another workflow" });
     const choose = await within(dialog).findByRole("option", { name: "Light Review" });
     // The current workflow is not offered.
@@ -478,7 +485,7 @@ describe("Workflow tab", () => {
 
   it("changes nothing when the confirmation is cancelled", async () => {
     const fetchImpl = await renderWorkflow();
-    fireEvent.click(screen.getByRole("button", { name: "Use another workflow" }));
+    openAnotherWorkflow();
     const dialog = await screen.findByRole("dialog", { name: "Use another workflow" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -488,7 +495,7 @@ describe("Workflow tab", () => {
   it("shows the API's refusal in the dialog and keeps it open", async () => {
     const fetchImpl = await renderWorkflow();
     fetchImpl.routes[SAVE_URL] = reply(400, { error: "There is no workflow 'light'.", code: "invalid_request", field: "workflow_id" });
-    fireEvent.click(screen.getByRole("button", { name: "Use another workflow" }));
+    openAnotherWorkflow();
     const dialog = await screen.findByRole("dialog", { name: "Use another workflow" });
     await within(dialog).findByRole("option", { name: "Light Review" });
     fireEvent.change(within(dialog).getByLabelText("Workflow"), { target: { value: "light" } });

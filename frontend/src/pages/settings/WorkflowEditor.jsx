@@ -7,10 +7,9 @@ import { Select } from "../../ui/Select";
 import { DefinitionDialog } from "./DefinitionDialog";
 import { GATE_POLICY, idFromName, outcomeWords } from "./definitionWords";
 import { WorkflowGraph } from "./WorkflowGraph";
-import { FACT_PRESETS, formatFactFromUi, parseFactForUi, shortRouteWords } from "./workflowWords";
+import { FACT_PRESETS, formatFactFromUi, GATE, parseFactForUi, shortRouteWords } from "./workflowWords";
 
 const COMMAND = "_builtin:command";
-const GATE = "_builtin:human_gate";
 const LAST = "_builtin:mark_done";
 const ROUTE = "_builtin:route";
 
@@ -32,7 +31,7 @@ function targetOptions({ steps, index, stepKey, below, hasEnd, allowNext, chosen
     options.push({
       value: NEXT,
       label: below
-        ? `on to ${index + 2} · ${below.title}`
+        ? `on to ${index + 2}, ${below.title}`
         : hasEnd
           ? "the task is done"
           : "stop and wait for a user",
@@ -42,7 +41,7 @@ function targetOptions({ steps, index, stepKey, below, hasEnd, allowNext, chosen
     if (entry.key === stepKey) return;
     if (allowNext && below && entry.key === below.key) return;
     const prefix = other < index ? "back to" : other === index + 1 ? "on to" : "ahead to";
-    options.push({ value: entry.key, label: `${prefix} ${other + 1} · ${entry.title}` });
+    options.push({ value: entry.key, label: `${prefix} ${other + 1}, ${entry.title}` });
   });
   if (hasEnd && (!allowNext || Boolean(below) || chosen === END)) {
     options.push({ value: END, label: "the task is done" });
@@ -549,7 +548,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
   const stepMeta = step
     ? [step.freeze ? "Freezes files" : null, step.maxVisits !== null ? `max ${step.maxVisits} visits` : null]
         .filter(Boolean)
-        .join(" · ")
+        .join(", ")
     : "";
   const knownLabels = (vocabulary?.labels ?? []).map((item) =>
     typeof item === "string" ? { name: item, description: "" } : item,
@@ -593,7 +592,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         <div className="wf-editor__graph">
           <div className="wf-editor__heading">
             <span className="field__label">Steps</span>
-            <Button onClick={add}>Add a step</Button>
+            <Button small icon="plus" onClick={add}>Add a step</Button>
           </div>
           <WorkflowGraph rows={rows} end={hasEnd} selected={step?.key} onSelect={setSelected} label="Steps" />
         </div>

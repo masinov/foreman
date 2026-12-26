@@ -154,18 +154,13 @@ function OwnSecretDialog({ token, onClose }) {
   );
 }
 
-function stateCell(token, onRevoke) {
+/** How a token that no longer works ended: "Revoked 5 Nov", "Expired"; "" for one that works. */
+function endedWords(token) {
   const state = tokenState(token);
-  if (state === "revoked") {
-    const day = formatDay(token.revoked_at);
-    return <span className="settings-block__revoked">{day ? `Revoked ${day}` : "Revoked"}</span>;
-  }
-  if (state === "expired") return <span className="settings-block__revoked">Expired</span>;
-  return (
-    <Button small aria-label={`Revoke ${token.name}`} onClick={() => onRevoke(token)}>
-      Revoke
-    </Button>
-  );
+  if (state === "active") return "";
+  if (state === "expired") return "Expired";
+  const day = formatDay(token.revoked_at);
+  return day ? `Revoked ${day}` : "Revoked";
 }
 
 /**
@@ -184,13 +179,12 @@ export function OwnTokensSection() {
 
   return (
     <Section
+      beside
       id="own-tokens-title"
       title="Your tokens"
-      actions={<Button onClick={() => setCreating(true)}>New token</Button>}
+      note="A token acts as you in every project you are in. A script's token cannot decide a gate."
+      actions={<Button small icon="plus" onClick={() => setCreating(true)}>New token</Button>}
     >
-      <p className="notice">
-        A token acts as you in every project you are in. A script&apos;s token cannot decide a gate.
-      </p>
       {tokens.error ? (
         <p className="notice notice--error" role="alert">
           {tokens.error}
@@ -210,23 +204,32 @@ export function OwnTokensSection() {
               key: "name",
               header: "Token",
               render: (token) => (
-                <span className={tokenState(token) === "active" ? undefined : "settings-block__revoked"}>{token.name}</span>
+                <span className={tokenState(token) === "active" ? "row-name" : "row-name quiet"}>
+                  <span>{token.name}</span>
+                  {endedWords(token) ? <span className="quiet"> {endedWords(token)}</span> : null}
+                </span>
               ),
             },
-            { key: "kind", header: "Kind", render: (token) => KINDS[token.kind] ?? token.kind },
-            { key: "created", phone: "labelled", header: "Created", render: (token) => formatDay(token.created_at) },
+            { key: "kind", header: "Kind", className: "secondary", render: (token) => KINDS[token.kind] ?? token.kind },
+            { key: "created", phone: "opened", header: "Created", className: "secondary", render: (token) => formatDay(token.created_at) },
             {
               key: "used",
-              phone: "labelled",
+              phone: "opened",
               header: "Last used",
+              className: "secondary",
               render: (token) => (token.last_used_at ? formatDay(token.last_used_at) : "Never"),
             },
-            { key: "expires", phone: "labelled", header: "Expires", render: (token) => formatDay(token.expires_at) },
+            { key: "expires", phone: "labelled", header: "Expires", className: "secondary", render: (token) => formatDay(token.expires_at) },
             {
               key: "revoke",
               header: <span className="visually-hidden">Actions</span>,
-              className: "settings-block__action",
-              render: (token) => stateCell(token, setRevoking),
+              actions: true,
+              render: (token) =>
+                tokenState(token) === "active" ? (
+                  <Button small variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
+                    Revoke
+                  </Button>
+                ) : null,
             },
           ]}
         />

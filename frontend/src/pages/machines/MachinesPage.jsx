@@ -9,7 +9,7 @@ import { getWorkspace } from "../../api/workspace";
 import { sprintStep } from "../../app/Path";
 import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
-import { formatDayTime, humanize } from "../../ui/format";
+import { formatDayTime, humanize, plural } from "../../ui/format";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
@@ -17,11 +17,12 @@ import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { Facts, TitleBlock } from "../../ui/TitleBlock";
+import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { Notes } from "../shared/Notes";
-import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable } from "../shared/ResourceTable";
-import { isNamed, resourceTitle } from "../shared/resourceWords";
+import { OrderTable, ResourceDetails, ResourceSub, ResourceTable } from "../shared/ResourceTable";
+import { isNamed, resourceTitle, upperFirst } from "../shared/resourceWords";
 import { whenSet } from "../shared/workWords";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
 
@@ -44,11 +45,8 @@ function Step({ step, projectNames }) {
         </Link>
       ) : null}
       {step.step ? ` ${humanize(step.step)}` : ""}
-      <span className="quiet">
-        {" · "}
-        {projectNames[step.project_id] ?? step.project_id}
-        {step.acquired_at ? ` · since ${whenSet(step.acquired_at)}` : ""}
-      </span>
+      {` in ${projectNames[step.project_id] ?? step.project_id}`}
+      {step.acquired_at ? `, since ${whenSet(step.acquired_at)}` : ""}
     </>
   );
 }
@@ -57,22 +55,21 @@ function Doing({ worker, projectNames }) {
   const state = workerState(worker);
   if (state === WORKER_STATES.running) {
     return (
-      <Status tone="running">
-        Running · <Step step={worker.step} projectNames={projectNames} />
-      </Status>
+      <span className="secondary">
+        <Status tone="running">Running</Status> <Step step={worker.step} projectNames={projectNames} />
+      </span>
     );
   }
   if (state === WORKER_STATES.notSeen) {
     return (
-      <Status tone="attention">
-        {worker.last_seen_at ? "Not seen" : "Not seen yet"}
+      <span className="secondary">
+        <Status tone="attention">{worker.last_seen_at ? "Not seen" : "Not seen yet"}</Status>
         {worker.step ? (
           <>
-            {" · was running "}
-            <Step step={worker.step} projectNames={projectNames} />
+            , was running <Step step={worker.step} projectNames={projectNames} />
           </>
         ) : null}
-      </Status>
+      </span>
     );
   }
   return <Status>{{ idle: "Idle", not_enrolled: "Not enrolled yet", removed: "Removed" }[state]}</Status>;
@@ -120,21 +117,19 @@ function WorkersTab({ workers, projectNames, placeholder }) {
   return (
     <div className="machines__tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
       {workers ? (
-        <dl className="summary">
-          <div className="summary__item">
-            <dt>Workers</dt>
-            <dd>
-              {workers.length} · <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> · {count("idle")} idle ·{" "}
-              <span className={count("not_seen") ? "attention" : undefined}>{count("not_seen")} not seen</span>
-              {count("not_enrolled") ? ` · ${count("not_enrolled")} not enrolled yet` : ""}
-            </dd>
-          </div>
-        </dl>
+        <Facts
+          items={[
+            { key: "workers", value: plural(workers.length, "worker") },
+            { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
+            { key: "idle", value: `${count("idle")} idle` },
+            { key: "not-seen", value: <span className={count("not_seen") ? "attention" : undefined}>{count("not_seen")} not seen</span> },
+            count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
+          ]}
+        />
       ) : null}
       <Table
         caption="Workers"
         className="workers"
-        stacked
         rows={workers ?? []}
         placeholderRows={placeholder ? 3 : null}
         columns={[
@@ -143,16 +138,17 @@ function WorkersTab({ workers, projectNames, placeholder }) {
             header: "Worker",
             render: (worker) => (
               <Link className="row-link" href={paths.worker(worker.name)} data-place={worker.id}>
-                <span>{worker.name}</span>
+                {worker.name}
               </Link>
             ),
           },
           { key: "doing", header: "Doing", className: "workers__doing", render: (worker) => <Doing worker={worker} projectNames={projectNames} /> },
-          { key: "projects", header: "Projects", render: (worker) => <span className="secondary">{servesWords(worker, projectNames)}</span> },
-          { key: "offers", header: "Offers", render: (worker) => <Offers worker={worker} /> },
+          { key: "projects", header: "Projects", phone: "opened", className: "secondary", render: (worker) => servesWords(worker, projectNames) },
+          { key: "offers", header: "Offers", phone: "opened", render: (worker) => <Offers worker={worker} /> },
           {
             key: "seen",
             header: "Seen",
+            phone: "labelled",
             numeric: true,
             render: (worker) => (
               <span className="secondary" title={formatDayTime(worker.last_seen_at) || undefined}>
@@ -321,70 +317,59 @@ function OneWorker({ name }) {
             ? `A worker removed ${formatDayTime(worker.revoked_at)}. It takes no more steps, and its resources went with it.`
             : "A worker: a program on a machine of its own that takes steps from this server, one at a time."
         }
-      >
-        <dl className="summary resource-facts">
-          <div className="summary__item">
-            <dt>Doing</dt>
-            <dd>
-              <Doing worker={worker} projectNames={projectNames} />
-            </dd>
-          </div>
-          <div className="summary__item">
-            <dt>Offers</dt>
-            <dd>
-              <Offers worker={worker} />
-            </dd>
-          </div>
-          <div className="summary__item">
-            <dt>Projects</dt>
-            <dd className="secondary">{servesWords(worker, projectNames)}</dd>
-          </div>
-          <div className="summary__item">
-            <dt>Seen</dt>
-            <dd className="secondary" title={formatDayTime(worker.last_seen_at) || undefined}>
-              {seenWords(worker)}
-            </dd>
-          </div>
-          {update ? (
-            <div className="summary__item">
-              <dt>Self-update</dt>
-              <dd className="secondary" title={worker.self_update.message || undefined}>
-                {update}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      </TitleBlock>
-      <Notes
-        about={{ kind: ABOUT.worker, id: worker.id }}
-        title="Notes about this machine"
-        note="given to the steps that run here, kept first, where the project has notes on"
-        empty={`No notes yet. An agent leaves one when whoever works on ${worker.name} next should know something${worker.revoked_at ? "" : ", or you write one"}.`}
-        projects={served}
-        projectNames={projectNames}
-        writeAbout={worker.revoked_at ? null : `worker:${worker.name}`}
-        mayKeepForAll
       />
-      <Section id="its-resources-title" title="Its resources">
-        {resources.error ? (
-          <p className="notice notice--error" role="alert">
-            {resources.error}
-          </p>
-        ) : null}
-        {has && resources.data ? (
-          <ResourceTable caption="Its resources" resources={resources.data} projectNames={projectNames} href={paths.machineResource} />
-        ) : null}
-        {has ? null : (
-          <p className="empty">
-            {worker.revoked_at ? "None: they went with the worker." : (
-              <>
-                None recorded. A screen or a GPU of its machine is here once it is added at the server’s terminal with{" "}
-                <Mono>foreman worker change {worker.name} --resource</Mono>.
-              </>
-            )}
-          </p>
-        )}
-      </Section>
+      <WithDetails
+        details={
+          <DetailsGroup label="Details">
+            <DetailsList
+              rows={[
+                { key: "doing", term: "Doing", value: <Doing worker={worker} projectNames={projectNames} /> },
+                { key: "offers", term: "Offers", value: <Offers worker={worker} /> },
+                { key: "projects", term: "Projects", value: servesWords(worker, projectNames) },
+                {
+                  key: "seen",
+                  term: "Seen",
+                  value: <span title={formatDayTime(worker.last_seen_at) || undefined}>{upperFirst(seenWords(worker))}</span>,
+                },
+                update
+                  ? { key: "update", term: "Self-update", value: <span title={worker.self_update.message || undefined}>{upperFirst(update)}</span> }
+                  : null,
+              ]}
+            />
+          </DetailsGroup>
+        }
+      >
+        <Notes
+          about={{ kind: ABOUT.worker, id: worker.id }}
+          title="Notes about this machine"
+          note="Given to the steps that run here, kept first, where the project has notes on"
+          empty={`No notes yet. An agent leaves one when whoever works on ${worker.name} next should know something${worker.revoked_at ? "" : ", or you write one"}.`}
+          projects={served}
+          projectNames={projectNames}
+          writeAbout={worker.revoked_at ? null : `worker:${worker.name}`}
+          mayKeepForAll
+        />
+        <Section id="its-resources-title" title="Its resources">
+          {resources.error ? (
+            <p className="notice notice--error" role="alert">
+              {resources.error}
+            </p>
+          ) : null}
+          {has && resources.data ? (
+            <ResourceTable placed={false} caption="Its resources" resources={resources.data} projectNames={projectNames} href={paths.machineResource} />
+          ) : null}
+          {has ? null : (
+            <p className="empty">
+              {worker.revoked_at ? "None: they went with the worker." : (
+                <>
+                  None recorded. A screen or a GPU of its machine is here once it is added at the server’s terminal with{" "}
+                  <Mono>foreman worker change {worker.name} --resource</Mono>.
+                </>
+              )}
+            </p>
+          )}
+        </Section>
+      </WithDetails>
     </Page>
   );
 }
@@ -423,26 +408,24 @@ function OneResource({ name }) {
   const title = resourceTitle(resource);
   return (
     <Page>
-      <TitleBlock title={title}>
-        <ResourceSub resource={resource} />
-        <ResourceFacts resource={resource} projectNames={projectNames} />
-        <ResourceOrigin resource={resource} projectNames={projectNames} />
-      </TitleBlock>
-      {resource.held_by.length + resource.waiting.length ? (
-        <Section id="order-title" title="Holds and waits">
-          <OrderTable resource={resource} projectNames={projectNames} />
-        </Section>
-      ) : null}
-      <Notes
-        about={{ kind: ABOUT.resource, id: resource.id }}
-        title="Notes about this resource"
-        note="given to every step that holds it, where the project has notes on"
-        empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
-        projects={using}
-        projectNames={projectNames}
-        writeAbout={writable ? `resource:${resource.name}` : null}
-        mayKeepForAll
-      />
+      <TitleBlock title={title} sub={<ResourceSub resource={resource} />} />
+      <WithDetails details={<ResourceDetails resource={resource} projectNames={projectNames} />}>
+        {resource.held_by.length + resource.waiting.length ? (
+          <Section id="order-title" title="Holds and waits">
+            <OrderTable resource={resource} projectNames={projectNames} />
+          </Section>
+        ) : null}
+        <Notes
+          about={{ kind: ABOUT.resource, id: resource.id }}
+          title="Notes about this resource"
+          note="Given to every step that holds it, where the project has notes on"
+          empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
+          projects={using}
+          projectNames={projectNames}
+          writeAbout={writable ? `resource:${resource.name}` : null}
+          mayKeepForAll
+        />
+      </WithDetails>
     </Page>
   );
 }

@@ -147,9 +147,11 @@ export function ChannelsSection() {
 
   return (
     <Section
+      beside
       id="channels-title"
       title="Notification channels"
-      actions={canAdd ? <Button onClick={() => setAdding(true)}>Add channel</Button> : null}
+      note="Where Foreman sends what a project tells you."
+      actions={canAdd ? <Button small icon="plus" onClick={() => setAdding(true)}>Add channel</Button> : null}
     >
       {readOnly.size > 0 ? (
         <p className="notice">
@@ -177,26 +179,28 @@ export function ChannelsSection() {
           placeholderRows={placeholder ? 2 : null}
           columns={[
             { key: "name", header: "Channel", render: (channel) => channel.name },
-            { key: "project", header: "Project", render: (channel) => channel.project_name },
-            { key: "kind", header: "Kind", render: (channel) => humanize(channel.kind) },
+            { key: "project", header: "Project", phone: "opened", className: "secondary", render: (channel) => channel.project_name },
+            { key: "kind", header: "Kind", phone: "opened", className: "secondary", render: (channel) => humanize(channel.kind) },
             {
               key: "target",
               header: "Address",
+              phone: "rest",
+              className: "secondary",
               render: (channel) => (
                 <>
                   <Mono>{channel.target}</Mono>
-                  {channel.signed ? <span className="settings-block__aside"> · signed</span> : null}
-                  {channel.enabled ? null : <span className="settings-block__aside"> · off</span>}
+                  {channel.signed ? <span className="quiet">, signed</span> : null}
+                  {channel.enabled ? null : <span className="quiet">, off</span>}
                 </>
               ),
             },
             {
               key: "remove",
               header: <span className="visually-hidden">Actions</span>,
-              className: "settings-block__action",
+              actions: true,
               render: (channel) =>
                 readOnly.has(channel.project_id) ? null : (
-                  <Button small aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
+                  <Button small variant="danger" aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
                     Remove
                   </Button>
                 ),

@@ -1,28 +1,6 @@
-.settings-block__aside {
-  color: var(--color-text-quiet);
-}
-
 .settings-block__line {
   margin: var(--space-2) 0 0;
   color: var(--color-text-secondary);
-}
-
-.settings-block__revoked {
-  color: var(--color-text-quiet);
-}
-
-.settings-block__action {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.settings-block__action .button + .button {
-  margin-left: var(--space-1);
-}
-
-
-.machine {
-  margin: 0;
 }
 
 .scopes {
@@ -66,10 +44,4 @@
 
 .copy__status {
   color: var(--color-text-quiet);
-}
-
-/* Read-only values: a narrow label column, as the design draws it. */
-.machine .setting-row {
-  grid-template-columns: minmax(0, var(--label-column-width)) minmax(0, 1fr);
-  padding-block: var(--space-1);
 }

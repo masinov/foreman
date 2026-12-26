@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { useNotice } from "../../ui/Toast";
 import { Select } from "../../ui/Select";
+import { UnitInput } from "../../ui/UnitInput";
 import { PolicyRules } from "./PolicyRules";
 import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { Page } from "../../ui/Page";
@@ -30,17 +31,18 @@ function Choice({ options, value, onChange, ...controlProps }) {
   );
 }
 
-function Text({ value, onChange, narrow = true, wide = false, ...controlProps }) {
-  const size = wide ? " setting-row__input--wide" : narrow ? " setting-row__input--narrow" : "";
-  return (
-    <input
-      className={`field__input${size}`}
-      type="text"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      {...controlProps}
-    />
-  );
+// The widths a field may have: of a number, of a model's or a branch's name, of a path or a command.
+const SIZES = { number: "setting-row__input--narrow", name: "setting-row__input--name", wide: "setting-row__input--wide" };
+
+function Text({ value, onChange, size = "number", code = false, unit = null, ...controlProps }) {
+  const props = {
+    className: [SIZES[size], code ? "field__input--code" : ""].filter(Boolean).join(" "),
+    value,
+    onChange: (event) => onChange(event.target.value),
+    ...controlProps,
+  };
+  if (unit) return <UnitInput unit={unit} {...props} />;
+  return <input type="text" {...props} className={`field__input ${props.className}`} />;
 }
 
 // Who lets Foreman start a request: a person accepting it first, or nobody.
@@ -54,8 +56,8 @@ const TASK_PICKING = [
   { value: "autonomous", word: "On" },
 ];
 
-function MachineValue({ value, empty }) {
-  return value ? <Mono>{value}</Mono> : <span className="setting-row__none">{empty}</span>;
+function MachineValue({ value, empty, code }) {
+  return value ? code ? <Mono>{value}</Mono> : value : <span className="quiet">{empty}</span>;
 }
 
 /**
@@ -205,9 +207,9 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
   const effective = settings.effective;
   const machine = machineRows(settings.host_level_settings, effective);
 
-  function row({ key, label, hint, render }) {
+  function row({ key, label, hint, spoken, render }) {
     return (
-      <SettingRow key={key} label={label} hint={hint} error={errors[key]}>
+      <SettingRow key={key} label={label} hint={hint} spoken={spoken} error={errors[key]}>
         {(controlProps) => render(controlProps)}
       </SettingRow>
     );
@@ -222,12 +224,16 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
     });
   }
 
-  function textRow(key, label, hint, extra = {}) {
+  /** `empty` is what an empty field means: its placeholder, and said with its unit to who does not see them. */
+  function textRow(key, label, hint, { empty = "", unit = null, ...extra } = {}) {
     return row({
       key,
       label,
       hint,
-      render: (controlProps) => <Text value={draft[key]} onChange={(value) => set(key, value)} {...extra} {...controlProps} />,
+      spoken: [unit ? `In ${unit}.` : "", empty ? `Empty: ${empty.charAt(0).toLowerCase()}${empty.slice(1)}.` : ""].filter(Boolean).join(" "),
+      render: (controlProps) => (
+        <Text value={draft[key]} onChange={(value) => set(key, value)} unit={unit} placeholder={empty || undefined} {...extra} {...controlProps} />
+      ),
     });
   }
 
@@ -239,10 +245,13 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
           <SettingsSection
             id="settings-who"
             title="Who decides"
+            note="Whether Foreman goes on by itself or waits for a user."
           >
             {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
             {choiceRow("merge_approval", "Approve merges", DECIDERS, "After tests and review")}
-            {choiceRow("sprint_completion", "Finish sprints", DECIDERS, "When every task is done or cancelled. If Foreman finishes it, it starts the next sprint; if a user does, the next sprint waits until a user activates it")}
+            {choiceRow("sprint_completion", "Finish sprints", DECIDERS, draft.sprint_completion === "auto"
+              ? "When no task is left. Foreman then starts the next sprint"
+              : "When no task is left. The next sprint then waits until a user starts it")}
             <SettingRow label="Exceptions" error={errors.policy_rules} group>
               {(controlProps) => (
                 <PolicyRules
@@ -254,51 +263,51 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             </SettingRow>
           </SettingsSection>
 
-          <SettingsSection id="settings-pick" title="Task picking">
+          <SettingsSection id="settings-pick" title="Task picking" note="Whether Foreman takes work you did not plan.">
             {choiceRow(
               "task_selection_mode",
               "Foreman starts backlog work",
               TASK_PICKING,
               draft.task_selection_mode === "autonomous"
-                ? "On: after what you planned, it takes the next task from the backlog"
-                : "Off: it runs only what is planned into the active sprint",
+                ? "After what you planned, it takes the next task from the backlog"
+                : "It runs only what is planned into the active sprint",
             )}
             {draft.task_selection_mode === "autonomous" ? (
               <>
-                {textRow("max_autonomous_tasks", "At most, per sprint", "backlog tasks it may start on its own")}
+                {textRow("max_autonomous_tasks", "At most, per sprint", "Backlog tasks it may start on its own")}
                 {choiceRow("triage", "Requests from agents and other systems", REQUESTS, "Before Foreman may start one")}
               </>
             ) : null}
           </SettingsSection>
 
-          <SettingsSection id="settings-limits" title="Limits">
-            {textRow("cost_limit_per_task_usd", "Spend per task", "USD. Empty: no limit", { inputMode: "decimal" })}
-            {textRow("cost_limit_per_sprint_usd", "Spend per sprint", "USD. Empty: no limit", { inputMode: "decimal" })}
-            {textRow("time_limit_per_task_ms", "Time per task", "minutes. Empty: no limit", { inputMode: "decimal" })}
-            {textRow("max_step_visits", "Attempts at one step", "then the task is parked and appears in Needs you", { inputMode: "numeric" })}
-            {textRow("max_live_worktrees", "Tasks in progress at once", "each has its own working copy. Empty: no limit", { inputMode: "numeric" })}
+          <SettingsSection id="settings-limits" title="Limits" note="A task that reaches one stops and appears in Needs you.">
+            {textRow("cost_limit_per_task_usd", "Spend per task", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
+            {textRow("cost_limit_per_sprint_usd", "Spend per sprint", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
+            {textRow("time_limit_per_task_ms", "Time per task", null, { unit: "minutes", empty: "No limit", inputMode: "decimal" })}
+            {textRow("max_step_visits", "Attempts at one step", "Then the task is parked", { inputMode: "numeric" })}
+            {textRow("max_live_worktrees", "Tasks in progress at once", "Each has its own working copy", { empty: "No limit", inputMode: "numeric" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-models" title="Models">
-            {textRow("default_model", "Default model", "A role can name its own. Empty: the runner's default", { narrow: false })}
-            {textRow("meta_agent_model", "Manager model", "Empty: the runner's default", { narrow: false })}
+          <SettingsSection id="settings-models" title="Models" note="A role can name its own.">
+            {textRow("default_model", "Default model", null, { empty: "The runner's default", size: "name" })}
+            {textRow("meta_agent_model", "Manager model", null, { empty: "The runner's default", size: "name" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-tests" title="Tests">
+          <SettingsSection id="settings-tests" title="Tests" note="Run in the task's working copy at the test step.">
             {textRow(
               "test_command",
               "Test command",
-              "Run in the task's working copy at the test step. JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
-              { wide: true },
+              "JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
+              { size: "wide", code: true },
             )}
-            {textRow("test_timeout_seconds", "Give up after", "minutes. Empty: never", { inputMode: "decimal" })}
+            {textRow("test_timeout_seconds", "Give up after", null, { unit: "minutes", empty: "Never", inputMode: "decimal" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-notify" title="Notifications and history">
+          <SettingsSection id="settings-notify" title="Notifications and history" note="When Foreman tells you, and how long it keeps its records.">
             {choiceRow("notification", "Tell me", NOTIFICATIONS, "Channels are set up in workspace settings")}
-            {textRow("event_retention_days", "Keep events", "days. Empty: forever", { inputMode: "numeric" })}
-            {textRow("run_retention_days", "Keep runs", "days. Empty: forever", { inputMode: "numeric" })}
-            {textRow("prompt_retention_days", "Keep prompts", "days. Empty: forever", { inputMode: "numeric" })}
+            {textRow("event_retention_days", "Keep events", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
+            {textRow("run_retention_days", "Keep runs", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
+            {textRow("prompt_retention_days", "Keep prompts", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
           </SettingsSection>
 
           <SettingsSection
@@ -331,16 +340,16 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             title="Advanced"
             note="Rarely changed. Each has a default that suits most projects."
           >
-            {textRow("default_branch", "Merges land on", "the branch finished tasks are merged into", { narrow: false })}
-            {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to. Empty: none", { wide: true })}
-            {textRow("review_diff_max_chars", "Reviewer reads at most", "characters of a change; a longer one is cut and the reviewer is told", { inputMode: "numeric" })}
+            {textRow("default_branch", "Merges land on", "The branch finished tasks are merged into", { size: "name", code: true })}
+            {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to", { empty: "None", size: "wide", code: true })}
+            {textRow("review_diff_max_chars", "Reviewer reads at most", "A longer change is cut, and the reviewer is told", { unit: "characters", size: "name", inputMode: "numeric" })}
             {choiceRow(
               "write_checkpoint_notes",
               "Checkpoint note",
               NOTE_CHOICES,
               "When a sprint is finished, a note of its tasks is committed to docs/checkpoints/ before the sprint is tagged",
             )}
-            {textRow("adr_dir", "Decisions folder", "ADRs written as new-<slug>.md in this folder are numbered when a task merges, and its README.md index is generated. Empty: none", { wide: true })}
+            {textRow("adr_dir", "Decisions folder", "ADRs written as new-<slug>.md in this folder are numbered when a task merges, and its README.md index is generated", { empty: "None", size: "wide", code: true })}
             {choiceRow(
               "generate_changelog",
               "Changelog",
@@ -357,7 +366,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
         </fieldset>
 
         {readOnly ? null : (
-          <Section>
+          <Section beside>
             <div className="settings__actions">
               <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
                 {saving ? "Saving…" : "Save changes"}
@@ -381,16 +390,18 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
         id="settings-machine"
         title="This machine"
         note={
-          readOnly ? null : (
+          readOnly ? (
+            "What Foreman uses on the machine it runs on."
+          ) : (
             <>
-              <Mono>foreman config {projectId} --set key=value</Mono>
+              Changed on the machine Foreman runs on, with <Mono>foreman config {projectId} --set key=value</Mono>
             </>
           )
         }
       >
         {machine.map((entry) => (
           <ReadOnlyRow key={entry.key} label={entry.label}>
-            <MachineValue value={entry.value} empty={entry.empty} />
+            <MachineValue value={entry.value} empty={entry.empty} code={entry.code} />
           </ReadOnlyRow>
         ))}
       </SettingsSection>

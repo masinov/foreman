@@ -5,22 +5,16 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  padding-top: var(--space-4);
 }
 
+/* The drawing keeps its own size, so its words are read; past the frame it scrolls. */
 .wf-drawing__frame {
   overflow-x: auto;
 }
 
 .wf-drawing__svg {
   display: block;
-}
-
-/* A drawing a little wider than its frame gives way to it, down to where its
-   words are still read; past that the frame scrolls. */
-.wf-drawing__svg--wide {
-  width: 100%;
-  min-width: var(--wf-drawing-min-width);
-  height: auto;
 }
 
 .wf-edge__line {
@@ -50,7 +44,7 @@
 .wf-edge__label,
 .wf-node__now,
 .wf-node__over {
-  fill: var(--color-text-secondary);
+  fill: var(--color-text-quiet);
   stroke: var(--color-ground);
   stroke-width: var(--wf-halo-width);
   stroke-linejoin: round;
@@ -83,7 +77,13 @@
 
 .wf-node__title {
   fill: var(--color-text);
-  font-size: var(--font-size-label);
+  font-size: var(--wf-title-size);
+  font-weight: var(--font-weight-medium);
+}
+
+.wf-node__title--end {
+  fill: var(--color-text-quiet);
+  font-weight: var(--font-weight-regular);
 }
 
 .wf-node--over .wf-node__title {
@@ -92,7 +92,7 @@
 
 .wf-node__kind {
   fill: var(--color-text-quiet);
-  font-size: var(--font-size-key-cap);
+  font-size: var(--font-size-label);
 }
 
 .wf-node__count {
@@ -217,20 +217,28 @@
   overflow-x: auto;
 }
 
-/* A long command takes no room from where its step leads. */
-.wf-steps__kind {
-  width: var(--wf-kind-share);
-}
-
-.wf-steps__leaves {
-  width: var(--wf-leaves-share);
-}
-
 @media (max-width: 640px) {
-  /* Stacked, a step's kind and its ends each have a line. */
-  .table--stacked > tbody > tr > .wf-steps__kind,
-  .table--stacked > tbody > tr > .wf-steps__leaves {
-    flex-basis: 100%;
-    width: auto;
+  .table.table--lines > tbody > tr > .wf-steps__by:has(.mono) {
+    order: 3;
+    flex: 1 1 100%;
+    text-align: left;
+  }
+}
+
+.wf-steps__outcome {
+  color: var(--color-text);
+}
+
+@media (min-width: 641px) {
+  .wf-steps__step {
+    width: var(--wf-step-name-width);
+  }
+
+  .wf-steps__by {
+    width: var(--wf-by-width);
+  }
+
+  .wf-steps__needs {
+    width: var(--wf-needs-width);
   }
 }

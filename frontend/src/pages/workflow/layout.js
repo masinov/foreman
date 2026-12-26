@@ -1,5 +1,5 @@
 // Where each step and each edge of a workflow's drawing goes
-// (docs/design/navigation-draft/10 and 11). Pure: it knows nothing of what a
+// (docs/design/look/13-workflow.html; docs/design/navigation-draft/10 and 11). Pure: it knows nothing of what a
 // step does, only which one a task mostly goes to next.
 //
 // The steps a task goes through when all goes well stand in one row, from left
@@ -10,10 +10,9 @@
 
 const MARGIN = 20;
 const NODE_HEIGHT = 52;
-const END_HEIGHT = 32;
-const NODE_MIN = 150;
-const END_WIDTH = 76;
-const PADDING = 10;
+const NODE_MIN = 132;
+const END_WIDTH = 72;
+export const PADDING = 14;
 // The room for a character in the three texts of the drawing: a little over what
 // Hanken Grotesk needs, so that words fit while another face stands in for it.
 const TITLE_CHAR = 6.8;
@@ -22,13 +21,29 @@ const LABEL_CHAR = 5.9;
 export const LINE = 13;
 // Room for the words over a step ("passed over", "now").
 const OVER = 18;
-const GAP = 56;
+const GAP = 72;
 const CHANNEL = 44;
-const PORT = 16;
+// Between two lanes, and between the main row and the nearest one.
+const LANE_SPACE = 15;
+const LANE_START = 18;
+const PORT = 20;
 const TURN = 8;
 const ARROW = 7;
 const DIRECT_CHARS = 18;
 const LANE_CHARS = 34;
+
+/** The box of a straight piece of an edge. */
+const boxOf = (a, b) => ({ low: Math.min(a.x, b.x), high: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) });
+
+/** The box of one line of an edge's words, `{ text, x, y, anchor }`, as `{ low, high, top, bottom }`. */
+export function textBox({ text, x, y, anchor }) {
+  const width = text.length * LABEL_CHAR;
+  const low = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
+  return { low, high: low + width, top: y - 10, bottom: y + 3 };
+}
+
+const NEAR = 3;
+const meet = (a, b) => a.low < b.high + NEAR && a.high > b.low - NEAR && a.top < b.bottom + NEAR && a.bottom > b.top - NEAR;
 
 const textWidth = (lines) => Math.max(0, ...lines.map((line) => line.text.length * LABEL_CHAR));
 
@@ -93,13 +108,13 @@ function assignLanes(items) {
   }
   let offset = 0;
   const offsets = lanes.map((others) => {
-    const height = Math.max(1, ...others.map((item) => item.lines.length)) * LINE + 8;
-    const middle = offset + 10 + height / 2;
+    const height = Math.max(1, ...others.map((item) => item.lines.length)) * LINE + LANE_SPACE;
+    const middle = offset + LANE_START + height / 2;
     offset += height;
     return middle;
   });
   for (const item of items) item.offset = offsets[item.lane];
-  return lanes.length ? offset + 14 : 0;
+  return lanes.length ? offset + LANE_START : 0;
 }
 
 /** A line along the points, its corners rounded. */
@@ -131,7 +146,7 @@ const ARROWS = {
 };
 
 /**
- * Lay out `nodes` (`{ id, title, kind, end? }`, in the workflow's order) and
+ * Lay out `nodes` (`{ id, title, kind, end?, visits?, over? }`, in the workflow's order; `over`: words stand over it) and
  * `edges` (`{ from, to, main, forward, label: [{ text, condition }] }`: `main`
  * is the way on when all goes well, `forward` a way on a condition chooses).
  * Returns `{ width, height, nodes, edges }`: each node with its box, each edge
@@ -146,11 +161,13 @@ export function layoutWorkflow(nodes, edges) {
       {
         width: node.end
           ? END_WIDTH
-          : Math.max(NODE_MIN, Math.ceil(Math.max((node.title.length + 3) * TITLE_CHAR, node.kind.length * KIND_CHAR)) + 2 * PADDING),
-        height: node.end ? END_HEIGHT : NODE_HEIGHT,
+          : Math.max(NODE_MIN, Math.ceil(Math.max((node.title.length + (node.visits ? 3 : 0)) * TITLE_CHAR, node.kind.length * KIND_CHAR)) + 2 * PADDING),
+        height: NODE_HEIGHT,
       },
     ]),
   );
+  // Room over the steps only where something is said there.
+  const over = nodes.some((node) => node.over) ? OVER : 0;
   const occupied = new Set(nodes.map((node) => `${at(node.id).row}:${at(node.id).column}`));
 
   const routed = edges.map((edge) => {
@@ -219,7 +236,7 @@ export function layoutWorkflow(nodes, edges) {
   const has = (row) => [...place.values()].some((value) => value.row === row);
   const channelHeight = (row) => {
     const height = assignLanes(lanesOf[row]);
-    return has(row) ? Math.max(CHANNEL, height + OVER) : height;
+    return has(row) ? Math.max(CHANNEL, height + over) : height;
   };
   const above = channelHeight(-1);
   const below = channelHeight(1);
@@ -261,8 +278,8 @@ export function layoutWorkflow(nodes, edges) {
     }
   }
 
-  const top = MARGIN + (has(-1) ? OVER + NODE_HEIGHT : 0) + above + (has(-1) ? 0 : OVER);
-  const rowTop = { [-1]: MARGIN + OVER, 0: top, 1: top + NODE_HEIGHT + below };
+  const top = MARGIN + over + (has(-1) ? NODE_HEIGHT : 0) + above;
+  const rowTop = { [-1]: MARGIN + over, 0: top, 1: top + NODE_HEIGHT + below };
   for (const node of nodes) {
     const box = boxes.get(node.id);
     box.y = rowTop[at(node.id).row] + (NODE_HEIGHT - box.height) / 2;
@@ -299,68 +316,92 @@ export function layoutWorkflow(nodes, edges) {
     }
   }
 
-  // The words of a lane stand on it, where no other edge goes through them.
-  const uprights = routed.flatMap((route) =>
-    route.points.slice(1).flatMap((point, index) => {
-      const before = route.points[index];
-      return before.x === point.x ? [{ route, x: point.x, low: Math.min(before.y, point.y), high: Math.max(before.y, point.y) }] : [];
-    }),
+  // The words of an edge stand where no step, no other edge and no other words are.
+  const segments = routed.flatMap((route) =>
+    route.points.slice(1).map((point, index) => ({ route, ...boxOf(route.points[index], point) })),
   );
-  function labelX(route, low, high) {
+  const steps = [...boxes.values()].map((box) => ({ low: box.x, high: box.x + box.width, top: box.y, bottom: box.y + box.height }));
+  const placed = [];
+  const isFree = (route, label) =>
+    label.every((line) => {
+      const room = textBox(line);
+      return (
+        !segments.some((segment) => (segment.route !== route || line.anchor !== "middle") && meet(room, segment)) &&
+        !steps.some((step) => meet(room, step)) &&
+        !placed.some((other) => meet(room, other))
+      );
+    });
+  const linesAt = (route, x, y, anchor) => {
+    const first = y - ((route.lines.length - 1) * LINE) / 2 + 4;
+    return route.lines.map((line, index) => ({ ...line, x, y: first + index * LINE, anchor }));
+  };
+
+  /** Over a straight edge its outcome; a condition, or what a person did, under it. */
+  function straightLabel({ points, lines }) {
+    const end = points[points.length - 1];
+    const x = (points[0].x + end.x - ARROW) / 2;
+    const upper = lines.filter((line) => !line.condition);
+    const under = lines.filter((line) => line.condition);
+    return [
+      ...upper.map((line, index) => ({ ...line, x, y: end.y - 8 - (upper.length - 1 - index) * LINE, anchor: "middle" })),
+      ...under.map((line, index) => ({ ...line, x, y: end.y + 17 + index * LINE, anchor: "middle" })),
+    ];
+  }
+
+  /** On a lane: as near its middle as there is room. */
+  function laneLabel(route) {
+    const [start, end] = [route.way === "around" ? route.gapX : route.points[0].x, route.points[route.points.length - 1].x];
+    const [low, high] = [Math.min(start, end), Math.max(start, end)];
     const half = textWidth(route.lines) / 2 + 5;
-    const tall = (route.lines.length * LINE) / 2;
     const middle = (low + high) / 2;
-    const free = (x) =>
-      uprights.every((line) => Math.abs(line.x - x) > half || line.high < route.y - tall || line.low > route.y + tall);
     for (let away = 0; middle - away - half >= low + TURN; away += 6) {
-      if (free(middle - away)) return middle - away;
-      if (free(middle + away)) return middle + away;
+      for (const x of [middle - away, middle + away]) {
+        const label = linesAt(route, x, route.y, "middle");
+        if (isFree(route, label)) return label;
+      }
     }
-    return middle;
+    return linesAt(route, middle, route.y, "middle");
+  }
+
+  /** Beside an upright edge, at its lane first, then further along it, on the side it is read from or on the other. */
+  function uprightLabel(route) {
+    const [start, end] = route.points;
+    const side = end.y > start.y ? 1 : -1;
+    const beside = (y, to) => linesAt(route, end.x + to * 7, y, to > 0 ? "start" : "end");
+    const [low, high] = [Math.min(start.y, end.y), Math.max(start.y, end.y)];
+    for (let away = 0; away <= high - low; away += 2) {
+      for (const y of [route.y + away, route.y - away]) {
+        if (y < low || y > high) continue;
+        for (const to of [side, -side]) if (isFree(route, beside(y, to))) return beside(y, to);
+      }
+    }
+    return beside(route.y, side);
+  }
+
+  // Those with the least choice of place first.
+  const LABELS = { straight: straightLabel, upright: uprightLabel, lane: laneLabel, around: laneLabel };
+  const labels = new Map();
+  for (const way of Object.keys(LABELS)) {
+    for (const route of routed.filter((each) => each.way === way)) {
+      const label = LABELS[way](route);
+      labels.set(route, label);
+      placed.push(...label.map(textBox));
+    }
   }
 
   const drawn = routed.map((route) => {
-    const { edge, points, lines } = route;
+    const { edge, points } = route;
     const end = points[points.length - 1];
     // The line ends where its arrowhead starts.
     const before = points[points.length - 2];
     const cut = { x: end.x - Math.sign(end.x - before.x) * (ARROW - 1), y: end.y - Math.sign(end.y - before.y) * (ARROW - 1) };
-    let label;
-    if (route.way === "straight") {
-      const x = (points[0].x + end.x - ARROW) / 2;
-      // The outcome over the line; a condition, or what a person did, under it.
-      const over = lines.filter((line) => !line.condition);
-      const under = lines.filter((line) => line.condition);
-      label = [
-        ...over.map((line, index) => ({ ...line, x, y: end.y - 8 - (over.length - 1 - index) * LINE, anchor: "middle" })),
-        ...under.map((line, index) => ({ ...line, x, y: end.y + 17 + index * LINE, anchor: "middle" })),
-      ];
-    } else {
-      const first = route.y - ((lines.length - 1) * LINE) / 2 + 4;
-      const down = end.y > points[0].y;
-      const [x, anchor] =
-        route.way === "upright"
-          ? [end.x + (down ? 7 : -7), down ? "start" : "end"]
-          : [
-              route.way === "around"
-                ? labelX(route, Math.min(route.gapX, end.x), Math.max(route.gapX, end.x))
-                : labelX(route, Math.min(points[0].x, end.x), Math.max(points[0].x, end.x)),
-              "middle",
-            ];
-      label = lines.map((line, index) => ({ ...line, x, y: first + index * LINE, anchor }));
-    }
-    return { ...edge, path: rounded([...points.slice(0, -1), cut]), arrow: ARROWS[route.pointing](end), label };
+    return { ...edge, path: rounded([...points.slice(0, -1), cut]), arrow: ARROWS[route.pointing](end), label: labels.get(route) };
   });
 
-  const texts = drawn.flatMap((edge) =>
-    edge.label.map((line) => {
-      const width = line.text.length * LABEL_CHAR;
-      return line.anchor === "middle" ? [line.x - width / 2, line.x + width / 2] : line.anchor === "end" ? [line.x - width, line.x] : [line.x, line.x + width];
-    }),
-  );
-  const right = Math.max(...[...boxes.values()].map((box) => box.x + box.width), ...texts.map(([, high]) => high)) + MARGIN;
+  const texts = drawn.flatMap((edge) => edge.label.map(textBox));
+  const right = Math.max(...[...boxes.values()].map((box) => box.x + box.width), ...texts.map((text) => text.high)) + MARGIN;
   // The first step stands on the page's left edge (docs/design/look/13-workflow.html), its line whole.
-  const left = Math.min(MARGIN - 1, ...texts.map(([low]) => low - MARGIN));
+  const left = Math.min(MARGIN - 1, ...texts.map((text) => text.low - MARGIN));
   const bottom = has(1) ? rowTop[1] + NODE_HEIGHT : top + NODE_HEIGHT + below;
   return {
     left: Math.floor(left),

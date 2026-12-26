@@ -17,7 +17,7 @@ describe("Machines and workers", () => {
     const table = await screen.findByRole("table", { name: "Workers" });
     await within(table).findByText("box");
     const [, doing, projects, offers, seen] = cells(row(table, "box"));
-    expect(doing).toMatch(/^Running · FOR-13 Develop · Foreman · since /);
+    expect(doing).toMatch(/^Running FOR-13 Develop in Foreman, since /);
     expect([projects, offers, seen]).toEqual(["Foreman", "windows, gpu (2)", "now"]);
     expect(within(table).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
     expect(cells(row(table, "idler"))).toEqual(["idler", "Idle", "Every project", "Nothing named", "2 min ago"]);
@@ -25,8 +25,8 @@ describe("Machines and workers", () => {
     expect(cells(row(table, "new"))).toEqual(["new", "Not enrolled yet", "Every project", "Nothing named", "never"]);
     // A removed worker is on record only.
     expect(within(table).queryByRole("link", { name: "old" })).toBeNull();
-    expect(screen.getByText("Workers", { selector: "dt" }).closest("div")).toHaveTextContent(
-      "4 · 1 on a step · 1 idle · 1 not seen · 1 not enrolled yet",
+    expect(screen.getByText("4 workers").closest("p")).toHaveTextContent(
+      "4 workers1 on a step1 idle1 not seen1 not enrolled yet",
     );
   });
 
@@ -39,7 +39,7 @@ describe("Machines and workers", () => {
     expect(window.location.pathname).toBe(`${PAGE}/resources`);
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("Resources of the server and workers 4");
     const staging = cells(row(table, "staging"));
-    expect(staging[4]).toMatch(/^FOR-13 Test · Foreman · since /);
+    expect(staging[4]).toMatch(/^FOR-13 Test in Foreman, since /);
     expect(staging[6]).toBe("Foreman, Other project");
     expect(cells(row(table, "Claude Code steps"))[6]).toBe("Every project");
     // A project's own are on its own page.
@@ -105,7 +105,7 @@ describe("a worker's page", () => {
   it("lists its resources, says when it was removed, and when there is none of that name", async () => {
     const first = renderApp(`${PAGE}/workers/box`, createFakeFetch(resourceRoutes()));
     const table = await screen.findByRole("table", { name: "Its resources" });
-    expect(cells(row(table, "gpu")).slice(1, 4)).toEqual(["Worker box", "Foreman", "2"]);
+    expect(cells(row(table, "gpu")).slice(0, 4)).toEqual(["gpu", "Foreman", "2", "Free"]);
     first.unmount();
     const second = renderApp(`${PAGE}/workers/old`, createFakeFetch(resourceRoutes()));
     expect(await screen.findByText(/^A worker removed /)).toBeInTheDocument();
@@ -122,7 +122,7 @@ describe("a resource of the workspace", () => {
     renderApp(`${PAGE}/resources/gpu?worker=lab`, createFakeFetch(resourceRoutes({ shared: [GPU, other] })));
     expect(await screen.findByText(/Recorded at the worker lab; Foreman decides its use/)).toBeInTheDocument();
     expect(screen.getByText("At once", { selector: "dt" }).closest("div")).toHaveTextContent("8");
-    expect(screen.getByRole("table", { name: /^Who holds gpu/ })).toHaveTextContent("OTH-1 Title of OTH-1 · Other project");
+    expect(screen.getByRole("table", { name: /^Who holds gpu/ })).toHaveTextContent("OTH-1 Title of OTH-1 in Other project");
   });
 });
 

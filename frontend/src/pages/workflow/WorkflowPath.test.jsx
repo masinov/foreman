@@ -36,7 +36,7 @@ describe("a task's path over the workflow", () => {
   it("draws the workflow alone until a task is chosen", async () => {
     renderApp(PATH, createFakeFetch(routes()));
     const svg = await screen.findByRole("img", { name: "The workflow development" });
-    expect(step(svg, "test")).toHaveTextContent("command · tests");
+    expect(step(svg, "test")).toHaveTextContent("Tests");
     expect(svg).toHaveTextContent(/passed, when it changed\s*files in\s*security/);
     expect(svg.querySelector(".wf-edge--taken")).toBeNull();
     expect(within(stepsTable()).queryByRole("columnheader", { name: /did/ })).toBeNull();
@@ -47,15 +47,15 @@ describe("a task's path over the workflow", () => {
   it("offers the tasks that started, by sprint, and lays the chosen one's path without moving the reader", async () => {
     const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     renderApp(PATH, createFakeFetch(routes()));
-    const choice = await screen.findByLabelText("Lay a task's path over it");
-    await within(choice).findByRole("option", { name: "FOR-14 · done" });
-    expect(within(choice).getAllByRole("option").map((option) => option.textContent)).toEqual(["None", "FOR-14 · done", "FOR-2 · done"]);
+    const choice = await screen.findByLabelText("Show a task's path");
+    await within(choice).findByRole("option", { name: "FOR-14, done" });
+    expect(within(choice).getAllByRole("option").map((option) => option.textContent)).toEqual(["Show a task's path", "FOR-14, done", "FOR-2, done"]);
     scrolled.mockClear();
     choice.focus();
     fireEvent.change(choice, { target: { value: TASK_ID } });
     await drawn();
     expect(window.location.search).toBe(`?task=${TASK_ID}`);
-    expect(screen.getByLabelText("Lay a task's path over it")).toBe(choice);
+    expect(screen.getByLabelText("Show a task's path")).toBe(choice);
     expect(choice).toHaveFocus();
     expect(scrolled).not.toHaveBeenCalled();
     // Back takes it off again.
@@ -95,10 +95,10 @@ describe("a task's path over the workflow", () => {
     ];
     renderApp(`${PATH}?task=${TASK_ID}`, createFakeFetch(routes({ entries })));
     const svg = await drawn();
-    expect(step(svg, "test")).toHaveTextContent("now · visit 1");
+    expect(step(svg, "test")).toHaveTextContent("now, visit 1");
     const current = stepsTable().querySelectorAll('[aria-current="step"]');
     expect(current).toHaveLength(1);
-    expect(current[0]).toHaveTextContent("Test · now");
+    expect(current[0]).toHaveTextContent("Test now");
   });
 
   it("shows the override that restarted a parked task over the step it led to, in the key and in the table", async () => {
@@ -151,7 +151,7 @@ describe("a task's path over the workflow", () => {
     renderApp(PATH, createFakeFetch(answers));
     await screen.findByRole("img", { name: "The workflow development" });
     expect(screen.getByText(/2 open tasks started with another version and keep it/)).toBeInTheDocument();
-    expect(screen.getByText("type docs, label quick → light · else development")).toBeInTheDocument();
+    expect(screen.getByText("Type docs, label quick: light. Otherwise development.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "where the active sprint is in its own" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56/checks");
   });
 });

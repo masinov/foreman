@@ -51,15 +51,15 @@ describe("a workflow with routes chosen by facts", () => {
     const route = within(table).getAllByRole("row")[1];
     const cells = within(route).getAllByRole("cell").map((cell) => cell.textContent);
     expect(cells[0]).toBe("Route");
-    expect(cells[1]).toBe("route · no agent");
-    expect(route).toHaveTextContent("when the task has no criteria → : goes to Plan");
-    expect(route).toHaveTextContent("when it is labelled unclear and it was not planned yet → : goes to Plan");
-    expect(route).toHaveTextContent("otherwise → : goes to Develop");
+    expect(cells[1]).toBe("Foreman, no agent");
+    expect(cells[2]).toBe(
+      "To Plan when the task has no criteria; to Plan when it is labelled unclear and it was not planned yet; to Develop otherwise",
+    );
     expect(table).not.toHaveTextContent("_builtin:route");
     expect(table).not.toHaveTextContent("its outcome is go");
     // Develop back to Plan is said with the fact that chooses it.
     const develop = within(table).getAllByRole("row")[3];
-    expect(develop).toHaveTextContent("done, when a frozen file was changed → : goes to Plan");
+    expect(develop).toHaveTextContent("Done to Plan when a frozen file was changed; done to Test otherwise");
   });
 
   it("draws concise labels with a legend and lets the user edit conditions, steps, and destinations", async () => {

@@ -2,8 +2,8 @@ import { DEVELOPMENT, LIGHT, PLANNED } from "../../testing/settingsFixture";
 import { move, storyEntries, visit } from "../../testing/timelineFixture";
 import { CONDITIONAL, SPRINT_CHECKED } from "../../testing/workflowFixture";
 import { timelineRows } from "../task/timelineWords";
-import { drawingOf, leavesOn, mergeRequirements, overWords, pathOf, stepKind, stepPathWords } from "./drawingWords";
-import { layoutWorkflow } from "./layout";
+import { drawingOf, leavesOn, mergeRequirements, overWords, pathOf, stepBy, stepPathWords } from "./drawingWords";
+import { layoutWorkflow, textBox } from "./layout";
 
 const numbers = (path) => (path.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
 const points = (path) => numbers(path).reduce((all, value, index) => (index % 2 ? [...all.slice(0, -1), [all.at(-1)[0], value]] : [...all, [value]]), []);
@@ -50,18 +50,56 @@ describe("the layout of a workflow", () => {
   );
 });
 
+describe("the words on a workflow's edges", () => {
+  const apart = (a, b) => a.high <= b.low || b.high <= a.low || a.bottom <= b.top || b.bottom <= a.top;
+  const drawings = [DEVELOPMENT, LIGHT, PLANNED, CONDITIONAL, SPRINT_CHECKED].map((workflow) => [workflow.id + workflow.steps.length, workflow]);
+
+  // "failed" was printed over the line beside it in sprint_checked's drawing (FOR-F304).
+  it.each(drawings)("%s: none over another edge, a step or other words", (_name, workflow) => {
+    const { nodes, edges } = drawingOf(workflow);
+    const drawing = layoutWorkflow(nodes, edges);
+    const words = drawing.edges.flatMap((edge) => edge.label.map((line) => ({ edge, text: line.text, box: textBox(line), anchor: line.anchor })));
+    const over = [];
+    words.forEach((word, index) => {
+      for (const edge of drawing.edges) {
+        // The words of a lane stand on their own line, which gives way to them; beside an upright one they do not.
+        if (edge === word.edge && word.anchor === "middle") continue;
+        const way = points(edge.path);
+        way.slice(1).forEach(([x, y], at) => {
+          const [fromX, fromY] = way[at];
+          const line = { low: Math.min(x, fromX), high: Math.max(x, fromX), top: Math.min(y, fromY), bottom: Math.max(y, fromY) };
+          if (!apart(word.box, line)) over.push(`${word.text} over ${edge.from}>${edge.to}`);
+        });
+      }
+      for (const box of drawing.nodes) {
+        if (!apart(word.box, { low: box.x, high: box.x + box.width, top: box.y, bottom: box.y + box.height })) over.push(`${word.text} over ${box.id}`);
+      }
+      for (const other of words.slice(index + 1)) if (!apart(word.box, other.box)) over.push(`${word.text} over ${other.text}`);
+    });
+    expect(over).toEqual([]);
+  });
+});
+
 describe("a workflow's drawing in words", () => {
-  it("says what each step is", () => {
-    expect(CONDITIONAL.steps.map((step) => stepKind(step))).toEqual([
-      ["agent", "developer"],
-      ["command", "tests"],
-      ["agent", "security reviewer"],
-      ["agent", "code reviewer"],
-      ["gate", "merge_approval"],
-      ["merge", "2 requirements"],
-      ["end", null],
+  it("says who or what does each step, and who answers a gate now where that is known", () => {
+    expect(CONDITIONAL.steps.map((step) => stepBy(step))).toEqual([
+      "Developer",
+      "Tests",
+      "Security reviewer",
+      "Code reviewer",
+      "A user or Foreman",
+      "Foreman",
+      "",
     ]);
-    expect(SPRINT_CHECKED.steps.map((step) => stepKind(step)[0])).toEqual(["tasks", "command", "creates tasks", "gate", "gate", "close"]);
+    expect(stepBy(CONDITIONAL.steps[4], { merge_approval: "Foreman" })).toBe("Foreman decides");
+    expect(SPRINT_CHECKED.steps.map((step) => stepBy(step))).toEqual([
+      "The sprint's tasks",
+      "Tests",
+      "Creates tasks",
+      "A user or Foreman",
+      "A user decides",
+      "Foreman, tag and copies",
+    ]);
   });
 
   it("says each edge's outcome, and a condition apart from it", () => {

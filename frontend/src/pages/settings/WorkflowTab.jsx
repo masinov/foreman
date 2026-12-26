@@ -8,6 +8,7 @@ import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { MoreMenu } from "../../ui/Menu";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
@@ -21,16 +22,17 @@ import { RequirementsTable, shortDigest, StepsTable, WorkflowFacts } from "../wo
 import { BrokenDefinitions } from "./BrokenDefinitions";
 import { ChangeWorkflowDialog } from "./ChangeWorkflowDialog";
 import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
-import { decider } from "./settingsWords";
+import { decider, SETTING_OF_GATE } from "./settingsWords";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { WorkflowWarnings } from "./WorkflowWarnings";
 import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
 
-/** A rule that chooses a workflow, in words: "type docs, label security → docs_only". */
+/** A rule that chooses a workflow, in words: "Type docs, label security: docs_only." */
 function ruleWords(rule) {
-  const named = (word, names) => (names?.length ? `${word} ${names.join(word === "type" ? ", " : " and ")}` : "");
-  return `${[named("type", rule.types), named("label", rule.labels)].filter(Boolean).join(", ")} → ${rule.workflow}`;
+  const named = (word, names) => (names?.length ? `${word} ${names.join(word === "type" ? " or " : " and ")}` : "");
+  const words = [named("type", rule.types), named("label", rule.labels)].filter(Boolean).join(", ");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${rule.workflow}.`;
 }
 
 /** Which workflow the project's tasks get and why, and its sprints' own. */
@@ -48,15 +50,14 @@ function Chosen({ projectId, workflow, effective }) {
             {workflow.id} <Mono quiet>{shortDigest(workflow.digest)}</Mono>
             {others ? (
               <span className="quiet">
-                {" "}
-                · {plural(others, "open task")} started with another version and {others === 1 ? "keeps" : "keep"} it
+                , {plural(others, "open task")} started with another version and {others === 1 ? "keeps" : "keep"} it
               </span>
             ) : null}
           </>,
         ],
         [
           "Chosen by",
-          rules.length ? `${rules.map(ruleWords).join(" · ")} · else ${workflow.id}` : "the project: every task that names no other",
+          rules.length ? `${rules.map(ruleWords).join(" ")} Otherwise ${workflow.id}.` : "The project, for every task that names no other",
         ],
         effective.sprint_workflow
           ? [
@@ -65,10 +66,9 @@ function Chosen({ projectId, workflow, effective }) {
               {effective.sprint_workflow}
               {sprint ? (
                 <>
-                  {" "}
-                    ·{" "}
+                  ,{" "}
                   <Link className="wf-link" href={paths.sprintChecks(sprint.id)}>
-                      where the active sprint is in its own
+                    where the active sprint is in its own
                   </Link>
                 </>
               ) : null}
@@ -83,8 +83,8 @@ function Chosen({ projectId, workflow, effective }) {
 /** Whether a task has a path to show: it has started. */
 const started = (task) => Boolean(task.workflow_current_step) || !["todo", "triage", "cancelled"].includes(task.status);
 
-/** "FOR-246 · done": a task as the choice names it. */
-const optionWords = (task) => `${task.key || task.title} · ${humanize(task.status).toLowerCase()}`;
+/** "FOR-246, done": a task as the choice names it. */
+const optionWords = (task) => `${task.key || task.title}, ${humanize(task.status).toLowerCase()}`;
 
 /** The choice of the task whose path is laid over the workflow. It is the page's address, so a link opens it. */
 function TaskChoice({ projectId, taskId, laid }) {
@@ -99,15 +99,17 @@ function TaskChoice({ projectId, taskId, laid }) {
   const known = groups.some((sprint) => sprint.tasks.some((task) => task.id === taskId));
   return (
     <span className="wf-choice">
-      <label className="tabs__label" htmlFor={id}>
-        Lay a task's path over it
+      <label className="visually-hidden" htmlFor={id}>
+        Show a task's path
       </label>
       <Select
-        id={id} className="tabs__select"
+        id={id}
+        small
+        icon="branch"
         value={taskId ?? ""}
         onChange={(event) => navigate(paths.projectSettingsWorkflow(projectId, event.target.value || null), { keepPlace: true })}
       >
-        <option value="">None</option>
+        <option value="">{taskId ? "No task's path" : "Show a task's path"}</option>
         {taskId && !known ? (
           <option value={taskId}>{laid ? optionWords({ ...laid, key: laid.task_key }) : "The task in the address"}</option>
         ) : null}
@@ -192,12 +194,7 @@ function Requirements({ workflow, enforced }) {
 function roleModels(role) {
   const list = role.model_ladder?.length ? role.model_ladder : role.model ? [role.model] : [];
   if (!list.length) return "Project default";
-  return list.map((model, index) => (
-    <React.Fragment key={model}>
-      {index > 0 ? " → " : null}
-      <span>{model}</span>
-    </React.Fragment>
-  ));
+  return list.join(", then ");
 }
 
 function Roles({ roles }) {
@@ -207,9 +204,9 @@ function Roles({ roles }) {
       rows={roles}
       columns={[
         { key: "role", header: "Role", render: (row) => row.name },
-        { key: "does", header: "What it does", render: (row) => row.description },
-        { key: "on", header: "Runs on", render: (row) => BACKEND_NAMES[row.backend] ?? <span>{row.backend}</span> },
-        { key: "model", header: "Model", render: (row) => roleModels(row) },
+        { key: "does", header: "What it does", phone: "opened", className: "secondary", render: (row) => row.description },
+        { key: "on", header: "Runs on", className: "secondary definition__nowrap", render: (row) => BACKEND_NAMES[row.backend] ?? row.backend },
+        { key: "model", header: "Model", className: "secondary", render: (row) => roleModels(row) },
       ]}
     />
   );
@@ -234,6 +231,16 @@ export function WorkflowTab({ projectId }) {
   const [starting, setStarting] = useState(false);
   const taskId = useRoute().query.get("task");
   const { laid, error: pathError } = useTaskPath(projectId, taskId);
+
+  const effective = settings.data?.effective;
+  // One object for as long as the settings are the same, so the drawing is not laid out again.
+  const decidedBy = useMemo(
+    () =>
+      effective
+        ? Object.fromEntries(Object.keys(SETTING_OF_GATE).map((policy) => [policy, effective[policy] ? decider(effective[policy]) : undefined]))
+        : {},
+    [effective],
+  );
 
   const reloadAll = () => {
     workflow.reload();
@@ -291,11 +298,6 @@ export function WorkflowTab({ projectId }) {
   if (!workflow.data || !settings.data) return <p className="notice">Loading the workflow…</p>;
 
   const definition = workflow.data;
-  const effective = settings.data.effective;
-  const decidedBy = {
-    merge_approval: decider(effective.merge_approval),
-    plan_approval: decider(effective.plan_approval),
-  };
   // What is drawn: the workflow a task's path was laid over, as the task started with it, else the project's.
   const shown = laid?.workflow ?? definition;
   const isProjects = shown.id === definition.id && shown.digest === definition.digest;
@@ -309,6 +311,9 @@ export function WorkflowTab({ projectId }) {
     (entry) => entry.id !== definition.id && (entry.origin === "own" || entry.origin === "changed"),
   );
 
+  const ruleWarnings = settings.data.workflow_rule_warnings ?? [];
+  const warned = ruleWarnings.length > 0 || (definitions.data?.workflows ?? []).some((entry) => entry.warnings?.length);
+
   return (
     <Page className="workflow">
       {definitions.error ? (
@@ -318,37 +323,38 @@ export function WorkflowTab({ projectId }) {
       ) : null}
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
       {brokenOnes}
-      <Section>
-        <WorkflowWarnings workflows={definitions.data?.workflows} />
-        <Chosen projectId={projectId} workflow={definition} effective={effective} />
-        {(settings.data.workflow_rule_warnings ?? []).map((warning) => (
-          <p key={warning} className="notice">
-            {warning}
-          </p>
-        ))}
-      </Section>
+      {warned ? (
+        <Section>
+          <WorkflowWarnings workflows={definitions.data?.workflows} />
+          {ruleWarnings.map((warning) => (
+            <p key={warning} className="notice">
+              {warning}
+            </p>
+          ))}
+        </Section>
+      ) : null}
       <Section
         id="workflow-drawn"
-        title={
-          <>
-            {shown.name} <span className="quiet">{shown.id}</span>
-          </>
-        }
-        note={(isProjects && ORIGIN[own?.origin]) || undefined}
+        title={shown.name}
+        note={(isProjects ? ORIGIN[own?.origin] : shown.id) || undefined}
         actions={
           <>
             <TaskChoice projectId={projectId} taskId={taskId} laid={laid?.task} />
             {canChange ? (
               <>
                 {isProjects ? (
-                  <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
+                  <Button small disabled={!own} onClick={() => setEditing({ id: definition.id })}>
                     Edit steps
                   </Button>
                 ) : null}
-                <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
+                <Button small icon="plus" disabled={!definitions.data} onClick={() => setStarting(true)}>
                   New workflow
                 </Button>
-                <Button onClick={() => setChanging(true)}>Use another workflow</Button>
+                <MoreMenu
+                  small
+                  label="The project's workflow"
+                  items={[{ key: "other", label: "Use another workflow", onSelect: () => setChanging(true) }]}
+                />
               </>
             ) : null}
           </>
@@ -365,12 +371,13 @@ export function WorkflowTab({ projectId }) {
         <WorkflowDrawing
           workflow={shown}
           path={laid?.path ?? null}
+          decidedBy={decidedBy}
           label={laid ? `The workflow ${shown.id} with the path of ${laid.name}` : `The workflow ${shown.id}`}
           pathWords={laid ? `the path ${laid.name} took` : ""}
         />
       </Section>
 
-      <Section id="workflow-steps" title="Its steps">
+      <Section id="workflow-steps" title="Steps">
         <StepsTable
           workflow={shown}
           path={laid?.path ?? null}
@@ -378,6 +385,10 @@ export function WorkflowTab({ projectId }) {
           decidedBy={decidedBy}
           testCommand={effective.test_command}
         />
+      </Section>
+
+      <Section id="workflow-chosen" title="Which workflow is used">
+        <Chosen projectId={projectId} workflow={definition} effective={effective} />
       </Section>
 
       <Section id="workflow-finishing" title="What the merge requires">
@@ -404,14 +415,15 @@ export function WorkflowTab({ projectId }) {
                   </>
                 ),
               },
-              { key: "origin", header: "Origin", render: (row) => ORIGIN[row.origin] || "" },
+              { key: "origin", header: "Origin", className: "secondary", render: (row) => ORIGIN[row.origin] || "" },
               ...(canChange
                 ? [
                   {
                     key: "action",
-                    header: "",
+                    header: <span className="visually-hidden">Actions</span>,
+                    actions: true,
                     render: (row) => (
-                      <Button variant="ghost" small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                      <Button small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
                           Edit
                       </Button>
                     ),

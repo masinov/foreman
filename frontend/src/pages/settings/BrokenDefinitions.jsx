@@ -23,15 +23,15 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
         rows={rows}
         columns={[
           { key: "id", header: kind === "role" ? "Role" : "Workflow", render: (row) => <span>{row.id}</span> },
-          { key: "reason", header: "Why", className: "definition__reason", render: (row) => row.reason },
+          { key: "reason", header: "Why", className: "definition__reason secondary", render: (row) => row.reason },
           ...(canEdit
             ? [
                 {
                   key: "open",
                   header: <span className="visually-hidden">Actions</span>,
-                  className: "settings-block__action",
+                  actions: true,
                   render: (row) => (
-                    <Button small variant="ghost" aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
+                    <Button small aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
                       Correct
                     </Button>
                   ),

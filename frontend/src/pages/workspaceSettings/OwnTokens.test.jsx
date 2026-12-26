@@ -51,8 +51,8 @@ describe("Your tokens in workspace settings", () => {
     expect(within(row("nightly-report")).getByRole("button", { name: "Revoke nightly-report" })).toBeInTheDocument();
     expect(cells("foreman on laptop").slice(1, 4)).toEqual(["Command line", "4 Nov", "Never"]);
     expect(within(row("foreman on laptop")).getByRole("button", { name: "Revoke foreman on laptop" })).toBeInTheDocument();
-    expect(cells("old-script")[5]).toBe("Revoked 7 Nov");
-    expect(cells("last-year")[5]).toBe("Expired");
+    expect(cells("old-script")[0]).toBe("old-script Revoked 7 Nov");
+    expect(cells("last-year")[0]).toBe("last-year Expired");
     for (const name of ["old-script", "last-year"]) expect(within(row(name)).queryByRole("button")).toBeNull();
   });
 

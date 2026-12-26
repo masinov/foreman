@@ -3,15 +3,17 @@ import React, { useState } from "react";
 import { DECIDERS } from "../../api/resources";
 import { paths } from "../../app/paths";
 import { sprintStep } from "../../app/Path";
+import { useNarrow } from "../../app/frame";
 import { Link } from "../../app/router";
-import { Caret } from "../../ui/Caret";
+import { Button } from "../../ui/Button";
 import { formatDuration } from "../../ui/format";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
-import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
+import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
+import { aboutWords, atOnce, decidedWords, freeWords, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
 import { whenSet } from "./workWords";
 
 /**
@@ -21,13 +23,13 @@ import { whenSet } from "./workWords";
  */
 function Who({ entry, titled = false, projectNames = null }) {
   if (entry.another_project) return <span className="secondary">Another project</span>;
-  const project = projectNames ? <span className="quiet"> · {projectNames[entry.project_id] ?? entry.project_id}</span> : null;
+  const project = projectNames ? <span className="quiet"> in {projectNames[entry.project_id] ?? entry.project_id}</span> : null;
   if (entry.task_id && !entry.task_key) return <span className="secondary">A task no longer there</span>;
   if (entry.task_id) {
     return (
       <span>
         <Link className="row-link" href={paths.task(entry.task_id)} title={entry.task_title || undefined}>
-          <Figures>{entry.task_key}</Figures>
+          <Figures quiet={!titled}>{entry.task_key}</Figures>
           {titled && entry.task_title ? ` ${entry.task_title}` : null}
         </Link>
         {project}
@@ -48,17 +50,20 @@ function Who({ entry, titled = false, projectNames = null }) {
 }
 
 /** One line for each that holds it, or each that waits: who, the step, since when. */
-export function WhoList({ entries, since, running = false, empty, projectNames = null }) {
+export function WhoList({ entries, since, empty, projectNames = null }) {
   if (!entries.length) return <span className="quiet">{empty}</span>;
   return (
     <ul className="resource-who">
       {entries.map((entry, index) => {
-        const project = projectNames && !entry.another_project ? projectNames[entry.project_id] ?? entry.project_id : "";
-        const words = [stepWords(entry), project, entry[since] ? `since ${whenSet(entry[since])}` : ""].filter(Boolean).join(" · ");
-        const who = <Who entry={entry} />;
+        const project = projectNames && !entry.another_project ? `in ${projectNames[entry.project_id] ?? entry.project_id}` : "";
+        const what = [stepWords(entry), project].filter(Boolean).join(" ");
         return (
           <li key={`${entry.task_id ?? entry.instance_id ?? "other"}-${index}`}>
-            {running ? <Status tone="running">{who}</Status> : who} <span className="secondary">{words}</span>
+            <Who entry={entry} />
+            <span className="secondary">
+              {what ? ` ${what}` : ""}
+              {entry[since] ? `, since ${whenSet(entry[since])}` : ""}
+            </span>
           </li>
         );
       })}
@@ -83,14 +88,13 @@ export function OrderTable({ resource, projectNames = null }) {
     <Table
       caption={`Who holds ${resourceTitle(resource)} and who waits, in order`}
       className="resource-order"
-      stacked
       rows={rows}
       columns={[
-        { key: "order", header: "In order", className: "resources__nowrap", render: (row) => <span className="secondary">{row.order}</span> },
-        { key: "who", header: "Task", render: (row) => <Who entry={row.entry} titled projectNames={projectNames} /> },
-        { key: "step", header: "Step", render: (row) => stepWords(row.entry) },
-        { key: "since", header: "Since", className: "resources__nowrap", render: (row) => <Figures quiet>{whenSet(row.at)}</Figures> },
-        { key: "until", header: "Until", className: "resources__nowrap", render: (row) => <span className="secondary">{row.until}</span> },
+        { key: "order", header: "In order", phone: "beside", className: "resources__nowrap secondary", render: (row) => row.order },
+        { key: "who", header: "Task", phone: "main", render: (row) => <Who entry={row.entry} titled projectNames={projectNames} /> },
+        { key: "step", header: "Step", className: "secondary", render: (row) => stepWords(row.entry) },
+        { key: "since", header: "Since", phone: "labelled", className: "resources__nowrap", render: (row) => <Figures quiet>{whenSet(row.at)}</Figures> },
+        { key: "until", header: "Until", phone: "labelled", className: "resources__nowrap secondary", render: (row) => row.until },
       ]}
     />
   );
@@ -120,43 +124,46 @@ function Maker({ madeBy, projectNames }) {
 }
 
 /** Who made a resource and how to remove it, which a person does: Foreman only keeps the text. */
-export function ResourceOrigin({ resource, projectNames = null }) {
-  return (
-    <dl className="details-list resource-origin">
-      <div className="details-list__row">
-        <dt>Made by</dt>
-        <dd>
-          <Maker madeBy={resource.made_by} projectNames={projectNames} />
-        </dd>
-      </div>
-      <div className="details-list__row">
-        <dt>How to remove it</dt>
-        <dd className="resource-origin__how">
-          {resource.remove_how ?? upperFirst(resource.remove_how_words)}
-        </dd>
-      </div>
-      {resource.reported_by ? (
-        <div className="details-list__row">
-          <dt>Reported by</dt>
-          <dd>
-            {resource.waits_confirmation ? (
-              <>
-                An agent, and not yet confirmed. No step may name it until an owner confirms it at the terminal, with{" "}
-                <Mono>
-                  foreman resource confirm {resource.name} --project {resource.project_id}
-                </Mono>
-              </>
-            ) : (
-              `An agent, confirmed by ${resource.confirmed_by ?? "the server"}`
-            )}
-          </dd>
-        </div>
-      ) : null}
-    </dl>
-  );
+function originRows(resource, projectNames) {
+  return [
+    { key: "made", term: "Made by", value: <Maker madeBy={resource.made_by} projectNames={projectNames} /> },
+    {
+      key: "remove",
+      term: "How to remove it",
+      value: <span className="resource-origin__how">{resource.remove_how ?? upperFirst(resource.remove_how_words)}</span>,
+    },
+    resource.reported_by
+      ? {
+          key: "reported",
+          term: "Reported by",
+          value: resource.waits_confirmation ? (
+            <>
+              An agent, and not yet confirmed. No step may name it until an owner confirms it at the terminal, with{" "}
+              <Mono>
+                foreman resource confirm {resource.name} --project {resource.project_id}
+              </Mono>
+            </>
+          ) : (
+            `An agent, confirmed by ${resource.confirmed_by ?? "the server"}`
+          ),
+        }
+      : null,
+  ];
 }
 
-function Opened({ resource, projectNames }) {
+const waited = (resource) => (waitedWords(resource) ? <Figures className="secondary">{waitedWords(resource)}</Figures> : null);
+
+/** What a phone's row has no room for, said where the row opens. */
+function countRows(resource, projectNames) {
+  return [
+    { key: "decides", term: "Who decides", value: decidedWords(resource) },
+    { key: "at-once", term: "At once", value: <AtOnce resource={resource} /> },
+    projectNames ? { key: "used-by", term: "Used by", value: usedByWords(resource, projectNames) } : null,
+    waited(resource) ? { key: "waited", term: "Waited this sprint", value: waited(resource) } : null,
+  ];
+}
+
+function Opened({ resource, projectNames, narrow }) {
   const about = aboutWords(resource);
   return (
     <div className="resources__opened" id={`resource-${resource.id}`} data-place-of={resource.id}>
@@ -167,7 +174,7 @@ function Opened({ resource, projectNames }) {
         </p>
       ) : null}
       {about ? <p className="quiet resources__about">{about}</p> : null}
-      <ResourceOrigin resource={resource} projectNames={projectNames} />
+      <DetailsList rows={[...(narrow ? countRows(resource, projectNames) : []), ...originRows(resource, projectNames)]} />
     </div>
   );
 }
@@ -176,9 +183,11 @@ function Opened({ resource, projectNames }) {
  * Resources, one a row: where each lives, who decides its use, how many may
  * hold it, who does and who waits. A row opens in place to show the order;
  * its name leads to its page (`href(resource)`). With `projectNames` the table
- * is the workspace's, which names each project that holds or uses one.
+ * is the workspace's, which names each project that holds or uses one;
+ * `placed` false leaves out where each is, on the page of the one place.
  */
-export function ResourceTable({ caption, resources, href, projectNames = null, placeholder = false }) {
+export function ResourceTable({ caption, resources, href, projectNames = null, placed = true, placeholder = false }) {
+  const narrow = useNarrow();
   const [opened, setOpened] = useState(() => new Set());
   const root = useFocusKept();
   function toggle(id) {
@@ -192,74 +201,79 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
     {
       key: "name",
       header: "Resource",
-      className: "resources__name-cell",
-      render: (resource) => {
-        const open = opened.has(resource.id);
-        const title = resourceTitle(resource);
-        return (
-          <span className="resources__name">
-            <button
-              type="button"
-              className="resources__toggle"
-              aria-expanded={open}
-              aria-controls={open ? `resource-${resource.id}` : undefined}
-              aria-label={`Who holds ${title} and who waits, in order`}
-              onClick={() => toggle(resource.id)}
-            >
-              <Caret direction={open ? "down" : "right"} />
-            </button>
-            <span className="resources__title">
-              <Link className="row-link" href={href(resource)} data-place={resource.id}>
-                {isNamed(resource) ? <span>{title}</span> : title}
-              </Link>
-              <Unconfirmed resource={resource} />
-            </span>
-          </span>
-        );
-      },
+      render: (resource) => (
+        <span className="resources__title">
+          <Link className="row-link" href={href(resource)} data-place={resource.id}>
+            {resourceTitle(resource)}
+          </Link>
+          <Unconfirmed resource={resource} />
+        </span>
+      ),
     },
-    { key: "where", header: "Where", className: "resources__nowrap", render: (resource) => <span className="secondary">{whereWords(resource)}</span> },
-    { key: "decides", header: "Who decides", render: (resource) => <span className="secondary">{decidedWords(resource)}</span> },
-    { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
+    placed ? { key: "where", header: "Where", className: "resources__nowrap secondary", render: whereWords } : null,
+    narrow ? null : { key: "decides", header: "Who decides", className: "secondary", render: decidedWords },
+    narrow ? null : { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
     {
       key: "held",
       header: "Held by",
-      render: (resource) => (
-        <WhoList entries={resource.held_by} since="acquired_at" running empty={freeWords(resource)} projectNames={projectNames} />
-      ),
+      className: "resources__held",
+      render: (resource) => <WhoList entries={resource.held_by} since="acquired_at" empty={freeWords(resource)} projectNames={projectNames} />,
     },
     {
       key: "waiting",
       header: "Waiting",
+      phone: "labelled",
       render: (resource) => <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />,
     },
-    projectNames
+    projectNames && !narrow
       ? {
           key: "used-by",
           header: "Used by",
-          render: (resource) => <span className="secondary">{usedByWords(resource, projectNames)}</span>,
+          className: "secondary",
+          render: (resource) => usedByWords(resource, projectNames),
         }
       : null,
     // Only a project's listing says it, and only while a sprint is active.
-    resources?.some((resource) => resource.waited_this_sprint)
+    !narrow && resources?.some((resource) => resource.waited_this_sprint)
       ? {
           key: "waited",
           header: "Waited this sprint",
           numeric: true,
-          render: (resource) => (waitedWords(resource) ? <Figures className="secondary">{waitedWords(resource)}</Figures> : null),
+          render: waited,
         }
       : null,
+    {
+      key: "opens",
+      header: <span className="visually-hidden">The order</span>,
+      phone: "opens",
+      className: "resources__opens",
+      render: (resource) => {
+        const open = opened.has(resource.id);
+        return (
+          <Button
+            small
+            iconOnly
+            variant="ghost"
+            icon={open ? "chevron-up" : "chevron-down"}
+            aria-expanded={open}
+            aria-controls={open ? `resource-${resource.id}` : undefined}
+            aria-label={`Who holds ${resourceTitle(resource)} and who waits, in order`}
+            onClick={() => toggle(resource.id)}
+          />
+        );
+      },
+    },
   ].filter(Boolean);
   return (
     <div className="resources" ref={root} tabIndex={-1} role="group" aria-label={caption}>
       <Table
         caption={caption}
         columns={columns}
-        stacked
         rows={resources ?? []}
+        onRowClick={(resource) => toggle(resource.id)}
         placeholderRows={placeholder ? 3 : null}
         isExpanded={(resource) => opened.has(resource.id)}
-        renderExpanded={(resource) => <Opened resource={resource} projectNames={projectNames} />}
+        renderExpanded={(resource) => <Opened resource={resource} projectNames={projectNames} narrow={narrow} />}
       />
     </div>
   );
@@ -274,7 +288,6 @@ export function WaitsTable({ resources, href }) {
   return (
     <Table
       caption="How long each resource kept steps waiting this sprint"
-      stacked
       rows={rows}
       columns={[
         {
@@ -282,16 +295,17 @@ export function WaitsTable({ resources, href }) {
           header: "Resource",
           render: (resource) => (
             <Link className="row-link" href={href(resource)}>
-              {isNamed(resource) ? <span>{resourceTitle(resource)}</span> : resourceTitle(resource)}
+              {resourceTitle(resource)}
             </Link>
           ),
         },
-        { key: "where", header: "Where", render: (resource) => <span className="secondary">{whereWords(resource)}</span> },
-        { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
-        { key: "waits", header: "Waits", numeric: true, render: (resource) => <Figures>{resource.waited_this_sprint.waits}</Figures> },
+        { key: "where", header: "Where", className: "secondary", render: whereWords },
+        { key: "at-once", header: "At once", phone: "labelled", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
+        { key: "waits", header: "Waits", phone: "labelled", numeric: true, render: (resource) => <Figures>{resource.waited_this_sprint.waits}</Figures> },
         {
           key: "waited",
           header: "Waited this sprint",
+          phone: "beside",
           numeric: true,
           render: (resource) => <Figures>{formatDuration(resource.waited_this_sprint.seconds)}</Figures>,
         },
@@ -308,41 +322,31 @@ export function usedByWords(resource, projectNames) {
   return resource.used_by_projects.map((id) => projectNames[id] ?? id).join(", ");
 }
 
-/** The facts at the head of a resource's page (docs/design/navigation-draft/14). */
-export function ResourceFacts({ resource, projectNames = null }) {
+/** The details column of a resource's page (docs/design/navigation-draft/14): how many may hold it, who does, who made it. */
+export function ResourceDetails({ resource, projectNames = null }) {
   return (
-    <dl className="summary resource-facts">
-      <div className="summary__item">
-        <dt>At once</dt>
-        <dd>
-          <AtOnce resource={resource} />
-        </dd>
-      </div>
-      <div className="summary__item">
-        <dt>Held by</dt>
-        <dd>
-          <WhoList entries={resource.held_by} since="acquired_at" running empty={freeWords(resource)} projectNames={projectNames} />
-        </dd>
-      </div>
-      <div className="summary__item">
-        <dt>Waiting</dt>
-        <dd>
-          <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />
-        </dd>
-      </div>
-      {resource.waited_this_sprint && resource.decided_by === DECIDERS.foreman ? (
-        <div className="summary__item">
-          <dt>Waited this sprint</dt>
-          <dd>{waitedWords(resource) ? <Figures className="secondary">{waitedWords(resource)}</Figures> : <span className="quiet">No waits</span>}</dd>
-        </div>
-      ) : null}
-      {projectNames ? (
-        <div className="summary__item">
-          <dt>Used by</dt>
-          <dd className="secondary">{usedByWords(resource, projectNames)}</dd>
-        </div>
-      ) : null}
-    </dl>
+    <DetailsGroup label="Details">
+      <DetailsList
+        rows={[
+          { key: "at-once", term: "At once", value: <AtOnce resource={resource} /> },
+          {
+            key: "held",
+            term: "Held by",
+            value: <WhoList entries={resource.held_by} since="acquired_at" empty={freeWords(resource)} projectNames={projectNames} />,
+          },
+          {
+            key: "waiting",
+            term: "Waiting",
+            value: <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />,
+          },
+          resource.waited_this_sprint && resource.decided_by === DECIDERS.foreman
+            ? { key: "waited", term: "Waited this sprint", value: waited(resource) ?? <span className="quiet">No waits</span> }
+            : null,
+          projectNames ? { key: "used-by", term: "Used by", value: usedByWords(resource, projectNames) } : null,
+          ...originRows(resource, projectNames),
+        ]}
+      />
+    </DetailsGroup>
   );
 }
 
@@ -360,9 +364,9 @@ export function ResourceSub({ resource, projectName = "the project" }) {
   }[resource.decided_by];
   const about = aboutWords(resource);
   return (
-    <p className="page-sub">
+    <>
       {about ? `${/[.!?]$/.test(about) ? about : `${about}.`} ` : ""}
       {where}; {who}.
-    </p>
+    </>
   );
 }

@@ -39,7 +39,7 @@ describe("People tab of project settings", () => {
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("People");
     expect(document.title).toBe("Foreman settings, People · Foreman");
     const row = (name) => within(table).getByText(name).closest("tr");
-    expect(row("Ada Lovelace")).toHaveTextContent("Ada Lovelace · ada");
+    expect(row("Ada Lovelace")).toHaveTextContent("Ada Lovelace ada");
     expect(within(row("Ada Lovelace")).getByLabelText("Role of Ada Lovelace")).toHaveValue("owner");
     expect(within(row("Ana Example")).getByLabelText("Role of Ana Example")).toHaveValue("member");
     expect(row("Ana Example")).toHaveTextContent("3 Nov");
@@ -185,7 +185,7 @@ describe("project settings for a member", () => {
     renderApp(WORKFLOW, createFakeFetch(routesAs("member")));
     await screen.findByRole("table", { name: "Steps of the workflow" });
     expect(await screen.findByText(OWNERS_ONLY)).toBeInTheDocument();
-    for (const name of ["Use another workflow", "Edit steps", "New workflow", /^Edit workflow/]) {
+    for (const name of ["More", "Edit steps", "New workflow", /^Edit workflow/]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -194,9 +194,11 @@ describe("project settings for a member", () => {
     renderApp(WORKFLOW, createFakeFetch(routesAs("owner")));
     await screen.findByRole("table", { name: "Steps of the workflow" });
     await screen.findByText("/srv/foreman", { selector: ".facts *" });
-    for (const name of ["Use another workflow", "Edit steps", "New workflow"]) {
+    for (const name of ["Edit steps", "New workflow"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Use another workflow" })).toBeInTheDocument();
     expect(screen.queryByText(OWNERS_ONLY)).toBeNull();
   });
 

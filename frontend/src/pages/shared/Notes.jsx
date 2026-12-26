@@ -39,7 +39,7 @@ export function Notes({ about, title, note: given, empty, projects, projectNames
       id="notes-title"
       title={title}
       note={given}
-      actions={writeAbout && projects.length ? <Button onClick={() => setWriting(true)}>Write a note</Button> : null}
+      actions={writeAbout && projects.length ? <Button small icon="plus" onClick={() => setWriting(true)}>Write a note</Button> : null}
     >
       {notice || notes.error ? (
         <p className="notice notice--error" role="alert">
