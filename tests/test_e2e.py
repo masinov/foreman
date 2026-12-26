@@ -656,13 +656,15 @@ class TestBacklogFindingsAndNotes:
         self, page: Page, live_dashboard_url: str, tab: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, tab, width)
+        apart = 0
         if tab == "backlog":
-            # What to plan into and its button are on one line, with nothing selected too.
-            assert page.evaluate("""() => {
+            # What to plan into and its button are on one line, with nothing selected too: said after
+            # the widths below, which tell more when both are wrong.
+            apart = page.evaluate("""() => {
                 const middle = (each) => { const at = each.getBoundingClientRect(); return Math.round(at.top + at.height / 2); };
                 const line = document.querySelector(".control-line__actions");
                 return Math.abs(middle(line.querySelector("select")) - middle(line.querySelector("button")));
-            }""") <= 2
+            }""")
         if tab != "notes":
             # With a selection its line is at its fullest.
             page.get_by_role("main").get_by_role("checkbox").nth(1).check()
@@ -676,6 +678,7 @@ class TestBacklogFindingsAndNotes:
             }
             return out;
         }""") == []
+        assert apart <= 2
 
     @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
     def test_one_left_edge(self, page: Page, live_dashboard_url: str, tab: str) -> None:
