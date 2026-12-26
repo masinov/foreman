@@ -8,8 +8,10 @@
   padding-top: var(--space-4);
 }
 
-/* The drawing keeps its own size, so its words are read; past the frame it scrolls. */
+/* The drawing keeps its own size, so its words are read; past the frame it scrolls.
+   The frame's width never comes from the drawing: in an opened row it widened the list. */
 .wf-drawing__frame {
+  contain: inline-size;
   overflow-x: auto;
 }
 

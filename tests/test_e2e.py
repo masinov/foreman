@@ -900,6 +900,40 @@ class TestSettingsWorkflowsAndMachines:
         page.keyboard.press("ArrowRight")
         page.wait_for_function("document.querySelector('.wf-drawing__frame').scrollLeft > 0")
 
+    @pytest.mark.parametrize("width", [1440, 1280])
+    @pytest.mark.parametrize(
+        "name", ["Standard Development", "Planned Development", "Development with Security Review", "Tiered Development Review"]
+    )
+    def test_an_opened_workflow_does_not_widen_the_list(
+        self, page: Page, live_dashboard_url: str, name: str, width: int
+    ) -> None:
+        """A wide drawing scrolls in its own frame: Used by and Edit stay in view on a desktop."""
+        self._open(page, live_dashboard_url, self.PAGES["definitions"], width)
+        page.get_by_role("button", name=re.compile(f"steps of {name}$")).click()
+        expect(page.get_by_role("img", name=re.compile("^The workflow development"))).to_be_visible()
+        seen = page.evaluate("""() => {
+            const row = document.querySelector(".table__detail-row"), list = row.closest(".table-scroll");
+            const frame = row.querySelector(".wf-drawing__frame"), drawing = frame.querySelector("svg");
+            const end = document.querySelector("main").getBoundingClientRect().left + document.querySelector("main").clientWidth;
+            const out = (each) => each.getBoundingClientRect().right > end;
+            const used = [...list.querySelectorAll("th")].find((each) => each.textContent === "Used by");
+            const edits = [...list.querySelectorAll("button")].filter((each) => each.textContent.startsWith("Edit"));
+            return {
+                wider: [...row.querySelectorAll(".table-scroll"), list].filter((box) => box.scrollWidth > box.clientWidth).length,
+                out: [used, frame, ...edits].filter(out).length,
+                edits: edits.length > 0,
+                fits: drawing.getBoundingClientRect().width <= frame.clientWidth,
+                scrolls: frame.scrollWidth > frame.clientWidth,
+            };
+        }""")
+        assert (seen["wider"], seen["out"], seen["edits"]) == (0, 0, True)
+        assert seen["scrolls"] is not seen["fits"]
+        if name == "Planned Development":
+            assert seen["scrolls"]
+            page.get_by_role("region", name=re.compile("which scrolls sideways$")).focus()
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function("document.querySelector('.wf-drawing__frame').scrollLeft > 0")
+
     def test_no_words_of_a_drawing_are_printed_over_a_line(self, page: Page, live_dashboard_url: str) -> None:
         """FOR-F304, with the letters the browser draws: "failed" stood over the line beside it."""
         self._open(page, live_dashboard_url, self.PAGES["definitions"], 1440)
