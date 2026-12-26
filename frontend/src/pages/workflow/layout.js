@@ -14,7 +14,8 @@ const END_HEIGHT = 32;
 const NODE_MIN = 150;
 const END_WIDTH = 76;
 const PADDING = 10;
-// The width of a character in the three texts of the drawing (Inter 12, mono 10, Inter 11).
+// The room for a character in the three texts of the drawing: a little over what
+// Hanken Grotesk needs, so that words fit while another face stands in for it.
 const TITLE_CHAR = 6.8;
 const KIND_CHAR = 6.1;
 const LABEL_CHAR = 5.9;

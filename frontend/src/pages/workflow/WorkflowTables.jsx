@@ -57,7 +57,7 @@ function Kind({ step, testCommand }) {
 function Way({ way }) {
   return (
     <>
-      {way.outcome ? <Mono>{way.outcome}</Mono> : null}
+      {way.outcome ? <span>{way.outcome}</span> : null}
       {way.when ? (
         <em className="quiet">
           {way.outcome ? ", " : ""}when {way.when}

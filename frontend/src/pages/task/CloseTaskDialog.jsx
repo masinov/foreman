@@ -6,6 +6,7 @@ import { cancelTask, completeTask } from "../../api/tasks";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
+import { Radio } from "../../ui/Checkbox";
 
 /**
  * The two ways a person ends a task by hand, in the order they are offered.
@@ -94,8 +95,7 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
           <legend className="field__label">How it ends</legend>
           {CLOSE_WAYS.map((entry) => (
             <label key={entry.key} className="close-ways__way">
-              <input
-                type="radio"
+              <Radio
                 name={group}
                 value={entry.key}
                 checked={wayKey === entry.key}
@@ -136,10 +136,10 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Keep it as it is
           </Button>
-          <Button type="submit" variant="default" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending}>
             {pending ? way.doing : (way?.confirm ?? "Close task")}
           </Button>
         </div>

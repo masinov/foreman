@@ -506,7 +506,7 @@ describe("a proposal in the conversation", () => {
     ]);
     expect(box.getAllByRole("definition").at(-1)).toHaveClass("proposal__what--quiet");
     expect(box.getByRole("button", { name: "Not now" })).toBeEnabled();
-    expect(box.getByRole("button", { name: "Confirm" })).toHaveClass("button--gold-outline");
+    expect(box.getByRole("button", { name: "Confirm" })).toHaveClass("button--ordinary");
     await stream.push({ type: "done", session_id: "s1" });
     await stream.end();
   });

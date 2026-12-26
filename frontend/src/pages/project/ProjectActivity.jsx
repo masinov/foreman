@@ -41,8 +41,8 @@ export function ProjectActivity({ projectId }) {
           {MILESTONE_FILTERS.map((entry) => (
             <Button
               key={entry.key}
-              variant="quiet"
-              inRow
+              variant="ghost"
+              small
               className="filter-group__option"
               aria-pressed={entry.key === filterKey}
               onClick={() => setFilterKey(entry.key)}

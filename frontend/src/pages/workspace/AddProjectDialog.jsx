@@ -7,6 +7,7 @@ import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
+import { Select } from "../../ui/Select";
 
 const DEFAULT_WORKFLOW = "development";
 
@@ -87,9 +88,8 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
           <label className="field__label" htmlFor="add-project-workflow">
             Workflow
           </label>
-          <select
+          <Select
             id="add-project-workflow"
-            className="field__input"
             value={workflowId}
             onChange={(event) => setWorkflowId(event.target.value)}
           >
@@ -99,7 +99,7 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
                 {workflow.name}
               </option>
             ))}
-          </select>
+          </Select>
           <span className="field__hint">The steps every task goes through. It can be changed in project settings.</span>
         </div>
         {workflows.error ? (
@@ -113,8 +113,8 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Adding…" : "Add project"}
           </Button>
         </div>

@@ -47,7 +47,7 @@ export const TASK_ACTIONS = {
     label: "Stop",
     doing: "Stopping…",
     icon: "stop",
-    variant: "stop",
+    variant: "danger",
     direct: true,
     run: (client, task) => stopTask(client, task.id),
     done: (task) => `Stopped ${task.task_key || "the task"}. The step runs again on Resume.`,
@@ -226,7 +226,7 @@ export function TaskActions({ task, onDone }) {
       <Button
         key={name}
         icon={spec.icon ?? null}
-        variant={spec.variant ?? "default"}
+        variant={spec.variant ?? "ordinary"}
         disabled={acting !== null}
         onClick={() => {
           setRefusal(null);

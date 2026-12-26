@@ -6,7 +6,6 @@ import { listWorkflows } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
-import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { plural } from "../../ui/format";
@@ -91,7 +90,7 @@ export function WorkflowsList() {
             className: "definition__nowrap",
             render: (workflow) => (
               <>
-                {workflow.name} <Mono quiet>{workflow.id}</Mono>
+                {workflow.name} <span className="quiet">{workflow.id}</span>
                 {DEFAULT_ORIGIN[workflow.origin] ? (
                   <span className="definition__origin"> {DEFAULT_ORIGIN[workflow.origin]}</span>
                 ) : null}
@@ -104,8 +103,8 @@ export function WorkflowsList() {
             className: "definition__nowrap",
             render: (workflow) => (
               <Button
-                variant="quiet"
-                inRow
+                variant="ghost"
+                small
                 className="expander"
                 aria-expanded={drawn === workflow.id}
                 aria-label={`${plural(workflow.steps.length, "step")} of ${workflow.name}`}
@@ -130,8 +129,8 @@ export function WorkflowsList() {
                   className: "settings-block__action",
                   render: (workflow) => (
                     <Button
-                      inRow
-                      variant="quiet"
+                      small
+                      variant="ghost"
                       aria-label={`Edit workflow ${workflow.name}`}
                       onClick={() => setEditing({ id: workflow.id })}
                     >

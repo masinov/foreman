@@ -12,7 +12,6 @@
 
 .settings-block__aside {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
 }
 
 .settings-block__line {
@@ -63,9 +62,9 @@
 .secret__value {
   align-self: stretch;
   padding: var(--space-2);
-  border: var(--line-width) solid var(--color-border-input);
-  border-radius: var(--radius);
-  background: var(--color-inset);
+  border: var(--line-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-field);
   overflow-wrap: anywhere;
   user-select: all;
 }

@@ -12,7 +12,6 @@ import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { Surface } from "../../ui/Surface";
 import { plural } from "../../ui/format";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { BACKEND_NAMES } from "../settings/definitionWords";
@@ -43,10 +42,10 @@ function Subject({ note, seesMachines }) {
         the machine{" "}
         {seesMachines ? (
           <Link className="row-link" href={paths.worker(name)}>
-            <Mono>{name}</Mono>
+            <span>{name}</span>
           </Link>
         ) : (
-          <Mono>{name}</Mono>
+          <span>{name}</span>
         )}
       </>
     );
@@ -57,12 +56,12 @@ function Subject({ note, seesMachines }) {
       <>
         the resource{" "}
         <Link className="row-link" href={paths.projectResource(note.project_id, { name, worker_name: workerName })}>
-          <Mono>{name}</Mono>
+          <span>{name}</span>
         </Link>
         {workerName ? (
           <>
             {" "}
-            of <Mono>{workerName}</Mono>
+            of <span>{workerName}</span>
           </>
         ) : null}
       </>
@@ -191,8 +190,8 @@ export function NotesTab({ projectId, projects, tabLine }) {
             {FILTERS.map((entry) => (
               <Button
                 key={entry.key}
-                variant="quiet"
-                inRow
+                variant="ghost"
+                small
                 className="filter-group__option"
                 aria-pressed={entry.key === filter}
                 onClick={() => setFilter(entry.key)}
@@ -222,9 +221,8 @@ export function NotesTab({ projectId, projects, tabLine }) {
               title={canDecide ? "Reported, waiting for you" : "Reported, waiting for a person"}
               count={waiting.length}
               attention={canDecide}
-              plain
             />
-            <Surface className="notes-tab__waiting">{rows(waiting)}</Surface>
+            {rows(waiting)}
           </section>
         ) : null}
         {kept.length ? (

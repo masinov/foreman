@@ -61,8 +61,8 @@ export function ProjectResources({ projectId }) {
       {FILTERS.map((entry) => (
         <Button
           key={entry.key}
-          variant="quiet"
-          inRow
+          variant="ghost"
+          small
           className="filter-group__option"
           aria-pressed={entry.key === filter}
           onClick={() => setFilter(entry.key)}

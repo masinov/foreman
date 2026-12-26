@@ -2,7 +2,7 @@ import React from "react";
 
 import { FOUND, foundId } from "../api/find";
 import { humanize } from "../ui/format";
-import { Mono } from "../ui/Mono";
+import { Figures } from "../ui/Figures";
 import { paths } from "./paths";
 import { Link } from "./router";
 
@@ -34,7 +34,7 @@ export function FoundList({ items, here = null, label, labelledBy }) {
           <li key={foundId(found)}>
             <Link className="found__link" data-found={foundId(found)} href={href} aria-current={href === here ? "page" : undefined}>
               <span className="found__title">
-                {found.key ? <Mono quiet>{found.key}</Mono> : null} {found.title}
+                {found.key ? <Figures quiet>{found.key}</Figures> : null} {found.title}
               </span>
               <span className="visually-hidden">, </span>
               <span className="found__what">{foundWords(found)}</span>

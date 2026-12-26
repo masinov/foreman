@@ -3,6 +3,8 @@ import React, { useEffect, useId, useState } from "react";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
+import { Select } from "../../ui/Select";
+import { Checkbox } from "../../ui/Checkbox";
 import { BACKEND_NAMES } from "./definitionWords";
 import { DefinitionDialog } from "./DefinitionDialog";
 
@@ -15,7 +17,7 @@ function Ticks({ legend, names, chosen, onChange, label = (name) => name }) {
       <legend className="visually-hidden">{legend}</legend>
       {names.map((name) => (
         <label key={name} className="ticks__label">
-          <input type="checkbox" className="checkbox" checked={chosen.includes(name)} onChange={() => toggle(name)} />
+          <Checkbox checked={chosen.includes(name)} onChange={() => toggle(name)} />
           {label(name)}
         </label>
       ))}
@@ -41,9 +43,8 @@ function ModelPicker({ label, value, models, defaultLabel, onChange, onRemove })
       <label className="field__label" htmlFor={id}>
         {label}
       </label>
-      <select
+      <Select
         id={id}
-        className="field__input"
         value={other ? OTHER : value}
         onChange={(event) => {
           const picked = event.target.value;
@@ -58,7 +59,7 @@ function ModelPicker({ label, value, models, defaultLabel, onChange, onRemove })
           </option>
         ))}
         <option value={OTHER}>Type a model id…</option>
-      </select>
+      </Select>
       {other ? (
         <input
           className="field__input"
@@ -70,7 +71,7 @@ function ModelPicker({ label, value, models, defaultLabel, onChange, onRemove })
         />
       ) : null}
       {onRemove ? (
-        <Button inRow variant="quiet" onClick={onRemove}>
+        <Button small variant="ghost" onClick={onRemove}>
           Remove {label.toLowerCase()}
         </Button>
       ) : null}
@@ -296,9 +297,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         <label className="field__label" htmlFor={backendId}>
           Runs on
         </label>
-        <select
+        <Select
           id={backendId}
-          className="field__input"
           value={backend}
           onChange={(event) => changeBackend(event.target.value)}
         >
@@ -307,7 +307,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
               {BACKEND_NAMES[entry] ?? entry}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       {backend === "codex" ? (
         <div className="field">
@@ -317,7 +317,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           </span>
           {codexSandbox ? (
             <label className="ticks__label">
-              <input type="checkbox" className="checkbox" checked={openReads} onChange={(event) => setOpenReads(event.target.checked)} />
+              <Checkbox checked={openReads} onChange={(event) => setOpenReads(event.target.checked)} />
               I accept open reads. Codex can read outside the checkout, including credentials and other projects on the worker.
             </label>
           ) : null}
@@ -359,7 +359,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         />
       ))}
       <div className="field">
-        <Button inRow variant="quiet" onClick={() => setModels((all) => [...all, ""])}>
+        <Button small variant="ghost" onClick={() => setModels((all) => [...all, ""])}>
           Add a model it moves up to
         </Button>
         {models.length > 1 ? (
@@ -387,10 +387,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
       <div className="field">
         <span className="field__label">Tools</span>
         <label className="ticks__label" htmlFor={everyId}>
-          <input
+          <Checkbox
             id={everyId}
-            type="checkbox"
-            className="checkbox"
             checked={every}
             onChange={(event) => setEvery(event.target.checked)}
           />
@@ -412,10 +410,10 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         <label className="field__label" htmlFor={endsId}>
           Its run ends when
         </label>
-        <select id={endsId} className="field__input" value={ends} onChange={(event) => setEnds(event.target.value)}>
+        <Select id={endsId} value={ends} onChange={(event) => setEnds(event.target.value)}>
           <option value="done">It says it is done</option>
           <option value="decides">It gives a decision</option>
-        </select>
+        </Select>
         {ends === "decides" ? (
           <Ticks
             legend="Decisions it may give"
@@ -432,13 +430,13 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           <label className="field__label" htmlFor={needsId}>
             An approval needs
           </label>
-          <select id={needsId} className="field__input" value={approveNeeds} onChange={(event) => setApproveNeeds(event.target.value)}>
+          <Select id={needsId} value={approveNeeds} onChange={(event) => setApproveNeeds(event.target.value)}>
             {APPROVE_NEEDS.map(([value, words]) => (
               <option key={value} value={value}>
                 {words}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       ) : null}
 
@@ -446,13 +444,13 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         <label className="field__label" htmlFor={scopeId}>
           Files it may change on the task's branch
         </label>
-        <select id={scopeId} className="field__input" value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
+        <Select id={scopeId} value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
           {WRITE_SCOPES.filter(([value]) => !branchless || value === "none" || value === "unset").map(([value, words]) => (
             <option key={value} value={value}>
               {words}
             </option>
           ))}
-        </select>
+        </Select>
         {scopeKind === "paths" ? (
           <Field
             label="Paths it may change"

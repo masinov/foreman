@@ -112,7 +112,7 @@ export function SetPasswordPage({ params }) {
               {error}
             </p>
           ) : null}
-          <Button type="submit" variant="gold" className="sign-in__submit" disabled={saving}>
+          <Button type="submit" variant="primary" className="sign-in__submit" disabled={saving}>
             {saving ? "Setting…" : "Set password"}
           </Button>
         </form>

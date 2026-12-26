@@ -85,7 +85,7 @@ const line = <path className="wf-edge__line" d="M 0 5 H 24" />;
  * A workflow drawn as a graph (docs/design/navigation-draft/10 and 11): its
  * steps with their kind, its edges with their outcome, a condition in italics.
  * With `path` (`pathOf`), where one task or sprint went is laid over it: the
- * way in gold with its visits counted, a person's override dashed and named, a
+ * way bright and heavier with its visits counted, a person's override dashed and named, a
  * step passed over dashed and named, where it is now named over its step.
  * `pathWords` is what the key calls the way ("the path FOR-1 took").
  *

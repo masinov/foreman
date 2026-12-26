@@ -7,9 +7,10 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { LongText } from "../../ui/LongText";
 import { Markdown } from "../../ui/Markdown";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, formatTokens, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
@@ -38,7 +39,7 @@ function Steps({ task, workflow }) {
       ),
     },
     { key: "by", header: "By", className: "secondary", render: (row) => (row.byTitle ? <span title={row.byTitle}>{row.by}</span> : row.by) },
-    { key: "runs", header: "Attempts", numeric: true, render: (row) => (row.runs ? <Mono quiet>{row.runs}</Mono> : null) },
+    { key: "runs", header: "Attempts", numeric: true, render: (row) => (row.runs ? <Figures quiet>{row.runs}</Figures> : null) },
   ];
   return (
     <section className="task-section" aria-labelledby="task-steps">
@@ -81,7 +82,7 @@ function Dependencies({ items, engine }) {
         return (
           <li key={item.id}>
             <Link className="row-link" href={paths.task(item.id)}>
-              {item.task_key ? <Mono quiet>{item.task_key}</Mono> : null} {item.title}
+              {item.task_key ? <Figures quiet>{item.task_key}</Figures> : null} {item.title}
             </Link>{" "}
             <span className={item.status === "done" ? "tone-passed" : "quiet"}>
               {item.status === "done" ? "done" : stage.word.toLowerCase()}
@@ -138,7 +139,7 @@ function FiledFrom({ from }) {
     <>
       {" while working on "}
       <Link className="row-link" href={href}>
-        <Mono quiet>{label}</Mono>
+        <Figures quiet>{label}</Figures>
       </Link>
     </>
   );
@@ -154,7 +155,7 @@ function Details({ task, workflow, onChanged }) {
   // A person who finished it by hand: merged, or closed without a merge (`finished`).
   const hand = finishedByHand(task);
   const rows = [
-    { key: "stage", term: "Status", value: stage.title ? <span title={stage.title}><StatusDot tone={stage.tone}>{stage.word}</StatusDot></span> : <StatusDot tone={stage.tone}>{stage.word}</StatusDot> },
+    { key: "stage", term: "Status", value: stage.title ? <span title={stage.title}><Status tone={stage.tone}>{stage.word}</Status></span> : <Status tone={stage.tone}>{stage.word}</Status> },
     restartWait(task) ? { key: "waits", term: "Waits", value: restartWait(task) } : null,
     hand
       ? {
@@ -238,9 +239,9 @@ function Details({ task, workflow, onChanged }) {
           key: "tokens",
           term: "Tokens",
           value: (
-            <Mono>
-              {`${formatTokens(usage.input)} in · ${formatTokens(usage.output)} out · ${formatTokens(usage.cache_read)} cached`}
-            </Mono>
+            <Figures>
+              {`${formatTokens(usage.input)} in, ${formatTokens(usage.output)} out, ${formatTokens(usage.cache_read)} cached`}
+            </Figures>
           ),
         }
       : null,
@@ -315,10 +316,10 @@ function ResourcesMade({ projectId, items }) {
             <>
               {item.in_project ? (
                 <Link className="row-link" href={paths.projectResource(projectId, item)}>
-                  <Mono>{item.name}</Mono>
+                  <span>{item.name}</span>
                 </Link>
               ) : (
-                <Mono>{item.name}</Mono>
+                <span>{item.name}</span>
               )}{" "}
               <span className="quiet">· {whereWords(item)}{item.waits_confirmation ? " · not confirmed" : ""} · to remove it: <span className="task-details__lines">{item.remove_how_words}</span></span>
             </>
@@ -336,7 +337,7 @@ function FindingsSummary({ projectId, items }) {
       {items.map((item) => (
         <li key={item.id}>
           <Link className="row-link" href={paths.projectFindings(projectId, { q: item.finding_key })}>
-            <Mono quiet>{item.finding_key}</Mono> {item.title}
+            <Figures quiet>{item.finding_key}</Figures> {item.title}
           </Link>{" "}
           <span className="quiet">
             {item.severity} · {item.state_words || humanize(item.state)}

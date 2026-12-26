@@ -43,9 +43,9 @@ BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-brows
 def browser_proxy() -> dict[str, str] | None:
     """The proxy the environment names, for a browser, which does not read the variables itself.
 
-    In a review sandbox the only way out is Claude Code's proxy: without it the
-    page's fonts are never fetched and the page never finishes loading. The
-    dashboard itself, on this machine, is reached directly.
+    In a review sandbox the only way out is Claude Code's proxy. The dashboard
+    itself, on this machine, is reached directly, and its pages load nothing
+    from anywhere else, their fonts included; a page of an older branch may.
     """
 
     server = next(

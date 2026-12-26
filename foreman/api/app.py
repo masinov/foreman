@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -109,6 +110,9 @@ ROUTERS = (
 )
 
 _LOGGER = logging.getLogger("foreman.dashboard")
+
+#: A built file whose name carries the digest of what it holds (`index-BgcDtz6v.css`).
+_HASHED_ASSET = re.compile(r"-[\w-]{8}\.(?:js|css|woff2)$")
 
 
 def _error_body(message: str, code: str, field: str | None = None) -> dict[str, str]:
@@ -558,8 +562,15 @@ def _add_frontend_routes(app: FastAPI, frontend_mode: str, frontend_dev_url: str
         asset_file = _resolve_asset_path(asset_path)
         if asset_file is None:
             return Response(status_code=404)
-        media_type = mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream"
-        return Response(asset_file.read_bytes(), media_type=media_type)
+        # A font's type is not in every system's list of types.
+        if asset_file.suffix == ".woff2":
+            media_type = "font/woff2"
+        else:
+            media_type = mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream"
+        # The build puts a digest in a file's name, so what one name holds never
+        # changes: the browser keeps it, and text does not change face on each page.
+        headers = {"Cache-Control": "public, max-age=31536000, immutable"} if _HASHED_ASSET.search(asset_file.name) else None
+        return Response(asset_file.read_bytes(), media_type=media_type, headers=headers)
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard/{path:path}", response_class=HTMLResponse, include_in_schema=False)

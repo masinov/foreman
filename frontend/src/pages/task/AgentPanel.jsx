@@ -7,7 +7,7 @@ import { useOverlay } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { wrapTab } from "../../ui/focus";
 import { formatDayTime, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
@@ -131,7 +131,7 @@ function Said({ note }) {
     <li className="agent__said">
       <span className="agent__said-who">You · {formatDayTime(note.recorded_at)}</span>
       <p className="agent__said-text">{note.text}</p>
-      <StatusDot tone={state.tone}>{state.word}</StatusDot>
+      <Status tone={state.tone}>{state.word}</Status>
     </li>
   );
 }
@@ -251,7 +251,7 @@ export function AgentPanel({ task, onClose }) {
             {inProgress ? `${humanize(inProgress.step)} is running` : stageOf(task, engine).word}
           </span>
         ) : null}
-        <Button variant="quiet" inRow className="manager__close" onClick={onClose}>
+        <Button variant="ghost" small className="manager__close" onClick={onClose}>
           Close
         </Button>
       </div>

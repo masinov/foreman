@@ -16,8 +16,9 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Disclosure } from "../../ui/Disclosure";
 import { Field } from "../../ui/Field";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { plural } from "../../ui/format";
+import { Select } from "../../ui/Select";
 
 function useDialogSubmit() {
   const [pending, setPending] = useState(false);
@@ -107,10 +108,10 @@ export function AcceptFindingsDialog({ open, projectId, findings, onClose, onAcc
         />
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="gold" disabled={pending || findings.length === 0}>
+          <Button type="submit" variant="primary" disabled={pending || findings.length === 0}>
             {pending ? "Creating task…" : "Create fix task"}
           </Button>
         </div>
@@ -168,10 +169,10 @@ export function DuplicateFindingDialog({ open, projectId, finding, onClose, onMa
         />
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending}>
             {pending ? "Saving…" : "Mark duplicate"}
           </Button>
         </div>
@@ -213,9 +214,8 @@ export function SeverityDialog({ open, projectId, finding, onClose, onCorrected 
           <label className="field__label" htmlFor="finding-severity-select">
             Severity
           </label>
-          <select
+          <Select
             id="finding-severity-select"
-            className="field__input"
             value={severity}
             onChange={(event) => setSeverity(event.target.value)}
             data-autofocus
@@ -225,14 +225,14 @@ export function SeverityDialog({ open, projectId, finding, onClose, onCorrected 
                 {value}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save severity"}
           </Button>
         </div>
@@ -312,9 +312,8 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
           <label className="field__label" htmlFor="report-finding-severity">
             Severity
           </label>
-          <select
+          <Select
             id="report-finding-severity"
-            className="field__input"
             value={severity}
             onChange={(event) => setSeverity(event.target.value)}
           >
@@ -323,7 +322,7 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
                 {value}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Field
           label="Path"
@@ -356,9 +355,8 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
               <label className="field__label" htmlFor="report-finding-missed-by">
                 Missed by
               </label>
-              <select
+              <Select
                 id="report-finding-missed-by"
-                className="field__input"
                 value={missedBy}
                 onChange={(event) => setMissedBy(event.target.value)}
               >
@@ -368,7 +366,7 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <Field
               label="Missing check"
@@ -379,10 +377,10 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
         </Disclosure>
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="gold" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             {pending ? "Reporting…" : "Report finding"}
           </Button>
         </div>
@@ -428,7 +426,7 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
       description={
         finding ? (
           <>
-            Name the task that let <Mono quiet>{finding.finding_key}</Mono> in, and the earliest check that missed it.
+            Name the task that let <Figures quiet>{finding.finding_key}</Figures> in, and the earliest check that missed it.
           </>
         ) : undefined
       }
@@ -447,9 +445,8 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
           <label className="field__label" htmlFor="escape-missed-by">
             Missed by
           </label>
-          <select
+          <Select
             id="escape-missed-by"
-            className="field__input"
             value={missedBy}
             onChange={(event) => setMissedBy(event.target.value)}
           >
@@ -459,7 +456,7 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
                 {opt.label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Field
           label="Missing check"
@@ -469,10 +466,10 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
         />
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save escape"}
           </Button>
         </div>
@@ -561,10 +558,10 @@ export function RecordCheckDialog({ open, projectId, finding, onClose, onRecorde
         )}
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending}>
             {pending ? "Saving…" : "Record check"}
           </Button>
         </div>

@@ -1,82 +1,179 @@
 /*
- * Design tokens from docs/design/dashboard-v7/README.md ("Look").
- * This is the only file in the frontend that may name a colour, a size, a
- * radius or a line weight. Everything else reads these properties.
+ * Design tokens from docs/design/look/README.md (the look). This is the only
+ * file in the frontend that may name a colour, a size, a radius or a line
+ * weight. Everything else reads these properties, and a name says what its
+ * value is for. styles/rules.test.js and styles/contrast.test.js hold this.
  */
 :root {
-  /* Surfaces */
-  --color-ground: #0c0c0e;
-  --color-bar: #101013;
-  --color-inset: #101013;
-  /* A panel: a group of things one may act on (Needs you, a task's
-     decision, a board column, a manager's proposal). What needs the person
-     is said in gold, not by the panel (owner, 2026-11-18). */
-  --color-tinted: #131317;
-  --color-selected: #1b1b20;
-  /* A thing that sits on a panel as an object of its own (a board card):
-     one step above the panel. Its own token, so it never reads as selected. */
-  --color-panel-item: #1b1b20;
+  /* Grounds. Nothing is tinted to group it: lines part groups. */
+  --color-ground: #0f1012;
+  /* A thing of its own on the page: a board card, a message, a graph's step. */
+  --color-raised: #17181b;
+  /* What floats (a menu, a dialog, a toast), and the ordinary button. */
+  --color-popover: #1c1d21;
+  --color-field: #0c0d0f;
+  --color-hover: rgba(255, 255, 255, 0.035);
+  --color-selected: rgba(255, 255, 255, 0.07);
+  --color-code: rgba(255, 255, 255, 0.06);
+  --color-backdrop: rgba(0, 0, 0, 0.6);
 
-  /* Text */
-  --color-text: #dedcd8;
-  --color-text-secondary: #a3a19c;
-  --color-text-quiet: #85837e;
+  /* Text. The quiet one is read on the page, a raised thing, a field and a
+     row under the pointer. On a popover or a selected ground it falls under
+     4.5 to 1, so a rule that sets one of those grounds makes quiet text
+     secondary there (contrast.test.js). */
+  --color-text: #edeef0;
+  --color-text-secondary: #a4a7ae;
+  --color-text-quiet: #7e8189;
 
-  /* Meaning */
-  --color-gold: #c9a55a;
-  --color-gold-outline: #6d5a2f;
-  /* A control that opens more in place: its words and its caret. */
-  --color-expander: var(--color-gold);
-  --color-green: #6fbf9d;
-  --color-red: #e08a8a;
-  --color-on-danger: #0c0c0e;
-  --color-blue: #7fb4d2;
-  --color-on-gold: #0c0c0e;
+  /* Meaning. Colour marks what is not finished. */
+  --color-attention: #e3a93c;
+  --color-running: #6aa5ec;
+  --color-danger: #ea7070;
+  --color-added: #58b98a;
 
-  /* Lines: three weights of colour, one width */
-  --color-line-structural: #26262b;
-  --color-line-header: #2c2c33;
-  --color-line-row-tinted: #202026;
-  --color-line-row: #18181c;
-  --color-border-control: #34343a;
-  --color-border-input: #2c2c32;
+  /* The primary button, and the button that confirms what cannot be undone. */
+  --color-primary: #edeef0;
+  --color-primary-hover: #ffffff;
+  --color-on-primary: #111214;
+  --color-danger-hover: #f08585;
+  --color-ordinary-hover: #25262a;
+
+  /* Lines */
+  --color-line-frame: #24262a;
+  --color-line-row: #1b1c20;
+  --color-line-popover: #2c2e33;
+  --color-line-drawing: #4a4d54;
+  --color-border-control: #303238;
+  --color-border-popover: #33353b;
+  --color-border-checkbox: #4b4e56;
   --line-width: 1px;
-  --focus-ring-width: 2px;
-  /* How far an underline sits below the text, for an action picked in place. */
+  --line-width-tab: 1.5px;
+  --line-width-checkbox: 1.25px;
+  /* How far an underline sits below the text of a link under the pointer. */
   --underline-offset: 3px;
 
+  /* Focus: a border and a ring, on everything that takes the keyboard. */
+  --color-focus: #6aa5ec;
+  --focus-ring: 0 0 0 3px rgba(106, 165, 236, 0.22);
+
+  /* Shape: the radius grows with the thing. */
+  --radius-code: 4px;
+  --radius-item: 6px;
+  --radius-control: 7px;
+  --radius-row: 8px;
+  --radius-menu: 10px;
+  --radius-dialog: 12px;
+  --radius-round: 50%;
+
+  /* Only what floats has a shadow. */
+  --shadow-menu: 0 12px 32px -8px rgba(0, 0, 0, 0.7), 0 4px 8px rgba(0, 0, 0, 0.3);
+  --shadow-dialog: 0 16px 40px -8px rgba(0, 0, 0, 0.7);
+
   /* Type */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-serif: "Source Serif 4", Georgia, serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --font-size-body: 13px;
+  --font-sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --font-size-title: 21px;
-  --font-size-mono: 11.5px;
-  --font-size-section: 13px;
-  --font-size-table-header: 11px;
-  --font-size-control: 12px;
-  --font-size-project: 14px;
-  --font-size-count: 12px;
-  --count-gap: 6px;
+  --font-size-dialog-title: 15px;
+  --font-size-body: 13.5px;
+  --font-size-button: 13px;
+  --font-size-button-small: 12.5px;
+  --font-size-label: 12px;
+  --font-size-key-cap: 11px;
+  /* Code beside text: a share of the size around it. */
+  --font-size-mono: 0.89em;
+  /* Code on its own: a diff. */
+  --font-size-code-block: 12px;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-strong: 600;
-  --line-height-body: 1.5;
-  --line-height-tight: 1.25;
+  --line-height-title: 28px;
+  --line-height-body: 20px;
+  --line-height-prose: 22px;
+  --line-height-label: 16px;
+  --letter-spacing-title: -0.017em;
+  /* The longest comfortable line of prose. */
+  --text-measure: 70ch;
+  /* The sentence under a page's title. */
+  --text-measure-sub: 76ch;
+
+  /* Identity: the wordmark is the name set in its own typeface, and stays as
+     it was (owner, 2026-12-26). */
+  --font-logo: "Fraunces", Georgia, serif;
+  --logo-size: 18px;
+  --logo-tracking: -0.01em;
+  /* The serif sits a little lower in its box than the sans beside it; this
+     lifts it onto the same baseline as the path. */
+  --logo-lift: -1px;
+  /* Signed out, the wordmark stands alone above one form, with controls a
+     size up from the dashboard's. */
+  --logo-size-large: 30px;
+  --sign-in-width: 380px;
+  --control-height-large: 36px;
+
+  /* Distance: steps of 4px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
 
   /* Controls */
-  --control-height: 26px;
-  --control-height-row: 24px;
-  --control-padding-inline: 10px;
-  --radius: 3px;
+  --control-height: 30px;
+  --control-height-small: 26px;
+  --control-height-touch: 36px;
+  --control-padding: 12px;
+  --control-padding-small: 10px;
+  --opacity-disabled: 0.4;
+  --field-multiline-height: 76px;
+  --definition-text-height: 280px;
+  --checkbox-size: 15px;
+  /* A check box and a radio button sit this far under the text's baseline. */
+  --checkbox-drop: -2.5px;
+  --image-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.2 8.3 2.6 2.5 5-5.6'/%3E%3C/svg%3E");
+  --image-check-some: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E");
+  --image-radio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='3' fill='%23111214'/%3E%3C/svg%3E");
+  --image-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23edeef0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
 
-  /* Menu, dialog, fields */
+  /* Icons: one grid, one stroke */
+  --icon-size: 16px;
+  --icon-stroke: 1.5;
+  --icon-gap: 6px;
+
+  /* The one dot that stays: the top bar's Work line and the side bar. */
+  --status-dot-size: 7px;
+
+  /* Lists */
+  --row-height: 40px;
+  --row-height-with-button: 44px;
+  --row-height-header: 32px;
+  --row-padding: 10px;
+  /* How far a row's hover or selected ground goes past its text. */
+  --row-reach: 12px;
+  --cell-gap: 16px;
+  --table-min-width: 720px;
+  --column-min-width: 120px;
+  --placeholder-bar-height: 8px;
+  --placeholder-bar-width: 60%;
+  --details-label-width: 84px;
+  --details-row-padding: 6px;
+  --count-gap: 8px;
+  --section-heading-height: 28px;
+  --tab-height: 40px;
+
+  /* Menus, dialogs, toasts. A toast is lifted by the clearance where the
+     manager side bar covers the page, so it sits above its composer. */
   --menu-min-width: 240px;
   --menu-max-height: 60vh;
   --choice-list-picker-max-height: 50vh;
   --dialog-width: 460px;
   --dialog-width-wide: 720px;
   --dialog-width-workflow: 960px;
+  --document-max-height: 60vh;
+  --toast-manager-clearance: 120px;
+  --toast-max-width: 420px;
+
+  /* Activity lists */
   --activity-table-min-width: 50rem;
   --activity-event-width: 10.5rem;
   --activity-when-width: 8rem;
@@ -90,102 +187,66 @@
   --activity-table-narrow-min-width: 26rem;
   --activity-when-narrow-width: 6.75rem;
   --activity-event-narrow-width: 9.5rem;
+
+  /* A workflow's graph and its editor */
   --wf-step-width: 340px;
   --graph-line-width: 1.5px;
   --graph-dash: 4 3;
   --graph-legend-swatch-width: 18px;
   --graph-legend-swatch-height: 10px;
-  /* A workflow's drawing: the least it shrinks to, and its lines and words */
   --wf-drawing-min-width: 960px;
-  --color-line-drawing: #4a4a52;
   --wf-taken-width: 1.8px;
   --wf-halo-width: 8px;
-  --wf-kind-size: 10px;
   --wf-swatch-width: 24px;
   --wf-rule-number-width: 56px;
   --wf-rule-lead-width: 32px;
-  --label-column-width: 160px;
-  --field-multiline-height: 76px;
-  --definition-text-height: 280px;
-  --caret-size: 4px;
-  --color-backdrop: rgba(12, 12, 14, 0.72);
+  --wf-kind-share: 30%;
+  --wf-leaves-share: 35%;
+
+  /* What lies over what: a menu under the strip, the find list over it, the
+     drawer over all but a dialog */
   --layer-menu: 10;
+  --layer-strip: 12;
+  --layer-bar: 13;
+  --layer-overlay: 15;
+  --layer-drawer: 18;
   --layer-dialog: 20;
   --layer-toast: 30;
-  /* How far a toast is lifted where the manager side bar covers the page,
-     so it sits above the bar's composer. */
-  --toast-manager-clearance: 120px;
-  --toast-max-width: 420px;
 
-  /* Status */
-  --status-dot-size: 6px;
-
-  /* Layout. Custom properties cannot be read inside a media query, so the
-     one narrow-screen breakpoint (640px) is written in shell.css; this
-     records it. */
+  /* The frame. A media query cannot read a custom property: each breakpoint
+     is written there and in app/frame.js, and recorded here (rules.test.js).
+     Up to --breakpoint-bar the bar is a drawer; up to the overlay widths the
+     side bar on the right covers the page. */
   --breakpoint-narrow: 640px;
-  --page-max-width: 1200px;
-  --page-gutter: 24px;
-  --page-gutter-narrow: 12px;
-  --strip-height: 40px;
-  /* The bar with the tree. Up to 760px it is a drawer (written in shell.css's
-     media query and app/frame.js, recorded here), with rows for a finger. */
   --breakpoint-bar: 760px;
-  --bar-width: 252px;
-  /* What a step of the path that gives way keeps: its line and a letter or two */
+  --breakpoint-changes: 860px;
+  --breakpoint-workflow: 720px;
+  --breakpoint-manager-overlay: 960px;
+  --breakpoint-manager-overlay-with-bar: 1208px;
+  --page-max-width: 1440px;
+  --page-gutter: 24px;
+  --strip-height: 48px;
+  --bar-width: 248px;
   --path-step-min: 44px;
   --drawer-width: 316px;
   --drawer-max-width: 86vw;
-  --node-height: 28px;
+  --node-height: 30px;
   --node-height-touch: 36px;
   --node-indent: 16px;
   --node-toggle-width: 24px;
   --manager-width: 380px;
-  /* The longest comfortable line of prose, and how many lines of a long
-     text show before "Show all" */
-  --text-measure: 84ch;
-  --long-text-lines: 12;
-  /* A text that should leave the rest of its page in view (a sprint's goal) */
-  --long-text-lines-short: 4;
-  /* What a program printed in a run's story: its first lines */
-  --long-text-lines-output: 3;
-  /* The verb column of a proposal card in the manager side bar */
-  --proposal-term-width: 76px;
-  /* Up to this width the side bar cannot sit beside the page and covers it;
-     with the bar on the left shown too, up to that much more (--bar-width).
-     Read in app/frame.js, recorded here. */
-  --breakpoint-manager-overlay: 960px;
-  --breakpoint-manager-overlay-with-bar: 1212px;
-  --layer-overlay: 15;
-  /* The strip covers a menu the page scrolled under it; the drawer covers all
-     but a dialog. */
-  --layer-strip: 12;
-  /* What the find field lists is wider than the bar and lies over the strip. */
-  --layer-bar: 13;
   --find-list-width: 460px;
-  --find-key-width: 18px;
-  --layer-drawer: 18;
+
+  /* The side bar on the right */
+  --proposal-term-width: 76px;
   --block-cursor-width: 7px;
   --block-cursor-height: 14px;
-  --tab-underline-width: 2px;
 
-  /* Identity: the wordmark is the name set in its own typeface. */
-  --font-logo: "Fraunces", "Source Serif 4", Georgia, serif;
-  --logo-size: 18px;
-  --logo-tracking: -0.01em;
-  /* The serif sits a little lower in its box than the sans beside it; this
-     lifts it onto the same baseline as the path. */
-  --logo-lift: -1px;
-  /* The pages of someone who is not signed in: the wordmark stands alone
-     above one panel, with controls a size up from the dashboard's. */
-  --logo-size-large: 30px;
-  --sign-in-width: 380px;
-  --control-height-large: 34px;
-
-  /* Icons: one grid, one stroke */
-  --icon-size: 14px;
-  --icon-stroke: 1.4;
-  --icon-gap: 6px;
+  /* How many lines of a long text show before "Show all": usually, where it
+     should leave the rest of the page in view, and of what a program printed */
+  --long-text-lines: 12;
+  --long-text-lines-short: 4;
+  --long-text-lines-output: 3;
 
   /* Motion. Something moves only when something is happening. */
   --motion-fast: 120ms;
@@ -193,11 +254,8 @@
   --motion-breathe: 1.6s;
   --motion-rise: 4px;
   --motion-slide: 12px;
-  --row-inset: 8px;
-  --color-row-hover: #111115;
-  --color-row-hover-tinted: #18181d;
 
-  /* Task changes: the file list beside the diff */
+  /* A task: the file list beside the diff, and a run's story */
   --changes-files-width: 300px;
   --run-time-width: 64px;
   --run-change-padding-block: 2px;
@@ -212,42 +270,28 @@
   --timeline-part-width: 240px;
   --timeline-digest-width: 130px;
 
-  /* Spacing scale */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
-
-  /* Table cells */
-  --cell-padding-block: 9px;
-  --cell-padding-inline: 10px;
-  --placeholder-bar-height: 9px;
-  --placeholder-bar-width: 60%;
-  --column-min-width: 120px;
-  --needs-you-row-height: 42px;
+  /* Widths of particular columns */
   --needs-you-reason-width: 320px;
   --needs-you-question-width: 520px;
-  /* Every open column is this wide, as Trello's lists are; past the page the board scrolls. */
   --board-column-width: 272px;
-  /* How far into the board a cut-off edge fades. */
   --board-fade-width: 24px;
   --sprint-title-min-width: 28rem;
   --board-scrollbar: 0px;
-  /* Every scrollbar in the app (base.css): thin, a grey thumb, no track. */
   --scrollbar-size: 8px;
-  --color-scrollbar-thumb: #2e2e35;
-  --color-scrollbar-thumb-hover: #4a4a52;
-  /* A folded column: its name, read downwards, and its count. */
-  --board-column-folded-width: 32px;
-  --settings-label-width: 240px;
+  --board-column-folded-width: 40px;
+  --settings-label-width: 272px;
+  --label-column-width: 160px;
   --checks-check-width: 160px;
   --checks-result-width: 220px;
-  --table-min-width: 720px;
   --projects-sprint-width: 220px;
   --resources-table-width: 860px;
   --resource-order-width: 560px;
   --workers-doing-width: 280px;
+}
+
+/* On a phone the page stands closer to the screen's edge. */
+@media (max-width: 640px) {
+  :root {
+    --page-gutter: 16px;
+  }
 }

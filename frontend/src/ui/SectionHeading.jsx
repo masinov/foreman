@@ -3,12 +3,9 @@ import React from "react";
 import { Caret } from "./Caret";
 
 /**
- * A section heading: the title, an optional count beside it (gold only when
- * `attention` says it counts things that wait for a person), an optional
- * quiet note, and optional actions at the right. It sits on a rule that spans
- * the section, so the title reads as the head of what is under it; `plain`
- * drops the rule for a heading above a tinted surface, which is its own
- * container.
+ * A section heading: the title, an optional count beside it (amber only
+ * when `attention` says it counts things that wait for a person), an optional
+ * quiet note, and optional actions at the right.
  *
  * A heading that folds what is under it gets `expanded` and `onToggle`: the
  * title, count and note become one button with a caret, carrying
@@ -24,7 +21,6 @@ export function SectionHeading({
   actions,
   level = 2,
   id,
-  plain = false,
   expanded,
   onToggle,
   controls,
@@ -42,7 +38,7 @@ export function SectionHeading({
     ) : null;
   const noteNode = note ? <span className="section-heading__note">{note}</span> : null;
   return (
-    <div className={plain ? "section-heading section-heading--plain" : "section-heading"}>
+    <div className="section-heading">
       {foldable ? (
         <Heading className="section-heading__title section-heading__title--fold" id={id}>
           <button

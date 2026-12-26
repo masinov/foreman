@@ -1,91 +1,134 @@
-/* Primitives: button, table, surface, status dot, tabs, section heading, mono. */
+/* Primitives (docs/design/look/09-components.html). A rule that sets the
+   popover's or the selected ground makes quiet text secondary on it, so that
+   it can be read there (tokens.css, Text). */
 
 /* Button */
 .button {
   display: inline-flex;
-  align-items: center;
+  flex: none;
+  align-items: baseline;
   justify-content: center;
+  gap: var(--icon-gap);
   height: var(--control-height);
-  padding-inline: var(--control-padding-inline);
+  padding: 0 var(--control-padding);
   border: var(--line-width) solid var(--color-border-control);
-  border-radius: var(--radius);
-  background: transparent;
+  border-radius: var(--radius-control);
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-button);
   font-weight: var(--font-weight-medium);
-  line-height: 1;
+  line-height: calc(var(--control-height) - 2 * var(--line-width));
   white-space: nowrap;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-  background: var(--color-selected);
+  background: var(--color-ordinary-hover);
 }
 
-.button:disabled {
-  color: var(--color-text-quiet);
+.button:disabled,
+.button[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
-.button--in-row {
-  height: var(--control-height-row);
+/* The words give the button its baseline, not the icon before them. */
+.button .icon,
+.expander .icon,
+.facts__item .icon,
+.menu__trigger .icon {
+  align-self: center;
 }
 
-.button--quiet {
+/* The ring takes the control's own shape, and its border turns blue. */
+.button:focus-visible,
+.menu__trigger--button:focus-visible,
+.field__input:focus-visible {
+  outline-offset: calc(-1 * var(--line-width));
+  border-radius: var(--radius-control);
+}
+
+/* At most one in a view: the thing to do. */
+.button--primary {
   border-color: transparent;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+/* Words only. */
+.button--ghost {
+  padding-inline: var(--space-2);
+  border-color: transparent;
+  background: transparent;
   color: var(--color-text-secondary);
 }
 
-.button--quiet:hover:not(:disabled) {
-  background: transparent;
+.button--ghost:hover:not(:disabled) {
+  background: var(--color-hover);
   color: var(--color-text);
 }
 
-.button--gold-outline {
-  border-color: var(--color-gold-outline);
-  color: var(--color-gold);
-}
-
-.button--gold {
-  border-color: var(--color-gold);
-  background: var(--color-gold);
-  color: var(--color-on-gold);
-}
-
-.button--gold:disabled {
-  border-color: var(--color-border-control);
-  background: var(--color-selected);
-  color: var(--color-text-quiet);
-}
-
-.button--gold:hover:not(:disabled) {
-  background: var(--color-gold);
-  border-color: var(--color-text);
-}
-
-/* Stop cuts the running step now (ADR-0043): red outline. */
-.button--stop:not(:disabled) {
-  border-color: var(--color-red);
-  color: var(--color-red);
-}
-
-/* Irreversible confirmation (delete, cancel, reset): filled red button. */
+/* What stops work or cannot be undone: red words. The red ground is only on
+   the button that confirms it. */
 .button--danger {
-  border-color: var(--color-red);
-  background: var(--color-red);
-  color: var(--color-on-danger);
+  color: var(--color-danger);
 }
 
-.button--danger:hover:not(:disabled) {
-  background: var(--color-red);
-  border-color: var(--color-text);
+.button--confirm-danger {
+  border-color: transparent;
+  background: var(--color-danger);
+  color: var(--color-on-primary);
 }
 
-.button--danger:disabled {
-  border-color: var(--color-border-control);
-  background: var(--color-selected);
+.button--confirm-danger:hover:not(:disabled) {
+  background: var(--color-danger-hover);
+}
+
+.button--small {
+  height: var(--control-height-small);
+  padding-inline: var(--control-padding-small);
+  border-radius: var(--radius-item);
+  font-size: var(--font-size-button-small);
+  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+}
+
+.button--small:focus-visible {
+  border-radius: var(--radius-item);
+}
+
+.button--ghost.button--small {
+  padding-inline: var(--space-2);
+}
+
+/* Only an icon; its name is its aria-label. */
+.button--icon-only {
+  width: var(--control-height);
+  padding-inline: 0;
+}
+
+.button--icon-only.button--small {
+  width: var(--control-height-small);
+  padding-inline: 0;
+}
+
+/* A key to press, drawn as its cap. */
+.kbd {
+  flex: none;
+  min-width: calc(var(--line-height-label) + 2 * var(--line-width));
+  padding: 0 var(--space-1);
+  border: var(--line-width) solid var(--color-border-control);
+  border-radius: var(--radius-code);
   color: var(--color-text-quiet);
+  font-family: inherit;
+  font-size: var(--font-size-key-cap);
+  line-height: var(--line-height-label);
+  text-align: center;
 }
 
 /* A status line (ADR-0043): the line, and who, why and when on a tap. */
@@ -128,75 +171,104 @@
   padding-block: 0;
 }
 
-/* Mono */
+/* Mono: commits, branches, paths, commands and code, and nothing else. */
 .mono {
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
+}
+
+.mono .mono {
+  font-size: inherit;
 }
 
 .mono--quiet {
   color: var(--color-text-quiet);
 }
 
-/* Surface: a panel holding a group of things one may act on (tokens.css) */
-.surface {
-  background: var(--color-tinted);
-  border-radius: var(--radius);
-  padding: var(--space-3) var(--space-4);
+/* Figures: keys, times, counts, durations and amounts, in the text's face with
+   figures of one width. */
+.figures {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Status dot */
-/* Inline, not a flex box: a flex box takes its baseline from its first item,
-   the dot, and would sit lower than the text beside it. */
+.figures--quiet {
+  color: var(--color-text-quiet);
+}
+
+/* Status: a word in its colour. Quiet for what waits or is done. */
 .status {
+  color: var(--color-text-quiet);
   white-space: nowrap;
 }
 
+.status--running {
+  color: var(--color-running);
+}
+
+.status--failed {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-medium);
+}
+
+.status--attention {
+  color: var(--color-attention);
+  font-weight: var(--font-weight-medium);
+}
+
+/* With its dot, where there is no column to say it: the dot has the colour. */
+.status--dot {
+  color: inherit;
+  font-weight: inherit;
+}
+
+/* Inline, not a flex box: a flex box takes its baseline from its first item,
+   the dot, and would sit lower than the text beside it. */
 .status__dot {
   display: inline-block;
+  flex: none;
   margin-right: var(--space-2);
   vertical-align: middle;
   width: var(--status-dot-size);
   height: var(--status-dot-size);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--color-text-quiet);
 }
 
 .status--running .status__dot {
-  background: var(--color-blue);
-}
-
-.status--passed .status__dot {
-  background: var(--color-green);
+  background: var(--color-running);
 }
 
 .status--failed .status__dot {
-  background: var(--color-red);
+  background: var(--color-danger);
 }
 
 .status--attention .status__dot {
-  background: var(--color-gold);
+  background: var(--color-attention);
 }
 
-/* Section heading */
+/* Section heading: the name, its count, and what may be done at the right. */
 .section-heading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-  padding-bottom: var(--space-2);
-  border-bottom: var(--line-width) solid var(--color-line-structural);
-}
-
-.section-heading--plain {
-  padding-bottom: 0;
-  border-bottom: 0;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--section-heading-height);
+  margin-bottom: var(--space-1);
 }
 
 .section-heading__title {
-  font-size: var(--font-size-section);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-strong);
+}
+
+/* What is quiet or code in a heading is not as heavy as its name. */
+.section-heading__title .quiet {
+  font-weight: var(--font-weight-regular);
+}
+
+.section-heading__title .mono,
+.markdown strong .markdown__inline-code {
+  font-weight: var(--font-weight-medium);
 }
 
 /* A count beside a label is a figure, not another word of the label: it is
@@ -206,9 +278,11 @@
 .section-heading__count,
 .tabs__count {
   margin-left: var(--count-gap);
-  font-size: var(--font-size-count);
-  font-weight: var(--font-weight-medium);
-  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-regular);
+}
+
+.tabs__count {
+  font-size: var(--font-size-label);
 }
 
 .section-heading__count {
@@ -216,7 +290,7 @@
 }
 
 .section-heading__count--attention {
-  color: var(--color-gold);
+  color: var(--color-attention);
 }
 
 .tabs__count {
@@ -224,7 +298,7 @@
 }
 
 .tabs__count--attention {
-  color: var(--color-gold);
+  color: var(--color-attention);
 }
 
 .section-heading__note {
@@ -239,31 +313,47 @@
   margin-left: auto;
 }
 
-/* Tabs: text with the gold underline, under a structural line */
+/* Tabs: text over the frame's line, which runs to the edges of the page; the
+   current one has a line of the text's colour that covers it. */
 .tabs {
-  border-bottom: var(--line-width) solid var(--color-line-structural);
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 .tabs__list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-5);
+  gap: 0 var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .tabs__link {
-  display: inline-block;
-  padding-block: var(--space-2);
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--tab-height);
   color: var(--color-text-secondary);
-  border-bottom: var(--tab-underline-width) solid transparent;
-  margin-bottom: calc(-1 * var(--line-width));
+}
+
+.tabs__link:hover {
+  color: var(--color-text);
 }
 
 .tabs__link--current {
   color: var(--color-text);
-  border-bottom-color: var(--color-gold);
+  font-weight: var(--font-weight-medium);
+}
+
+.tabs__link--current::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(-1 * var(--line-width));
+  height: var(--line-width-tab);
+  background: var(--color-text);
 }
 
 /* The current tab's own controls sit on the tab line, at its right; on a
@@ -285,14 +375,20 @@
   padding-block: var(--space-1);
 }
 
+.tabs__controls .button,
+.tabs__controls .select {
+  height: var(--control-height-small);
+  border-radius: var(--radius-item);
+  font-size: var(--font-size-button-small);
+  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+}
+
 .tabs__label {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
 }
 
 .tabs__select {
   width: auto;
-  font-size: var(--font-size-control);
 }
 
 /* An overview: a wide column, and the facts beside it (a task's, a
@@ -323,29 +419,25 @@
 .page-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
 }
 
-/* Facts as label and value, one per row, faint lines between. */
+/* Facts as label and value, one per row. */
 .details-list {
   margin: 0;
 }
 
 .details-list__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-columns: var(--details-label-width) minmax(0, 1fr);
   gap: var(--space-3);
-  padding-block: var(--space-2);
-}
-
-.details-list__row + .details-list__row {
-  border-top: var(--line-width) solid var(--color-line-row);
+  padding-block: var(--details-row-padding);
 }
 
 .details-list__row dt {
-  font-size: var(--font-size-control);
   color: var(--color-text-quiet);
+  overflow-wrap: anywhere;
 }
 
 .details-list__row dd {
@@ -355,33 +447,43 @@
   overflow-wrap: anywhere;
 }
 
-/* Table: header line, faint row lines, none above the first or below the last */
+/* Table: one header line, faint lines between rows, none after the last. The
+   text keeps the page's edge; a row's ground under the pointer, or when it is
+   selected, reaches past it on both sides, and the lines beside it give way. */
 .table-scroll {
   position: relative; /* holds a visually hidden header in: it widened the page */
-  width: 100%;
+  margin-inline: calc(-1 * var(--row-reach));
   overflow-x: auto;
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
-/* Column headers are quiet and sit on the faint row line: the stronger rule
-   belongs to the section's title above them. */
 .table th {
-  padding: var(--space-1) var(--cell-padding-inline) var(--space-2);
-  border-bottom: var(--line-width) solid var(--color-line-row);
+  height: var(--row-height-header);
+  padding: 0 calc(var(--cell-gap) / 2);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
   font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-label);
   text-align: left;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
 .table td {
-  padding: var(--cell-padding-block) var(--cell-padding-inline);
-  vertical-align: top;
+  height: var(--row-height);
+  padding: var(--row-padding) calc(var(--cell-gap) / 2);
+  vertical-align: baseline;
+}
+
+/* A row with a button in it is a little taller, not as tall as the button and the padding. */
+.table td:has(.button) {
+  padding-block: var(--space-2);
+  height: var(--row-height-with-button);
 }
 
 .table th.table__number,
@@ -390,21 +492,82 @@
   white-space: nowrap;
 }
 
-/* The first and last cell keep a little room, so that when a row is
-   highlighted nothing in it touches the highlight's edge, and the highlight
-   never leaves the table. */
 .table th:first-child,
 .table td:first-child {
-  padding-left: var(--row-inset);
+  padding-left: var(--row-reach);
 }
 
 .table th:last-child,
 .table td:last-child {
-  padding-right: var(--row-inset);
+  padding-right: var(--row-reach);
 }
 
-.table tbody tr + tr td {
-  border-top: var(--line-width) solid var(--color-line-row);
+/* The line over a row is drawn in its cells, so that it can start and end
+   with the text and not with the row's ground. */
+.table tbody td {
+  --row-line: var(--color-line-row);
+  background-image: linear-gradient(var(--row-line), var(--row-line));
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  background-size: 100% var(--line-width);
+}
+
+.table tbody td:first-child {
+  background-position: var(--row-reach) 0;
+}
+
+.table tbody td:last-child {
+  background-size: calc(100% - var(--row-reach)) var(--line-width);
+}
+
+.table tbody td:only-child {
+  background-size: calc(100% - 2 * var(--row-reach)) var(--line-width);
+}
+
+.table > .visually-hidden + tbody > tr:first-child > td,
+.table__row--selected td,
+.table__row--selected + tr td,
+.table__detail-row td,
+.table__row--pickable:hover td,
+.table__row--pickable:hover + tr td {
+  --row-line: transparent;
+}
+
+.table__row--selected td:first-child,
+.table__row--pickable td:first-child {
+  border-radius: var(--radius-row) 0 0 var(--radius-row);
+}
+
+.table__row--selected td:last-child,
+.table__row--pickable td:last-child {
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
+}
+
+.table__row--selected td:only-child,
+.table__row--pickable td:only-child {
+  border-radius: var(--radius-row);
+}
+
+/* What may be done with a row: it shows when the pointer or the keyboard is in
+   the row, and always where there is no pointer to hover with. It keeps its
+   place, so nothing moves when it shows. */
+.table th.table__actions,
+.table td.table__actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .table__actions > * {
+    opacity: 0;
+  }
+
+  tr:hover > .table__actions > *,
+  tr:focus-within > .table__actions > *,
+  .table__row--selected > .table__actions > *,
+  .table__actions:has([aria-expanded="true"]) > * {
+    opacity: 1;
+  }
 }
 
 /* At phone width a stacked table's row is a block: its first cell on a line of
@@ -428,8 +591,9 @@
   .table--stacked > tbody > tr {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1) var(--space-5);
-    padding: var(--space-2) var(--row-inset);
+    gap: var(--space-1) var(--space-4);
+    margin-inline: var(--row-reach);
+    padding-block: var(--row-padding);
   }
 
   .table--stacked > tbody > tr + tr {
@@ -441,8 +605,9 @@
     align-items: baseline;
     gap: var(--space-2);
     min-width: 0;
+    height: auto;
     padding: 0;
-    border-top: 0;
+    background: none;
     text-align: left;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -466,7 +631,6 @@
     content: attr(data-header);
     flex: none;
     color: var(--color-text-quiet);
-    font-size: var(--font-size-control);
   }
 
   .table.table--stacked > tbody > .table__detail-row {
@@ -476,16 +640,13 @@
 
   .table.table--stacked > tbody > .table__detail-row > td {
     display: block;
-    padding: var(--space-2) var(--row-inset);
+    padding: var(--space-2) 0;
   }
 }
 
-.table--tinted tbody tr + tr td {
-  border-top-color: var(--color-line-row-tinted);
-}
-
 .table__row--selected td {
-  background: var(--color-selected);
+  background-color: var(--color-selected);
+  --color-text-quiet: var(--color-text-secondary);
 }
 
 /* The whole row picks or leads somewhere, not only the control in it. */
@@ -493,27 +654,22 @@
   cursor: pointer;
 }
 
-.table__row--pickable:hover .row-link {
-  color: var(--color-gold);
-}
-
 .table__placeholder-bar {
   display: block;
   width: var(--placeholder-bar-width);
   height: var(--placeholder-bar-height);
-  border-radius: var(--radius);
-  background: var(--color-selected);
+  border-radius: var(--radius-code);
+  background: var(--color-code);
 }
 
 .cell-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
 }
 
 /* A row link is written as a link, or as a button when it acts in place
    (Rests on, frozen files): styled identically to links across the app
-   (no underline, turns gold on hover). */
+   (the text's colour, underlined under the pointer). */
 button.row-link {
   padding: 0;
   border: 0;
@@ -526,7 +682,8 @@ button.row-link {
 }
 
 .row-link:hover:not(:disabled) {
-  color: var(--color-gold);
+  text-decoration: underline;
+  text-underline-offset: var(--underline-offset);
 }
 
 button.row-link:disabled {
@@ -542,12 +699,14 @@ button.row-link:disabled {
 .menu {
   position: relative;
   display: inline-flex;
+  min-width: 0;
 }
 
 .menu__trigger {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: baseline;
+  gap: var(--icon-gap);
+  min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -557,18 +716,12 @@ button.row-link:disabled {
 }
 
 .menu__trigger:hover:not(:disabled) {
-  color: var(--color-gold);
+  color: var(--color-text);
 }
 
 .menu__trigger:disabled {
+  opacity: var(--opacity-disabled);
   cursor: default;
-}
-
-.menu__caret {
-  width: 0;
-  height: 0;
-  border-inline: var(--caret-size) solid transparent;
-  border-top: var(--caret-size) solid var(--color-text-quiet);
 }
 
 .menu__list {
@@ -579,15 +732,20 @@ button.row-link:disabled {
   /* As wide as its longest item, never narrower than its button, and never wider than the viewport. */
   width: max-content;
   min-width: 100%;
-  max-width: calc(100vw - 2 * var(--page-gutter-narrow));
+  max-width: calc(100vw - 2 * var(--page-gutter));
   max-height: var(--menu-max-height);
   overflow-y: auto;
   margin: 0;
-  padding: var(--space-1) 0;
+  padding: var(--space-1);
   list-style: none;
-  background: var(--color-bar);
-  border: var(--line-width) solid var(--color-border-control);
-  border-radius: var(--radius);
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  border: var(--line-width) solid var(--color-border-popover);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-menu);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
 }
 
 .menu__list--end {
@@ -595,33 +753,38 @@ button.row-link:disabled {
   right: 0;
 }
 
-.menu__heading {
-  padding: var(--space-1) var(--space-3);
+.menu__heading,
+.menu__note {
+  padding: var(--details-row-padding) var(--control-padding-small);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
 }
 
 .menu__note {
   max-width: var(--needs-you-reason-width);
-  padding: var(--space-1) var(--space-3);
   color: var(--color-text-secondary);
+  font-size: inherit;
+  line-height: inherit;
   white-space: normal;
 }
 
+/* What cannot be undone comes last, after a line from edge to edge. */
 .menu__divider {
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: var(--line-width) solid var(--color-line-structural);
+  margin: var(--space-1) calc(-1 * var(--space-1)) 0;
+  padding: var(--space-1) var(--space-1) 0;
+  border-top: var(--line-width) solid var(--color-line-popover);
 }
 
 .menu__item {
   display: flex;
   width: 100%;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: var(--space-1) var(--space-3);
+  align-items: center;
+  gap: var(--control-padding-small);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--control-padding-small);
   border: 0;
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--color-text);
   font: inherit;
@@ -629,20 +792,24 @@ button.row-link:disabled {
   cursor: pointer;
 }
 
+/* The item under the pointer or the keyboard is the selected ground: the menu
+   itself has the focus, one item at a time, so it needs no ring as well. */
 .menu__item:hover,
 .menu__item:focus-visible {
   background: var(--color-selected);
-  color: var(--color-text);
+  --color-text-quiet: var(--color-text-secondary);
   outline: none;
+  border-radius: var(--radius-item);
+  box-shadow: none;
 }
 
-.menu__item--danger {
-  color: var(--color-red);
+.menu__item .icon {
+  color: var(--color-text-secondary);
 }
 
-.menu__item--danger:hover,
-.menu__item--danger:focus-visible {
-  color: var(--color-red);
+.menu__item--danger,
+.menu__item--danger .icon {
+  color: var(--color-danger);
 }
 
 .menu__item--current .menu__label {
@@ -651,7 +818,11 @@ button.row-link:disabled {
 
 .menu__detail {
   margin-left: auto;
-  color: var(--color-gold);
+  color: var(--color-attention);
+}
+
+.menu__item .kbd {
+  margin-left: auto;
 }
 
 /* Dialog */
@@ -662,7 +833,7 @@ button.row-link:disabled {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: var(--space-7) var(--page-gutter-narrow);
+  padding: calc(2 * var(--space-5)) var(--page-gutter);
   background: var(--color-backdrop);
   /* A dialog taller than the window scrolls with its backdrop, so its
      buttons can always be reached. */
@@ -672,17 +843,21 @@ button.row-link:disabled {
 .dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   width: 100%;
   max-width: var(--dialog-width);
-  padding: var(--space-4) var(--space-5);
-  background: var(--color-bar);
-  border: var(--line-width) solid var(--color-line-structural);
-  border-radius: var(--radius);
+  padding: calc(var(--space-4) + var(--space-1));
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  border: var(--line-width) solid var(--color-border-popover);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
 }
 
 .dialog:focus {
   outline: none;
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
 }
 
 .dialog__head {
@@ -693,39 +868,47 @@ button.row-link:disabled {
 }
 
 .dialog__title {
-  font-size: var(--font-size-section);
+  font-size: var(--font-size-dialog-title);
   font-weight: var(--font-weight-strong);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+/* As tall as the title's line, so that it does not push what is under it. */
 .dialog__close {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--control-height-row);
-  height: var(--control-height-row);
+  width: var(--control-height-small);
+  height: var(--control-height-small);
+  margin: calc((var(--line-height-body) - var(--control-height-small)) / 2) calc(-1 * var(--space-1)) calc((var(--line-height-body) - var(--control-height-small)) / 2) 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-item);
   background: transparent;
-  color: var(--color-text-quiet);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
 .dialog__close:hover:not(:disabled) {
   background: var(--color-selected);
+  --color-text-quiet: var(--color-text-secondary);
   color: var(--color-text);
 }
 
 .dialog__close:disabled {
   cursor: default;
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
 }
 
 .dialog__description {
+  margin-top: calc(var(--details-row-padding) - var(--space-4));
   color: var(--color-text-secondary);
+}
+
+.dialog__body:empty {
+  display: none;
 }
 
 .dialog__body {
@@ -740,6 +923,7 @@ button.row-link:disabled {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .dialog__footer-note {
@@ -751,6 +935,11 @@ button.row-link:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* A button in a field is as wide as its words, not as the field. */
+.field > .button {
+  align-self: flex-start;
 }
 
 .field__label {
@@ -767,13 +956,15 @@ button.row-link:disabled {
 
 .field__input {
   height: var(--control-height);
-  padding-inline: var(--space-2);
-  border: var(--line-width) solid var(--color-border-input);
-  border-radius: var(--radius);
-  background: var(--color-inset);
+  min-width: 0;
+  padding: 0 var(--control-padding-small);
+  border: var(--line-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-field);
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
 }
 
 .field__input--multiline {
@@ -784,10 +975,98 @@ button.row-link:disabled {
 
 .field__input::placeholder {
   color: var(--color-text-quiet);
+  opacity: 1;
 }
 
 .field__input[aria-invalid="true"] {
-  border-color: var(--color-red);
+  border-color: var(--color-danger);
+}
+
+.field__input:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+/* A field one types into has the focus's border and ring however it got it. */
+.field__input:focus {
+  outline: var(--line-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--line-width));
+  box-shadow: var(--focus-ring);
+}
+
+/* A choice from a list is a button that says what was chosen. */
+.select {
+  appearance: none;
+  padding-inline: var(--control-padding) var(--space-6);
+  background-color: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  background-image: var(--image-select);
+  background-position: right var(--space-2) center;
+  background-repeat: no-repeat;
+  background-size: var(--icon-size);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.select:hover:not(:disabled) {
+  background-color: var(--color-ordinary-hover);
+}
+
+.select option {
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  color: var(--color-text);
+  font-weight: var(--font-weight-regular);
+}
+
+.checkbox {
+  appearance: none;
+  flex: none;
+  width: var(--checkbox-size);
+  height: var(--checkbox-size);
+  margin: 0;
+  border: var(--line-width-checkbox) solid var(--color-border-checkbox);
+  border-radius: var(--radius-code);
+  background: transparent center / 100% no-repeat;
+  vertical-align: var(--checkbox-drop);
+  cursor: pointer;
+}
+
+.checkbox--radio {
+  border-radius: var(--radius-round);
+}
+
+.checkbox:hover:not(:disabled) {
+  border-color: var(--color-text-quiet);
+}
+
+.checkbox:checked,
+.checkbox:indeterminate {
+  border-color: transparent;
+  background-color: var(--color-primary);
+  background-image: var(--image-check);
+  background-origin: border-box;
+}
+
+.checkbox:indeterminate {
+  background-image: var(--image-check-some);
+}
+
+.checkbox--radio:checked {
+  background-image: var(--image-radio);
+}
+
+.checkbox:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+/* Beside its words in a flex row: the baseline of an empty box is its bottom
+   edge, so it is let down by the same amount. */
+label > .checkbox {
+  position: relative;
+  top: calc(-1 * var(--checkbox-drop));
 }
 
 .field__hint {
@@ -795,7 +1074,7 @@ button.row-link:disabled {
 }
 
 .field__error {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 /* Long text: folded to a dozen lines until asked for */
@@ -806,6 +1085,7 @@ button.row-link:disabled {
 }
 
 .long-text__text > .markdown {
+  line-height: var(--line-height-prose);
   white-space: normal;
 }
 
@@ -856,9 +1136,12 @@ button.row-link:disabled {
 
 .markdown code,
 .markdown__inline-code {
+  padding: var(--line-width) calc(var(--space-1) + var(--line-width));
+  border-radius: var(--radius-code);
+  background: var(--color-code);
+  color: var(--color-text);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
-  color: var(--color-text-secondary);
 }
 
 .markdown strong,
@@ -869,8 +1152,8 @@ button.row-link:disabled {
 .markdown__code {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-inset);
-  border-radius: var(--radius);
+  background: var(--color-raised);
+  border-radius: var(--radius-item);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
   color: var(--color-text-secondary);
@@ -897,52 +1180,28 @@ button.row-link:disabled {
 
 /* Everything that opens more in place looks the same (owner, 2026-11-17):
    the words under a folded text, a closed line, the button under a list that
-   shows the rest of it. Gold, in the size and weight of a control, with a
-   caret. Text here comes in both greys, so a grey control always sits next
-   to text of its own colour somewhere; gold never does. */
+   shows the rest of it. Secondary words with a caret. */
 .expander,
 .button.expander {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-expander);
-  font-size: var(--font-size-control);
-  font-weight: var(--font-weight-medium);
+  align-items: baseline;
+  gap: var(--icon-gap);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-body);
+  height: auto;
 }
 
 .expander:hover:not(:disabled),
 .button.expander:hover:not(:disabled) {
+  background: transparent;
   color: var(--color-text);
 }
 
+/* Caret: the small angle of what opens or folds, in the colour of its words. */
 .caret {
-  flex: none;
-  width: 0;
-  height: 0;
-  border: var(--caret-size) solid transparent;
-}
-
-.caret--down {
-  border-top-color: currentColor;
-  border-bottom-width: 0;
-}
-
-.caret--up {
-  border-bottom-color: currentColor;
-  border-top-width: 0;
-}
-
-/* As wide as the other two, so the words beside it do not move when it turns. */
-.caret--right {
-  margin-inline: calc(var(--caret-size) / 2);
-  border-left-color: currentColor;
-  border-right-width: 0;
-}
-
-.caret--left {
-  margin-inline: calc(var(--caret-size) / 2);
-  border-right-color: currentColor;
-  border-left-width: 0;
+  color: inherit;
 }
 
 /* Disclosure: a closed line that opens in place */
@@ -966,10 +1225,6 @@ button.row-link:disabled {
   stroke-width: var(--icon-stroke);
 }
 
-.button .icon {
-  margin-right: var(--icon-gap);
-}
-
 /* Logo: the name, in its own typeface */
 .logo {
   color: var(--color-text);
@@ -982,16 +1237,19 @@ button.row-link:disabled {
   top: var(--logo-lift);
 }
 
-/* Facts: a mono line of labelled values, each with its icon */
+/* Facts: a line of values, each with its icon */
 .facts {
-  white-space: pre-wrap;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-text-secondary);
 }
 
 .facts__item {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  vertical-align: middle;
+  align-items: baseline;
+  gap: var(--icon-gap);
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -1006,22 +1264,22 @@ button.row-link:disabled {
   max-width: min(100%, var(--dialog-width-workflow));
 }
 
-/* Checks: tests · review · commit, each word in the colour of its result */
+/* Checks: tests, review and commit, each word in the colour of its result */
 .checks {
   white-space: nowrap;
-  color: var(--color-text-quiet);
+  color: var(--color-text-secondary);
 }
 
 .checks__passed {
-  color: var(--color-green);
+  color: inherit;
 }
 
 .checks__failed {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .checks__attention {
-  color: var(--color-gold);
+  color: var(--color-attention);
 }
 
 /* A choice of how one list is shown: quiet words, the chosen one shaded. */
@@ -1033,11 +1291,11 @@ button.row-link:disabled {
 .view-toggle__link {
   display: inline-flex;
   align-items: center;
-  height: var(--control-height-row);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius);
+  height: var(--control-height-small);
+  padding-inline: var(--control-padding-small);
+  border-radius: var(--radius-item);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-button-small);
   font-weight: var(--font-weight-medium);
 }
 
@@ -1046,59 +1304,33 @@ button.row-link:disabled {
 }
 
 .view-toggle__link--current {
+  --color-text-quiet: var(--color-text-secondary);
   background: var(--color-selected);
   color: var(--color-text);
-}
-
-/* A drop-down looks like the other inputs, with one caret. */
-select.field__input {
-  appearance: none;
-  padding-right: var(--space-5);
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--color-text-quiet) 50%),
-    linear-gradient(135deg, var(--color-text-quiet) 50%, transparent 50%);
-  background-position:
-    calc(100% - var(--space-3)) 50%,
-    calc(100% - var(--space-2)) 50%;
-  background-size: var(--caret-size) var(--caret-size);
-  background-repeat: no-repeat;
-  cursor: pointer;
 }
 
 /* A quiet link at the right of a section heading, to the fuller view. */
 .section-link {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
-/* A menu opened from a bordered button ("More"), beside other buttons */
+/* A menu opened from an ordinary button, beside other buttons */
 .menu__trigger.menu__trigger--button {
   height: var(--control-height);
-  padding: 0 var(--control-padding-inline);
+  padding: 0 var(--control-padding-small) 0 var(--control-padding);
   border: var(--line-width) solid var(--color-border-control);
-  border-radius: var(--radius);
-  font-size: var(--font-size-control);
-  font-weight: var(--font-weight-medium);
-}
-
-.menu__trigger.menu__trigger--button:hover {
-  background: var(--color-selected);
+  border-radius: var(--radius-control);
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
   color: var(--color-text);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
+  line-height: calc(var(--control-height) - 2 * var(--line-width));
 }
 
-/* A button that is only an icon; its name is its aria-label. */
-.button--icon {
-  width: var(--control-height-row);
-  padding-inline: 0;
-}
-
-.button--icon .icon {
-  margin-right: 0;
-}
-
-/* A control that cannot be used here is fainter than one that can. */
-.button--icon:disabled {
-  color: var(--color-border-control);
+.menu__trigger.menu__trigger--button:hover:not(:disabled) {
+  background: var(--color-ordinary-hover);
 }
 
 /* A list of things to tick, inside a dialog */
@@ -1127,7 +1359,7 @@ select.field__input {
 
 .choice-list--picker {
   max-height: var(--choice-list-picker-max-height);
-  border-block: var(--line-width) solid var(--color-line-structural);
+  border-block: var(--line-width) solid var(--color-line-frame);
 }
 
 .choice-list--picker .mono {
@@ -1175,10 +1407,19 @@ select.field__input {
   cursor: pointer;
 }
 
+.section-heading__fold .caret {
+  align-self: flex-start;
+  color: var(--color-text-quiet);
+  margin-top: calc((var(--line-height-body) - var(--icon-size)) / 2);
+}
+
+.section-heading__fold .section-heading__count {
+  margin-left: calc(var(--count-gap) - var(--icon-gap));
+}
+
 .section-heading__fold .section-heading__note {
-  margin-left: var(--space-2);
-  font-size: var(--font-size-body, inherit);
-  font-weight: normal;
+  margin-left: var(--space-1);
+  font-weight: var(--font-weight-regular);
 }
 
 /* The toast: a passing confirmation, the same corner on every page. Fixed, so
@@ -1199,10 +1440,12 @@ select.field__input {
   align-items: flex-start;
   gap: var(--space-3);
   max-width: var(--toast-max-width);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-selected);
-  border: var(--line-width) solid var(--color-border-control);
-  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  border: var(--line-width) solid var(--color-border-popover);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-menu);
   color: var(--color-text);
   pointer-events: auto;
 }
@@ -1215,11 +1458,11 @@ select.field__input {
 .toast__close {
   flex: none;
   display: inline-flex;
-  padding: var(--space-1);
+  padding: calc(var(--space-1) / 2);
   background: none;
   border: 0;
-  border-radius: var(--radius);
-  color: var(--color-text-quiet);
+  border-radius: var(--radius-code);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
@@ -1235,7 +1478,7 @@ body:has(.manager-slot--over) .toast-region {
 /* Phone width: across the bottom, inside the gutter. */
 @media (max-width: 640px) {
   .toast-region {
-    inset-inline: var(--page-gutter-narrow);
+    inset-inline: var(--page-gutter);
   }
 
   .toast {
@@ -1267,11 +1510,32 @@ body:has(.manager-slot--over) .toast-region {
 .fact-row__actions {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-4);
   margin-left: auto;
   color: var(--color-text);
 }
 
-.fact-row__dot {
-  color: var(--color-text-quiet);
+/* On a phone a control keeps its size but answers the finger over at least
+   36px of height; what one types or picks from is as tall as that. */
+@media (max-width: 640px) {
+  .button,
+  .menu__trigger--button,
+  .view-toggle__link {
+    position: relative;
+  }
+
+  .button::after,
+  .menu__trigger--button::after,
+  .view-toggle__link::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    inset-inline: 0;
+    height: var(--control-height-touch);
+    transform: translateY(-50%);
+  }
+
+  .field__input:not(.field__input--multiline) {
+    height: var(--control-height-touch);
+  }
 }

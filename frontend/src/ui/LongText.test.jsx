@@ -13,14 +13,13 @@ function heights(full, shown) {
 }
 
 describe("LongText", () => {
-  it("everything that opens more in place has one look: gold, a control's type, a caret", () => {
+  it("everything that opens more in place has one look: secondary text, the body's size, a caret", () => {
     const styles = (name) => readFileSync(join(process.cwd(), "src", "styles", name), "utf8");
     const css = styles("ui.css");
     const rule = css.slice(css.indexOf(".expander,"), css.indexOf(".expander:hover"));
-    expect(rule).toMatch(/color: var\(--color-expander\);/);
-    expect(rule).toMatch(/font-size: var\(--font-size-control\);/);
-    expect(rule).toMatch(/font-weight: var\(--font-weight-medium\);/);
-    expect(styles("tokens.css")).toMatch(/--color-expander: var\(--color-gold\);/);
+    expect(rule).toMatch(/color: var\(--color-text-secondary\);/);
+    expect(rule).toMatch(/font-size: var\(--font-size-body\);/);
+    expect(rule).toMatch(/font-weight: var\(--font-weight-regular\);/);
   });
 
   afterEach(() => vi.restoreAllMocks());

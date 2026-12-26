@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { DefinitionDialog } from "./DefinitionDialog";
@@ -24,7 +23,7 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
         caption={title}
         rows={rows}
         columns={[
-          { key: "id", header: kind === "role" ? "Role" : "Workflow", render: (row) => <Mono>{row.id}</Mono> },
+          { key: "id", header: kind === "role" ? "Role" : "Workflow", render: (row) => <span>{row.id}</span> },
           { key: "reason", header: "Why", className: "definition__reason", render: (row) => row.reason },
           ...(canEdit
             ? [
@@ -33,7 +32,7 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
                   header: <span className="visually-hidden">Actions</span>,
                   className: "settings-block__action",
                   render: (row) => (
-                    <Button inRow variant="quiet" aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
+                    <Button small variant="ghost" aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
                       Correct
                     </Button>
                   ),

@@ -8,9 +8,9 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay, humanize } from "../../ui/format";
-import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { Select } from "../../ui/Select";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 
 // What each role may do, in the words of ADR-0050 section 2.
@@ -79,13 +79,13 @@ function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
           <label className="field__label" htmlFor={roleId}>
             Role
           </label>
-          <select id={roleId} className="field__input" value={role} onChange={(event) => setRole(event.target.value)}>
+          <Select id={roleId} value={role} onChange={(event) => setRole(event.target.value)}>
             {roles.map((option) => (
               <option key={option} value={option}>
                 {humanize(option)}
               </option>
             ))}
-          </select>
+          </Select>
           <span className="field__hint">{ROLE_HINT}</span>
         </div>
         {error ? (
@@ -94,10 +94,10 @@ function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Adding…" : "Add person"}
           </Button>
         </div>
@@ -150,7 +150,7 @@ export function PeopleTab({ projectId }) {
           {member.name}
           <span className="settings-block__aside">
             {" "}
-            · <Mono>{member.login}</Mono>
+            · <span>{member.login}</span>
             {member.disabled ? " · disabled" : null}
           </span>
         </span>
@@ -161,8 +161,7 @@ export function PeopleTab({ projectId }) {
       header: "Role",
       render: (member) =>
         canManage ? (
-          <select
-            className="field__input"
+          <Select
             aria-label={`Role of ${member.name}`}
             value={member.role}
             disabled={pending === member.person_id}
@@ -173,7 +172,7 @@ export function PeopleTab({ projectId }) {
                 {humanize(option)}
               </option>
             ))}
-          </select>
+          </Select>
         ) : (
           humanize(member.role)
         ),
@@ -187,7 +186,7 @@ export function PeopleTab({ projectId }) {
       className: "settings-block__action",
       render: (member) => (
         <Button
-          inRow
+          small
           disabled={pending === member.person_id}
           aria-label={`Remove ${member.name}`}
           onClick={() => setRemoving(member)}

@@ -59,7 +59,7 @@ function AddLabel({ onAdd, onCancel }) {
           }}
         />
         <Button onClick={submit}>Add</Button>
-        <Button variant="quiet" onClick={onCancel}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -92,9 +92,9 @@ export function ProjectLabels({ labels, onChange, describedBy }) {
         <ul className="rules__list" aria-label="Project labels">
           {entries.map(([name, meaning]) => (
             <li key={name} className="rules__item">
-              <Mono>{name}</Mono>
+              <span>{name}</span>
               <span>{meaning}</span>
-              <Button variant="quiet" inRow aria-label={`Remove label ${name}`} onClick={() => remove(name)}>
+              <Button variant="ghost" small aria-label={`Remove label ${name}`} onClick={() => remove(name)}>
                 Remove
               </Button>
             </li>
@@ -174,7 +174,7 @@ function AddPathGroup({ onAdd, onCancel }) {
           }}
         />
         <Button onClick={submit}>Add</Button>
-        <Button variant="quiet" onClick={onCancel}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -207,9 +207,9 @@ export function PathGroups({ groups, onChange, describedBy }) {
         <ul className="rules__list" aria-label="Path groups">
           {entries.map(([name, patterns]) => (
             <li key={name} className="rules__item">
-              <Mono>{name}</Mono>
+              <span>{name}</span>
               <Mono>{(patterns ?? []).join(", ")}</Mono>
-              <Button variant="quiet" inRow aria-label={`Remove path group ${name}`} onClick={() => remove(name)}>
+              <Button variant="ghost" small aria-label={`Remove path group ${name}`} onClick={() => remove(name)}>
                 Remove
               </Button>
             </li>

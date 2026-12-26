@@ -16,7 +16,7 @@
   gap: var(--space-1) var(--space-5);
   margin: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .timeline__legend-item {
@@ -34,8 +34,6 @@
 .timeline-level {
   flex: none;
   color: var(--color-text-quiet);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-table-header);
 }
 
 .timeline-level--engine_ran,
@@ -46,7 +44,6 @@
 .timeline__about,
 .timeline__detail {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-control);
   overflow-wrap: anywhere;
 }
 
@@ -93,7 +90,7 @@
 }
 
 .timeline__row + .timeline__row {
-  border-top: var(--line-width) solid var(--color-line-row);
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
 .timeline__at {
@@ -107,13 +104,12 @@
 
 .timeline__step {
   margin: 0;
-  font-size: var(--font-size-section);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-strong);
 }
 
 .timeline__note-line {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
 }
 
 .timeline__what {
@@ -135,9 +131,7 @@
 }
 
 .timeline__move--override {
-  padding: var(--space-2) var(--space-3);
-  border-left: var(--tab-underline-width) solid var(--color-border-control);
-  background: var(--color-inset);
+  padding: 0;
 }
 
 /* A step passed over did not run: a quieter name, and a dashed frame. */
@@ -150,7 +144,7 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border: var(--line-width) dashed var(--color-border-control);
-  border-radius: var(--radius);
+  border-radius: var(--radius-row);
 }
 
 .timeline__conditions {
@@ -168,7 +162,6 @@
 
 .timeline__condition dt {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
 }
 
 .timeline__condition dd {
@@ -180,7 +173,7 @@
 .timeline__groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-5);
 }
 
 .timeline__group {
@@ -188,15 +181,13 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--color-tinted);
+  padding: 0;
 }
 
 .timeline__group-title {
   margin: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
   font-weight: var(--font-weight-medium);
 }
 
@@ -212,7 +203,7 @@
 
 .timeline__later {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .timeline__fact {
@@ -248,9 +239,7 @@
 }
 
 .timeline__given {
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--color-inset);
+  padding: 0;
 }
 
 .timeline__given .disclosure__content:not([hidden]) {
@@ -285,7 +274,7 @@
 }
 
 .timeline__note--kept {
-  color: var(--color-green);
+  color: var(--color-text);
 }
 
 @media (max-width: 760px) {

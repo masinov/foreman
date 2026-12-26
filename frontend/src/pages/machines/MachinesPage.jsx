@@ -10,9 +10,10 @@ import { sprintStep } from "../../app/Path";
 import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { formatDayTime, humanize } from "../../ui/format";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
 import { useFocusKept } from "../../ui/useFocusKept";
@@ -33,7 +34,7 @@ function Step({ step, projectNames }) {
     <>
       {step.task_id ? (
         <Link className="row-link" href={paths.task(step.task_id)} title={step.task_title}>
-          <Mono>{step.task_key || step.task_title}</Mono>
+          <Figures>{step.task_key || step.task_title}</Figures>
         </Link>
       ) : step.sprint_id ? (
         <Link className="row-link" href={paths.sprint(step.sprint_id)} title={step.sprint_title ?? undefined}>
@@ -54,14 +55,14 @@ function Doing({ worker, projectNames }) {
   const state = workerState(worker);
   if (state === WORKER_STATES.running) {
     return (
-      <StatusDot tone="running">
+      <Status tone="running">
         Running · <Step step={worker.step} projectNames={projectNames} />
-      </StatusDot>
+      </Status>
     );
   }
   if (state === WORKER_STATES.notSeen) {
     return (
-      <StatusDot tone="attention">
+      <Status tone="attention">
         {worker.last_seen_at ? "Not seen" : "Not seen yet"}
         {worker.step ? (
           <>
@@ -69,10 +70,10 @@ function Doing({ worker, projectNames }) {
             <Step step={worker.step} projectNames={projectNames} />
           </>
         ) : null}
-      </StatusDot>
+      </Status>
     );
   }
-  return <StatusDot>{{ idle: "Idle", not_enrolled: "Not enrolled yet", removed: "Removed" }[state]}</StatusDot>;
+  return <Status>{{ idle: "Idle", not_enrolled: "Not enrolled yet", removed: "Removed" }[state]}</Status>;
 }
 
 /** What it has: its labels, then the resources recorded on its machine with their number. */
@@ -82,7 +83,7 @@ function Offers({ worker }) {
     ...worker.resources.map((resource) => (
       <React.Fragment key={`resource-${resource.name}`}>
         <Link className="row-link" href={paths.machineResource({ name: resource.name, worker_name: worker.name })}>
-          <Mono>{resource.name}</Mono>
+          <span>{resource.name}</span>
         </Link>
         {resource.holders ? ` (${resource.holders})` : ""}
       </React.Fragment>
@@ -140,7 +141,7 @@ function WorkersTab({ workers, projectNames, placeholder }) {
             header: "Worker",
             render: (worker) => (
               <Link className="row-link" href={paths.worker(worker.name)} data-place={worker.id}>
-                <Mono>{worker.name}</Mono>
+                <span>{worker.name}</span>
               </Link>
             ),
           },

@@ -123,7 +123,7 @@ function DeviceRequest({ code }) {
         A command line{asked.client_name ? <> ({asked.client_name})</> : null} wants to sign in as{" "}
         {who ? (
           <>
-            {who.name} (<Mono>{who.login}</Mono>)
+            {who.name} (<span>{who.login}</span>)
           </>
         ) : (
           "you"
@@ -146,7 +146,7 @@ function DeviceRequest({ code }) {
         <Button disabled={Boolean(sending)} onClick={() => answer(true)}>
           {sending === "approve" ? "Approving…" : "Approve"}
         </Button>
-        <Button variant="quiet" disabled={Boolean(sending)} onClick={() => answer(false)}>
+        <Button variant="ghost" disabled={Boolean(sending)} onClick={() => answer(false)}>
           {sending === "refuse" ? "Refusing…" : "Refuse"}
         </Button>
       </div>

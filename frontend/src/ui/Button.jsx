@@ -1,26 +1,35 @@
 import React from "react";
 import { Icon } from "./Icon";
 
-const VARIANTS = new Set(["default", "quiet", "gold-outline", "gold", "stop", "danger"]);
+const VARIANTS = new Set(["ordinary", "primary", "ghost", "danger", "confirm-danger"]);
 
 /**
- * A control button. Variants from the design README: `default`, `quiet`,
- * `gold-outline` (an approval in a list), `gold` (the one decision on the
- * task page), `stop` (Stop: it cuts the running step now, ADR-0043), and
- * `danger` (irreversible confirmation actions such as delete or cancel). `inRow` makes it the 24px control used inside table rows. `icon`
- * names an icon drawn before the label.
+ * A control button (docs/design/look/09-components.html): `ordinary`;
+ * `primary`, the thing to do, at most one in a view; `ghost`, words only;
+ * `danger`, red words for what stops work or cannot be undone; and
+ * `confirm-danger`, the red ground, only on the button that confirms it.
+ * `small` is the size inside a row and beside tabs. `icon` names an icon
+ * drawn before the label; `iconOnly` makes the button the icon's square, and
+ * its name is then its aria-label.
  */
 export function Button({
-  variant = "default",
-  inRow = false,
+  variant = "ordinary",
+  small = false,
+  iconOnly = false,
   type = "button",
   icon = null,
   className = "",
   children,
   ...rest
 }) {
-  const resolved = VARIANTS.has(variant) ? variant : "default";
-  const classes = ["button", `button--${resolved}`, inRow ? "button--in-row" : "", className]
+  const resolved = VARIANTS.has(variant) ? variant : "ordinary";
+  const classes = [
+    "button",
+    `button--${resolved}`,
+    small ? "button--small" : "",
+    iconOnly ? "button--icon-only" : "",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
   return (

@@ -7,6 +7,7 @@ import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
@@ -22,7 +23,7 @@ function whose(copy) {
   if (!copy.task_id) return <span className="quiet">A task that no longer exists</span>;
   return (
     <Link className="row-link" href={paths.task(copy.task_id)}>
-      <Mono>{copy.task_key || copy.slug}</Mono>
+      <Figures>{copy.task_key || copy.slug}</Figures>
     </Link>
   );
 }

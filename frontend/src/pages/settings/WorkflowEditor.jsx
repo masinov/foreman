@@ -3,7 +3,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
-import { Mono } from "../../ui/Mono";
+import { Select } from "../../ui/Select";
 import { DefinitionDialog } from "./DefinitionDialog";
 import { GATE_POLICY, idFromName, outcomeWords } from "./definitionWords";
 import { WorkflowGraph } from "./WorkflowGraph";
@@ -610,9 +610,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
               <label className="field__label" htmlFor={whoId}>
                 Done by
               </label>
-              <select
+              <Select
                 id={whoId}
-                className="field__input"
                 aria-label={`Who does ${titleOf(step, index)}`}
                 value={step.role}
                 onChange={(event) => changeRole(step, index, event.target.value)}
@@ -624,7 +623,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                       {entry.label}
                     </option>
                   ))}
-              </select>
+              </Select>
             </div>
             {stepMeta ? <p className="wf-editor__meta">{stepMeta}</p> : null}
             {step.role === COMMAND ? (
@@ -659,8 +658,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
             {step.role === GATE ? (
               <label className="wf-editor__ending">
                 <span>It stops for a user when</span>
-                <select
-                  className="field__input"
+                <Select
                   value={step.policy}
                   onChange={(event) => change(step.key, { policy: event.target.value })}
                 >
@@ -670,7 +668,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                       {GATE_POLICY[policy] ?? policy}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             ) : null}
             {outcomesOf(step.role).map((outcome, at) => {
@@ -695,8 +693,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                   <div key={outcome} className="wf-editor__outcome">
                     <label className="wf-editor__ending">
                       <span>When {words}</span>
-                      <select
-                        className="field__input"
+                      <Select
                         aria-label={`${titleOf(step, index)}: when ${words}`}
                         value={known ? chosen : STOP}
                         onChange={(event) =>
@@ -711,11 +708,11 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                             {option.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     {at === 0 ? (
                       <Button
-                        variant="quiet"
+                        variant="ghost"
                         className="wf-rule__add"
                         onClick={() => addRule(step.key, outcome, index)}
                       >
@@ -755,8 +752,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                   <div key={fIdx} className="wf-rule__fact">
                                     <div className="wf-rule__fact-row">
                                       <span className="wf-rule__lead">{fIdx === 0 ? "If" : "And"}</span>
-                                      <select
-                                        className="field__input"
+                                      <Select
                                         aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1}`}
                                         value={parsed.kind}
                                         onChange={(event) => {
@@ -788,10 +784,10 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                             {item.label}
                                           </option>
                                         ))}
-                                      </select>
+                                      </Select>
                                       {rule.when.length > 1 ? (
                                         <Button
-                                          variant="quiet"
+                                          variant="ghost"
                                           aria-label={`Remove fact ${fIdx + 1} from condition ${rIdx + 1}`}
                                           onClick={() => removeFact(step.key, outcome, rule.id, fIdx)}
                                         >
@@ -804,15 +800,14 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                         {knownLabels.length === 1 &&
                                         (!parsed.value || parsed.value === knownLabels[0].name) ? (
                                           <div className="wf-rule__static">
-                                            <Mono>{knownLabels[0].name}</Mono>
+                                            <span>{knownLabels[0].name}</span>
                                             {knownLabels[0].description ? (
                                               <span className="wf-rule__word">{knownLabels[0].description}</span>
                                             ) : null}
                                           </div>
                                         ) : knownLabels.length > 0 ? (
                                           <>
-                                            <select
-                                              className="field__input"
+                                            <Select
                                               aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} label`}
                                               value={parsed.value}
                                               onChange={(event) =>
@@ -835,7 +830,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                                   {item.name}
                                                 </option>
                                               ))}
-                                            </select>
+                                            </Select>
                                             {(() => {
                                               const desc = knownLabels.find(
                                                 (item) => item.name === parsed.value,
@@ -873,7 +868,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                         {knownGroups.length === 1 &&
                                         (!parsed.value || parsed.value === knownGroups[0].name) ? (
                                           <div className="wf-rule__static">
-                                            <Mono>{knownGroups[0].name}</Mono>
+                                            <span>{knownGroups[0].name}</span>
                                             {knownGroups[0].patterns?.length ? (
                                               <span className="wf-rule__word">
                                                 {knownGroups[0].patterns.join(", ")}
@@ -882,8 +877,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                           </div>
                                         ) : knownGroups.length > 0 ? (
                                           <>
-                                            <select
-                                              className="field__input"
+                                            <Select
                                               aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} path group`}
                                               value={parsed.value}
                                               onChange={(event) =>
@@ -906,7 +900,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                                   {item.name}
                                                 </option>
                                               ))}
-                                            </select>
+                                            </Select>
                                             {(() => {
                                               const patterns = knownGroups.find(
                                                 (item) => item.name === parsed.value,
@@ -964,8 +958,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                     {preset.param === "visits" ? (
                                       <div className="wf-rule__param">
                                         <div className="wf-rule__visits">
-                                          <select
-                                            className="field__input"
+                                          <Select
                                             aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} step`}
                                             value={parsed.step}
                                             onChange={(event) =>
@@ -986,7 +979,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                                 {s.title}
                                               </option>
                                             ))}
-                                          </select>
+                                          </Select>
                                           <input
                                             className="field__input wf-rule__count"
                                             type="number"
@@ -1030,7 +1023,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                 );
                               })}
                               <Button
-                                variant="quiet"
+                                variant="ghost"
                                 className="wf-rule__and"
                                 aria-label={`Add fact to condition ${rIdx + 1}`}
                                 onClick={() => addFact(step.key, outcome, rule.id)}
@@ -1040,8 +1033,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                             </div>
                             <div className="wf-rule__fact-row">
                               <span className="wf-rule__lead">Then</span>
-                              <select
-                                className="field__input"
+                              <Select
                                 aria-label={`Condition ${rIdx + 1} destination`}
                                 value={ruleTargetKnown ? rule.to : STOP}
                                 onChange={(event) => updateRule(step.key, outcome, rule.id, { to: event.target.value })}
@@ -1051,13 +1043,13 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                     {option.label}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </div>
                             <div className="wf-rule__actions">
                               {state.rules.length > 1 ? (
                                 <>
                                   <Button
-                                    variant="quiet"
+                                    variant="ghost"
                                     disabled={rIdx === 0}
                                     aria-label={`Move condition ${rIdx + 1} up`}
                                     onClick={() => moveRule(step.key, outcome, rIdx, -1)}
@@ -1065,7 +1057,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                     Up
                                   </Button>
                                   <Button
-                                    variant="quiet"
+                                    variant="ghost"
                                     disabled={rIdx === state.rules.length - 1}
                                     aria-label={`Move condition ${rIdx + 1} down`}
                                     onClick={() => moveRule(step.key, outcome, rIdx, 1)}
@@ -1075,7 +1067,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                 </>
                               ) : null}
                               <Button
-                                variant="quiet"
+                                variant="ghost"
                                 aria-label={`Remove condition ${rIdx + 1}`}
                                 onClick={() => removeRule(step.key, outcome, rule.id)}
                               >
@@ -1089,8 +1081,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                   ) : null}
                   <label className="wf-editor__ending">
                     <span>Otherwise</span>
-                    <select
-                      className="field__input"
+                    <Select
                       aria-label={
                         isRoute
                           ? `${titleOf(step, index)}: otherwise`
@@ -1109,10 +1100,10 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                           {option.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <Button
-                    variant="quiet"
+                    variant="ghost"
                     className="wf-rule__add"
                     onClick={() => addRule(step.key, outcome, index)}
                   >
@@ -1123,7 +1114,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
             })}
             <div className="wf-editor__moves">
               <Button
-                variant="quiet"
+                variant="ghost"
                 disabled={index === 0}
                 aria-label={`Move ${titleOf(step, index)} up`}
                 onClick={() => move(index, -1)}
@@ -1131,14 +1122,14 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                 Move up
               </Button>
               <Button
-                variant="quiet"
+                variant="ghost"
                 disabled={index === steps.length - 1}
                 aria-label={`Move ${titleOf(step, index)} down`}
                 onClick={() => move(index, 1)}
               >
                 Move down
               </Button>
-              <Button variant="quiet" aria-label={`Remove ${titleOf(step, index)}`} onClick={() => remove(step.key)}>
+              <Button variant="ghost" aria-label={`Remove ${titleOf(step, index)}`} onClick={() => remove(step.key)}>
                 Remove step
               </Button>
             </div>

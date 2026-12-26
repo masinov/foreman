@@ -20,7 +20,7 @@ skipped fails (``tests/conftest.py``).
 The fixture starts a real uvicorn server with a seeded Postgres database and
 serves the built React frontend assets from
 ``foreman/dashboard_frontend_dist/``.  No Vite dev server or network access is
-required.
+required: a request to another host is refused, and fails the test that made it.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ import socket
 import threading
 import time
 import unittest
+from urllib.parse import urlsplit
 
 try:
     import pytest
@@ -136,6 +137,26 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def _is_elsewhere(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme not in ("data", "blob", "about") and parts.hostname not in ("127.0.0.1", "localhost")
+
+
+@pytest.fixture(autouse=True)
+def nothing_from_another_host(context):
+    """The browser with the network to other hosts refused: a page that asks for one fails its test."""
+
+    asked: list[str] = []
+
+    def refuse(route) -> None:
+        asked.append(route.request.url)
+        route.abort()
+
+    context.route(_is_elsewhere, refuse)
+    yield
+    assert asked == [], "a page asked another host"
+
+
 @pytest.fixture(scope="session")
 def live_dashboard_url(postgres_server):
     """Start a real uvicorn dashboard server with seeded test data."""
@@ -201,6 +222,24 @@ class TestWorkspace:
     def test_project_list_visible(self, dashboard_page: Page) -> None:
         expect(dashboard_page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible()
 
+    def test_text_is_in_the_faces_foreman_serves(self, dashboard_page: Page) -> None:
+        """The wordmark is Fraunces 600 at 18 px and the page Hanken Grotesk, from this server's own files."""
+        expect(dashboard_page.locator(".logo").first).to_be_visible()
+        seen = dashboard_page.evaluate("""async () => {
+            await document.fonts.ready;
+            const style = getComputedStyle(document.querySelector(".logo"));
+            const loaded = [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replaceAll('"', ""));
+            const files = performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.endsWith(".woff2"));
+            return {
+                logo: [style.fontFamily.split(",")[0].replaceAll('"', ""), style.fontWeight, style.fontSize],
+                text: getComputedStyle(document.body).fontFamily.split(",")[0].replaceAll('"', ""),
+                loaded, hosts: [...new Set(files.map((name) => new URL(name).host))], here: location.host,
+            };
+        }""")
+        assert seen["logo"] == ["Fraunces", "600", "18px"]
+        assert seen["text"] in seen["loaded"] and "Fraunces" in seen["loaded"]
+        assert seen["hosts"] == [seen["here"]]
+
     def test_page_title_set(self, dashboard_page: Page) -> None:
         expect(dashboard_page).to_have_title("Workspace \u00b7 Foreman")
 
@@ -264,7 +303,10 @@ class TestResourcesOnAPhone:
             range.selectNodeContents(el);
             let whole = lines === 1 && range.getClientRects().length === 1 && box.right <= window.innerWidth;
             for (let up = el.parentElement; up; up = up.parentElement) {
-                if (up.scrollWidth > up.clientWidth && getComputedStyle(up).display !== "inline") whole = false;
+                // A box that lets what is wider show cuts nothing: a row's ground reaches past its table.
+                if (getComputedStyle(up).display === "inline" || getComputedStyle(up).overflowX === "visible") continue;
+                const edge = up.getBoundingClientRect();
+                if (up.scrollWidth > up.clientWidth || box.right > edge.right || box.left < edge.left) whole = false;
             }
             return whole;
         }""")

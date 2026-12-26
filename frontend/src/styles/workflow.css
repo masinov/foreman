@@ -9,8 +9,6 @@
 
 .wf-drawing__frame {
   overflow-x: auto;
-  border-radius: var(--radius);
-  background: var(--color-inset);
 }
 
 .wf-drawing__svg {
@@ -37,12 +35,12 @@
 }
 
 .wf-edge--taken .wf-edge__line {
-  stroke: var(--color-gold);
+  stroke: var(--color-text);
   stroke-width: var(--wf-taken-width);
 }
 
 .wf-edge--taken .wf-edge__arrow {
-  fill: var(--color-gold);
+  fill: var(--color-text);
 }
 
 .wf-edge--override .wf-edge__line {
@@ -54,11 +52,11 @@
 .wf-node__now,
 .wf-node__over {
   fill: var(--color-text-secondary);
-  stroke: var(--color-inset);
+  stroke: var(--color-ground);
   stroke-width: var(--wf-halo-width);
   stroke-linejoin: round;
   paint-order: stroke;
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
 }
 
 .wf-edge__label--condition {
@@ -66,17 +64,17 @@
 }
 
 .wf-node__box {
-  fill: var(--color-tinted);
-  stroke: var(--color-line-drawing);
+  fill: var(--color-raised);
+  stroke: var(--color-border-control);
   stroke-width: var(--line-width);
 }
 
 .wf-node--taken .wf-node__box {
-  stroke: var(--color-gold);
+  stroke: var(--color-text);
 }
 
 .wf-node--now .wf-node__box {
-  stroke: var(--color-blue);
+  stroke: var(--color-running);
   stroke-width: var(--wf-taken-width);
 }
 
@@ -86,7 +84,7 @@
 
 .wf-node__title {
   fill: var(--color-text);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .wf-node--over .wf-node__title {
@@ -95,18 +93,16 @@
 
 .wf-node__kind {
   fill: var(--color-text-quiet);
-  font-family: var(--font-mono);
-  font-size: var(--wf-kind-size);
+  font-size: var(--font-size-key-cap);
 }
 
 .wf-node__count {
-  fill: var(--color-gold);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-table-header);
+  fill: var(--color-text);
+  font-size: var(--font-size-label);
 }
 
 .wf-node__now {
-  fill: var(--color-blue);
+  fill: var(--color-running);
 }
 
 .wf-legend {
@@ -116,7 +112,7 @@
   margin: 0;
   padding: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
   list-style: none;
 }
 
@@ -148,7 +144,6 @@
 
 .wf-facts dt {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
 }
 
 .wf-facts dd {
@@ -169,7 +164,7 @@
 }
 
 .wf-link:hover {
-  color: var(--color-gold);
+  color: var(--color-text);
 }
 
 /* The label and its choice wrap together, and never past the page. */
@@ -225,11 +220,11 @@
 
 /* A long command takes no room from where its step leads. */
 .wf-steps__kind {
-  width: 30%;
+  width: var(--wf-kind-share);
 }
 
 .wf-steps__leaves {
-  width: 35%;
+  width: var(--wf-leaves-share);
 }
 
 @media (max-width: 640px) {

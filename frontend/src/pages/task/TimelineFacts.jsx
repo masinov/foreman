@@ -4,6 +4,7 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Disclosure } from "../../ui/Disclosure";
 import { LongText } from "../../ui/LongText";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { outcomeTone, outcomeWord } from "../shared/activityWords";
@@ -121,9 +122,9 @@ function FactValue({ fact, facts }) {
       return (
         <>
           commit <Sha sha={value.to_sha} />, {plural(value.files_total, "file")}{" "}
-          <Mono>
-            <span className="tone-passed">+{value.added}</span> <span className="tone-failed">−{value.removed}</span>
-          </Mono>
+          <Figures>
+            <span className="tone-added">+{value.added}</span> <span className="tone-failed">−{value.removed}</span>
+          </Figures>
         </>
       );
     case "review.command":
@@ -238,7 +239,7 @@ function MetBy({ item }) {
   if (item.level === "policy") {
     return (
       <>
-        by the policy <Mono>{item.actor}</Mono>
+        by the policy <span>{item.actor}</span>
       </>
     );
   }

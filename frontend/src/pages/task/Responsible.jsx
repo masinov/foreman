@@ -9,7 +9,7 @@ import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Mono } from "../../ui/Mono";
+import { Select } from "../../ui/Select";
 
 const OWNERS = "The project's owners";
 
@@ -69,9 +69,8 @@ function ChangeDialog({ open, task, onClose, onSaved }) {
           <label className="field__label" htmlFor={id}>
             Responsible person
           </label>
-          <select
+          <Select
             id={id}
-            className="field__input"
             value={value}
             onChange={(event) => {
               setValue(event.target.value);
@@ -86,7 +85,7 @@ function ChangeDialog({ open, task, onClose, onSaved }) {
                 {member.name || member.login}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         {error || people.error ? (
           <p className="notice notice--error" role="alert">
@@ -94,10 +93,10 @@ function ChangeDialog({ open, task, onClose, onSaved }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
         </div>
@@ -147,7 +146,7 @@ export function Responsible({ task, onChanged }) {
           {person.name && person.login ? (
             <span className="secondary">
               {" "}
-              · <Mono>{person.login}</Mono>
+              · <span>{person.login}</span>
             </span>
           ) : null}
         </>
@@ -155,11 +154,11 @@ export function Responsible({ task, onChanged }) {
         OWNERS
       )}{" "}
       {names ? (
-        <Button inRow onClick={() => setChanging(true)} aria-label="Change the responsible person">
+        <Button small onClick={() => setChanging(true)} aria-label="Change the responsible person">
           Change
         </Button>
       ) : own ? (
-        <Button inRow disabled={leaving} onClick={leave}>
+        <Button small disabled={leaving} onClick={leave}>
           {leaving ? "Leaving…" : "Leave it to the owners"}
         </Button>
       ) : null}

@@ -52,6 +52,9 @@ function decision() {
   return screen.queryByRole("region", { name: /\?$|^Blocked/ });
 }
 
+/** The facts under the title, each on its own: distance parts them. */
+const taskFacts = () => [...document.querySelector(".task__facts").children].map((fact) => fact.textContent.trim());
+
 describe("the task page header", () => {
   it("stays in place when the tab changes: nothing above the tab is drawn or read again", async () => {
     const { fetchImpl } = await renderTask();
@@ -69,7 +72,7 @@ describe("the task page header", () => {
 
   it.each([BASE, `${BASE}/timeline`, `${BASE}/changes`, `${BASE}/checks`, `${BASE}/activity`])("is the same at %s", async (path) => {
     await renderTask(path);
-    expect(await screen.findByText("FOR-14 · fix · foreman/for-14 · b232eb1 · +118 −7")).toBeInTheDocument();
+    await waitFor(() => expect(taskFacts()).toEqual(["FOR-14", "Fix", "foreman/for-14", "b232eb1", "+118 −7"]));
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-haspopup", "menu");
     const tabs = screen.getByRole("navigation", { name: "Task" });
@@ -181,7 +184,7 @@ describe("the decision", () => {
     expect(region).toHaveTextContent("Branch is up to date with main");
     const before = taskReads(fetchImpl);
     const approve = within(region).getByRole("button", { name: "Approve merge" });
-    expect(approve).toHaveClass("button--gold");
+    expect(approve).toHaveClass("button--primary");
     fireEvent.click(approve);
     expect(await screen.findByRole("status")).toHaveTextContent("Approved FOR-14. Foreman goes on with Merge.");
     expect(postCalls(fetchImpl, "approve")).toHaveLength(1);
@@ -841,7 +844,7 @@ describe("the task's actions beside its title", () => {
 
   it("says why Resume would do nothing under a block above, and Stop is the red one", () => {
     expect(actionsFor({ status: "todo", in_backlog: false, hold: SPRINT_BLOCK }).heldAbove).toEqual(SPRINT_BLOCK);
-    expect(TASK_ACTIONS.stop.variant).toBe("stop");
+    expect(TASK_ACTIONS.stop.variant).toBe("danger");
   });
 
   it.each([
@@ -1128,7 +1131,7 @@ describe("the documents a task rests on", () => {
     const section = (await screen.findByRole("heading", { name: "Rests on" })).closest("section");
     const items = within(section).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("Named at a4c45fa · changed in FOR-80's merge (abc1234)");
-    expect(items[0].querySelector(".fact-row__actions")).toHaveTextContent("See what changed·Mark as read");
+    expect(items[0].querySelector(".fact-row__actions")).toHaveTextContent(/See what changed\s*Mark as read/);
     expect(items[1]).not.toHaveTextContent("changed in");
     expect(within(section).getAllByRole("button", { name: "See what changed" })).toHaveLength(1);
     fireEvent.click(within(section).getByRole("button", { name: "See what changed" }));
@@ -1359,7 +1362,7 @@ describe("Overview", () => {
     expect(details).toHaveTextContent(/Branch\s*foreman\/for-14/);
     // Spend is money; how many steps there were is on Activity.
     expect(details).toHaveTextContent(/Spend\s*\$0\.72Filed/);
-    expect(within(details).getByText("$0.72")).toHaveClass("mono");
+    expect(within(details).getByText("$0.72")).toHaveClass("figures");
     expect(details).toHaveTextContent(/Filed by\s*a user on 10 Nov/);
     // What was filed is prose for the wide column, not a fact beside it.
     expect(details).not.toHaveTextContent("It should say how long");
@@ -1662,7 +1665,7 @@ describe("Changes", () => {
     );
     expect(await screen.findByText("The task has no branch yet.")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Files changed" })).toBeNull();
-    expect(screen.getByText("FOR-14 · fix · foreman/for-14 · b232eb1")).toBeInTheDocument();
+    expect(taskFacts()).toEqual(["FOR-14", "Fix", "foreman/for-14", "b232eb1"]);
   });
 });
 
@@ -1931,7 +1934,7 @@ describe("Activity", () => {
     // The count is of the steps listed; the spend is the task's.
     const heading = screen.getByRole("heading", { name: /^Steps/ }).closest(".section-heading");
     expect(heading).toHaveTextContent(/^Steps\s*2\s*\$0\.72 in all$/);
-    expect(within(heading).getByText("$0.72")).toHaveClass("mono");
+    expect(within(heading).getByText("$0.72")).toHaveClass("figures");
 
     expect(await screen.findByText("Reviewed the change.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Review" })).toBeInTheDocument();
@@ -1947,8 +1950,8 @@ describe("Activity", () => {
     expect(facts).toHaveTextContent(/By\s*Developer/);
     expect(facts).toHaveTextContent(/Model\s*sonnet-5-5/);
     expect(facts).toHaveTextContent(/Took\s*7 s/);
-    expect(facts).toHaveTextContent(/Spend\s*\$0\.12 · 1K tokens/);
-    expect(within(facts).getByText("$0.12 · 1K tokens")).toHaveClass("mono");
+    expect(facts).toHaveTextContent(/Spend\s*\$0\.12, 1K tokens/);
+    expect(within(facts).getByText("$0.12, 1K tokens")).toHaveClass("figures");
     expect(within(facts).getByRole("button", { name: "Download the transcript" })).toBeInTheDocument();
     expect(screen.queryByText(/No prompt was recorded/)).toBeNull();
 
@@ -2385,7 +2388,7 @@ describe("details beyond the usual", () => {
     expect(within(details).queryByRole("button", { name: "More details" })).toBeNull();
     expect(details).toHaveTextContent("/srv/foreman/.foreman/worktrees/FOR-14");
     expect(details).not.toHaveTextContent("Copy kept");
-    expect(details).toHaveTextContent("1.2K in · 34K out · 2.5M cached");
+    expect(details).toHaveTextContent("1.2K in, 34K out, 2.5M cached");
     // How often each step ran is the Steps table's Attempts column, not a detail.
     expect(details).not.toHaveTextContent("Times at each step");
     expect(details).not.toHaveTextContent("Develop 2 · Test 1");
@@ -2434,14 +2437,14 @@ describe("The agent's side bar", () => {
     noBar();
   });
 
-  it("writes a step's spend in the mono font after its other facts, and nothing for no spend", async () => {
+  it("writes a step's spend in figures of one width after its other facts, and nothing for no spend", async () => {
     const { panel } = await open([
       runItem("run-9", "develop", { cost_usd: 0.09, duration_ms: 7000 }),
       runItem("run-8", "test", { cost_usd: 0, duration_ms: 7000 }),
     ]);
     const facts = [...panel.querySelectorAll(".agent__step-facts")];
     const spend = within(facts[1]).getByText("$0.09");
-    expect(spend).toHaveClass("mono");
+    expect(spend).toHaveClass("figures");
     expect(facts[1].textContent.endsWith(" · $0.09")).toBe(true);
     expect(facts[0].textContent).not.toContain("$");
   });

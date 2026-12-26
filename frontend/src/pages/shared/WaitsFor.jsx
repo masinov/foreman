@@ -1,8 +1,9 @@
 import React from "react";
 
 import { Disclosure } from "../../ui/Disclosure";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { plural } from "../../ui/format";
+import { Checkbox } from "../../ui/Checkbox";
 
 /**
  * The tasks a task waits for: a closed line that opens a list to tick.
@@ -26,8 +27,8 @@ export function WaitsFor({ candidates, value, onChange }) {
         {candidates.map((task) => (
           <li key={task.id}>
             <label className="choice-list__label">
-              <input type="checkbox" className="checkbox" checked={value.has(task.id)} onChange={() => toggle(task.id)} />
-              {task.task_key ? <Mono quiet>{task.task_key}</Mono> : null}
+              <Checkbox checked={value.has(task.id)} onChange={() => toggle(task.id)} />
+              {task.task_key ? <Figures quiet>{task.task_key}</Figures> : null}
               <span>{task.title}</span>
             </label>
           </li>

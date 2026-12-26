@@ -2,7 +2,7 @@ import React, { useId, useState } from "react";
 
 import { TASK_TYPES } from "../../api/backlog";
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
+import { Select } from "../../ui/Select";
 import { DECIDERS, RULE_DECISIONS, ruleDecisionLabel, ruleValueWord } from "./settingsWords";
 
 function entriesOf(rules) {
@@ -31,35 +31,35 @@ function AddRule({ onAdd, onCancel }) {
       <label className="visually-hidden" htmlFor={ids[0]}>
         Kind of task
       </label>
-      <select id={ids[0]} className="field__input" value={taskType} onChange={(event) => setTaskType(event.target.value)}>
+      <Select id={ids[0]} value={taskType} onChange={(event) => setTaskType(event.target.value)}>
         {TASK_TYPES.map((type) => (
           <option key={type} value={type}>
             {type}
           </option>
         ))}
-      </select>
+      </Select>
       <label className="visually-hidden" htmlFor={ids[1]}>
         Decision
       </label>
-      <select id={ids[1]} className="field__input" value={decision} onChange={(event) => setDecision(event.target.value)}>
+      <Select id={ids[1]} value={decision} onChange={(event) => setDecision(event.target.value)}>
         {RULE_DECISIONS.map((entry) => (
           <option key={entry.key} value={entry.key}>
             {entry.label}
           </option>
         ))}
-      </select>
+      </Select>
       <label className="visually-hidden" htmlFor={ids[2]}>
         Decided by
       </label>
-      <select id={ids[2]} className="field__input" value={value} onChange={(event) => setValue(event.target.value)}>
+      <Select id={ids[2]} value={value} onChange={(event) => setValue(event.target.value)}>
         {DECIDERS.map((entry) => (
           <option key={entry.value} value={entry.value}>
             {entry.word}
           </option>
         ))}
-      </select>
+      </Select>
       <Button onClick={() => onAdd({ taskType, decision, value })}>Add</Button>
-      <Button variant="quiet" onClick={onCancel}>
+      <Button variant="ghost" onClick={onCancel}>
         Cancel
       </Button>
     </div>
@@ -82,13 +82,13 @@ export function PolicyRules({ rules, onChange, describedBy }) {
         <ul className="rules__list" aria-label="Exception rules">
           {entries.map((rule) => (
             <li key={`${rule.taskType}:${rule.decision}`} className="rules__item">
-              <Mono>{rule.taskType}</Mono>
+              <span>{rule.taskType}</span>
               <span>
                 {ruleDecisionLabel(rule.decision)}: {ruleValueWord(rule.decision, rule.value)}
               </span>
               <Button
-                variant="quiet"
-                inRow
+                variant="ghost"
+                small
                 aria-label={`Remove the ${rule.taskType} rule for ${ruleDecisionLabel(rule.decision).toLowerCase()}`}
                 onClick={() => onChange(withoutRule(rules, rule))}
               >

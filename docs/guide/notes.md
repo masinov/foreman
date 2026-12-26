@@ -232,7 +232,7 @@ steps it was given to and the last step), and (on `show`) its decision
 - **A worker's page and a resource's page** have the notes about it, with the
   same actions (`docs/guide/resources.md`).
 - **What waits is counted** as findings are: one line of Needs you for each
-  project ("N notes to decide", kind `decide_notes`), and each note in the gold
+  project ("N notes to decide", kind `decide_notes`), and each note in the amber
   counts of the tab (`notes_to_decide` of `GET /workspace`) and of the bar's
   node Backlog (`backlog_needs_you`). A note whose date passed or whose finding
   closed has ended and is not counted.

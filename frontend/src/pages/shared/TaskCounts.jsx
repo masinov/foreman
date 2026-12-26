@@ -3,7 +3,7 @@ import React from "react";
 import { describeTaskCounts } from "./words";
 
 /**
- * A sprint's task counts in words. The part that waits for a person is gold,
+ * A sprint's task counts in words. The part that waits for a person is amber,
  * wherever the counts appear.
  */
 export function TaskCounts({ counts }) {

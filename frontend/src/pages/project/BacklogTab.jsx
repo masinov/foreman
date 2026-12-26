@@ -11,11 +11,13 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
 import { Field } from "../../ui/Field";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { formatDay, humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
+import { Select } from "../../ui/Select";
+import { Checkbox } from "../../ui/Checkbox";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { PlanNewSprintDialog } from "./PlanNewSprintDialog";
@@ -202,9 +204,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
   }
 
   const pick = (task) => (
-    <input
-      type="checkbox"
-      className="checkbox"
+    <Checkbox
       aria-label={`Select: ${task.title}`}
       checked={selected.has(task.id)}
       onChange={() => toggle(task)}
@@ -222,7 +222,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
   };
   const decline = (task) => (
     <Button
-      inRow
+      small
       disabled={busy}
       aria-label={`Decline ${task.title}`}
       onClick={() => setDeclining(task)}
@@ -235,17 +235,15 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
     key: "key",
     header: "Key",
     className: "backlog__key",
-    render: (task) => <Mono quiet>{task.task_key || "—"}</Mono>,
+    render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
   };
 
   const requestColumns = [
     {
       key: "select",
       header: (
-        <input
+        <Checkbox
           ref={selectAllRequests}
-          type="checkbox"
-          className="checkbox"
           aria-label="Select every request"
           checked={allRequestsChosen}
           disabled={requests.length === 0}
@@ -262,13 +260,13 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
     {
       key: "action",
       header: "Action",
-      className: "backlog__actions",
+      className: "backlog__actions", actions: true,
       render: (task) => (
         <>
           {decline(task)}
           <Button
-            variant="gold-outline"
-            inRow
+            variant="ordinary"
+            small
             disabled={busy}
             aria-label={`Accept ${task.title}`}
             onClick={() => decide(task, acceptTask, (done) => `Accepted ${done.title}.`)}
@@ -284,10 +282,8 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
     {
       key: "select",
       header: (
-        <input
+        <Checkbox
           ref={selectAll}
-          type="checkbox"
-          className="checkbox"
           aria-label="Select every task in the backlog"
           checked={allChosen}
           disabled={work.length === 0}
@@ -301,7 +297,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
     { key: "title", header: "Task", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },
-    { key: "action", header: "Action", className: "backlog__actions", render: decline },
+    { key: "action", header: "Action", className: "backlog__actions", actions: true, render: decline },
   ];
 
   const planInto = (
@@ -309,9 +305,8 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       <label className="backlog__plan-label" htmlFor="backlog-plan-into">
         Plan selected into
       </label>
-      <select
+      <Select
         id="backlog-plan-into"
-        className="field__input"
         value={effectiveTarget}
         onChange={(event) => setTarget(event.target.value)}
       >
@@ -321,7 +316,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
             {sprint.title} ({sprint.status})
           </option>
         ))}
-      </select>
+      </Select>
       <Button disabled={chosen.length === 0 || busy} onClick={planSelected}>
         Plan
       </Button>

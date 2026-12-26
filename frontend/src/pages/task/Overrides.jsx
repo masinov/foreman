@@ -8,6 +8,7 @@ import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { useNotice } from "../../ui/Toast";
+import { Select } from "../../ui/Select";
 import {
   applyOverrides,
   currentGateOverride,
@@ -26,9 +27,8 @@ function GateRow({ gate, value, onChange }) {
       <label className="field__label" htmlFor={id}>
         Who decides {gate.label.toLowerCase()}
       </label>
-      <select
+      <Select
         id={id}
-        className="field__input"
         aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -39,7 +39,7 @@ function GateRow({ gate, value, onChange }) {
             {choice.word}
           </option>
         ))}
-      </select>
+      </Select>
       <span id={hintId} className="overrides__hint">
         Overrides Project settings › General › Who decides.
       </span>
@@ -65,9 +65,8 @@ function StepRow({ step, role, value, models, onChange }) {
       <label className="field__label" htmlFor={id}>
         Model for {step.label.toLowerCase()}
       </label>
-      <select
+      <Select
         id={id}
-        className="field__input"
         aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -78,7 +77,7 @@ function StepRow({ step, role, value, models, onChange }) {
             {model}
           </option>
         ))}
-      </select>
+      </Select>
       <span id={hintId} className="overrides__hint">
         {modelSettingWords(role)}
       </span>
@@ -96,9 +95,8 @@ function StartRow({ value, models, onChange }) {
       <label className="field__label" htmlFor={id}>
         Start on
       </label>
-      <select
+      <Select
         id={id}
-        className="field__input"
         aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -109,7 +107,7 @@ function StartRow({ value, models, onChange }) {
             {model}
           </option>
         ))}
-      </select>
+      </Select>
       <span id={hintId} className="overrides__hint">
         Starts on this model and moves up only after failures.
       </span>

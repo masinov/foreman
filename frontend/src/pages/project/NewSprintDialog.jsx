@@ -75,8 +75,8 @@ export function NewSprintDialog({ projectId, open, onClose, onCreated }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Creating…" : "Create sprint"}
           </Button>
         </div>

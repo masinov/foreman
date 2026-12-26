@@ -148,7 +148,7 @@ export function DefinitionDialog({
             <span className="definition__left">
               {origin === "changed" || origin === "own" ? (
                 <Button
-                  variant="quiet"
+                  variant="ghost"
                   disabled={busy}
                   onClick={() => setConfirmingReset(true)}
                 >
@@ -156,15 +156,15 @@ export function DefinitionDialog({
                 </Button>
               ) : null}
               {isNew || textOnly ? null : (
-                <Button variant="quiet" disabled={busy} onClick={requestToggleMode}>
+                <Button variant="ghost" disabled={busy} onClick={requestToggleMode}>
                   {asText ? "Edit as a form" : "Edit as text"}
                 </Button>
               )}
             </span>
-            <Button variant="quiet" disabled={busy} onClick={requestClose}>
+            <Button variant="ghost" disabled={busy} onClick={requestClose}>
               Cancel
             </Button>
-            <Button type="submit" form={formId} disabled={busy}>
+            <Button type="submit" variant="primary" form={formId} disabled={busy}>
               {busy ? "Saving…" : "Save"}
             </Button>
           </>

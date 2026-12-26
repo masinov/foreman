@@ -6,7 +6,7 @@ import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { usePhone } from "../../app/frame";
 import { Menu } from "../../ui/Menu";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { StopAllDialog, workspaceControls } from "../workspace/WorkspaceHoldControls";
 import { useHoldAction } from "./useHoldAction";
 import { changedSentence, workspaceWorkWords } from "./workWords";
@@ -56,7 +56,7 @@ export function WorkspaceWorkMenu() {
         triggerClassName="work-menu__trigger"
         triggerLabel={`Work: ${text}. ${actions.length ? actions.map((item) => item.label).join(", ") : "Nothing to do"}`}
         disabled={busy || items.length === 0}
-        trigger={<StatusDot tone={tone}>{text}</StatusDot>}
+        trigger={<Status tone={tone} dot>{text}</Status>}
         items={items}
       />
       <StopAllDialog open={stopping} onClose={() => setStopping(false)} onStopped={refresh} />

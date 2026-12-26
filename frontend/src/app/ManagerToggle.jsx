@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
  */
 export function ManagerToggle({ open, onToggle, word = "Manager" }) {
   return (
-    <Button className="strip__toggle" variant="quiet" inRow icon="panel" aria-pressed={open} onClick={onToggle}>
+    <Button className="strip__toggle" variant="ghost" small icon="panel" aria-pressed={open} onClick={onToggle}>
       <span className="strip__word">{word}</span>
     </Button>
   );

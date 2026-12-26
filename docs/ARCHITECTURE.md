@@ -2304,9 +2304,10 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 |---|---|
 | `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the find field), `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
-| `ui/` | primitives: `Button`, `Table`, `Surface`, `StatusDot`, `Tabs`, `SectionHeading`, `Mono`, `Menu`, `Dialog`, `Field`, `Disclosure`, and `format.js` |
+| `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js` |
+| `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
 | `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Machines and workers, a worker, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
-| `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
+| `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
 `app/SignInGate.jsx` wraps the application: the API client announces any 401
@@ -2330,8 +2331,12 @@ nowhere and names the terminal commands (from `docs/MANUAL.md`, listed as
 on 2026-11-12; what it could do is recorded in
 `docs/design/dashboard-v7/legacy-capabilities.md`.
 `styles/rules.test.js` fails if a stylesheet other than `tokens.css` names a
-colour or a size, if a component uses an inline style, or if a page or
-primitive calls `fetch`.
+colour, a size, a radius or a line weight, if a token is not read, if a
+component uses an inline style, or if a page or primitive calls `fetch`.
+`styles/contrast.test.js` computes the contrast of the text colours from
+`tokens.css`, and `bundle.test.js` builds the bundle and fails if it names
+another host. `GET /assets/…` tells the browser to keep a file whose name
+carries its digest.
 
 The workspace page reads `GET /workspace`, `GET /needs-you` and
 `GET /milestones`. The project page reads `GET /workspace` for the project and its
@@ -2425,7 +2430,7 @@ stream carries text, `tool_use`, `proposal`, `done` and `error`. A
 `refresh()` from `useDataRefresh` (`api/ApiProvider.jsx`) so every loaded
 resource loads again. Up to 960px wide the side bar covers the page as a modal
 region: it takes focus, `ui/focus.js` keeps Tab inside, Escape closes it. While
-the bar on the left is shown it does so up to 1212px, the bar's own 252px more.
+the bar on the left is shown it does so up to 1208px, the bar's own 248px more.
 `Shell` decides it once (`useSideOver` in `app/frame.js`); the stylesheets read
 its class (`manager-slot--over`) and the panels its context (`useOverlay`).
 

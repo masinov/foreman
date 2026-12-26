@@ -107,7 +107,7 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
           (groups[route.to] ??= []).push(route.words);
           return groups;
         }, {}),
-      ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↩" : "↪"} ${targetLabel(Number(to))}`),
+      ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↑" : "↓"} ${targetLabel(Number(to))}`),
       ...(row.stops.length ? [`${row.stops.join(", ")}: waits for a user`] : []),
     ].join("  ·  ");
 

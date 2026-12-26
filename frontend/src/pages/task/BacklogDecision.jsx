@@ -6,8 +6,8 @@ import { errorSentence } from "../../api/client";
 import { listProjectSprints, SPRINT_STATUSES } from "../../api/sprints";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
-import { Surface } from "../../ui/Surface";
 import { formatDay } from "../../ui/format";
+import { Select } from "../../ui/Select";
 import { PlanNewSprintDialog } from "../project/PlanNewSprintDialog";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { filedBy } from "./taskWords";
@@ -15,7 +15,7 @@ import { filedBy } from "./taskWords";
 const NEW_SPRINT = "new";
 
 /**
- * What to do with a task that is in the backlog, on the tinted surface where
+ * What to do with a task that is in the backlog, between the title and the tabs where
  * a task's decision goes: plan it into a sprint, or decline it.
  *
  * A request (work an agent or another system filed that no person has
@@ -75,7 +75,7 @@ export function BacklogDecision({ task, onDecided }) {
   }
 
   return (
-    <Surface as="section" className="decision" aria-labelledby="task-decision">
+    <section className="decision" aria-labelledby="task-decision">
       <div className="decision__body">
         <h2 className="decision__question" id="task-decision">
           {request ? "A request: plan it into a sprint?" : "Plan this into a sprint?"}
@@ -108,7 +108,7 @@ export function BacklogDecision({ task, onDecided }) {
         </Button>
         {mayAccept ? (
           <Button
-            variant="gold-outline"
+            variant="ordinary"
             disabled={busy}
             aria-label="Accept: Foreman may start it"
             onClick={() => act(() => acceptTask(client, task.id), "Accepted. Foreman may start it.")}
@@ -116,8 +116,7 @@ export function BacklogDecision({ task, onDecided }) {
             Accept
           </Button>
         ) : null}
-        <select
-          className="field__input decision__sprint"
+        <Select className="decision__sprint"
           aria-label="Sprint to plan it into"
           value={target}
           onChange={(event) => setPicked(event.target.value)}
@@ -128,8 +127,8 @@ export function BacklogDecision({ task, onDecided }) {
             </option>
           ))}
           <option value={NEW_SPRINT}>A new sprint</option>
-        </select>
-        <Button variant="gold" disabled={busy} onClick={plan}>
+        </Select>
+        <Button variant="primary" disabled={busy} onClick={plan}>
           Plan
         </Button>
       </div>
@@ -162,6 +161,6 @@ export function BacklogDecision({ task, onDecided }) {
           return refused;
         }}
       />
-    </Surface>
+    </section>
   );
 }
