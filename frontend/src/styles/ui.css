@@ -608,6 +608,53 @@
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
+/* Under the tabs it has room around it: it holds full-size controls. */
+.tabs + .control-line {
+  gap: var(--space-2);
+  min-height: calc(var(--control-height) + 2 * var(--space-3) + var(--line-width));
+  padding-block: var(--space-3);
+}
+
+.control-line__label {
+  color: var(--color-text-quiet);
+}
+
+.control-line__filter {
+  width: var(--filter-width);
+}
+
+/* As wide as what was chosen, not as the longest choice. */
+.control-line .select {
+  field-sizing: content;
+  min-width: 0;
+  max-width: var(--menu-note-width);
+}
+
+.control-line__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .control-line__label {
+    display: none;
+  }
+
+  .control-line__filter {
+    flex: 1 1 100%;
+  }
+
+  .control-line__actions {
+    flex: 1 1 100%;
+  }
+}
+
 /* Facts as label and value, one per row. */
 .details-list {
   margin: 0;
@@ -715,9 +762,9 @@
 }
 
 .table > .visually-hidden + tbody > tr:first-child > td,
-.table__row--selected td,
+.table .table__row--selected > td,
 .table__row--selected + tr td,
-.table__detail-row td,
+.table .table__detail-row > td,
 .table__row--pickable:hover td,
 .table__row--pickable:hover + tr td {
   --row-line: transparent;
@@ -739,15 +786,15 @@
 }
 
 /* What may be done with a row: it shows when the pointer or the keyboard is in
-   the row, and always where there is no pointer to hover with. It keeps its
-   place, so nothing moves when it shows. */
+   the row, and always at phone width and where there is no pointer to hover
+   with. It keeps its place, so nothing moves when it shows. */
 .table th.table__actions,
 .table td.table__actions {
   text-align: right;
   white-space: nowrap;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (min-width: 641px) {
   .table__actions > * {
     opacity: 0;
   }
@@ -1060,13 +1107,23 @@
   text-overflow: ellipsis;
 }
 
+.cell-line--whole {
+  white-space: normal;
+}
+
+.cell-line--whole > a,
+.cell-line--whole > .cell-line__text {
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
-  .cell-line {
+  .cell-line:not(.cell-line--cut) {
     white-space: normal;
   }
 
-  .cell-line > a,
-  .cell-line > .cell-line__text {
+  .cell-line:not(.cell-line--cut) > a,
+  .cell-line:not(.cell-line--cut) > .cell-line__text {
     overflow: visible;
     overflow-wrap: anywhere;
   }
@@ -1161,6 +1218,14 @@ button.row-link:disabled {
 .menu__list--end {
   left: auto;
   right: 0;
+}
+
+/* Over the page, from a table's row: a table scrolls inside itself, and would
+   cut it off. Menu.jsx says where. */
+.menu__list.menu__list--floating {
+  position: fixed;
+  inset: var(--menu-top, 0) auto auto var(--menu-left, 0);
+  min-width: 0;
 }
 
 .menu__heading,
@@ -1401,6 +1466,15 @@ button.row-link:disabled {
   outline: var(--line-width) solid var(--color-focus);
   outline-offset: calc(-1 * var(--line-width));
   box-shadow: var(--focus-ring);
+}
+
+/* What filters a list, with the glass before its words. */
+.field > .field__input[type="search"] {
+  padding-left: calc(var(--control-padding-small) + var(--icon-size) + var(--space-2));
+  background-image: var(--image-search);
+  background-position: var(--control-padding-small) center;
+  background-repeat: no-repeat;
+  background-size: var(--icon-size);
 }
 
 /* A choice from a list is a button that says what was chosen. */
@@ -1672,13 +1746,11 @@ label > .checkbox {
   padding: 0;
 }
 
-.menu__trigger.menu__trigger--small {
+.menu__trigger--button.menu__trigger--icon.menu__trigger--small {
+  width: var(--control-height-small);
   height: var(--control-height-small);
   border-radius: var(--radius-item);
-}
-
-.menu__trigger--icon.menu__trigger--small {
-  width: var(--control-height-small);
+  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
 }
 
 .dialog--wide {

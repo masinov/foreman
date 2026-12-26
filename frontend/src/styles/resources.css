@@ -153,10 +153,8 @@
 
 /* Notes: about a machine or a resource, and the Backlog's tab of a project's
    (docs/design/navigation-draft/12) */
-.notes-tab {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+.notes-tab__rules {
+  gap: var(--space-3);
 }
 
 .notes-tab .summary__item {
@@ -170,26 +168,43 @@
   list-style: none;
 }
 
+/* A row as a table's: its ground reaches past its text, and the line over it
+   and the one under it give way. */
 .note {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
-  padding-block: var(--space-3);
+  margin-inline: calc(-1 * var(--row-reach));
+  padding: var(--row-padding) var(--row-reach);
+  border-radius: var(--radius-row);
 }
 
-.note + .note {
-  border-top: var(--line-width) solid var(--color-line-row);
+.note + .note::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--row-reach) auto;
+  height: var(--line-width);
+  background: var(--color-line-row);
+}
+
+.note:hover {
+  background: var(--color-hover);
 }
 
 /* The one that was looked up by its key. */
 .note[aria-current] {
   background: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
-  margin-inline: calc(-1 * var(--row-reach));
-  padding-inline: var(--row-reach);
-  border-radius: var(--radius-row);
+}
+
+.note:hover::before,
+.note:hover + .note::before,
+.note[aria-current]::before,
+.note[aria-current] + .note::before {
+  content: none;
 }
 
 .note__words {
@@ -201,46 +216,43 @@
   overflow-wrap: anywhere;
 }
 
-.note__state {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-label);
-}
-
-.note__state--reported,
-.note__text--reported {
-  color: var(--color-text-secondary);
-}
-
-/* Kept is a filled dot, reported an open ring; the word beside it says which. */
-.note__mark {
-  flex: none;
-  width: var(--status-dot-size);
-  height: var(--status-dot-size);
-  border: var(--line-width) solid var(--color-text);
-  border-radius: 50%;
-  background: var(--color-text);
-}
-
-.note__mark--open {
-  border-color: var(--color-text-quiet);
-  background: transparent;
-}
-
 .note__text {
   max-width: var(--text-measure);
 }
 
+/* Its state and what is known of it, parted by space. */
 .note__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+}
+
+.note__fact {
+  min-width: 0;
+}
+
+.note__meta .status {
+  white-space: normal;
 }
 
 .note__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* What waits for a person has its buttons in sight; any other note shows them
+   as every row does. */
+@media (hover: hover) and (min-width: 641px) {
+  .note:not(.note--waits) > .note__actions {
+    opacity: 0;
+  }
+
+  .note:hover > .note__actions,
+  .note:focus-within > .note__actions {
+    opacity: 1;
+  }
 }
 
 /* At phone width what may be done with a note is under it, not beside it. */

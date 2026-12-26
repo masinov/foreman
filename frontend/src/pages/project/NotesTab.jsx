@@ -9,6 +9,7 @@ import { listWorkers } from "../../api/workers";
 import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { ControlLine } from "../../ui/ControlLine";
 import { Disclosure } from "../../ui/Disclosure";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
@@ -165,11 +166,12 @@ export function NotesTab({ projectId, projects, tabLine }) {
   const waiting = shown.filter((note) => isStanding(note) && note.state !== NOTE_STATES.kept);
   const earlier = shown.filter((note) => !isStanding(note));
 
-  const rows = (notes) => (
+  const rows = (notes, { decideFirst = false } = {}) => (
     <ul className="notes__list">
-      {notes.map((note) => (
+      {notes.map((note, index) => (
         <NoteRow
           key={note.id}
+          primary={decideFirst && index === 0}
           note={note}
           current={note.id === namedId}
           subject={<Subject note={note} seesMachines={administrator} />}
@@ -180,40 +182,51 @@ export function NotesTab({ projectId, projects, tabLine }) {
     </ul>
   );
 
+  const nothing =
+    list.data && !waiting.length && !kept.length
+      ? (FILTERS.find((entry) => entry.key === filter).none ??
+        `No notes yet. An agent leaves one when whoever works next should know something${canDecide ? ", or you write one" : ""}.`)
+      : null;
+
   return (
     <>
       {tabLine(
-        <>
-          <span className="tabs__label" aria-hidden="true">
-            About
-          </span>
-          <div className="filter-group" role="group" aria-label="About">
-            {FILTERS.map((entry) => (
-              <Button
-                key={entry.key}
-                variant="ghost"
-                small
-                className="filter-group__option"
-                aria-pressed={entry.key === filter}
-                onClick={() => setFilter(entry.key)}
-              >
-                {entry.label}
-              </Button>
-            ))}
-          </div>
-          {canDecide ? (
-            <Button icon="plus" onClick={() => setWriting(true)}>
-              Write a note
-            </Button>
-          ) : null}
-        </>,
+        canDecide ? (
+          <Button icon="plus" onClick={() => setWriting(true)}>
+            Write a note
+          </Button>
+        ) : null,
       )}
+      <ControlLine>
+        <span className="control-line__label" aria-hidden="true">
+          About
+        </span>
+        <div className="filter-group" role="group" aria-label="About">
+          {FILTERS.map((entry) => (
+            <Button
+              key={entry.key}
+              variant="ghost"
+              small
+              className="filter-group__option"
+              aria-pressed={entry.key === filter}
+              onClick={() => setFilter(entry.key)}
+            >
+              {entry.label}
+            </Button>
+          ))}
+        </div>
+      </ControlLine>
       <Page className="notes-tab" role="group" aria-label="Notes" ref={root} tabIndex={-1}>
-        {settings ? <Rules projectId={projectId} settings={settings} /> : null}
         {notice || list.error ? (
           <p className="notice notice--error" role="alert">
             {notice?.text ?? list.error}
           </p>
+        ) : null}
+        {settings || nothing ? (
+          <Section className="notes-tab__rules">
+            {settings ? <Rules projectId={projectId} settings={settings} /> : null}
+            {nothing ? <p className="empty">{nothing}</p> : null}
+          </Section>
         ) : null}
         {waiting.length ? (
           <Section
@@ -222,19 +235,13 @@ export function NotesTab({ projectId, projects, tabLine }) {
             count={waiting.length}
             attention={canDecide}
           >
-            {rows(waiting)}
+            {rows(waiting, { decideFirst: true })}
           </Section>
         ) : null}
         {kept.length ? (
           <Section id="notes-kept" title="Kept" count={kept.length}>
             {rows(kept)}
           </Section>
-        ) : null}
-        {list.data && !waiting.length && !kept.length ? (
-          <p className="empty">
-            {FILTERS.find((entry) => entry.key === filter).none ??
-              `No notes yet. An agent leaves one when whoever works next should know something${canDecide ? ", or you write one" : ""}.`}
-          </p>
         ) : null}
         {earlier.length ? (
           // A new key opens it for a note that was just looked up and is in it.

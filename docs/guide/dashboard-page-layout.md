@@ -68,12 +68,22 @@ A title is never cut by its own words (at a colon, say): it is whole in one colu
 where the column ends it has an ellipsis. Put it in a `CellLine` (`ui/Table.jsx`), whose
 links and `.cell-line__text` give way while the rest of the line keeps its width, and
 mark the column `fill`, so that it takes what the others leave. On a phone it is read
-whole.
+whole. Where the row opens to the rest of it (a finding), `cutOnPhone` keeps it to one
+line there too, and `whole` shows all of it while the row is open.
 
-## Controls without tabs
+## What a list is filtered by, and what to do with a selection
 
-`ControlLine` (`ui/ControlLine.jsx`) holds a page's filter under its title, over the
-same full-width line that tabs would draw.
+`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters under the page's title or its
+tabs, over the same full-width line. Its `actions` stand at the right: how many rows are
+selected and what may be done with them. Give a `Field` in it the class
+`control-line__filter`. What makes something new (New task, Report finding) stays on the
+tabs' line.
+
+## A row's buttons
+
+Put them in a column with `actions`: they show under the pointer, when the keyboard is in
+the row, and always on a phone or a touch screen. One button and a small `MoreMenu` for the
+rest. A menu inside a table floats over the page, so the table's edge never cuts it off.
 
 ## A list by day
 

@@ -202,12 +202,12 @@ describe("a resource's page", () => {
     expect(actions("FOR-N1")).toEqual(["Keep", "Make a fix", "Discard"]);
     expect(actions("FOR-N3")).toEqual(["Keep", "Discard"]);
     expect(actions("FOR-N4")).toEqual(["Discard"]);
-    expect(item("FOR-N1")).toHaveTextContent("Reported by an agent · not kept");
-    expect(item("FOR-N1")).toHaveTextContent(/by Developer in FOR-13, .* · for Foreman only · given to 2 steps/);
+    expect(item("FOR-N1")).toHaveTextContent("Reported by an agent, not kept");
+    expect(item("FOR-N1")).toHaveTextContent(/by Developer in FOR-13, .* for Foreman only given to 2 steps/);
     expect(within(item("FOR-N1")).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
     expect(item("FOR-N2")).toHaveTextContent("reported wrong: “It resets at noon”");
     expect(item("FOR-N3")).toHaveTextContent("until the finding FOR-F62 is closed");
-    expect(item("FOR-N4")).toHaveTextContent(/Kept by ana.*until 12 Dec 2024 · for every project/);
+    expect(item("FOR-N4")).toHaveTextContent(/Kept by ana.*until 12 Dec 2024 for every project/);
     expect(section).toHaveTextContent("1 earlier note, discarded or ended, is kept on record.");
   });
 

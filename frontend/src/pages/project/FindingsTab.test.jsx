@@ -192,6 +192,27 @@ describe("the Findings tab", () => {
     expect(screen.getByText(/FOR-11/)).toBeInTheDocument();
   });
 
+  it("says in the row what the list says of a finding, and opens from its menu to the whole text", async () => {
+    const whole = `${"The sender retries. ".repeat(12)}These are its last words.`;
+    const cut = finding("f-1", "FOR-F1", `${whole.slice(0, 100)}…`, { detail: whole, source: "review", reported_by: "code_reviewer", sightings: 2 });
+    const byName = finding("f-2", "FOR-F2", "Reported by a person", { source: "person", reported_by: "ana_b" });
+    const routes = findingsRoutes([cut, byName]);
+    routes["GET /api/v1/projects/foreman/findings/f-1"] = { ...cut, sighting_list: [], duplicates: [] };
+    await renderFindings("/dashboard/projects/foreman/findings", routes);
+    const [row, second] = screen.getAllByRole("row").slice(1);
+    for (const words of ["FOR-F1", "S2", "Open", "2 sightings", "Code reviewer"]) expect(within(row).getByText(words)).toBeInTheDocument();
+    expect(within(second).getByText("ana_b")).toBeInTheDocument();
+    expect(screen.queryByText(/These are its last words/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open finding" }));
+    expect(await screen.findByText(/These are its last words/)).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: cut.title })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Close finding" }));
+    expect(screen.queryByText(/These are its last words/)).toBeNull();
+  });
+
   it("accepts several selected findings into one new fix task and never offers an existing task", async () => {
     const routes = findingsRoutes();
     routes["POST /api/v1/projects/foreman/findings/accept"] = {
@@ -203,7 +224,8 @@ describe("the Findings tab", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: `Select: FOR-F1 ${F1.title}` }));
     fireEvent.click(screen.getByRole("checkbox", { name: `Select: FOR-F2 ${F2.title}` }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Accept selected (2)" }));
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept as one task" }));
     const dialog = await screen.findByRole("dialog", { name: "Accept 2 findings" });
     expect(within(dialog).queryByLabelText(/existing task/i)).toBeNull();
 

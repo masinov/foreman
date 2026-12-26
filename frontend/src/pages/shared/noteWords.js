@@ -8,15 +8,15 @@ export function isStanding(note) {
 }
 
 // A note in words (docs/design/navigation-draft/README.md, "Notes"): reported
-// or kept is told apart by a word and a mark, never by colour alone.
+// or kept is told apart by a word, never by colour alone.
 
 /** `{ kept, text }`: its state and, for a kept one, who keeps it. */
 export function noteState(note) {
   if (note.state === NOTE_STATES.kept) return { kept: true, text: note.kept_by ? `Kept by ${note.kept_by}` : "Kept" };
-  if (note.state === NOTE_STATES.reportedWrong) return { kept: false, text: "Reported wrong · hidden from steps until you decide" };
+  if (note.state === NOTE_STATES.reportedWrong) return { kept: false, text: "Reported wrong, hidden from steps until you decide" };
   if (note.state === NOTE_STATES.discarded) return { kept: false, text: note.discarded?.by ? `Discarded by ${note.discarded.by}` : "Discarded" };
   if (note.state === NOTE_STATES.ended) return { kept: false, text: "Ended" };
-  return { kept: false, text: "Reported by an agent · not kept" };
+  return { kept: false, text: "Reported by an agent, not kept" };
 }
 
 /**

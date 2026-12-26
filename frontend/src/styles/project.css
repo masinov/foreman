@@ -147,124 +147,54 @@
   color: var(--color-text);
 }
 
-.findings__bar,
-.backlog__bar {
-  margin-bottom: var(--space-1);
-}
-
-.backlog__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.backlog__filter {
-  min-width: var(--menu-min-width);
-}
-
-.backlog__group .table {
-  min-width: var(--table-min-width);
-}
-
-.backlog__plan {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+/* The backlog and the findings: the title has what the other columns leave. */
+.backlog__title {
+  width: 100%;
+  min-width: var(--task-title-min-width);
 }
 
 .backlog__plan-label {
   color: var(--color-text-quiet);
 }
 
-.backlog__plan .field__input {
-  min-width: 0;
-}
-
-.backlog__select {
-  width: var(--space-6);
-}
-
-.backlog__key {
-  white-space: nowrap;
-}
-
-.backlog__type {
-  white-space: nowrap;
-}
-
-.backlog__by {
-  white-space: nowrap;
-}
-
-.backlog__actions .button + .button {
-  margin-left: var(--space-1);
-}
-
-.findings__standalone {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.findings__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.findings__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.findings__select {
-  width: auto;
-  min-width: var(--column-min-width);
-}
-
-.findings .table {
-  min-width: var(--table-min-width);
-}
-
-.findings__title-cell {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.findings__tag {
-  font-size: var(--font-size-label);
-  white-space: nowrap;
-}
-
+.backlog__key,
+.backlog__type,
 .findings__severity,
-.findings__state,
-.findings__sightings {
+.findings__state {
   white-space: nowrap;
 }
 
-.findings__row-buttons {
+/* The requests and the backlog are two lists with their columns at the same
+   places, so these have a width of their own; longer words take more lines. */
+.backlog__by > span {
+  display: block;
+  width: var(--filed-by-width);
+}
+
+.findings__by {
+  white-space: nowrap;
+}
+
+.table .backlog__key {
+  min-width: calc(var(--activity-key-width) + var(--cell-gap));
+}
+
+.table .backlog__date {
+  min-width: calc(var(--row-date-width) + var(--cell-gap));
+}
+
+.table .backlog__actions {
+  min-width: calc(var(--row-actions-width) + var(--row-reach));
+}
+
+.table .findings__severity {
+  min-width: calc(var(--space-6) + var(--cell-gap));
+}
+
+.row-buttons {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-}
-
-.findings__more.menu__trigger.menu__trigger--button {
-  height: var(--control-height-small);
-  padding-inline: var(--control-padding-small) var(--space-2);
-  border-radius: var(--radius-item);
-  font-size: var(--font-size-button-small);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+  gap: var(--icon-gap);
 }
 
 .table__detail-row td {
@@ -278,6 +208,8 @@
 }
 
 .findings__text {
+  max-width: var(--text-measure);
+  line-height: var(--line-height-prose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -302,17 +234,21 @@
 }
 
 @media (max-width: 640px) {
-  .findings__bar,
-  .findings__filters {
-    align-items: stretch;
+  /* The choice and its button stand together on the line under it. */
+  .backlog__plan-label {
+    flex: 1 1 50%;
   }
 
-  .findings__select {
-    width: 100%;
+  .backlog__plan-into {
+    flex: 1 1 60%;
   }
 
-  .findings__filters .backlog__filter {
-    width: 100%;
-    min-width: 0;
+  .backlog__by > span {
+    width: auto;
+  }
+
+  /* The opened finding says who reported it. */
+  .table.findings__table .findings__by.findings__by.findings__by {
+    display: none;
   }
 }
