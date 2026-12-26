@@ -12,7 +12,7 @@ import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 
 /** How long a token lasts when the person does not say; the server's own default. */
 export const DEFAULT_TOKEN_DAYS = 90;

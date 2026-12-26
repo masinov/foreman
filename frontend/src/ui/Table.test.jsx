@@ -26,6 +26,20 @@ describe("Table", () => {
     expect(table.parentElement).toHaveClass("table-scroll");
   });
 
+  it("lets a cell take the columns after it, and gives the next cell its own", () => {
+    const wide = [
+      { key: "name", header: "Name", render: (row) => row.name },
+      { key: "said", header: "Said", span: (row) => (row.count === 2 ? 2 : 1), render: (row) => `says ${row.count}` },
+      { key: "count", header: "Count", render: (row) => row.count },
+      { key: "end", header: "End", render: () => "end" },
+    ];
+    render(<Table caption="Things" columns={wide} rows={rows} />);
+    const [, alpha, beta] = screen.getAllByRole("row");
+    expect(within(alpha).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Alpha", "says 1", "1", "end"]);
+    expect(within(beta).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Beta", "says 2", "end"]);
+    expect(within(beta).getAllByRole("cell")[1]).toHaveAttribute("colspan", "2");
+  });
+
   it("can hide its header visually", () => {
     render(<Table caption="Needs you" columns={columns} rows={rows} hideHeader />);
     const table = screen.getByRole("table", { name: "Needs you" });

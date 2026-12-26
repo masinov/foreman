@@ -30,6 +30,9 @@
   --color-running: #6aa5ec;
   --color-danger: #ea7070;
   --color-added: #58b98a;
+  /* The lines of a diff: the green and the red at 10%. */
+  --color-added-ground: rgba(88, 185, 138, 0.1);
+  --color-removed-ground: rgba(234, 112, 112, 0.1);
 
   /* The primary button, and the button that confirms what cannot be undone. */
   --color-primary: #edeef0;
@@ -194,6 +197,8 @@
   /* Activity lists */
   --activity-table-min-width: 50rem;
   --activity-event-width: 10.5rem;
+  --activity-step-width: 13rem;
+  --activity-step-width-narrow: 11.5rem;
   --activity-when-width: 8rem;
   --activity-time-width: 3.75rem;
   --activity-project-width: 7rem;
@@ -238,7 +243,6 @@
      side bar on the right covers the page. */
   --breakpoint-narrow: 640px;
   --breakpoint-bar: 760px;
-  --breakpoint-changes: 860px;
   --breakpoint-details: 1099px;
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
@@ -246,6 +250,8 @@
   --page-max-width: 1440px;
   --page-gutter: 24px;
   --strip-height: 48px;
+  /* Where the page starts under it: on a phone the path has a row of its own. */
+  --strip-bottom: var(--strip-height);
   --bar-width: 248px;
   --path-step-min: 44px;
   --path-gap: 10px;
@@ -282,10 +288,15 @@
 
   /* A task: the file list beside the diff, and a run's story */
   --changes-files-width: 300px;
+  /* A diff's columns: 44px for five digits at the most, the sign, and one
+     character of the text. As many lines are laid out together as DiffLines says. */
+  --diff-number-width: 44px;
+  --diff-number-padding: 6px;
+  --diff-sign-width: 26px;
+  --diff-character: 1ch;
+  --diff-block-lines: 100;
   --run-time-width: 64px;
   --run-change-padding-block: 2px;
-  --changes-files-max-width: 400px;
-  --changes-list-offset: 140px;
 
   /* A task's timeline: the column of steps, and those inside a row */
   --timeline-at-width: 248px;
@@ -329,8 +340,14 @@
   --setting-text-width: 220px;
   --setting-wide-width: 440px;
   --setting-hint-width: 240px;
-  --checks-check-width: 160px;
-  --checks-result-width: 220px;
+  --checks-check-width: 190px;
+  --checks-result-width: 186px;
+  --checks-commit-width: 104px;
+  --checks-took-width: 96px;
+  --checks-check-width-narrow: 124px;
+  --checks-result-width-narrow: 146px;
+  --checks-commit-width-narrow: 76px;
+  --checks-took-width-narrow: 90px;
   --projects-table-width: 900px;
   --projects-project-share: 24%;
   --projects-work-width: 160px;
@@ -351,10 +368,18 @@
   --workers-doing-width: 280px;
 }
 
+@media (max-width: 760px) {
+  :root {
+    --strip-bottom: calc(var(--strip-height) + var(--line-height-body) + var(--space-3) + var(--line-width));
+  }
+}
+
 /* On a phone the page stands closer to the screen's edge. */
 @media (max-width: 640px) {
   :root {
     --page-gutter: 16px;
+    --diff-number-width: 40px;
+    --diff-number-padding: 2px;
     --title-space: 18px;
     --board-column-width: 280px;
     --tab-gap: 18px;

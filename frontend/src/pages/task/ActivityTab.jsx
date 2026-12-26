@@ -11,6 +11,7 @@ import { ListPager } from "../../ui/ListPager";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
+import { LinesChanged } from "../../ui/LinesChanged";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
@@ -99,15 +100,6 @@ function DownloadTranscript({ task, run, output }) {
 // How many changed files show before "Show all".
 export const FILES_SHOWN = 5;
 
-/** `+70 −14`, as the Changes tab writes and colours it. */
-function Lines({ added, removed }) {
-  return (
-    <Figures>
-      <span className="tone-added">+{added ?? 0}</span> <span className="tone-failed">−{removed ?? 0}</span>
-    </Figures>
-  );
-}
-
 /** What a step's changes are counted against, in words. */
 function againstWords(against) {
   if (against.kind === "attempt") return `since attempt ${against.attempt}'s commit ${shortSha(against.sha)}`;
@@ -124,7 +116,7 @@ function Changed({ changes }) {
   return (
     <div className="run-changes">
       <div>
-        {plural(total, "file")} <Lines added={changes.added} removed={changes.removed} />
+        {plural(total, "file")} <LinesChanged added={changes.added} removed={changes.removed} />
       </div>
       {changes.against ? <div className="quiet">{againstWords(changes.against)}</div> : null}
       <ul className="run-changes__files">
@@ -134,7 +126,7 @@ function Changed({ changes }) {
               <Mono title={file.path}>{file.path}</Mono>
               {file.status === "added" ? <span className="quiet"> added</span> : null}
             </span>
-            {file.added === null || file.removed === null ? <span className="quiet">binary</span> : <Lines added={file.added} removed={file.removed} />}
+            {file.added === null || file.removed === null ? <span className="quiet">binary</span> : <LinesChanged added={file.added} removed={file.removed} />}
           </li>
         ))}
       </ul>
@@ -177,7 +169,7 @@ function FactValue({ fact, task, onPick }) {
         <Link className="row-link" href={paths.taskChanges(task.id)}>
           {plural(fact.landed.files_total ?? fact.landed.files?.length ?? 0, "file")}
         </Link>{" "}
-        <Lines added={fact.landed.added} removed={fact.landed.removed} />
+        <LinesChanged added={fact.landed.added} removed={fact.landed.removed} />
       </>
     );
   }
@@ -233,7 +225,7 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
     told.unshift({
       at: run.started_at,
       kind: "prompt",
-      says: `Sent the prompt · ${plural(promptLines, "line")}`,
+      says: `Sent the prompt, ${plural(promptLines, "line")}`,
       mono: data.prompt_truncated ? `${data.prompt}\n… (only its first ${data.cap_chars.toLocaleString("en-US")} characters were kept)` : data.prompt,
     });
   }
@@ -262,7 +254,11 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
       <Section
         id="run-output"
         title={humanize(run.step)}
-        note={[attempt > 1 ? `attempt ${attempt}` : null, formatDayTime(run.started_at)].filter(Boolean).join(" · ")}
+        note={
+          <span className="run-output__note">
+            {attempt > 1 ? <span>attempt {attempt}</span> : null} <Figures>{formatDayTime(run.started_at)}</Figures>
+          </span>
+        }
       >
         {output.error ? (
           <p className="notice notice--error" role="alert">
@@ -395,6 +391,7 @@ export function ActivityTab({ task, revision }) {
             items={items}
             describe={describe}
             subjectHeader="Step"
+            steps
             numbers={["commit", "took", "spend"]}
             rowKey={(run) => run.id}
             onRowClick={(run) => setPicked(run.id)}

@@ -24,6 +24,10 @@ import { DetailsList } from "./WithDetails";
  * `placeholderRows` is a number, that many placeholder rows stand in for the
  * data (callers show them only after 200 ms of loading).
  *
+ * A column's `span(row)` is how many columns its cell takes in that row, over the
+ * ones after it, which are then left out: a sentence where the row has nothing
+ * else to say. `compact` is a short list to pick from: rows of 30px, no lines.
+ *
  * With `rowHref(row)` the whole row leads to that page: a plain click
  * anywhere on it that is not on a control of its own goes there. A row's
  * own link stays the way in for the keyboard and for opening a new tab.
@@ -76,6 +80,17 @@ const withMain = (columns) =>
     ? columns
     : columns.map((column, index) => (index === 0 ? { ...column, phone: "main" } : column));
 
+/** The cells of a row: every column, less those the one before them spans. */
+function cellsOf(columns, row) {
+  const cells = [];
+  for (let at = 0; at < columns.length; ) {
+    const span = columns[at].span?.(row) ?? 1;
+    cells.push({ column: columns[at], span });
+    at += span;
+  }
+  return cells;
+}
+
 export function Table({
   caption,
   columns: given,
@@ -93,6 +108,7 @@ export function Table({
   placeholderRows = null,
   stacked = false,
   phoneRows = true,
+  compact = false,
   className = "",
 }) {
   const navigate = useOptionalNavigate();
@@ -126,7 +142,7 @@ export function Table({
   };
   const shown = under.length ? [...given.filter((column) => !under.includes(column)), more] : given;
   const columns = lines ? withMain(shown) : shown;
-  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", labels ? "table--labels" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", labels ? "table--labels" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -193,8 +209,8 @@ export function Table({
                       }
                       onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                     >
-                      {columns.map((column) => (
-                        <td key={column.key} className={cellClass(column)} data-header={stacked || (lines && column.phone === "labelled") ? column.header : undefined}>
+                      {cellsOf(columns, row).map(({ column, span }) => (
+                        <td key={column.key} colSpan={span > 1 ? span : undefined} className={cellClass(column)} data-header={stacked || (lines && column.phone === "labelled") ? column.header : undefined}>
                           {column.render(row)}
                         </td>
                       ))}

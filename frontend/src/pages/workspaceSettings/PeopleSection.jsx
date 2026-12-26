@@ -14,7 +14,7 @@ import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 
 function AddPersonDialog({ open, onClose, onAdded }) {
   const client = useApiClient();

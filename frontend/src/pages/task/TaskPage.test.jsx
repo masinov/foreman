@@ -275,7 +275,7 @@ describe("the decision", () => {
     await waitFor(() => expect(region).toHaveTextContent("Approving d00d000"));
     expect(region).not.toHaveTextContent("The branch moved since");
     fireEvent.click(within(region).getByRole("button", { name: "Approve merge" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Approved FOR-14 at d00d000. Foreman goes on with Merge.");
+    expect(await screen.findByText("Approved FOR-14 at d00d000. Foreman goes on with Merge.")).toBeInTheDocument();
     expect(postCalls(fetchImpl, "approve")[2].body).toEqual({ version: MOVED });
   });
 
@@ -1475,7 +1475,7 @@ describe("a merged task", () => {
   it("heads its changes with the commit it landed as", async () => {
     const changes = changesPayload({ merged_as: COMMIT, head: { branch: "foreman/for-14", sha: COMMIT } });
     await renderTask(`${BASE}/changes`, taskRoutes({ task: taskDetail({ status: "done", blocked_kind: null }), changes }));
-    expect(await screen.findByText(/Merged into main as/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Files" })).toHaveTextContent("3 files, merged into main as b232eb1");
   });
 });
 
@@ -1642,10 +1642,10 @@ describe("Overrides for this task", () => {
 describe("Changes", () => {
   it("lists the files and shows the first file's diff, marked by sign as well as colour", async () => {
     const { fetchImpl } = await renderTask(`${BASE}/changes`);
-    expect(await screen.findByRole("heading", { name: /^Files\s*3$/ })).toBeInTheDocument();
-    expect(screen.getByText(/compared with main/)).toBeInTheDocument();
+    const list = await screen.findByRole("region", { name: "Files" });
+    expect(list).toHaveTextContent("3 files at b232eb1, against main at aaaaaaa");
     // The files sit beside the diff, in their own scrolling list.
-    expect(document.querySelector(".task-changes__files .task-changes__list table")).not.toBeNull();
+    expect(document.querySelector(".task-changes__files table")).not.toBeNull();
     expect(document.querySelector(".task-changes__diff")).not.toBeNull();
     const files = screen.getByRole("table", { name: "Files changed" });
     const picks = within(files).getAllByRole("button");
@@ -1674,6 +1674,117 @@ describe("Changes", () => {
     fireEvent.click(within(files).getByRole("button", { name: /tests\/test_builtins\.py/ }));
     expect(within(files).getByRole("button", { name: /tests\/test_builtins\.py/ })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByText("This diff is 250,000 characters long; the first 200,000 are shown.")).toBeInTheDocument();
+  });
+
+  describe("going between the list and the diff", () => {
+    /** The list and the diff where a browser would draw them; what the page scrolls to is recorded. */
+    function drawnAt(places) {
+      const real = Element.prototype.getBoundingClientRect;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+        const name = Object.keys(places).find((each) => this.classList.contains(each));
+        return name ? { ...real.call(this).toJSON?.(), ...places[name] } : real.call(this);
+      });
+      const went = [];
+      Element.prototype.scrollIntoView = function scrollIntoView() {
+        went.push(this);
+      };
+      return went;
+    }
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete Element.prototype.scrollIntoView;
+    });
+
+    const open = async () => {
+      const routes = taskRoutes();
+      routes[diffUrl("tests/test_builtins.py")] = diffPayload("tests/test_builtins.py", BUILTINS_DIFF);
+      await renderTask(`${BASE}/changes`, routes);
+      return within(await screen.findByRole("table", { name: "Files changed" })).getByRole("button", { name: "tests/test_builtins.py" });
+    };
+
+    it("goes to the diff under the list, and Files goes back to the picked file", async () => {
+      const went = drawnAt({ "task-changes__files": { left: 0, top: 200 }, "task-changes__diff": { left: 0, top: 900 } });
+      const file = await open();
+      expect(went).toEqual([]);
+      fireEvent.click(file);
+      expect(await screen.findByRole("heading", { name: "tests/test_builtins.py" })).toHaveFocus();
+      expect(went).toEqual([document.querySelector(".task-changes__diff")]);
+      fireEvent.click(screen.getByRole("button", { name: "Files" }));
+      expect(file).toHaveFocus();
+      expect(went[1]).toBe(file);
+    });
+
+    it("leaves the list where it is when the diff is beside it, and brings a diff read past its start back", async () => {
+      const places = { "task-changes__files": { left: 0, top: 200 }, "task-changes__diff": { left: 300, top: 200 } };
+      const went = drawnAt(places);
+      const file = await open();
+      file.focus();
+      fireEvent.click(file);
+      await screen.findByRole("heading", { name: "tests/test_builtins.py" });
+      expect(file).toHaveFocus();
+      expect(went).toEqual([]);
+      places["task-changes__diff"].top = -500;
+      fireEvent.click(file);
+      await waitFor(() => expect(went).toEqual([document.querySelector(".task-changes__diff")]));
+      expect(file).toHaveFocus();
+    });
+  });
+
+  it("copies the path of the file whose diff is shown", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
+    try {
+      await renderTask(`${BASE}/changes`);
+      fireEvent.click(await screen.findByRole("button", { name: "Copy path" }));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith("foreman/builtins.py");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("draws a long diff in blocks, all of them as wide as the longest line", async () => {
+    const lines = Array.from({ length: 249 }, (_, index) => `+line ${index}`);
+    lines[200] = `+\t${"x".repeat(500)}`;
+    const routes = taskRoutes();
+    routes[diffUrl("foreman/builtins.py")] = diffPayload("foreman/builtins.py", `@@ -0,0 +1,249 @@\n${lines.join("\n")}\n`);
+    await renderTask(`${BASE}/changes`, routes);
+    const diff = await screen.findByRole("table", { name: /Lines changed/ });
+    // Every line is there; only whole blocks may be left out of the drawing.
+    expect([...diff.tBodies].map((body) => [body.rows.length, body.className])).toEqual([
+      [100, "diff__block"],
+      [100, "diff__block"],
+      [50, ""],
+    ]);
+    expect(diff.style.getPropertyValue("--diff-longest")).toBe("508");
+    // What scrolls sideways is reached by the keyboard.
+    expect(screen.getByRole("group", { name: "Diff" })).toHaveAttribute("tabindex", "0");
+  });
+
+  it("measures a line whose characters are not one wide, again once its face has arrived", async () => {
+    // A character is 7px; the line is 70px in the face at hand, then 210px in its own.
+    let wide = 70;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      const width = this.parentElement?.className === "diff__ruler" ? (this.textContent === "0" ? 7 : wide) : 0;
+      return { width, left: 0, top: 0, right: width, bottom: 0, height: 0 };
+    });
+    let arrive;
+    document.fonts = { status: "loading", ready: new Promise((resolve) => (arrive = resolve)) };
+    try {
+      const routes = taskRoutes();
+      routes[diffUrl("foreman/builtins.py")] = diffPayload("foreman/builtins.py", "@@ -0,0 +1,2 @@\n+船船船船\n+ab\n");
+      await renderTask(`${BASE}/changes`, routes);
+      const diff = await screen.findByRole("table", { name: /Lines changed/ });
+      // The hunk's own line, "@@ -0,0 +1,2 @@", is 15 characters.
+      expect(diff.style.getPropertyValue("--diff-longest")).toBe("15");
+      wide = 210;
+      arrive();
+      await waitFor(() => expect(diff.style.getPropertyValue("--diff-longest")).toBe("30"));
+      expect(document.querySelector(".diff__ruler")).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      delete document.fonts;
+    }
   });
 
   it("says a binary file has no lines", async () => {
@@ -1745,6 +1856,35 @@ describe("Changes, a long list", () => {
 });
 
 describe("Checks", () => {
+  describe("beside the checks", () => {
+    const WORKFLOW = "GET /api/v1/projects/foreman/workflow";
+    const requirements = [
+      { id: "tests", text: "Passing test evidence" },
+      { id: "code-review", text: "An approved code review" },
+    ];
+    async function details(task, digest = "d1") {
+      const routes = taskRoutes({ task });
+      routes[WORKFLOW] = { ...routes[WORKFLOW], digest, requirements };
+      const { fetchImpl } = await renderTask(`${BASE}/checks`, routes);
+      const column = await screen.findByRole("complementary", { name: "About these checks" });
+      await waitFor(() => expect(calls(fetchImpl, "GET", WORKFLOW.slice(4))).not.toHaveLength(0));
+      return column;
+    }
+
+    it("says what the merge requires and who decides it", async () => {
+      const column = await details(taskDetail({ workflow: { id: "development", digest: "d1" } }));
+      await waitFor(() => expect(column).toHaveTextContent(/Required\s*Tests, code review/));
+      expect(column).toHaveTextContent(/Decides\s*A user approves merges/);
+      expect(column).toHaveTextContent("Foreman measured the first table itself");
+    });
+
+    it("does not say what is required by a workflow the task did not start with", async () => {
+      const column = await details(taskDetail({ workflow: { id: "development", digest: "d0" } }));
+      expect(column).toHaveTextContent(/Decides/);
+      expect(column).not.toHaveTextContent("Required");
+    });
+  });
+
   it("keeps facts and claims in separate tables, then evidence files", async () => {
     await renderTask(`${BASE}/checks`);
     const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
@@ -1756,8 +1896,8 @@ describe("Checks", () => {
         .map((row) => within(row).getAllByRole("cell")[0].textContent);
     expect(firstCells(facts)).toEqual(["Tests", "Branch", "Size of change"]);
     expect(firstCells(claims)).toEqual(["Review", "Criterion 1", "Criterion 2"]);
-    // The detail is the sentence the test step's log ends with; the output's last line ("OK") is not repeated.
-    expect(facts).toHaveTextContent("Tests passed in 1 min 54 s at b232eb1");
+    // The commit and how long are in their own columns; the output's last line ("OK") is not repeated.
+    expect(facts).toHaveTextContent(/Tests passed\s*b232eb1\s*1 min 54 s/);
     expect(facts).not.toHaveTextContent("Ran 1221 tests in 114.2s OK");
     expect(facts).toHaveTextContent("Up to date with main");
     expect(facts).toHaveTextContent("3 files, +118 −7");
@@ -1783,7 +1923,7 @@ describe("Checks", () => {
     await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
     const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
     const row = within(facts).getAllByRole("row")[1];
-    expect(row).toHaveTextContent(/Passed\s*1,221 tests passed \(1 skipped\) in 1 min 54 s at b232eb1/);
+    expect(row).toHaveTextContent(/Passed\s*1,220 passed, 1 skipped\s*b232eb1\s*1 min 54 s/);
     expect(within(row).queryByRole("list", { name: "Failed tests" })).toBeNull();
   });
 
@@ -1808,7 +1948,7 @@ describe("Checks", () => {
     await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
     const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
     const row = within(facts).getAllByRole("row")[1];
-    expect(row).toHaveTextContent(/Failed\s*53 of 186 tests failed \(exit code 1\) in 12 s at b232eb1/);
+    expect(row).toHaveTextContent(/Failed\s*53 of 186 tests failed \(exit code 1\).*b232eb1\s*12 s$/);
     const failed = within(row).getByRole("list", { name: "Failed tests" });
     const items = within(failed).getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["test_token_is_required tests.test_api.ApiTests", "test_alone ", "and 51 more"]);
@@ -1865,9 +2005,9 @@ describe("Activity", () => {
     });
     await renderTask(`${BASE}/activity`, routes);
     const table = await screen.findByRole("table", { name: "Steps" });
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Passed · 1,221 tests, 1 skipped");
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("1,220 passed, 1 skipped");
     const facts = await screen.findByRole("complementary", { name: "About this step" });
-    expect(facts).toHaveTextContent(/Result\s*Passed · 1,221 tests, 1 skipped/);
+    expect(facts).toHaveTextContent(/Result\s*1,220 passed, 1 skipped/);
     const story = screen.getByRole("list", { name: "What happened" });
     expect(story).toHaveTextContent("1,221 tests passed (1 skipped) in 1 min 54 s at b232eb1");
   });
@@ -1968,7 +2108,7 @@ describe("Activity", () => {
     // The story begins when Foreman sends the agent its prompt: a line like the others.
     const story = screen.getByRole("list", { name: "What happened" });
     const first = within(story).getAllByRole("listitem")[0];
-    expect(first).toHaveTextContent("Sent the prompt · 1 line");
+    expect(first).toHaveTextContent("Sent the prompt, 1 line");
     expect(first).toHaveTextContent("The prompt of run-3");
     // Its facts beside it: how it ended, the commit it was about, who, the model, the time and cost, what came next.
     const facts = screen.getByRole("complementary", { name: "About this step" });
@@ -2131,7 +2271,7 @@ describe("Activity", () => {
     const story = await screen.findByRole("list", { name: "What happened" });
     const lines = within(story).getAllByRole("listitem").map((item) => item.textContent.replace(/^\d\d:\d\d:\d\d/, ""));
     expect(lines).toEqual([
-      "Sent the prompt · 1 lineThe prompt of run-3",
+      "Sent the prompt, 1 lineThe prompt of run-3",
       // These events are dated the day after the run began, and the story says so.
       "12 Nov",
       "Readforeman/builtins.py",
@@ -2246,7 +2386,7 @@ describe("Activity", () => {
       "README.md+32 −2",
       "assay/__init__.py+36 −6",
       "assay/cli.py+33 −3",
-      "assay/serve.py+30 −0",
+      "assay/serve.py+30",
       "docs/a.md+34 −4",
     ]);
     expect(within(facts).queryByRole("link", { name: /serve/ })).toBeNull();
@@ -2261,7 +2401,7 @@ describe("Activity", () => {
     const first = await screen.findByRole("complementary", { name: "About this step" });
     await waitFor(() => expect(first).toHaveTextContent(/Session\s*New/));
     expect(first).toHaveTextContent("since main at 0db4ca5, where the branch began");
-    expect(first).toHaveTextContent(/Changed\s*1 file\s*\+1\s*−0/);
+    expect(first).toHaveTextContent(/Changed\s*1 file\s*\+1/);
     expect(first).not.toHaveTextContent("Show all");
   });
 
@@ -2710,7 +2850,7 @@ describe("The agent's side bar", () => {
     ];
     const { panel } = await open(runs, { status: "in_progress", blocked_kind: null });
     const testHead = within(panel).getByRole("button", { name: /^Test/ });
-    expect(testHead).toHaveTextContent("Passed · 42 tests");
+    expect(testHead).toHaveTextContent("42 passed");
     expect(testHead).toHaveTextContent("Foreman");
     const devHead = within(panel).getByRole("button", { name: /^Develop/ });
     expect(devHead).toHaveTextContent("Committed");

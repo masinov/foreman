@@ -63,8 +63,15 @@ its header; `phoneRows={false}` keeps a table that fits a phone. `phoneRows="lab
 a list whose first column is a short name (a task's Steps): the name is a column
 at the left, its `"value"` and `"end"` are beside it, and the rest under them.
 
+`compact` is a list to pick from beside what it shows (the files of a diff): 30px rows
+without lines. A column's `span={(row) => …}` lets a cell take the columns after it, for
+a row that is a sentence among rows of values (a task's Checks).
+
 A commit, path or command is in `Mono`; `<Mono code>` is a command. A commit named
 inside a sentence is set in mono by `<WithCommits text commits />`.
+
+`<LinesChanged added removed />` is "+1,128 −46" wherever lines are counted, and
+`<CopyButton text label />` copies a text and says whether the browser let it.
 
 ## A long title in a list
 
@@ -105,6 +112,22 @@ zone, and `ActivityTable` with `ofOneDay` shows a day's rows with the time alone
 under its own heading. `ActivityDays` (`pages/shared/ActivityTable.jsx`) draws both, a
 `Section` for each day without column labels (a project's Activity). A sprint's Activity
 has more columns, so its first day shows their labels.
+
+A task's Activity gives `ActivityTable` `steps`: what happened takes the room and is
+read whole.
+
+## A list and what it shows, side by side
+
+A task's Changes (`task.css`, `.task-changes`) hangs its list from the tabs' line and
+gives the rest of the page to the picked file. Where the page is too narrow for both, the
+list comes first: picking goes to what was picked and moves the focus there, and a button
+at its head goes back to the picked row. What must stop under the top bar and the
+breadcrumb when it is scrolled to has `scroll-margin-top` or `top` of `--strip-bottom`.
+
+A diff is drawn in blocks of 100 lines with `content-visibility: auto`, so the browser
+lays out only those in sight. A block out of sight does not say how wide it is; the
+longest line does, through `--diff-longest`: plain characters are counted, and a line with
+any other (Chinese, emoji) is measured as it is drawn.
 
 ## Finished rows, and a choice of view
 
