@@ -543,6 +543,11 @@
 }
 
 /* How to remove a resource, as it was written: several lines stay several. */
+.task-details__wait {
+  display: block;
+  color: var(--color-text-secondary);
+}
+
 .task-details__lines {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

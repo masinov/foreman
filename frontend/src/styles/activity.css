@@ -17,6 +17,10 @@
   width: var(--activity-when-width);
 }
 
+.activity-table .activity-table__when--time {
+  width: var(--activity-time-width);
+}
+
 .activity-table .activity-table__project {
   width: var(--activity-project-width);
 }
@@ -81,7 +85,7 @@
 
 /* The time alone, its day being the heading. */
 .activity-table--day .activity-table__when {
-  width: var(--activity-time-width);
+  width: var(--activity-time-first-width);
 }
 
 /* A title and, in what it leaves of the line, more about what happened. The
@@ -140,5 +144,14 @@
 
   .activity-table__said {
     flex-basis: 100%;
+  }
+
+  /* What a run took, to the minute, and closer together: the second line is one line. */
+  .activity-table__seconds {
+    display: none;
+  }
+
+  .table.activity-table > tbody > tr {
+    column-gap: var(--space-2);
   }
 }

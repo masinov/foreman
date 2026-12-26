@@ -71,10 +71,19 @@ same full-width line that tabs would draw.
 
 ## A list by day
 
-`ActivityDays` (`pages/shared/ActivityTable.jsx`) takes what `ActivityTable` takes and
-draws a `Section` for each day in the reader's time zone, with the time alone at the
-left of a row. Give it every item loaded so far, not a page of them: a day that a page
-cut then goes on under its own heading.
+`byDay` (`pages/shared/activityDays.js`) groups items by the day in the reader's time
+zone, and `ActivityTable` with `ofOneDay` shows a day's rows with the time alone. Give
+`byDay` every item loaded so far, not a page of them: a day that a page cut then goes on
+under its own heading. `ActivityDays` (`pages/shared/ActivityTable.jsx`) draws both, a
+`Section` for each day without column labels (a project's Activity). A sprint's Activity
+has more columns, so its first day shows their labels.
+
+## Finished rows, and a choice of view
+
+A list of finished and unfinished things marks the finished rows with
+`finished={(row) => …}` on `Table`: their text is secondary. A choice of how one
+list is shown (a sprint's List or Board) is a `Menu` with
+`triggerClassName="menu__trigger--ghost"`, first among the tabs' controls.
 
 ## Checking it
 

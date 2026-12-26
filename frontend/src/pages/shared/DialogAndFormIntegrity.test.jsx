@@ -199,7 +199,8 @@ describe("Edit sprint dialog partial saves", () => {
     const fetchImpl = createFakeFetch(routes);
     renderApp("/dashboard/sprints/sprint-56", fetchImpl);
     await screen.findByRole("heading", { name: "Sprint 56" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit sprint" }));
     const dialog = screen.getByRole("dialog", { name: "Edit sprint" });
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Sprint 56 renamed" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));

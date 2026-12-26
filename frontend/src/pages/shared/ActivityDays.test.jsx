@@ -44,6 +44,6 @@ describe("an activity list by day", () => {
   it("has the rows without a date under a heading that says so", async () => {
     const ActivityDays = await daysIn("UTC");
     render(<ActivityDays caption="Activity" items={[null]} describe={describeItem} rowKey={() => "none"} />);
-    expect(shown()).toEqual([["No date", [""]]]);
+    expect(shown()).toEqual([["Time not on record", [""]]]);
   });
 });

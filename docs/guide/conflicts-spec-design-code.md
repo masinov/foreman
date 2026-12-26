@@ -409,3 +409,14 @@ were then.
   what happened ("Started", "Finished") and the column "State" are dashboard-v7's;
   the drawings say "Sprint started" and "Status". Chosen by the developer; the
   owner may change it.
+- 2026-12-26, FOR-386: on a sprint, dashboard-v7 writes a task's status and step
+  in one ("Running · Develop"); the drawings give the step a column of its own, so
+  the list and the board say "Running" and "Develop" apart, and "Waiting for
+  FOR-65" for "Waiting · FOR-65". A task's Overview still says them in one. Also
+  from the drawings: List and Board are a menu, not two links in a row, and Edit is
+  under More. The list keeps Checks and Runs, and the board its counts, "Add from
+  backlog" and its folds, which the drawings leave out. A running card says
+  "Running" where drawing 03 has the minutes: the API's tasks do not say when a
+  step began. "since 14:06" beside a resource is when the step began to wait, which
+  is what the API records, not when the holder took it. Chosen by the developer; the
+  owner may change it.

@@ -56,7 +56,7 @@ export function formatDayTime(timestamp, now = new Date()) {
 
 const hourMinute = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** "14:02": the time of day. Empty for no date. */
+/** "14:02": the time of day, where the day is said elsewhere. Empty for no date. */
 export function formatTime(timestamp) {
   if (!timestamp) return "";
   const date = new Date(timestamp);

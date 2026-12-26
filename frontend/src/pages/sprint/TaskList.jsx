@@ -8,22 +8,16 @@ import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Spend } from "../../ui/Spend";
 import { TaskChecks } from "./TaskChecks";
-import { orderTasks, stageOf, waitsForMerge } from "./taskStage";
+import { GROUPS, orderTasks, stageOf, waitsForMerge } from "./taskStage";
 
-/** The sprint's tasks as a table: what needs a person first, finished last. */
+/**
+ * The sprint's tasks as a table (docs/design/look/02-sprint.html): what needs
+ * a person first, finished last and quieter. A task whose step waits for a
+ * resource says which under its title. The Approve column is there only while
+ * a task waits for one, so that Spend ends the row.
+ */
 export function TaskList({ tasks, engine, busy, onApprove }) {
   const columns = [
-    {
-      key: "stage",
-      phone: "end",
-      header: "Status",
-      className: "task-list__stage",
-      render: (task) => {
-        const { tone, word, title } = stageOf(task, engine);
-        const dot = <Status tone={tone}>{word}</Status>;
-        return title ? <span title={title}>{dot}</span> : dot;
-      },
-    },
     {
       key: "key",
       header: "Key",
@@ -34,11 +28,22 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       key: "title",
       phone: "main",
       header: "Task",
-      render: (task) => (
-        <Link className="row-link" href={paths.task(task.id)}>
-          {task.title}
-        </Link>
-      ),
+      className: "task-list__title",
+      render: (task) => {
+        const { wait } = stageOf(task, engine);
+        return (
+          <>
+            <Link className="row-link" href={paths.task(task.id)}>
+              {task.title}
+            </Link>
+            {wait ? (
+              <span className="task-list__wait" title={wait.title}>
+                {wait.text}
+              </span>
+            ) : null}
+          </>
+        );
+      },
     },
     { key: "checks", header: "Checks", className: "task-list__checks", render: (task) => <TaskChecks task={task} /> },
     {
@@ -46,33 +51,59 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       header: "Runs",
       numeric: true,
       className: "task-list__runs",
-      render: (task) => <Figures>{task.totals?.run_count ?? 0}</Figures>,
+      render: (task) => <Figures quiet>{task.totals?.run_count ?? 0}</Figures>,
+    },
+    { key: "step", header: "Step", className: "task-list__step", render: (task) => stageOf(task, engine).step || null },
+    {
+      key: "stage",
+      phone: "end",
+      header: "Status",
+      className: "task-list__stage",
+      render: (task) => {
+        const { tone, status, title } = stageOf(task, engine);
+        return (
+          <span title={title || undefined}>
+            <Status tone={tone}>{status}</Status>
+          </span>
+        );
+      },
     },
     {
       key: "spend",
       header: "Spend",
       numeric: true,
       className: "task-list__spend",
-      render: (task) => <Spend amount={task.totals?.total_cost_usd} where="row" />,
+      render: (task) => <Spend amount={task.totals?.total_cost_usd} where="row" quiet />,
     },
-    {
-      key: "decision",
-      phone: "end",
-      header: <span className="visually-hidden">Decision</span>,
-      className: "task-list__decision",
-      render: (task) =>
-        waitsForMerge(task) ? (
-          <Button
-            variant="ordinary"
-            small
-            disabled={busy}
-            aria-label={`Approve ${task.task_key || task.title}`}
-            onClick={() => onApprove(task)}
-          >
-            Approve
-          </Button>
-        ) : null,
-    },
-  ];
-  return <Table caption="Tasks" columns={columns} rows={orderTasks(tasks)} className="task-list" />;
+    tasks.some(waitsForMerge)
+      ? {
+          key: "decision",
+          phone: "end",
+          header: <span className="visually-hidden">Decision</span>,
+          className: "task-list__decision",
+          render: (task) =>
+            waitsForMerge(task) ? (
+              <Button
+                variant="ordinary"
+                small
+                disabled={busy}
+                aria-label={`Approve ${task.task_key || task.title}`}
+                onClick={() => onApprove(task)}
+              >
+                Approve
+              </Button>
+            ) : null,
+        }
+      : null,
+  ].filter(Boolean);
+  return (
+    <Table
+      caption="Tasks"
+      columns={columns}
+      rows={orderTasks(tasks)}
+      rowHref={(task) => paths.task(task.id)}
+      finished={(task) => stageOf(task).group === GROUPS.finished}
+      className="task-list"
+    />
+  );
 }

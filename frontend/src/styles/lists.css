@@ -20,11 +20,24 @@
   color: var(--color-text-quiet);
 }
 
-/* Where the page is narrow the facts take more lines, so that the button stays in it. */
+/* As wide as its words up to a bound, so that the title keeps the free width and
+   the buttons stay in view: longer facts take more lines, and a sprint's title is
+   cut at the end. */
+.needs-you__facts-text {
+  width: max-content;
+  max-width: var(--needs-you-facts-width);
+  margin-left: auto;
+  white-space: normal;
+}
+
+.needs-you__project > .cell-line {
+  width: max-content;
+  max-width: var(--needs-you-project-width);
+}
+
 @container page (max-width: 1099px) {
-  .needs-you .table td.needs-you__facts {
-    min-width: var(--needs-you-facts-width);
-    white-space: normal;
+  .needs-you__facts-text {
+    max-width: var(--needs-you-facts-width-medium);
   }
 }
 
@@ -33,8 +46,8 @@
     min-width: var(--needs-you-what-width-narrow);
   }
 
-  .needs-you .table td.needs-you__facts {
-    min-width: var(--needs-you-facts-width-narrow);
+  .needs-you__facts-text {
+    max-width: var(--needs-you-facts-width-narrow);
   }
 }
 
@@ -121,8 +134,14 @@
     grid-column: 2;
   }
 
-  .needs-you .table tbody tr > .needs-you__facts:empty {
+  .needs-you .table tbody tr > .needs-you__facts:has(> :empty) {
     display: none;
+  }
+
+  .needs-you__facts-text,
+  .needs-you__project > .cell-line {
+    width: auto;
+    max-width: none;
   }
 
   .needs-you .table tbody tr > .needs-you__action {

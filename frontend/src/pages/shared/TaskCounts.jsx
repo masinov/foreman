@@ -8,13 +8,15 @@ import { describeTaskCounts } from "./words";
  */
 export function TaskCounts({ counts }) {
   const needYou = (counts?.blocked || 0) + (counts?.triage || 0);
-  const words = describeTaskCounts(counts);
-  if (needYou === 0) return words;
-  const [first, ...rest] = words.split(", ");
+  const [first, ...rest] = describeTaskCounts(counts)
+    .split(", ")
+    // A line breaks between two counts, never inside one.
+    .map((words) => words.replaceAll(" ", "\u00a0"));
+  if (needYou === 0) return [first, ...rest].join(", ");
   return (
     <>
       <span className="attention">{first}</span>
-      {rest.length ? `, ${rest.join(", ")}` : ""}
+      {rest.map((words) => `, ${words}`).join("")}
     </>
   );
 }

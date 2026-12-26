@@ -111,7 +111,14 @@ function Facts({ item }) {
     case NEEDS_YOU_KINDS.finishSprint:
       return describeTaskCounts(item.task_counts ?? {});
     default:
-      return item.gate ? null : item.sprint_title || "";
+      // Where the task is: a title of any length, cut at the column's end.
+      return item.gate || !item.sprint_title ? null : (
+        <CellLine>
+          <span className="cell-line__text" title={item.sprint_title}>
+            {item.sprint_title}
+          </span>
+        </CellLine>
+      );
   }
 }
 
@@ -284,10 +291,31 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
   const columns = [
     projectId
       ? null
-      : { key: "project", header: "Project", className: "needs-you__project", render: (item) => item.project_name },
+      : {
+          key: "project",
+          header: "Project",
+          className: "needs-you__project",
+          render: (item) => (
+            <CellLine>
+              <span className="cell-line__text" title={item.project_name}>
+                {item.project_name}
+              </span>
+            </CellLine>
+          ),
+        },
     { key: "kind", header: "Kind", className: "needs-you__kind", render: (item) => KIND_WORDS[item.kind] ?? humanize(item.kind) },
     { key: "what", header: "What", className: "needs-you__what", fill: true, render: (item) => <What item={item} /> },
-    { key: "facts", header: "Facts", numeric: true, className: "needs-you__facts", render: (item) => <Facts item={item} /> },
+    {
+      key: "facts",
+      header: "Facts",
+      numeric: true,
+      className: "needs-you__facts",
+      render: (item) => (
+        <div className="needs-you__facts-text">
+          <Facts item={item} />
+        </div>
+      ),
+    },
     {
       key: "action",
       header: "Action",

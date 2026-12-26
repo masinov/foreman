@@ -16,7 +16,8 @@ import { useOptionalNavigate } from "../app/router";
  * marks the row a person picked (its control says so to assistive
  * technology; the row is shaded). With `onRowClick(row)` the whole row
  * picks, not only its control. `arrived(row)` marks a row that was not in
- * the list a moment ago, which opens into place instead of jumping in. While
+ * the list a moment ago, which opens into place instead of jumping in.
+ * `finished(row)` marks what is finished, in secondary text. While
  * `placeholderRows` is a number, that many placeholder rows stand in for the
  * data (callers show them only after 200 ms of loading).
  *
@@ -73,6 +74,7 @@ export function Table({
   onRowClick = null,
   rowHref = null,
   arrived = null,
+  finished = null,
   isExpanded = null,
   renderExpanded = null,
   hideHeader = false,
@@ -143,6 +145,7 @@ export function Table({
                           selected?.(row) ? "table__row--selected" : "",
                           onRowClick || rowHref?.(row) ? "table__row--pickable" : "",
                           arrived?.(row) ? "table__row--arrived" : "",
+                          finished?.(row) ? "table__row--finished" : "",
                         ]
                           .filter(Boolean)
                           .join(" ") || undefined

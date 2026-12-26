@@ -6,9 +6,22 @@ import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
 import { Table } from "../../ui/Table";
-import { dayHeading, dayOf, formatDayTime, formatTime } from "../../ui/format";
+import { formatDayTime, formatTime } from "../../ui/format";
+import { byDay } from "./activityDays";
 
 import "../../styles/activity.css";
+
+/** A duration; its seconds after minutes are left out on a phone, where the row is two lines. */
+function Took({ words }) {
+  const [, minutes, seconds] = String(words).match(/^(\d+ min)( \d+ s)$/) ?? [];
+  if (!seconds) return words;
+  return (
+    <>
+      {minutes}
+      <span className="activity-table__seconds">{seconds}</span>
+    </>
+  );
+}
 
 /**
  * Every activity list on the dashboard, one shape (owner, 2026-11-21):
@@ -35,7 +48,9 @@ import "../../styles/activity.css";
  * the key in a column of its own; `subjectHeader` names the subject column.
  * `numbers` lists which of commit, took and spend this level shows. `when`
  * writes the time. A row leads to `href`, or `onRowClick` picks it, with
- * `selected` marking the picked one.
+ * `selected` marking the picked one. `ofOneDay` is a day's rows under its
+ * name: When is the time alone, the day on hover; `hideHeader` keeps the
+ * column labels for assistive technology.
  */
 export function ActivityTable({
   caption,
@@ -52,6 +67,7 @@ export function ActivityTable({
   selected = null,
   arrived = null,
   placeholderRows = null,
+  ofOneDay = false,
   hideHeader = false,
   className = "",
 }) {
@@ -71,8 +87,15 @@ export function ActivityTable({
     {
       key: "when",
       header: "When",
-      className: "activity-table__when",
-      render: ({ row }) => <Figures quiet>{when(row.at)}</Figures>,
+      className: ofOneDay ? "activity-table__when activity-table__when--time" : "activity-table__when",
+      render: ({ row }) =>
+        ofOneDay ? (
+          <Figures quiet title={formatDayTime(row.at)}>
+            {formatTime(row.at)}
+          </Figures>
+        ) : (
+          <Figures quiet>{when(row.at)}</Figures>
+        ),
     },
     showProject
       ? { key: "project", header: "Project", className: "activity-table__project", render: ({ row }) => row.project }
@@ -111,7 +134,7 @@ export function ActivityTable({
       ? { key: "commit", header: "Commit", className: "activity-table__commit", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") }
       : null,
     numbers.includes("took")
-      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took || ""}</Figures> }
+      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} /> : ""}</Figures> }
       : null,
     numbers.includes("spend")
       ? { key: "spend", header: "Spend", numeric: true, className: "activity-table__spend", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> }
@@ -142,29 +165,19 @@ export function ActivityTable({
  * ActivityTable takes; the sections are the page's, so it is a child of a Page.
  */
 export function ActivityDays({ items, caption, describe, ...table }) {
-  const days = new Map();
-  for (const item of items) {
-    const { at } = describe(item);
-    const day = dayOf(at);
-    if (!days.has(day)) days.set(day, { at, items: [] });
-    days.get(day).items.push(item);
-  }
-  return [...days].map(([day, { at, items: ofDay }]) => {
-    const heading = dayHeading(at) || "No date";
-    return (
-      <Section key={day} className="activity-day" title={heading}>
-        <ActivityTable
-          {...table}
-          caption={`${caption}, ${heading}`}
-          items={ofDay}
-          describe={describe}
-          when={formatTime}
-          hideHeader
-          className="activity-table--day"
-        />
-      </Section>
-    );
-  });
+  return byDay(items, (item) => describe(item).at).map((day) => (
+    <Section key={day.key} className="activity-day" title={day.label}>
+      <ActivityTable
+        {...table}
+        caption={`${caption}, ${day.label}`}
+        items={day.items}
+        describe={describe}
+        ofOneDay
+        hideHeader
+        className="activity-table--day"
+      />
+    </Section>
+  ));
 }
 
 /**
