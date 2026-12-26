@@ -21,11 +21,11 @@ import { SignInGate } from "./SignInGate";
 /** The strip's right end: the work of the project, or of the workspace on its pages, and the side bar's toggle. */
 function StripRight({ route, params, projectId, toggle }) {
   if (route.level === "workspace") return <WorkspaceWorkMenu />;
+  // The menu is there with the page, before a sprint or a task has named its
+  // project: so it shares the frame's request instead of asking again after it.
   return (
     <>
-      {projectId ? (
-        <WorkMenu projectId={projectId} viewedSprintId={route.level === "sprint" ? params.sprintId : null} />
-      ) : null}
+      <WorkMenu projectId={projectId} viewedSprintId={route.level === "sprint" ? params.sprintId : null} />
       {toggle && projectId ? <span className="strip__divider" aria-hidden="true" /> : null}
       {toggle}
     </>

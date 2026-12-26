@@ -187,6 +187,20 @@ describe("the bar", () => {
   });
 });
 
+describe("the work on a task's page", () => {
+  it("comes with the frame's own answer when the task names its project before that", async () => {
+    const all = routes();
+    const answer = all["GET /api/v1/workspace"];
+    const waiting = [];
+    all["GET /api/v1/workspace"] = () => new Promise((resolve) => waiting.push(() => resolve(answer)));
+    renderApp("/dashboard/tasks/t-run", createFakeFetch(all));
+    await screen.findByRole("heading", { level: 1, name: "Title of FOR-13" });
+    // Only the request the page opened with is answered: the line does not wait for one of its own.
+    await act(async () => waiting[0]());
+    expect(await within(screen.getByRole("banner")).findByRole("button", { name: /^Work: Working/ })).toBeInTheDocument();
+  });
+});
+
 describe("the bar as work moves", () => {
   afterEach(() => vi.useRealTimers());
 
