@@ -44,7 +44,7 @@
   align-items: center;
   gap: var(--space-3) var(--space-6);
   padding-block: var(--space-4);
-  border-top: var(--line-width) solid var(--color-line-frame);
+  border-block: var(--line-width) solid var(--color-line-frame);
   padding-inline: var(--page-gutter) var(--page-end);
 }
 

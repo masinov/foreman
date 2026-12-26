@@ -2328,6 +2328,29 @@ describe("the page keeps its parts apart", () => {
     expect(body).not.toMatch(/flex-wrap/);
   });
 
+  it.each([
+    ["at a gate", {}],
+    ["in the backlog", { status: "todo", in_backlog: true, blocked_kind: null, awaiting_human_gate: false }],
+    [
+      "with a question",
+      {
+        blocked_kind: "question",
+        awaiting_human_gate: false,
+        gate_policy: null,
+        question: { question: "Which store?", options: ["SQLite", "A file"], recommendation: { option: 1, why: "It is there." }, step: "develop" },
+      },
+    ],
+  ])("stands a decision %s between two lines, right over the tabs", async (_kind, task) => {
+    await renderTask(BASE, taskRoutes({ task: taskDetail(task) }));
+    const section = (await screen.findByRole("heading", { level: 2, name: /\?$/ })).closest("section");
+    // One class for every kind, and the tabs, which have no line over them, come next: neither line is missing or doubled.
+    expect(section).toHaveClass("decision");
+    expect(section.nextElementSibling).toHaveClass("tabs");
+    const css = readFileSync(resolve(process.cwd(), "src/styles/task.css"), "utf8");
+    expect(css.match(/\n\.decision\s*\{([^}]*)\}/)[1]).toMatch(/border-block: var\(--line-width\) solid var\(--color-line-frame\);/);
+    expect(css.match(/\n\.decision--question\s*\{([^}]*)\}/)[1]).not.toContain("border");
+  });
+
   it("reads checks and changes once on load", async () => {
     const { fetchImpl } = await renderTask();
     await screen.findByRole("region", { name: "Approve the merge into main?" });

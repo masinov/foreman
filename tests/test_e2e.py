@@ -285,6 +285,71 @@ class TestNewSprint:
         expect(dashboard_page.get_by_role("main").get_by_text("E2E New Sprint")).to_be_visible()
 
 
+class TestADecision:
+
+    @pytest.mark.parametrize("width", [390, 1440])
+    @pytest.mark.parametrize(
+        ("task_id", "changes"),
+        [
+            (_TASK_BLOCKED_ID, {}),
+            (_TASK_TODO_ID, {"in_backlog": True, "status": "todo"}),
+            (
+                _TASK_BLOCKED_ID,
+                {
+                    "blocked_kind": "question",
+                    "question": {
+                        "question": "Which store holds it?",
+                        "options": ["Postgres", "A file"],
+                        "recommendation": {"option": 1, "why": "It is there."},
+                        "role_id": "developer",
+                        "step": "develop",
+                        "asked_at": "2026-11-02T14:02:00Z",
+                    },
+                },
+            ),
+        ],
+        ids=["decision", "backlog", "question"],
+    )
+    def test_stands_between_two_lines_from_edge_to_edge(
+        self, page: Page, live_dashboard_url: str, task_id: str, changes: dict, width: int
+    ) -> None:
+        def as_waiting(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), **changes})
+
+        page.route(f"**/api/v1/tasks/{task_id}", as_waiting)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/tasks/{task_id}")
+        decision = page.locator("main .decision")
+        expect(decision).to_be_visible()
+        assert (decision.get_attribute("class") == "decision decision--question") == ("question" in changes)
+        drawn = decision.evaluate("""(el) => {
+            const main = el.closest("main").getBoundingClientRect(), box = el.getBoundingClientRect();
+            const line = (node, side) => {
+                const style = getComputedStyle(node);
+                return [style[`border${side}Width`], style[`border${side}Style`], style[`border${side}Color`]].join(" ");
+            };
+            const next = el.nextElementSibling;
+            return {
+                lines: [line(el, "Top"), line(el, "Bottom")],
+                frame: line(next.querySelector(".tabs__nav"), "Bottom"),
+                // Nothing over it, or under it, draws a second one, and the tabs come right after it.
+                doubled: [
+                    getComputedStyle(el.previousElementSibling).borderBottomWidth,
+                    ...[next, ...next.children].map((node) => getComputedStyle(node).borderTopWidth),
+                ].filter((size) => size !== "0px"),
+                gap: next.getBoundingClientRect().top - box.bottom,
+                tabs: next.classList.contains("tabs"),
+                edges: [box.left - main.left, main.right - box.right],
+            };
+        }""")
+        assert drawn["frame"].startswith("1px solid")
+        assert drawn["lines"] == [drawn["frame"], drawn["frame"]]
+        assert drawn["doubled"] == []
+        assert drawn["tabs"] and abs(drawn["gap"]) < 0.5
+        assert drawn["edges"] == [0, 0]
+
+
 class TestResourcesOnAPhone:
 
     @pytest.mark.parametrize("page_of", ["", f"/{_LONG_NAME}"], ids=["list", "page"])
