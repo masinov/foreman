@@ -5,7 +5,9 @@ import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Mono } from "../../ui/Mono";
+import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 import { GeneralTab } from "./GeneralTab";
@@ -26,16 +28,18 @@ function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
   const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
   if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
   return (
-    <div className="settings-page">
-      <div className="settings-page__title">
-        <h1 className="page-title">Project settings</h1>
-        {project ? (
-          <p className="facts">
-            <span>{project.name}</span>
-            {project.repo_path ? <Mono>{project.repo_path}</Mono> : null}
-          </p>
-        ) : null}
-      </div>
+    <Page className="settings-page">
+      <TitleBlock
+        title="Project settings"
+        facts={
+          project
+            ? [
+                { key: "name", value: project.name },
+                project.repo_path ? { key: "folder", value: <Mono>{project.repo_path}</Mono> } : null,
+              ]
+            : null
+        }
+      />
       {workspace.error ? (
         <p className="notice notice--error" role="alert">
           {workspace.error}
@@ -51,8 +55,8 @@ function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
           { href: paths.projectSettingsPeople(projectId), label: "People" },
         ]}
       />
-      <div className="settings-page__tab">{children}</div>
-    </div>
+      <Page>{children}</Page>
+    </Page>
   );
 }
 

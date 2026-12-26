@@ -532,13 +532,13 @@ describe("the sprint queue", () => {
     expect(pages).toContain('"Active and planned", which is the queue, and "Finished", folded until opened');
     renderApp("/dashboard/projects/foreman/activity", createFakeFetch(projectRoutes()));
     const title = await screen.findByRole("heading", { level: 1, name: "Activity" });
-    expect(within(title.parentElement).getByRole("group", { name: "Show" })).toBeInTheDocument();
+    expect(within(title.closest(".title-block")).getByRole("group", { name: "Show" })).toBeInTheDocument();
   });
 
-  it("puts New sprint on the line that heads the queue", async () => {
+  it("puts New sprint beside the page's title, where a page's actions are", async () => {
     await renderProject();
-    const heading = screen.getByRole("heading", { level: 2, name: "Active and planned" });
-    expect(within(heading.closest(".section-heading")).getByRole("button", { name: "New sprint" })).toBeInTheDocument();
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(within(title.closest(".title-block")).getByRole("button", { name: "New sprint" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "New sprint" })).toHaveLength(1);
   });
 
@@ -635,7 +635,8 @@ describe("the Activity page", () => {
       ["11 Nov", "Worker", "", "Stopped", "ana"],
       ["11 Nov", "Sprint 55", "baseline", "Finished", ""],
       ["11 Nov", "Sprint 57", "structure", "Plan confirmed", "masis"],
-      ["11 Nov", "Sprint 54", "", "Started", ""],
+      // Nothing follows its number: the name is the row's title and its link.
+      ["11 Nov", "", "Sprint 54", "Started", ""],
       ["11 Nov", "Worker", "", "Started", "a user"],
       ["11 Nov", "Workspace", "", "Blocked", "ana"],
     ]);
@@ -726,7 +727,7 @@ describe("the Activity page", () => {
     const { fetchImpl } = await renderActivity(routes);
     const filters = screen.getByRole("group", { name: "Show" });
     // The filter is on the title's line: the page has no tabs, and nothing of the project's page.
-    expect(filters.parentElement).toContainElement(screen.getByRole("heading", { level: 1, name: "Activity" }));
+    expect(filters.closest(".title-block")).toContainElement(screen.getByRole("heading", { level: 1, name: "Activity" }));
     expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull();
     await waitFor(() => expect(document.title).toBe("Foreman, Activity · Foreman"));
     expect(screen.queryByRole("button", { name: "New sprint" })).toBeNull();
@@ -863,5 +864,16 @@ describe("the Needs you list", () => {
     expect(css).toMatch(/\.table-scroll\s*\{[^}]*margin-inline: calc\(-1 \* var\(--row-reach\)\);/);
     expect(css).toMatch(/\.table td:first-child[^{]*\{[^}]*padding-left: var\(--row-reach\);/);
     expect(css).toMatch(/\.table td:last-child[^{]*\{[^}]*padding-right: var\(--row-reach\);/);
+  });
+});
+
+describe("a milestone whose sprint has one name and nothing after it", () => {
+  it("has its link on the name, and no link without words", async () => {
+    const routes = projectRoutes();
+    routes[milestonesUrl({})] = { milestones: [milestone("sprint_finished", { sprint_id: "sprint-9", sprint_title: "The new look" })], total: 1 };
+    renderApp("/dashboard/projects/foreman/activity", createFakeFetch(routes));
+    const link = await within(await screen.findByRole("table", { name: "Activity" })).findByRole("link", { name: "The new look" });
+    expect(link).toHaveAttribute("href", expect.stringContaining("sprint-9"));
+    for (const each of within(screen.getByRole("main")).getAllByRole("link")) expect(each).toHaveTextContent(/\S/);
   });
 });

@@ -155,11 +155,23 @@
   --column-min-width: 120px;
   --placeholder-bar-height: 8px;
   --placeholder-bar-width: 60%;
+  --details-width: 320px;
+  --details-width-narrow: 288px;
   --details-label-width: 84px;
   --details-row-padding: 6px;
   --count-gap: 8px;
   --section-heading-height: 28px;
   --tab-height: 40px;
+  --tab-gap: 24px;
+  /* Over a title, over a section's heading, over what stands right under the
+     tabs' line, and under the last thing on the page. */
+  --title-space: 28px;
+  --title-min-width: 320px;
+  --section-space: 24px;
+  --section-space-first: 18px;
+  --section-space-end: 20px;
+  --page-space-end: 40px;
+  --details-space: 14px;
 
   /* Menus, dialogs, toasts. A toast is lifted by the clearance where the
      manager side bar covers the page, so it sits above its composer. */
@@ -184,9 +196,6 @@
   --activity-commit-width: 5rem;
   --activity-took-width: 6.5rem;
   --activity-spend-width: 4.5rem;
-  --activity-table-narrow-min-width: 26rem;
-  --activity-when-narrow-width: 6.75rem;
-  --activity-event-narrow-width: 9.5rem;
 
   /* A workflow's graph and its editor */
   --wf-step-width: 340px;
@@ -220,6 +229,7 @@
   --breakpoint-narrow: 640px;
   --breakpoint-bar: 760px;
   --breakpoint-changes: 860px;
+  --breakpoint-details: 1099px;
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
   --breakpoint-manager-overlay-with-bar: 1208px;
@@ -228,11 +238,16 @@
   --strip-height: 48px;
   --bar-width: 248px;
   --path-step-min: 44px;
+  --path-gap: 10px;
+  --strip-divider-height: 16px;
+  --bar-padding: 20px;
   --drawer-width: 316px;
   --drawer-max-width: 86vw;
   --node-height: 30px;
   --node-height-touch: 36px;
-  --node-indent: 16px;
+  --node-gap: 1px;
+  --node-icon-gap: 10px;
+  --node-indent: 26px;
   --node-toggle-width: 24px;
   --manager-width: 380px;
   --find-list-width: 460px;
@@ -260,7 +275,6 @@
   --run-time-width: 64px;
   --run-change-padding-block: 2px;
   --changes-files-max-width: 400px;
-  --changes-diff-min-width: 520px;
   --changes-list-offset: 140px;
 
   /* A task's timeline: the column of steps, and those inside a row */
@@ -275,7 +289,6 @@
   --needs-you-question-width: 520px;
   --board-column-width: 272px;
   --board-fade-width: 24px;
-  --sprint-title-min-width: 28rem;
   --board-scrollbar: 0px;
   --scrollbar-size: 8px;
   --board-column-folded-width: 40px;
@@ -293,5 +306,7 @@
 @media (max-width: 640px) {
   :root {
     --page-gutter: 16px;
+    --title-space: 18px;
+    --tab-gap: 18px;
   }
 }

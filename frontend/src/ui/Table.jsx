@@ -22,17 +22,34 @@ import { useOptionalNavigate } from "../app/router";
  * anywhere on it that is not on a control of its own goes there. A row's
  * own link stays the way in for the keyboard and for opening a new tab.
  *
- * The table scrolls inside its own container, so the page never scrolls
- * sideways at phone width. With `stacked` nothing is left to scroll to there:
- * each row is a small block, its first cell on a line of its own and every
- * other after its column's header.
+ * At phone width a row is two lines: what it is about, then the rest beside
+ * each other. A column's `phone` says where its value goes: "main" on the
+ * first line (the first column, when none says so), "pick" the control before
+ * it (the column's own, which picks every row, stands over the list as "Select
+ * all"), "end" at the right of the second (a status), "labelled" on the second
+ * after its header, for a figure that says nothing alone. With `stacked` every
+ * value but the first has its header, and with `phoneRows={false}` a table that
+ * fits a phone stays a table. The table scrolls inside its own container, so
+ * the page never scrolls sideways.
  */
 const cellClass = (column) =>
-  [column.className, column.numeric ? "table__number" : "", column.actions ? "table__actions" : ""].filter(Boolean).join(" ") || undefined;
+  [
+    column.className,
+    column.numeric ? "table__number" : "",
+    column.actions ? "table__actions" : "",
+    column.phone ? `table__cell--${column.phone}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
+const withMain = (columns) =>
+  columns.some((column) => column.phone === "main")
+    ? columns
+    : columns.map((column, index) => (index === 0 ? { ...column, phone: "main" } : column));
 
 export function Table({
   caption,
-  columns,
+  columns: given,
   rows = [],
   rowKey = (row) => row.id,
   selected = null,
@@ -44,10 +61,13 @@ export function Table({
   hideHeader = false,
   placeholderRows = null,
   stacked = false,
+  phoneRows = true,
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const classes = ["table", stacked ? "table--stacked" : "", className].filter(Boolean).join(" ");
+  const lines = phoneRows && !stacked;
+  const columns = lines ? withMain(given) : given;
+  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -70,7 +90,7 @@ export function Table({
         <thead className={hideHeader ? "visually-hidden" : undefined}>
           <tr>
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cellClass(column)}>
+              <th key={column.key} scope="col" className={cellClass(column)} data-header={lines && column.phone === "pick" ? "Select all" : undefined}>
                 {column.header}
               </th>
             ))}
@@ -105,7 +125,7 @@ export function Table({
                       onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                     >
                       {columns.map((column) => (
-                        <td key={column.key} className={cellClass(column)} data-header={stacked ? column.header : undefined}>
+                        <td key={column.key} className={cellClass(column)} data-header={stacked || (lines && column.phone === "labelled") ? column.header : undefined}>
                           {column.render(row)}
                         </td>
                       ))}

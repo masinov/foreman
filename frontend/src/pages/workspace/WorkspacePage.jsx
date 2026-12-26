@@ -7,7 +7,9 @@ import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { MilestoneTable } from "../shared/milestones";
 import { NeedsYou } from "../shared/NeedsYou";
 import { AddProjectDialog } from "./AddProjectDialog";
@@ -42,40 +44,35 @@ export function WorkspacePage() {
   const holdsAll = Boolean(workspace.data?.canHoldAll);
 
   return (
-    <div className="workspace">
-      <h1 className="visually-hidden">Workspace</h1>
+    <Page className="workspace">
+      <TitleBlock
+        title="Projects"
+        sub="Everything Foreman works on, and what waits for you in it."
+        actions={
+          <>
+            {holdsAll ? (
+              <WorkspaceHoldControls projects={workspace.data?.projects} block={block} onChanged={refresh} />
+            ) : null}
+            <Button icon="plus" onClick={() => setAdding(true)}>
+              Add project
+            </Button>
+          </>
+        }
+      />
       <NeedsYou
         note="across all projects"
         empty="Nothing needs you. When a task waits for a decision in any project, it appears here."
         onChanged={refresh}
       />
-      <section className="workspace__section" aria-labelledby="projects-title">
-        <SectionHeading
-          id="projects-title"
-          title="Projects"
-          actions={
-            <>
-              {holdsAll ? (
-                <WorkspaceHoldControls projects={workspace.data?.projects} block={block} onChanged={refresh} />
-              ) : null}
-              <Button icon="plus" onClick={() => setAdding(true)}>
-                Add project
-              </Button>
-            </>
-          }
-        />
+      <Section id="projects-title" title="Projects">
         {workspace.error ? (
           <p className="notice notice--error" role="alert">
             {workspace.error}
           </p>
         ) : null}
         <ProjectsTable projects={workspace.data ? workspace.data.projects : null} placeholder={placeholder} />
-      </section>
-      <section className="workspace__section" aria-labelledby="recent-title">
-        <SectionHeading
-          id="recent-title"
-          title="Recent activity"
-        />
+      </Section>
+      <Section id="recent-title" title="Recent activity">
         {recent.error ? (
           <p className="notice notice--error" role="alert">
             {recent.error}
@@ -88,7 +85,7 @@ export function WorkspacePage() {
         {recent.data && recent.data.items.length > 0 ? (
           <MilestoneTable caption="Recent milestones" items={recent.data.items} showProject />
         ) : null}
-      </section>
+      </Section>
       <AddProjectDialog
         open={adding}
         onClose={() => setAdding(false)}
@@ -98,6 +95,6 @@ export function WorkspacePage() {
           if (project?.id) navigate(paths.project(project.id));
         }}
       />
-    </div>
+    </Page>
   );
 }

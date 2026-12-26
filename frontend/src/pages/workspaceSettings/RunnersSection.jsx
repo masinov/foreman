@@ -3,7 +3,7 @@ import React from "react";
 import { listRunners } from "../../api/access";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 
 function Models({ runner }) {
@@ -25,8 +25,7 @@ export function RunnersSection() {
   const runners = useResource(["runners"], listRunners);
   const placeholder = useDelayedFlag(runners.loading && !runners.data);
   return (
-    <section className="settings-block" aria-labelledby="runners-title">
-      <SectionHeading id="runners-title" title="Runners" />
+    <Section id="runners-title" title="Runners">
       {runners.error ? (
         <p className="notice notice--error" role="alert">
           {runners.error}
@@ -60,6 +59,6 @@ export function RunnersSection() {
           ]}
         />
       ) : null}
-    </section>
+    </Section>
   );
 }

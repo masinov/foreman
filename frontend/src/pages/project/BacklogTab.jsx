@@ -12,7 +12,8 @@ import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
 import { Field } from "../../ui/Field";
 import { Figures } from "../../ui/Figures";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { formatDay, humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -241,6 +242,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
   const requestColumns = [
     {
       key: "select",
+      phone: "pick",
       header: (
         <Checkbox
           ref={selectAllRequests}
@@ -254,7 +256,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       render: pick,
     },
     keyColumn,
-    { key: "title", header: "Request", render: (task) => <TaskLink task={task} /> },
+    { key: "title", phone: "main", header: "Request", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },
     {
@@ -281,6 +283,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
   const workColumns = [
     {
       key: "select",
+      phone: "pick",
       header: (
         <Checkbox
           ref={selectAll}
@@ -294,7 +297,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       render: pick,
     },
     keyColumn,
-    { key: "title", header: "Task", render: (task) => <TaskLink task={task} /> },
+    { key: "title", phone: "main", header: "Task", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },
     { key: "action", header: "Action", className: "backlog__actions", actions: true, render: decline },
@@ -330,67 +333,66 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       : `Foreman has started ${foreman.started} of ${foreman.limit} this sprint`;
 
   return (
-    <div className="backlog">
+    <Page className="backlog">
       {tabLine ? tabLine(<Button icon="plus" onClick={() => setFiling(true)}>New task</Button>) : null}
-      <div className="backlog__bar">
-        <Field
-          label="Filter the backlog"
-          hideLabel
-          type="search"
-          placeholder="Filter the backlog"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className="backlog__filter"
-        />
-        {tabLine ? null : (
-          <Button icon="plus" onClick={() => setFiling(true)}>
-            New task
-          </Button>
-        )}
-      </div>
-      <Notice notice={notice} />
-      {list.error ? (
-        <p className="notice notice--error" role="alert">
-          {list.error}
-        </p>
-      ) : null}
-      {placeholder ? <Table caption="Backlog" columns={workColumns} placeholderRows={3} /> : null}
-      {sprints.error ? (
-        <p className="notice notice--error" role="alert">
-          {sprints.error}
-        </p>
-      ) : null}
+      <Section>
+        <div className="backlog__bar">
+          <Field
+            label="Filter the backlog"
+            hideLabel
+            type="search"
+            placeholder="Filter the backlog"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="backlog__filter"
+          />
+          {tabLine ? null : (
+            <Button icon="plus" onClick={() => setFiling(true)}>
+              New task
+            </Button>
+          )}
+        </div>
+        <Notice notice={notice} />
+        {list.error ? (
+          <p className="notice notice--error" role="alert">
+            {list.error}
+          </p>
+        ) : null}
+        {placeholder ? <Table caption="Backlog" columns={workColumns} placeholderRows={3} /> : null}
+        {sprints.error ? (
+          <p className="notice notice--error" role="alert">
+            {sprints.error}
+          </p>
+        ) : null}
+      </Section>
 
       {list.items && foreman.starts && (requests.length > 0 || (counts.filed ?? 0) > 0) ? (
-        <section className="backlog__group" aria-labelledby="backlog-requests">
-          <SectionHeading id="backlog-requests" title="Requests" count={counts.filed ?? 0} attention />
+        <Section className="backlog__group" id="backlog-requests" title="Requests" count={counts.filed ?? 0} attention>
           {requests.length > 0 ? (
             <Table caption="Requests" columns={requestColumns} rows={requests} />
           ) : (
             <p className="empty">No request matches “{q}”.</p>
           )}
-        </section>
+        </Section>
       ) : null}
 
       {list.items ? (
-        <section className="backlog__group" aria-labelledby="backlog-work">
-          <SectionHeading id="backlog-work" title="Backlog" count={workCount} note={foremanNote} actions={planInto} />
+        <Section className="backlog__group" id="backlog-work" title="Backlog" count={workCount} note={foremanNote} actions={planInto}>
           {work.length > 0 ? (
             <Table caption="Backlog" columns={workColumns} rows={work} />
           ) : (
             <p className="empty">{q ? `Nothing in the backlog matches “${q}”.` : "The backlog is empty."}</p>
           )}
-        </section>
+          <ListPager
+            more="Show more"
+            loading={list.loadingMore}
+            hasMore={list.hasMore}
+            expanded={list.expanded}
+            onMore={() => list.loadMore()}
+            onFewer={list.collapse}
+          />
+        </Section>
       ) : null}
-
-      <ListPager
-        more="Show more"
-        loading={list.loadingMore}
-        hasMore={list.hasMore}
-        expanded={list.expanded}
-        onMore={() => list.loadMore()}
-        onFewer={list.collapse}
-      />
 
       <NewTaskDialog
         projectId={projectId}
@@ -435,6 +437,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
           changed();
         }}
       />
-    </div>
+    </Page>
   );
 }

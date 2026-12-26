@@ -11,7 +11,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { Select } from "../../ui/Select";
 import { Checkbox } from "../../ui/Checkbox";
@@ -239,12 +239,11 @@ export function AccessSection() {
   const canCreate = !workspace.data || seen.length === 0 || projects.length > 0;
 
   return (
-    <section className="settings-block" aria-labelledby="access-title">
-      <SectionHeading
-        id="access-title"
-        title="Access"
-        actions={canCreate ? <Button onClick={() => setCreating(true)}>New token</Button> : null}
-      />
+    <Section
+      id="access-title"
+      title="Access"
+      actions={canCreate ? <Button onClick={() => setCreating(true)}>New token</Button> : null}
+    >
       {readOnly.size > 0 ? (
         <p className="notice">
           Only an owner of a project or an administrator makes or revokes its tokens. You are a member of{" "}
@@ -284,6 +283,7 @@ export function AccessSection() {
             },
             {
               key: "scopes",
+              phone: "labelled",
               header: "Scopes",
               render: (token) =>
                 token.scopes.map((scope, index) => (
@@ -293,9 +293,10 @@ export function AccessSection() {
                   </React.Fragment>
                 )),
             },
-            { key: "created", header: "Created", render: (token) => formatDay(token.created_at) },
+            { key: "created", phone: "labelled", header: "Created", render: (token) => formatDay(token.created_at) },
             {
               key: "used",
+              phone: "labelled",
               header: "Last used",
               render: (token) => (token.last_used_at ? formatDay(token.last_used_at) : "Never"),
             },
@@ -345,6 +346,6 @@ export function AccessSection() {
           tokens.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

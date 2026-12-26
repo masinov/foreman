@@ -10,7 +10,7 @@ import { askManager, splitTaskRequest } from "../../app/managerRequests";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { Menu } from "../../ui/Menu";
+import { MoreMenu } from "../../ui/Menu";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { CloseTaskDialog } from "./CloseTaskDialog";
 
@@ -243,10 +243,8 @@ export function TaskActions({ task, onDone }) {
     <>
       {buttons.map(button)}
       {more.length ? (
-        <Menu
+        <MoreMenu
           label="Task actions"
-          trigger="More"
-          triggerClassName="menu__trigger--button"
           disabled={acting !== null}
           items={more.map((name) => ({
             key: name,

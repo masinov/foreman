@@ -4,7 +4,7 @@ import { listNotesAbout } from "../../api/notes";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { plural } from "../../ui/format";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { WriteNoteDialog } from "./NoteDialogs";
 import { NoteRow } from "./NoteRow";
@@ -32,13 +32,15 @@ export function Notes({ about, title, note: given, empty, projects, projectNames
   const earlier = (all ?? []).length - standing.length;
 
   return (
-    <section className="page-section notes" aria-labelledby="notes-title" ref={root} tabIndex={-1}>
-      <SectionHeading
-        id="notes-title"
-        title={title}
-        note={given}
-        actions={writeAbout && projects.length ? <Button onClick={() => setWriting(true)}>Write a note</Button> : null}
-      />
+    <Section
+      className="notes"
+      ref={root}
+      tabIndex={-1}
+      id="notes-title"
+      title={title}
+      note={given}
+      actions={writeAbout && projects.length ? <Button onClick={() => setWriting(true)}>Write a note</Button> : null}
+    >
       {notice || notes.error ? (
         <p className="notice notice--error" role="alert">
           {notice?.text ?? notes.error}
@@ -70,6 +72,6 @@ export function Notes({ about, title, note: given, empty, projects, projectNames
         }}
       />
       {dialogs}
-    </section>
+    </Section>
   );
 }

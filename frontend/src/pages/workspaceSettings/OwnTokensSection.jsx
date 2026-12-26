@@ -9,7 +9,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyButton } from "./CopyButton";
@@ -183,12 +183,11 @@ export function OwnTokensSection() {
   const [revoking, setRevoking] = useState(null);
 
   return (
-    <section className="settings-block" aria-labelledby="own-tokens-title">
-      <SectionHeading
-        id="own-tokens-title"
-        title="Your tokens"
-        actions={<Button onClick={() => setCreating(true)}>New token</Button>}
-      />
+    <Section
+      id="own-tokens-title"
+      title="Your tokens"
+      actions={<Button onClick={() => setCreating(true)}>New token</Button>}
+    >
       <p className="notice">
         A token acts as you in every project you are in. A script&apos;s token cannot decide a gate.
       </p>
@@ -215,13 +214,14 @@ export function OwnTokensSection() {
               ),
             },
             { key: "kind", header: "Kind", render: (token) => KINDS[token.kind] ?? token.kind },
-            { key: "created", header: "Created", render: (token) => formatDay(token.created_at) },
+            { key: "created", phone: "labelled", header: "Created", render: (token) => formatDay(token.created_at) },
             {
               key: "used",
+              phone: "labelled",
               header: "Last used",
               render: (token) => (token.last_used_at ? formatDay(token.last_used_at) : "Never"),
             },
-            { key: "expires", header: "Expires", render: (token) => formatDay(token.expires_at) },
+            { key: "expires", phone: "labelled", header: "Expires", render: (token) => formatDay(token.expires_at) },
             {
               key: "revoke",
               header: <span className="visually-hidden">Actions</span>,
@@ -259,6 +259,6 @@ export function OwnTokensSection() {
           tokens.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

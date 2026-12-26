@@ -56,6 +56,8 @@ export const paths = {
   projectSettingsPeople: (projectId) => `${paths.project(projectId)}/settings/people`,
   sprint: (sprintId) => `${DASHBOARD}/sprints/${enc(sprintId)}`,
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
+  // On a phone, where its details are a tab of their own.
+  sprintDetails: (sprintId) => `${paths.sprint(sprintId)}?tab=details`,
   sprintActivity: (sprintId) => `${paths.sprint(sprintId)}/activity`,
   sprintChecks: (sprintId) => `${paths.sprint(sprintId)}/checks`,
   task: (taskId) => `${DASHBOARD}/tasks/${enc(taskId)}`,

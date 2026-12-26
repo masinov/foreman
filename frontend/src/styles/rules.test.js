@@ -77,8 +77,8 @@ describe("design rules", () => {
       stripComments(css)
         .split("\n")
         .forEach((line, index) => {
-          // A media query cannot read a custom property; tokens.css records the breakpoint.
-          if (line.trim().startsWith("@media")) return;
+          // A media or container query cannot read a custom property; tokens.css records the breakpoint.
+          if (/^@(media|container)\b/.test(line.trim())) return;
           for (const { name, pattern } of HARD_CODED) {
             if (pattern.test(line) && !KNOWN_OFFENCES.has(`${file} ${line.trim()}`)) {
               offences.push(`${file}:${index + 1} ${name}: ${line.trim()}`);

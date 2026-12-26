@@ -22,11 +22,31 @@ function Node({ node, depth, opened, onToggle, selected }) {
     "node",
     `node--depth-${depth}`,
     current ? "node--current" : "",
+    node.dot ? "node--dotted" : "",
     node.more ? "node--more" : "",
   ];
   return (
     <li>
       <div className={classes.filter(Boolean).join(" ")}>
+        <Link
+          className="node__link"
+          href={node.href}
+          data-node={node.id}
+          title={[node.key, node.label, node.status].filter(Boolean).join(" · ")}
+          // The page itself, or the nearest place in the bar to a page that is not in it.
+          aria-current={current ? (selected.exact ? "page" : "true") : undefined}
+        >
+          {node.icon ? <Icon name={node.icon} /> : null}
+          {node.dot ? (
+            <span className={`status status--${node.tone}`}>
+              <span className="status__dot" aria-hidden="true" />
+            </span>
+          ) : null}
+          {node.key ? <span className="node__key">{node.key} </span> : null}
+          <span className="node__label">{node.label}</span>
+          {node.status ? <span className="visually-hidden">, {node.status}</span> : null}
+          <Count node={node} />
+        </Link>
         {node.children?.length ? (
           <button
             type="button"
@@ -39,24 +59,6 @@ function Node({ node, depth, opened, onToggle, selected }) {
             <Icon name={open ? "chevron-down" : "chevron-right"} />
           </button>
         ) : null}
-        <Link
-          className="node__link"
-          href={node.href}
-          data-node={node.id}
-          title={[node.key, node.label, node.status].filter(Boolean).join(" · ")}
-          // The page itself, or the nearest place in the bar to a page that is not in it.
-          aria-current={current ? (selected.exact ? "page" : "true") : undefined}
-        >
-          {node.tone ? (
-            <span className={`status status--${node.tone}`}>
-              <span className="status__dot" aria-hidden="true" />
-            </span>
-          ) : null}
-          {node.key ? <span className="node__key">{node.key} </span> : null}
-          <span className="node__label">{node.label}</span>
-          {node.status ? <span className="visually-hidden">, {node.status}</span> : null}
-          <Count node={node} />
-        </Link>
       </div>
       {open ? (
         <ul className="tree__list">
@@ -80,7 +82,7 @@ function parentOf(nodes, id, parent = null) {
 
 /**
  * One group of the bar as nested lists of links. Every node is a link to its
- * page; what folds a node is a button of its own beside the link.
+ * page; what folds a node is a button of its own at the end of the row.
  *
  * The tree changes under the person as work moves. A node that held the focus
  * and is gone (its task finished) gives it to the node it was under, so a

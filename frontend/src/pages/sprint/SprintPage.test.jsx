@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { cleanup as cleanupApp, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
+import { stubWidth } from "../../testing/phone";
 import { backlogTask } from "../../testing/projectFixture";
 import {
   ACCEPTED_URL,
@@ -39,10 +40,9 @@ function rowKeys() {
 describe("the sprint page head", () => {
   it("shows title, goal, state, counts and spend", async () => {
     await renderSprint();
-    // The goal beside the details, each under its heading, as on a task's Overview.
-    expect(screen.getByRole("heading", { name: "Goal" })).toBeInTheDocument();
+    // The goal under the title, and the details beside the list under their heading.
+    expect(within(screen.getByRole("group", { name: "Goal" })).getByText("What the engine records is what happened.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
-    expect(screen.getByText("What the engine records is what happened.")).toBeInTheDocument();
     const summary = screen.getByText("State").closest("dl");
     expect(summary).toHaveTextContent(/State\s*Active since 11 Nov/);
     expect(summary).toHaveTextContent("1 needs you · 1 in progress · 2 to do · 1 done");
@@ -70,24 +70,29 @@ describe("the sprint page head", () => {
 });
 
 describe("the view toggle", () => {
-  it("is two links, and the rest of the page is the same in both views", async () => {
+  it("is two links; the board has the page's width, and the details stand beside the list", async () => {
     const { unmount } = await renderSprint();
     const toggle = screen.getByRole("group", { name: "View" });
     expect(within(toggle).getByRole("link", { name: "List" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
     expect(within(toggle).getByRole("link", { name: "List" })).toHaveAttribute("aria-current", "true");
     expect(within(toggle).getByRole("link", { name: "Board" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56/board");
-    const listHead = screen.getByText("State").closest("dl").textContent;
+    const listDetails = screen.getByText("State").closest("dl").textContent;
     unmount();
 
     await renderSprint("/dashboard/sprints/sprint-56/board");
     expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByText("State").closest("dl").textContent).toBe(listHead);
+    expect(within(screen.getByRole("group", { name: "Goal" })).getByText("What the engine records is what happened.")).toBeInTheDocument();
+    expect(screen.queryByText("State")).toBeNull();
     expect(screen.getByRole("button", { name: "Add from backlog" })).toBeInTheDocument();
     // Tasks is the current tab in both views; the activity is a tab of its own.
     const tabs = screen.getByRole("navigation", { name: "Sprint" });
     expect(within(tabs).getByRole("link", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56/activity");
     expect(screen.queryByRole("table", { name: "Activity" })).toBeNull();
+    // A tab of their own only on a phone, where no column stands beside the list.
+    expect(within(tabs).queryByRole("link", { name: "Details" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("group", { name: "View" })).getByRole("link", { name: "List" }));
+    expect((await screen.findByText("State")).closest("dl").textContent).toBe(listDetails);
   });
 
   it("switches by clicking, without leaving the page", async () => {
@@ -225,7 +230,7 @@ describe("the list", () => {
     expect(toast).toHaveTextContent("Approved FOR-14. It waits at Merge until a worker runs.");
     // A passing note in the corner: nothing is added between the tabs and the table.
     const table = screen.getByText("FOR-14").closest("table");
-    const tab = table.closest(".sprint__tab");
+    const tab = table.closest(".section");
     expect(tab.querySelector("[role=status]")).toBeNull();
     expect(tab.querySelector(".notice")).toBeNull();
   });
@@ -653,7 +658,25 @@ describe("the tabs", () => {
     expect(within(activityLine).queryByRole("button", { name: "Add from backlog" })).toBeNull();
     expect(screen.queryByRole("table", { name: "Tasks" })).toBeNull();
     // The head stays.
-    expect(screen.getByRole("heading", { name: "Goal" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Goal" })).toBeInTheDocument();
+  });
+});
+
+describe("the sprint page on a phone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has the details as a tab of their own, at an address of their own", async () => {
+    stubWidth(390);
+    await renderSprint();
+    expect(screen.queryByText("State")).toBeNull();
+    const tabs = () => within(screen.getByRole("navigation", { name: "Sprint" }));
+    fireEvent.click(tabs().getByRole("link", { name: "Details" }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(within(details).getByText("State")).toBeInTheDocument();
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/dashboard/sprints/sprint-56?tab=details");
+    expect(tabs().getByRole("link", { name: "Details" })).toHaveAttribute("aria-current", "page");
+    expect(tabs().getByRole("link", { name: /^Tasks/ })).not.toHaveAttribute("aria-current");
+    expect(screen.queryByRole("table", { name: "Tasks" })).toBeNull();
   });
 });
 
@@ -850,7 +873,7 @@ describe("the sprint's own holds (ADR-0043)", () => {
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     const details = screen.getByRole("region", { name: "Details" });
     expect(within(details).getByText("Working · FOR-13 Test")).toBeInTheDocument();
-    const actions = document.querySelector(".sprint__actions");
+    const actions = document.querySelector(".title-block__actions");
     expect([...actions.querySelectorAll(":scope > .hold-controls > button")].map((button) => button.textContent)).toEqual([
       "Pause",
       "Stop",
@@ -881,7 +904,7 @@ describe("the sprint's own holds (ADR-0043)", () => {
     blocked["POST /api/v1/sprints/sprint-56/unblock"] = { unblocked: { reason: "design review" } };
     cleanupApp();
     const second = await renderSprint("/dashboard/sprints/sprint-56", blocked);
-    const actions = document.querySelector(".sprint__actions");
+    const actions = document.querySelector(".title-block__actions");
     fireEvent.click(within(actions).getByRole("button", { name: "Unblock" }));
     await waitFor(() => expect(calls(second.fetchImpl, "POST", "/api/v1/sprints/sprint-56/unblock")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "More" }));

@@ -102,6 +102,7 @@ export function WorkMenu({ projectId, viewedSprintId = null }) {
       ) : null}
       <Menu
         label="Work"
+        caret={false}
         triggerClassName="work-menu__trigger"
         triggerLabel={`Work: ${text}. ${selectableLabels.length ? selectableLabels.join(", ") : "Nothing to do"}`}
         disabled={busy || items.length === 0}

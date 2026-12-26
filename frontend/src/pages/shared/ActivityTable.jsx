@@ -21,7 +21,7 @@ import "../../styles/activity.css";
  * the title, cut with "…" at the column's width, all of it on hover. What happened is a short phrase in its
  * colour; why (a reviewer's reason, a failure, a person's reason) is on hover
  * and on the page the row leads to, never under the row. At phone width the
- * project, who and the numbers give way; what happened stays.
+ * subject is a row's first line, and the rest its second.
  *
  * `describe(item)` returns `{ at, project, subject: { key, title, note }, event:
  * { word, tone, why }, by, byTitle, commit, took, spend, href }`; By names
@@ -61,22 +61,26 @@ export function ActivityTable({
     keyHeader
       ? {
           key: "key",
+          // A sprint's name is what the row is about.
+          phone: wideKey ? "main" : undefined,
           header: keyHeader,
           className: wideKey ? "activity-table__key activity-table__key--wide" : "activity-table__key",
-          render: ({ row }) => (
-            <Figures quiet title={row.subject.key || undefined}>
-              {row.subject.key || ""}
-            </Figures>
-          ),
+          render: ({ row }) =>
+            leadsByKey(row) ? null : (
+              <Figures quiet title={row.subject.key || undefined}>
+                {row.subject.key || ""}
+              </Figures>
+            ),
         }
       : null,
     {
       key: "subject",
+      phone: "main",
       header: subjectHeader,
       className: keyHeader ? "activity-table__subject activity-table__subject--titled" : "activity-table__subject",
       render: ({ item, row }) => (
         <Subject
-          row={row}
+          row={keyHeader && leadsByKey(row) ? { ...row, subject: { title: row.subject.key } } : row}
           withKey={!keyHeader}
           pick={onRowClick ? () => onRowClick(item) : null}
           pressed={selected ? selected(item) : false}
@@ -85,6 +89,7 @@ export function ActivityTable({
     },
     {
       key: "event",
+      phone: "end",
       header: "What happened",
       className: "activity-table__event",
       render: ({ row }) => (
@@ -124,6 +129,13 @@ export function ActivityTable({
     />
   );
 }
+
+/**
+ * Whether a row that leads somewhere has only its key to say what it is about (a
+ * sprint whose name has no number): then the key is its subject, read whole and
+ * linked, and not cut in the key's column beside an empty one.
+ */
+const leadsByKey = ({ subject, href }) => Boolean(href && subject.key && !subject.title && !subject.note);
 
 /**
  * The subject in one line: its key, then its title, all of it on hover. In a

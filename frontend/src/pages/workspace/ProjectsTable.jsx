@@ -73,12 +73,14 @@ const COLUMNS = [
   { key: "sprint", header: "Active sprint", className: "projects__sprint", render: (p) => <SprintCell sprint={p.active_sprint} planned={p.planned_sprints} /> },
   {
     key: "needs-you",
+    phone: "labelled",
     header: "Needs you",
     numeric: true,
     render: (p) => <span className={p.needs_you > 0 ? "attention" : "quiet"}>{p.needs_you}</span>,
   },
   {
     key: "backlog",
+    phone: "labelled",
     header: "Backlog",
     numeric: true,
     render: (p) => (
@@ -89,6 +91,7 @@ const COLUMNS = [
   },
   {
     key: "spend",
+    phone: "labelled",
     header: "Sprint spend",
     numeric: true,
     render: (p) => (p.active_sprint ? <Spend amount={p.active_sprint.spend_usd} where="row" /> : null),

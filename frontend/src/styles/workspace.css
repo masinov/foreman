@@ -1,10 +1,3 @@
-/* The workspace page. */
-.workspace {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
 .projects__project {
   min-width: var(--column-min-width);
 }
@@ -25,10 +18,6 @@
 
 .workspace .table:not(.activity-table) {
   min-width: var(--table-min-width);
-}
-
-.workspace .section-heading {
-  align-items: center;
 }
 
 .workspace__block-banner {
@@ -53,8 +42,4 @@
     min-width: 0;
   }
 
-  .workspace__section .section-heading__actions {
-    justify-content: flex-start;
-    margin-left: 0;
-  }
 }

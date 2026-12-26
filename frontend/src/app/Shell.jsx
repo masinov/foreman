@@ -187,16 +187,18 @@ export function Shell({
       {drawer ? <div className="drawer-backdrop" onClick={() => closeBar()} /> : null}
       {barShown ? (
         <div className={barKind} ref={barRef} onClick={onBarClick} {...asDrawer}>
-          <Bar
-            navigation={navigation}
-            opened={opened}
-            onToggle={toggle}
-            drawer={drawer}
-            onClose={() => closeBar()}
-            closeRef={closeRef}
-            findRef={findRef}
-            onLeaveFind={leaveFind}
-          />
+          <div className="bar__window">
+            <Bar
+              navigation={navigation}
+              opened={opened}
+              onToggle={toggle}
+              drawer={drawer}
+              onClose={() => closeBar()}
+              closeRef={closeRef}
+              findRef={findRef}
+              onLeaveFind={leaveFind}
+            />
+          </div>
         </div>
       ) : null}
       <div className="shell__column">
@@ -212,7 +214,7 @@ export function Shell({
               aria-expanded={barShown}
               onClick={openBar}
             >
-              <Icon name="menu" />
+              <Icon name="panel-left" />
             </button>
           ) : null}
           {phone ? (

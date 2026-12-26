@@ -2,15 +2,16 @@ import React from "react";
 
 import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { formatDayTime } from "../../ui/format";
 import { ownWords } from "./runWords";
 import { branchWords, criterionWords, reviewWords, sizeWords, testsWords } from "./taskWords";
 
 const COLUMNS = [
-  { key: "check", header: "Check", className: "task-checks__check", render: (row) => row.check },
-  { key: "result", header: "Result", className: "task-checks__result", render: (row) => <span className={`tone-${row.tone}`}>{row.result}</span> },
+  { key: "check", phone: "main", header: "Check", className: "task-checks__check", render: (row) => row.check },
+  { key: "result", phone: "main", header: "Result", className: "task-checks__result", render: (row) => <span className={`tone-${row.tone}`}>{row.result}</span> },
   { key: "detail", header: "Detail", className: "secondary", render: (row) => row.detail },
 ];
 
@@ -117,23 +118,20 @@ export function ChecksTab({ checks }) {
   }
   const claims = claimRows(data.claims);
   return (
-    <div className="task-checks">
-      <section className="task-section" aria-labelledby="task-facts">
-        <SectionHeading id="task-facts" title="Measured by Foreman" />
+    <Page className="task-checks">
+      <Section id="task-facts" title="Measured by Foreman">
         <Table caption="Measured by Foreman" columns={COLUMNS} rows={factRows(data.facts)} rowKey={(row) => row.key} />
-      </section>
-      <section className="task-section" aria-labelledby="task-claims">
-        <SectionHeading id="task-claims" title="Reported by an agent" />
+      </Section>
+      <Section id="task-claims" title="Reported by an agent">
         {claims.length ? (
           <Table caption="Reported by an agent" columns={COLUMNS} rows={claims} rowKey={(row) => row.key} />
         ) : (
           <p className="empty">No agent has reported on this task yet, and it has no acceptance criteria to check.</p>
         )}
-      </section>
+      </Section>
       {/* Evidence files are shown where there are some; none says nothing. */}
       {data.evidence_files.length ? (
-        <section className="task-section" aria-labelledby="task-evidence">
-          <SectionHeading id="task-evidence" title="Evidence files" />
+        <Section id="task-evidence" title="Evidence files">
           <ul className="task-evidence">
             {data.evidence_files.map((file) => (
               <li key={file.path}>
@@ -141,8 +139,8 @@ export function ChecksTab({ checks }) {
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ) : null}
-    </div>
+    </Page>
   );
 }

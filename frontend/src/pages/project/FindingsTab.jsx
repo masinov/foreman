@@ -21,6 +21,8 @@ import { LongText } from "../../ui/LongText";
 import { Menu } from "../../ui/Menu";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, plural, shortSha } from "../../ui/format";
@@ -491,6 +493,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
     canDecide
       ? {
           key: "select",
+          phone: "pick",
           header: (
             <Checkbox
               ref={selectAllRef}
@@ -519,6 +522,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
     },
     {
       key: "title",
+      phone: "main",
       header: "Finding",
       render: (finding) => {
         const open = expanded.has(finding.id);
@@ -547,6 +551,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
     },
     {
       key: "state",
+      phone: "end",
       header: "State",
       className: "findings__state",
       render: (finding) => (
@@ -658,130 +663,133 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
   ) : null;
 
   return (
-    <div className="findings" ref={root}>
-      {tabLine ? tabLine(tabControl) : tabControl ? <div className="findings__standalone">{tabControl}</div> : null}
+    <Page className="findings" ref={root}>
+      {tabLine ? tabLine(tabControl) : null}
+      <Section>
+        {!tabLine && tabControl ? <div className="findings__standalone">{tabControl}</div> : null}
 
-      <div className="findings__bar">
-        <div className="findings__filters">
-          <Field
-            label="Filter findings"
-            hideLabel
-            type="search"
-            placeholder="Filter findings"
-            value={filterText}
-            onChange={(event) => {
-              setFilterText(event.target.value);
-              // Filtering is of the whole list again.
-              if (named) navigate(paths.projectFindings(projectId, { q: event.target.value }), { keepPlace: true });
-            }}
-            className="backlog__filter"
-          />
-          <Select
-            aria-label="Filter by state" className="findings__select"
-            value={stateFilter}
-            onChange={(event) => {
-              const value = event.target.value;
-              setStateFilter(value);
-              applyUrlFilters({ state: value });
-            }}
-          >
-            {STATE_OPTIONS.map((opt) => (
-              <option key={opt.value || "all"} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="Filter by severity" className="findings__select"
-            value={severityFilter}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSeverityFilter(value);
-              applyUrlFilters({ severity: value });
-            }}
-          >
-            {SEVERITY_OPTIONS.map((opt) => (
-              <option key={opt.value || "all"} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-          <Button
-            className="filter-group__option"
-            aria-pressed={onlyEscapes}
-            onClick={() => {
-              const next = !onlyEscapes;
-              setOnlyEscapes(next);
-              applyUrlFilters({ escapes: next });
-            }}
-          >
+        <div className="findings__bar">
+          <div className="findings__filters">
+            <Field
+              label="Filter findings"
+              hideLabel
+              type="search"
+              placeholder="Filter findings"
+              value={filterText}
+              onChange={(event) => {
+                setFilterText(event.target.value);
+                // Filtering is of the whole list again.
+                if (named) navigate(paths.projectFindings(projectId, { q: event.target.value }), { keepPlace: true });
+              }}
+              className="backlog__filter"
+            />
+            <Select
+              aria-label="Filter by state" className="findings__select"
+              value={stateFilter}
+              onChange={(event) => {
+                const value = event.target.value;
+                setStateFilter(value);
+                applyUrlFilters({ state: value });
+              }}
+            >
+              {STATE_OPTIONS.map((opt) => (
+                <option key={opt.value || "all"} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="Filter by severity" className="findings__select"
+              value={severityFilter}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSeverityFilter(value);
+                applyUrlFilters({ severity: value });
+              }}
+            >
+              {SEVERITY_OPTIONS.map((opt) => (
+                <option key={opt.value || "all"} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            <Button
+              className="filter-group__option"
+              aria-pressed={onlyEscapes}
+              onClick={() => {
+                const next = !onlyEscapes;
+                setOnlyEscapes(next);
+                applyUrlFilters({ escapes: next });
+              }}
+            >
             Only escapes
-          </Button>
+            </Button>
+          </div>
+
+          {canDecide && chosen.length > 0 ? (
+            <Button variant="ordinary" disabled={busy} onClick={() => setAccepting(chosen)}>
+              Accept selected ({chosen.length})
+            </Button>
+          ) : null}
         </div>
 
-        {canDecide && chosen.length > 0 ? (
-          <Button variant="ordinary" disabled={busy} onClick={() => setAccepting(chosen)}>
-            Accept selected ({chosen.length})
-          </Button>
+        {named ? (
+          <p className="notice">
+            Only {named.toUpperCase()} is shown.{" "}
+            <Link className="section-link" href={paths.projectFindings(projectId)} onClick={toTheFilter}>
+              Show every finding
+            </Link>
+          </p>
         ) : null}
-      </div>
+        {notice ? (
+          <p className="notice notice--error" role="alert">
+            {notice.text}
+          </p>
+        ) : null}
+        {list.error ? (
+          <p className="notice notice--error" role="alert">
+            {list.error}
+          </p>
+        ) : null}
 
-      {named ? (
-        <p className="notice">
-          Only {named.toUpperCase()} is shown.{" "}
-          <Link className="section-link" href={paths.projectFindings(projectId)} onClick={toTheFilter}>
-            Show every finding
-          </Link>
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="notice notice--error" role="alert">
-          {notice.text}
-        </p>
-      ) : null}
-      {list.error ? (
-        <p className="notice notice--error" role="alert">
-          {list.error}
-        </p>
-      ) : null}
+        {placeholder ? <Table caption="Findings" columns={columns} placeholderRows={3} /> : null}
+        {list.items && items.length > 0 ? (
+          <Table
+            caption="Findings"
+            columns={columns}
+            rows={items}
+            selected={(row) => selected.has(row.id)}
+            isExpanded={(row) => expanded.has(row.id)}
+            renderExpanded={(row) => (
+              <FindingDetailRow
+                projectId={projectId}
+                finding={row}
+                revision={revision}
+                canDecide={canDecide}
+                busy={busy}
+                onEditEscape={setEditingEscape}
+                onRecordCheck={setRecordingCheck}
+                onClearCheck={clearCheck}
+              />
+            )}
+          />
+        ) : list.items ? (
+          <p className="empty">
+            {q || stateFilter || severityFilter || onlyEscapes
+              ? "No finding matches these filters."
+              : "No findings reported yet."}
+          </p>
+        ) : null}
 
-      {placeholder ? <Table caption="Findings" columns={columns} placeholderRows={3} /> : null}
-      {list.items && items.length > 0 ? (
-        <Table
-          caption="Findings"
-          columns={columns}
-          rows={items}
-          selected={(row) => selected.has(row.id)}
-          isExpanded={(row) => expanded.has(row.id)}
-          renderExpanded={(row) => (
-            <FindingDetailRow
-              projectId={projectId}
-              finding={row}
-              revision={revision}
-              canDecide={canDecide}
-              busy={busy}
-              onEditEscape={setEditingEscape}
-              onRecordCheck={setRecordingCheck}
-              onClearCheck={clearCheck}
-            />
-          )}
+        <ListPager
+          more="Show more"
+          loading={list.loadingMore}
+          hasMore={list.hasMore}
+          expanded={list.expanded}
+          onMore={() => list.loadMore()}
+          onFewer={list.collapse}
         />
-      ) : list.items ? (
-        <p className="empty">
-          {q || stateFilter || severityFilter || onlyEscapes
-            ? "No finding matches these filters."
-            : "No findings reported yet."}
-        </p>
-      ) : null}
-
-      <ListPager
-        more="Show more"
-        loading={list.loadingMore}
-        hasMore={list.hasMore}
-        expanded={list.expanded}
-        onMore={() => list.loadMore()}
-        onFewer={list.collapse}
-      />
+      </Section>
 
       {canDecide ? (
         <>
@@ -876,6 +884,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
           />
         </>
       ) : null}
-    </div>
+    </Page>
   );
 }

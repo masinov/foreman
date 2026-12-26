@@ -3,8 +3,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useResource } from "../../api/useResource";
 import { listSprintQueue } from "../../api/sprints";
 import { getWorkspace } from "../../api/workspace";
-import { Icon } from "../../ui/Icon";
 import { Mono } from "../../ui/Mono";
+import { Page } from "../../ui/Page";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { NeedsYou } from "../shared/NeedsYou";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { WorkRow } from "./WorkRow";
@@ -12,43 +13,28 @@ import { WorkRow } from "./WorkRow";
 import "../../styles/lists.css";
 import "../../styles/project.css";
 
-function TitleRow({ project }) {
+function Title({ project, actions }) {
   // Where the project lives, which branch it lands on, how it works: each
   // with the icon that says which is which.
   const facts = project
     ? [
-        project.repo_path ? { icon: "folder", text: project.repo_path } : null,
-        project.default_branch ? { icon: "branch", text: project.default_branch } : null,
-        project.workflow_id ? { icon: null, text: `${project.workflow_id} workflow` } : null,
-      ].filter(Boolean)
+      project.repo_path ? { key: "folder", icon: "folder", value: <Mono>{project.repo_path}</Mono> } : null,
+      project.default_branch ? { key: "branch", icon: "branch", value: <Mono>{project.default_branch}</Mono> } : null,
+      project.workflow_id ? { key: "workflow", value: `${project.workflow_id} workflow` } : null,
+    ]
     : [];
-  return (
-    <div className="project__title-row">
-      <div className="project__title">
-        <h1 className="page-title">{project?.name ?? "\u00a0"}</h1>
-        {facts.length ? (
-          <p className="facts">
-            {facts.map((fact) => (
-              <span className="facts__item" key={fact.text}>
-                {fact.icon ? <Icon name={fact.icon} /> : null}
-                {fact.icon ? <Mono>{fact.text}</Mono> : fact.text}
-              </span>
-            ))}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
+  return <TitleBlock title={project?.name ?? "\u00a0"} facts={facts} actions={actions} />;
 }
 
 /**
  * Everything above the sprints on the project's page
  * (docs/design/navigation-draft/01): title row, the work's status and
- * controls, Needs you. `children(revision, queue)` is what follows;
+ * controls, Needs you. `actions` are the page's own, at the title's right;
+ * `children(revision, queue)` is what follows;
  * `revision` grows whenever something changed the project (a hold, an
  * approval), so what is shown can be read again.
  */
-export function ProjectLayout({ projectId, children }) {
+export function ProjectLayout({ projectId, actions = null, children }) {
   const workspace = useResource(["workspace"], getWorkspace);
   const [revision, setRevision] = useState(0);
   const reloadWorkspace = workspace.reload;
@@ -69,22 +55,20 @@ export function ProjectLayout({ projectId, children }) {
   if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
 
   return (
-    <div className="project">
-      <div className="project__head">
-        <TitleRow project={project} />
-        {workspace.error ? (
-          <p className="notice notice--error" role="alert">
-            {workspace.error}
-          </p>
-        ) : null}
-        <WorkRow projectId={projectId} project={project} onChanged={changed} />
-      </div>
+    <Page className="project">
+      <Title project={project} actions={actions} />
+      {workspace.error ? (
+        <p className="notice notice--error" role="alert">
+          {workspace.error}
+        </p>
+      ) : null}
+      <WorkRow projectId={projectId} project={project} onChanged={changed} />
       <NeedsYou
         projectId={projectId}
         empty="Nothing needs you in this project. When a task waits for a decision, it appears here."
         onChanged={changed}
       />
       {children(revision, queue)}
-    </div>
+    </Page>
   );
 }

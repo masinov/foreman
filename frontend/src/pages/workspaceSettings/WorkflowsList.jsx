@@ -6,7 +6,7 @@ import { listWorkflows } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { plural } from "../../ui/format";
 import { BrokenDefinitions } from "../settings/BrokenDefinitions";
@@ -69,12 +69,11 @@ export function WorkflowsList() {
       : workflows.find((workflow) => workflow.id === editing.id);
 
   return (
-    <section className="settings-block" aria-labelledby="workspace-workflows">
-      <SectionHeading
-        id="workspace-workflows"
-        title="Workflows"
-        actions={canEdit ? <Button onClick={() => setStarting(true)}>New workflow</Button> : null}
-      />
+    <Section
+      id="workspace-workflows"
+      title="Workflows"
+      actions={canEdit ? <Button onClick={() => setStarting(true)}>New workflow</Button> : null}
+    >
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
       <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
       <WorkflowWarnings workflows={workflows} />
@@ -117,6 +116,7 @@ export function WorkflowsList() {
           },
           {
             key: "used",
+            phone: "labelled",
             header: "Used by",
             render: (workflow) =>
               workflow.used_by.length ? workflow.used_by.join(", ") : <span className="setting-row__none">No project</span>,
@@ -164,6 +164,6 @@ export function WorkflowsList() {
           definitions.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

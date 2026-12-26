@@ -53,7 +53,7 @@ function decision() {
 }
 
 /** The facts under the title, each on its own: distance parts them. */
-const taskFacts = () => [...document.querySelector(".task__facts").children].map((fact) => fact.textContent.trim());
+const taskFacts = () => [...document.querySelector(".title-block .facts").children].map((fact) => fact.textContent.trim());
 
 describe("the task page header", () => {
   it("stays in place when the tab changes: nothing above the tab is drawn or read again", async () => {
@@ -799,13 +799,15 @@ describe("the task's actions beside its title", () => {
     return screen.getByRole("menu", { name: "Task actions" });
   }
 
-  /** The words of the buttons beside the title, in order, with the menu closed. */
+  /** The names of the buttons beside the title, in order, with the menu closed (More is an icon with a name). */
   const inPlainSight = () =>
-    [...document.querySelector(".task__actions").querySelectorAll("button")].map((button) => button.textContent);
+    [...document.querySelector(".title-block__actions").querySelectorAll("button")].map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent,
+    );
 
   /** Press an action where it is: a button beside the title, else an item of More. */
   function choose(label) {
-    const button = within(document.querySelector(".task__actions")).queryByRole("button", { name: label });
+    const button = within(document.querySelector(".title-block__actions")).queryByRole("button", { name: label });
     if (button) fireEvent.click(button);
     else fireEvent.click(within(openMore()).getByRole("menuitem", { name: label }));
   }
@@ -2324,6 +2326,29 @@ describe("the page keeps its parts apart", () => {
     const body = css.match(/\.decision__body\s*\{([^}]*)\}/)[1];
     expect(body).toMatch(/flex-direction: column;/);
     expect(body).not.toMatch(/flex-wrap/);
+  });
+
+  it.each([
+    ["at a gate", {}],
+    ["in the backlog", { status: "todo", in_backlog: true, blocked_kind: null, awaiting_human_gate: false }],
+    [
+      "with a question",
+      {
+        blocked_kind: "question",
+        awaiting_human_gate: false,
+        gate_policy: null,
+        question: { question: "Which store?", options: ["SQLite", "A file"], recommendation: { option: 1, why: "It is there." }, step: "develop" },
+      },
+    ],
+  ])("stands a decision %s between two lines, right over the tabs", async (_kind, task) => {
+    await renderTask(BASE, taskRoutes({ task: taskDetail(task) }));
+    const section = (await screen.findByRole("heading", { level: 2, name: /\?$/ })).closest("section");
+    // One class for every kind, and the tabs, which have no line over them, come next: neither line is missing or doubled.
+    expect(section).toHaveClass("decision");
+    expect(section.nextElementSibling).toHaveClass("tabs");
+    const css = readFileSync(resolve(process.cwd(), "src/styles/task.css"), "utf8");
+    expect(css.match(/\n\.decision\s*\{([^}]*)\}/)[1]).toMatch(/border-block: var\(--line-width\) solid var\(--color-line-frame\);/);
+    expect(css.match(/\n\.decision--question\s*\{([^}]*)\}/)[1]).not.toContain("border");
   });
 
   it("reads checks and changes once on load", async () => {

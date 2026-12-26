@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay, humanize } from "../../ui/format";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { Select } from "../../ui/Select";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
@@ -177,7 +177,7 @@ export function PeopleTab({ projectId }) {
           humanize(member.role)
         ),
     },
-    { key: "added", header: "Added", render: (member) => formatDay(member.added_at) },
+    { key: "added", phone: "labelled", header: "Added", render: (member) => formatDay(member.added_at) },
   ];
   if (canManage) {
     columns.push({
@@ -198,13 +198,12 @@ export function PeopleTab({ projectId }) {
   }
 
   return (
-    <section className="settings-section" aria-labelledby="project-people">
-      <SectionHeading
-        id="project-people"
-        title="People"
-        count={data ? data.members.length : undefined}
-        actions={canManage ? <Button onClick={() => setAdding(true)}>Add a person</Button> : null}
-      />
+    <Section
+      id="project-people"
+      title="People"
+      count={data ? data.members.length : undefined}
+      actions={canManage ? <Button onClick={() => setAdding(true)}>Add a person</Button> : null}
+    >
       {list.error ? (
         <p className="notice notice--error" role="alert">
           {list.error}
@@ -256,6 +255,6 @@ export function PeopleTab({ projectId }) {
           list.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

@@ -12,14 +12,15 @@ import { normalizePath } from "../app/paths";
  * figure beside the label, amber when `attention` says it counts what waits for
  * a person; `current` says the tab is the current one where more than one
  * address shows it (a sprint's Tasks as a list or a board). `controls` are
- * the current tab's own controls, on the tab line at its right, so they
- * leave no row of their own under it.
+ * the current tab's own controls, on the tab line at its right. Where there is
+ * no room for them beside the tabs they are a row of their own under the line,
+ * so the line is always right under the tabs (FOR-F420).
  */
 export function Tabs({ label, items, controls = null, onBeforeNavigate = null }) {
   const { pathname } = useRoute();
   const current = normalizePath(pathname);
   return (
-    <div className={controls ? "tabs tabs--with-controls" : "tabs"}>
+    <div className="tabs">
       <nav className="tabs__nav" aria-label={label}>
         <ul className="tabs__list">
           {items.map((item) => {

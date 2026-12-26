@@ -8,7 +8,7 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay } from "../../ui/format";
@@ -24,6 +24,7 @@ export const PLANNED_CAP = 5;
 const COLUMNS = [
   {
     key: "state",
+    phone: "end",
     header: "State",
     className: "queue__state",
     render: (sprint) =>
@@ -31,6 +32,7 @@ const COLUMNS = [
   },
   {
     key: "sprint",
+    phone: "main",
     header: "Sprint",
     render: (sprint) => (
       <div className="cell-stack">
@@ -76,10 +78,10 @@ function EmptyQueue({ active, planned }) {
 /**
  * The sprint queue on the project's page: the active sprint, then the planned
  * ones in the order they will run; finished sprints are a closed line below.
+ * `creating` opens the dialog of a new sprint, which the page's title offers.
  */
-export function SprintQueue({ projectId, revision, queue }) {
+export function SprintQueue({ projectId, revision, queue, creating = false, onCreatingDone }) {
   const placeholder = useDelayedFlag(queue.loading && !queue.data);
-  const [creating, setCreating] = useState(false);
   const { show } = useToast();
   const [allPlanned, setAllPlanned] = useState(false);
   // The bar lists the queue too, so a change to it reads everything again.
@@ -148,17 +150,8 @@ export function SprintQueue({ projectId, revision, queue }) {
       : COLUMNS;
 
   return (
-    <div className="sprints">
-      <section className="queue" aria-labelledby="queue-title">
-        <SectionHeading
-          id="queue-title"
-          title="Active and planned"
-          actions={
-            <Button icon="plus" onClick={() => setCreating(true)}>
-              New sprint
-            </Button>
-          }
-        />
+    <>
+      <Section id="queue-title" title="Active and planned">
         {queue.error ? (
           <p className="notice notice--error" role="alert">
             {queue.error}
@@ -180,18 +173,18 @@ export function SprintQueue({ projectId, revision, queue }) {
             {allPlanned ? "Show fewer" : `Show all ${planned.length} planned`}
           </Button>
         ) : null}
-      </section>
+      </Section>
       <FinishedSprints projectId={projectId} revision={revision} />
       <NewSprintDialog
         projectId={projectId}
         open={creating}
-        onClose={() => setCreating(false)}
+        onClose={onCreatingDone}
         onCreated={(sprint) => {
-          setCreating(false);
+          onCreatingDone();
           show(`${sprint?.title ?? "The sprint"} is planned, last in the queue.`);
           refresh();
         }}
       />
-    </div>
+    </>
   );
 }

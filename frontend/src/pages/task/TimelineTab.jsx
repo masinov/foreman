@@ -6,6 +6,7 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Caret } from "../../ui/Caret";
 import { Mono } from "../../ui/Mono";
+import { Section } from "../../ui/Section";
 import { formatDayTime, humanize, plural } from "../../ui/format";
 import { TimelineRow } from "./TimelineRow";
 import { LEGEND, LEVEL_WORDS, overridesIn, runsApart, runsApartWords, timelineRows } from "./timelineWords";
@@ -128,7 +129,7 @@ export function TimelineTab({ task, revision }) {
   const ended = ["done", "cancelled"].includes(data.task.status);
   const last = rows[rows.length - 1];
   return (
-    <div className="timeline">
+    <Section className="timeline" label="What happened">
       {timeline.error ? (
         <p className="notice notice--error" role="alert">
           {timeline.error}
@@ -165,6 +166,6 @@ export function TimelineTab({ task, revision }) {
             : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
         </p>
       )}
-    </div>
+    </Section>
   );
 }

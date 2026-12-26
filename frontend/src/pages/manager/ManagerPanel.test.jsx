@@ -422,9 +422,9 @@ describe("the narrow layout", () => {
     expect(shellCss).toMatch(/\n\.manager-slot--over\s*\{[^}]*bottom: 0;/);
     expect(shellCss).toMatch(/\.manager-slot\s*\{[^}]*flex: 0 0 var\(--manager-width\);[^}]*align-self: stretch;/);
     // Beside the page, what is in the bar stays in the window and ends at its
-    // bottom edge while the page is at its top, under the strip.
+    // bottom edge while the page is at its top, under the strip (its line included).
     expect(shellCss).toMatch(
-      /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--strip-height\) - var\(--line-width\)\);/,
+      /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--strip-height\)\);/,
     );
     expect(managerCss).toMatch(/\.manager \.manager__close\s*\{\s*display: none;/);
     expect(managerCss).toMatch(/\.manager-slot--over \.manager__close\s*\{\s*display: inline-flex;/);

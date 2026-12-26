@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { FactRow } from "../../ui/FactRow";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { shortCommit } from "../shared/restsOn";
 import { DiffLines } from "./ChangesTab";
 import { parseDiff } from "./diff";
@@ -147,8 +147,7 @@ export function RestsOn({ task, onChanged }) {
   }
 
   return (
-    <section className="task-section" aria-labelledby="task-rests-on">
-      <SectionHeading id="task-rests-on" title="Rests on" />
+    <Section id="task-rests-on" title="Rests on">
       <ul className="task-details__list">
         {documents.map((item) => {
           const key = `${item.path}#${item.heading}`;
@@ -207,6 +206,6 @@ export function RestsOn({ task, onChanged }) {
       ) : null}
       {diff ? <ChangeDialog task={task} document={diff} onClose={() => setDiff(null)} /> : null}
       {open ? <DocumentDialog task={task} document={open} onClose={() => setOpen(null)} /> : null}
-    </section>
+    </Section>
   );
 }

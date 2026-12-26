@@ -34,6 +34,7 @@ export function UserMenu() {
   return (
     <Menu
       label="You"
+      caret={false}
       className="user-menu"
       triggerClassName="user-menu__trigger"
       triggerLabel={session ? `You: ${session.name}. Sign out` : "You: Sign out"}

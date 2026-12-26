@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
@@ -9,14 +9,14 @@ import { askManager, planSprintRequest } from "../../app/managerRequests";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { Menu } from "../../ui/Menu";
+import { MoreMenu } from "../../ui/Menu";
 import { LongText } from "../../ui/LongText";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
 import { formatDay, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { useToast } from "../../ui/Toast";
-import { useLinesBeside } from "../../ui/useLinesBeside";
+import { TitleBlock } from "../../ui/TitleBlock";
+import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { TaskCounts } from "../shared/TaskCounts";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
@@ -159,11 +159,34 @@ function stateSentence(sprint) {
   }
 }
 
+const isOpen = (sprint) => sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
+
+/** The sprint's facts, a group of its details column. */
+export function SprintDetails({ sprint }) {
+  const totals = sprint.totals ?? {};
+  return (
+    <DetailsGroup id="sprint-details" title="Details" hideTitle>
+      <DetailsList
+        rows={[
+          { key: "state", term: "State", value: <StateWords sprint={sprint} /> },
+          // What its work is doing now (ADR-0043), the line the strip shows.
+          isOpen(sprint) && sprint.work ? { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> } : null,
+          { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} /> },
+          { key: "spend", term: "Spend", value: <Spend amount={totals.total_cost_usd} tokens={totals.total_token_count} /> },
+          sprint.picks_own_tasks
+            ? { key: "foreman", term: "Started by Foreman", value: `${sprint.started_by_foreman ?? 0} of ${sprint.foreman_limit ?? 0}` }
+            : null,
+        ]}
+      />
+    </DetailsGroup>
+  );
+}
+
 /**
- * The title row (Edit, the state action that applies, More), then the goal
- * beside the sprint's details, as a task's Overview sets what it is beside
- * its facts. `onChanged` runs after a save or a state change so the page
- * reads again.
+ * The title, the goal under it (its first lines, then "Show all"), and what
+ * may be done: Pause, Stop or Resume, Edit, the state action that applies and
+ * More. `onChanged` runs after a save or a state change so the page reads
+ * again.
  */
 export function SprintHead({ sprint, onChanged }) {
   const client = useApiClient();
@@ -177,9 +200,6 @@ export function SprintHead({ sprint, onChanged }) {
   const navigate = useNavigate();
   const [chosen, setChosen] = useState(null);
   const more = chosen ? SPRINT_ACTIONS[chosen] : null;
-  // The goal shows as much as fits beside the Details, then "Show all".
-  const goalColumn = useRef(null);
-  const detailsColumn = useRef(null);
   const blocked = Boolean(sprint.block) || sprint.work?.state === "blocked";
 
   async function changeState() {
@@ -201,68 +221,59 @@ export function SprintHead({ sprint, onChanged }) {
     }
   }
 
-  const totals = sprint.totals ?? {};
-  const details = [
-    { key: "state", term: "State", value: <StateWords sprint={sprint} /> },
-    { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} /> },
-    {
-      key: "spend",
-      term: "Spend",
-      value: <Spend amount={totals.total_cost_usd} tokens={totals.total_token_count} />,
-    },
-    sprint.picks_own_tasks
-      ? { key: "foreman", term: "Started by Foreman", value: `${sprint.started_by_foreman ?? 0} of ${sprint.foreman_limit ?? 0}` }
-      : null,
-  ].filter(Boolean);
-  const open = sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
-  if (open && sprint.work) {
-    // What its work is doing now (ADR-0043), the line the strip shows.
-    details.splice(1, 0, { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> });
-  }
-  const goalLines = useLinesBeside(goalColumn, detailsColumn, { deps: [sprint.goal, details.length] });
+  const open = isOpen(sprint);
   return (
     <>
-      <div className="sprint__title-row">
-        <h1 className="page-title sprint__title">{sprint.title}</h1>
-        <div className="sprint__actions">
-          {open ? (
-            <SprintHoldControls
-              sprintId={sprint.id}
-              sprintTitle={sprint.title}
-              work={sprint.work}
-              planned={sprint.status === SPRINT_STATUSES.planned}
-              showBlock={false}
-              onChanged={onChanged}
-            />
-          ) : null}
-          <Button onClick={() => setEditing(true)}>Edit</Button>
-          {action ? (
-            <Button
-              disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
-              title={sprint.status === SPRINT_STATUSES.planned && blocked ? "Unblock before starting this sprint." : undefined}
-              onClick={changeState}
-            >
-              {pending ? action.doing : action.label}
+      <TitleBlock
+        title={sprint.title}
+        actions={
+          <>
+            {open ? (
+              <SprintHoldControls
+                sprintId={sprint.id}
+                sprintTitle={sprint.title}
+                work={sprint.work}
+                planned={sprint.status === SPRINT_STATUSES.planned}
+                showBlock={false}
+                onChanged={onChanged}
+              />
+            ) : null}
+            <Button icon="edit" onClick={() => setEditing(true)}>
+              Edit
             </Button>
-          ) : null}
-          <Menu
-            label="Sprint actions"
-            trigger="More"
-            className="sprint__more"
-            triggerClassName="menu__trigger--button"
-            items={sprintActionsFor(sprint).map((name) => ({
-              key: name,
-              label: SPRINT_ACTIONS[name].label,
-              danger: Boolean(SPRINT_ACTIONS[name].danger),
-              divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
-              onSelect: () => {
-                setRefusal(null);
-                setChosen(name);
-              },
-            }))}
-          />
+            {action ? (
+              <Button
+                disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
+                title={sprint.status === SPRINT_STATUSES.planned && blocked ? "Unblock before starting this sprint." : undefined}
+                onClick={changeState}
+              >
+                {pending ? action.doing : action.label}
+              </Button>
+            ) : null}
+            <MoreMenu
+              label="Sprint actions"
+              items={sprintActionsFor(sprint).map((name) => ({
+                key: name,
+                label: SPRINT_ACTIONS[name].label,
+                danger: Boolean(SPRINT_ACTIONS[name].danger),
+                divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
+                onSelect: () => {
+                  setRefusal(null);
+                  setChosen(name);
+                },
+              }))}
+            />
+          </>
+        }
+      >
+        <div className="sprint__goal" role="group" aria-label="Goal">
+          {sprint.goal ? (
+            <LongText short>{sprint.goal}</LongText>
+          ) : (
+            <p>No goal is written. Edit adds one; the manager plans the sprint from it.</p>
+          )}
         </div>
-      </div>
+      </TitleBlock>
       <ReasonDialog
         open={finishing}
         title="Finish this sprint"
@@ -315,29 +326,6 @@ export function SprintHead({ sprint, onChanged }) {
           {refusal}
         </p>
       ) : null}
-      <div className="page-overview">
-        <section ref={goalColumn} className="page-overview__main page-section" aria-labelledby="sprint-goal">
-          <SectionHeading id="sprint-goal" title="Goal" />
-          {sprint.goal ? (
-            <LongText className="sprint__goal" short lines={goalLines}>
-              {sprint.goal}
-            </LongText>
-          ) : (
-            <p className="empty">No goal is written. Edit adds one; the manager plans the sprint from it.</p>
-          )}
-        </section>
-        <section ref={detailsColumn} className="page-overview__aside page-section" aria-labelledby="sprint-details">
-          <SectionHeading id="sprint-details" title="Details" />
-          <dl className="details-list">
-            {details.map((row) => (
-              <div key={row.key} className="details-list__row">
-                <dt>{row.term}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      </div>
       <EditSprintDialog
         open={editing}
         sprint={sprint}

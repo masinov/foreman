@@ -10,6 +10,8 @@ import { useNotice } from "../../ui/Toast";
 import { Select } from "../../ui/Select";
 import { PolicyRules } from "./PolicyRules";
 import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
@@ -230,145 +232,147 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
   }
 
   return (
-    <div className="settings">
+    <Page className="settings">
       {readOnly ? <p className="notice">{OWNERS_ONLY}</p> : null}
-      <form className="settings" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
-        <fieldset className="settings settings__fields" disabled={readOnly}>
-        <SettingsSection
-          id="settings-who"
-        title="Who decides"
-      >
-        {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
-        {choiceRow("merge_approval", "Approve merges", DECIDERS, "After tests and review")}
-        {choiceRow("sprint_completion", "Finish sprints", DECIDERS, "When every task is done or cancelled. If Foreman finishes it, it starts the next sprint; if a user does, the next sprint waits until a user activates it")}
-        <SettingRow label="Exceptions" error={errors.policy_rules} group>
-          {(controlProps) => (
-            <PolicyRules
-              rules={draft.policy_rules}
-              onChange={(rules) => set("policy_rules", rules)}
-              describedBy={controlProps["aria-describedby"]}
-            />
-          )}
-        </SettingRow>
-      </SettingsSection>
+      <form className="page-stack" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
+        <fieldset className="page-stack settings__fields" disabled={readOnly}>
+          <SettingsSection
+            id="settings-who"
+            title="Who decides"
+          >
+            {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
+            {choiceRow("merge_approval", "Approve merges", DECIDERS, "After tests and review")}
+            {choiceRow("sprint_completion", "Finish sprints", DECIDERS, "When every task is done or cancelled. If Foreman finishes it, it starts the next sprint; if a user does, the next sprint waits until a user activates it")}
+            <SettingRow label="Exceptions" error={errors.policy_rules} group>
+              {(controlProps) => (
+                <PolicyRules
+                  rules={draft.policy_rules}
+                  onChange={(rules) => set("policy_rules", rules)}
+                  describedBy={controlProps["aria-describedby"]}
+                />
+              )}
+            </SettingRow>
+          </SettingsSection>
 
-      <SettingsSection id="settings-pick" title="Task picking">
-        {choiceRow(
-          "task_selection_mode",
-          "Foreman starts backlog work",
-          TASK_PICKING,
-          draft.task_selection_mode === "autonomous"
-            ? "On: after what you planned, it takes the next task from the backlog"
-            : "Off: it runs only what is planned into the active sprint",
-        )}
-        {draft.task_selection_mode === "autonomous" ? (
-          <>
-            {textRow("max_autonomous_tasks", "At most, per sprint", "backlog tasks it may start on its own")}
-            {choiceRow("triage", "Requests from agents and other systems", REQUESTS, "Before Foreman may start one")}
-          </>
-        ) : null}
-      </SettingsSection>
+          <SettingsSection id="settings-pick" title="Task picking">
+            {choiceRow(
+              "task_selection_mode",
+              "Foreman starts backlog work",
+              TASK_PICKING,
+              draft.task_selection_mode === "autonomous"
+                ? "On: after what you planned, it takes the next task from the backlog"
+                : "Off: it runs only what is planned into the active sprint",
+            )}
+            {draft.task_selection_mode === "autonomous" ? (
+              <>
+                {textRow("max_autonomous_tasks", "At most, per sprint", "backlog tasks it may start on its own")}
+                {choiceRow("triage", "Requests from agents and other systems", REQUESTS, "Before Foreman may start one")}
+              </>
+            ) : null}
+          </SettingsSection>
 
-      <SettingsSection id="settings-limits" title="Limits">
-        {textRow("cost_limit_per_task_usd", "Spend per task", "USD. Empty: no limit", { inputMode: "decimal" })}
-        {textRow("cost_limit_per_sprint_usd", "Spend per sprint", "USD. Empty: no limit", { inputMode: "decimal" })}
-        {textRow("time_limit_per_task_ms", "Time per task", "minutes. Empty: no limit", { inputMode: "decimal" })}
-        {textRow("max_step_visits", "Attempts at one step", "then the task is parked and appears in Needs you", { inputMode: "numeric" })}
-        {textRow("max_live_worktrees", "Tasks in progress at once", "each has its own working copy. Empty: no limit", { inputMode: "numeric" })}
-      </SettingsSection>
+          <SettingsSection id="settings-limits" title="Limits">
+            {textRow("cost_limit_per_task_usd", "Spend per task", "USD. Empty: no limit", { inputMode: "decimal" })}
+            {textRow("cost_limit_per_sprint_usd", "Spend per sprint", "USD. Empty: no limit", { inputMode: "decimal" })}
+            {textRow("time_limit_per_task_ms", "Time per task", "minutes. Empty: no limit", { inputMode: "decimal" })}
+            {textRow("max_step_visits", "Attempts at one step", "then the task is parked and appears in Needs you", { inputMode: "numeric" })}
+            {textRow("max_live_worktrees", "Tasks in progress at once", "each has its own working copy. Empty: no limit", { inputMode: "numeric" })}
+          </SettingsSection>
 
-      <SettingsSection id="settings-models" title="Models">
-        {textRow("default_model", "Default model", "A role can name its own. Empty: the runner's default", { narrow: false })}
-        {textRow("meta_agent_model", "Manager model", "Empty: the runner's default", { narrow: false })}
-      </SettingsSection>
+          <SettingsSection id="settings-models" title="Models">
+            {textRow("default_model", "Default model", "A role can name its own. Empty: the runner's default", { narrow: false })}
+            {textRow("meta_agent_model", "Manager model", "Empty: the runner's default", { narrow: false })}
+          </SettingsSection>
 
-      <SettingsSection id="settings-tests" title="Tests">
-        {textRow(
-          "test_command",
-          "Test command",
-          "Run in the task's working copy at the test step. JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
-          { wide: true },
-        )}
-        {textRow("test_timeout_seconds", "Give up after", "minutes. Empty: never", { inputMode: "decimal" })}
-      </SettingsSection>
+          <SettingsSection id="settings-tests" title="Tests">
+            {textRow(
+              "test_command",
+              "Test command",
+              "Run in the task's working copy at the test step. JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
+              { wide: true },
+            )}
+            {textRow("test_timeout_seconds", "Give up after", "minutes. Empty: never", { inputMode: "decimal" })}
+          </SettingsSection>
 
-      <SettingsSection id="settings-notify" title="Notifications and history">
-        {choiceRow("notification", "Tell me", NOTIFICATIONS, "Channels are set up in workspace settings")}
-        {textRow("event_retention_days", "Keep events", "days. Empty: forever", { inputMode: "numeric" })}
-        {textRow("run_retention_days", "Keep runs", "days. Empty: forever", { inputMode: "numeric" })}
-        {textRow("prompt_retention_days", "Keep prompts", "days. Empty: forever", { inputMode: "numeric" })}
-      </SettingsSection>
+          <SettingsSection id="settings-notify" title="Notifications and history">
+            {choiceRow("notification", "Tell me", NOTIFICATIONS, "Channels are set up in workspace settings")}
+            {textRow("event_retention_days", "Keep events", "days. Empty: forever", { inputMode: "numeric" })}
+            {textRow("run_retention_days", "Keep runs", "days. Empty: forever", { inputMode: "numeric" })}
+            {textRow("prompt_retention_days", "Keep prompts", "days. Empty: forever", { inputMode: "numeric" })}
+          </SettingsSection>
 
-      <SettingsSection
-        id="settings-routing"
-        title="Labels and path groups"
-        note="Used by workflow routes (such as Task has label or Changed files in)."
-      >
-        <SettingRow label="Labels" error={errors.labels} group>
-          {(controlProps) => (
-            <ProjectLabels
-              labels={draft.labels}
-              onChange={(value) => set("labels", value)}
-              describedBy={controlProps["aria-describedby"]}
-            />
-          )}
-        </SettingRow>
-        <SettingRow label="Path groups" error={errors.path_groups} group>
-          {(controlProps) => (
-            <PathGroups
-              groups={draft.path_groups}
-              onChange={(value) => set("path_groups", value)}
-              describedBy={controlProps["aria-describedby"]}
-            />
-          )}
-        </SettingRow>
-      </SettingsSection>
+          <SettingsSection
+            id="settings-routing"
+            title="Labels and path groups"
+            note="Used by workflow routes (such as Task has label or Changed files in)."
+          >
+            <SettingRow label="Labels" error={errors.labels} group>
+              {(controlProps) => (
+                <ProjectLabels
+                  labels={draft.labels}
+                  onChange={(value) => set("labels", value)}
+                  describedBy={controlProps["aria-describedby"]}
+                />
+              )}
+            </SettingRow>
+            <SettingRow label="Path groups" error={errors.path_groups} group>
+              {(controlProps) => (
+                <PathGroups
+                  groups={draft.path_groups}
+                  onChange={(value) => set("path_groups", value)}
+                  describedBy={controlProps["aria-describedby"]}
+                />
+              )}
+            </SettingRow>
+          </SettingsSection>
 
-      <SettingsSection
-        id="settings-advanced"
-        title="Advanced"
-        note="Rarely changed. Each has a default that suits most projects."
-      >
-        {textRow("default_branch", "Merges land on", "the branch finished tasks are merged into", { narrow: false })}
-        {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to. Empty: none", { wide: true })}
-        {textRow("review_diff_max_chars", "Reviewer reads at most", "characters of a change; a longer one is cut and the reviewer is told", { inputMode: "numeric" })}
-        {choiceRow(
-          "write_checkpoint_notes",
-          "Checkpoint note",
-          NOTE_CHOICES,
-          "When a sprint is finished, a note of its tasks is committed to docs/checkpoints/ before the sprint is tagged",
-        )}
-        {textRow("adr_dir", "Decisions folder", "ADRs written as new-<slug>.md in this folder are numbered when a task merges, and its README.md index is generated. Empty: none", { wide: true })}
-        {choiceRow(
-          "generate_changelog",
-          "Changelog",
-          ON_OFF_CHOICES,
-          "When a sprint is finished, CHANGELOG.md gets a section built from the files in changes/, which are removed, in the same commit",
-        )}
-        {choiceRow(
-          "generate_copies",
-          "Status and sprint copies",
-          ON_OFF_CHOICES,
-          "Foreman writes docs/STATUS.md and docs/sprints/current.md from its database when a sprint starts and when it finishes, with the finished sprint's copy in docs/sprints/archive/ and a copy of the backlog in docs/sprints/backlog.md",
-        )}
-      </SettingsSection>
+          <SettingsSection
+            id="settings-advanced"
+            title="Advanced"
+            note="Rarely changed. Each has a default that suits most projects."
+          >
+            {textRow("default_branch", "Merges land on", "the branch finished tasks are merged into", { narrow: false })}
+            {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to. Empty: none", { wide: true })}
+            {textRow("review_diff_max_chars", "Reviewer reads at most", "characters of a change; a longer one is cut and the reviewer is told", { inputMode: "numeric" })}
+            {choiceRow(
+              "write_checkpoint_notes",
+              "Checkpoint note",
+              NOTE_CHOICES,
+              "When a sprint is finished, a note of its tasks is committed to docs/checkpoints/ before the sprint is tagged",
+            )}
+            {textRow("adr_dir", "Decisions folder", "ADRs written as new-<slug>.md in this folder are numbered when a task merges, and its README.md index is generated. Empty: none", { wide: true })}
+            {choiceRow(
+              "generate_changelog",
+              "Changelog",
+              ON_OFF_CHOICES,
+              "When a sprint is finished, CHANGELOG.md gets a section built from the files in changes/, which are removed, in the same commit",
+            )}
+            {choiceRow(
+              "generate_copies",
+              "Status and sprint copies",
+              ON_OFF_CHOICES,
+              "Foreman writes docs/STATUS.md and docs/sprints/current.md from its database when a sprint starts and when it finishes, with the finished sprint's copy in docs/sprints/archive/ and a copy of the backlog in docs/sprints/backlog.md",
+            )}
+          </SettingsSection>
         </fieldset>
 
-      {readOnly ? null : (
-      <div className="settings__actions">
-        <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
-        <Button type="reset" variant="ghost" disabled={!dirty || saving}>
-          Discard
-        </Button>
-        {notice ? (
-          <span className="notice notice--error" role="alert">
-            {notice.text}
-          </span>
-        ) : null}
-      </div>
-      )}
+        {readOnly ? null : (
+          <Section>
+            <div className="settings__actions">
+              <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
+                {saving ? "Saving…" : "Save changes"}
+              </Button>
+              <Button type="reset" variant="ghost" disabled={!dirty || saving}>
+                Discard
+              </Button>
+              {notice ? (
+                <span className="notice notice--error" role="alert">
+                  {notice.text}
+                </span>
+              ) : null}
+            </div>
+          </Section>
+        )}
       </form>
 
       <WorkingCopies projectId={projectId} />
@@ -390,7 +394,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
           </ReadOnlyRow>
         ))}
       </SettingsSection>
-    </div>
+    </Page>
   );
 }
 

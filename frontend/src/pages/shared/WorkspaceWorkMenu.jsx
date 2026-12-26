@@ -53,6 +53,7 @@ export function WorkspaceWorkMenu() {
       ) : null}
       <Menu
         label="Work"
+        caret={false}
         triggerClassName="work-menu__trigger"
         triggerLabel={`Work: ${text}. ${actions.length ? actions.map((item) => item.label).join(", ") : "Nothing to do"}`}
         disabled={busy || items.length === 0}

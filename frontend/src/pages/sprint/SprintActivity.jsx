@@ -7,6 +7,7 @@ import { paths } from "../../app/paths";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
 import { shortSha } from "../../ui/format";
+import { Section } from "../../ui/Section";
 import { Select } from "../../ui/Select";
 import { ActivityTable } from "../shared/ActivityTable";
 import { runRole, runTook, stepEvent, whoWord } from "../shared/activityWords";
@@ -61,7 +62,7 @@ function byOptions(who, chosen) {
  * line (`tabLine(controls)`). The list reads again whenever the project
  * changes.
  */
-export function SprintActivity({ sprintId, tabLine }) {
+export function SprintActivity({ sprintId, tabLine, withDetails = (content) => content }) {
   const byId = useId();
   const [filterKey, setFilterKey] = useState("all");
   const [by, setBy] = useState("");
@@ -75,7 +76,7 @@ export function SprintActivity({ sprintId, tabLine }) {
   const filtered = Boolean(by) || filter.problems;
 
   return (
-    <div className="sprint__tabs">
+    <>
       {tabLine(
         <>
           <label className="tabs__label" htmlFor={byId}>
@@ -105,46 +106,48 @@ export function SprintActivity({ sprintId, tabLine }) {
           </div>
         </>,
       )}
-      <div className="sprint__tab">
-        {list.error ? (
-          <p className="notice notice--error" role="alert">
-            {list.error}
-          </p>
-        ) : null}
-        {placeholder ? (
-          <ActivityTable
-            caption="Activity"
-            describe={describe}
-            keyHeader="Key"
-            subjectHeader="Task"
-            numbers={["took", "spend"]}
-            rowKey={() => ""}
-            placeholderRows={3}
+      {withDetails(
+        <Section>
+          {list.error ? (
+            <p className="notice notice--error" role="alert">
+              {list.error}
+            </p>
+          ) : null}
+          {placeholder ? (
+            <ActivityTable
+              caption="Activity"
+              describe={describe}
+              keyHeader="Key"
+              subjectHeader="Task"
+              numbers={["took", "spend"]}
+              rowKey={() => ""}
+              placeholderRows={3}
+            />
+          ) : null}
+          {list.items && list.items.length === 0 ? (
+            <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p>
+          ) : null}
+          {list.items && list.items.length > 0 ? (
+            <ActivityTable
+              caption={filtered ? "Activity, filtered" : "Activity"}
+              items={list.items}
+              describe={describe}
+              keyHeader="Key"
+              subjectHeader="Task"
+              numbers={["took", "spend"]}
+              rowKey={(item) => `${item.source}:${item.id}`}
+            />
+          ) : null}
+          <ListPager
+            more="Earlier"
+            loading={list.loadingMore}
+            hasMore={list.hasMore}
+            expanded={list.expanded}
+            onMore={() => list.loadMore()}
+            onFewer={list.collapse}
           />
-        ) : null}
-        {list.items && list.items.length === 0 ? (
-          <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p>
-        ) : null}
-        {list.items && list.items.length > 0 ? (
-          <ActivityTable
-            caption={filtered ? "Activity, filtered" : "Activity"}
-            items={list.items}
-            describe={describe}
-            keyHeader="Key"
-            subjectHeader="Task"
-            numbers={["took", "spend"]}
-            rowKey={(item) => `${item.source}:${item.id}`}
-          />
-        ) : null}
-        <ListPager
-          more="Earlier"
-          loading={list.loadingMore}
-          hasMore={list.hasMore}
-          expanded={list.expanded}
-          onMore={() => list.loadMore()}
-          onFewer={list.collapse}
-        />
-      </div>
-    </div>
+        </Section>,
+      )}
+    </>
   );
 }

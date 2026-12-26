@@ -5,7 +5,7 @@ import { useResource } from "../../api/useResource";
 import { Icon } from "../../ui/Icon";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { shortSha } from "../../ui/format";
 import { parseDiff } from "./diff";
@@ -101,12 +101,11 @@ function FileDiff({ taskId, file, head }) {
   );
   const rows = diff.data ? parseDiff(diff.data.diff) : [];
   return (
-    <section className="task-section" aria-labelledby="task-diff">
-      <SectionHeading
-        id="task-diff"
-        title={<Mono>{file.path}</Mono>}
-        note={file.old_path ? `renamed from ${file.old_path}` : null}
-      />
+    <Section
+      id="task-diff"
+      title={<Mono>{file.path}</Mono>}
+      note={file.old_path ? `renamed from ${file.old_path}` : null}
+    >
       {diff.error ? (
         <p className="notice notice--error" role="alert">
           {diff.error}
@@ -124,7 +123,7 @@ function FileDiff({ taskId, file, head }) {
         </p>
       ) : null}
       {rows.length ? <DiffLines rows={rows} /> : null}
-    </section>
+    </Section>
   );
 }
 
@@ -190,6 +189,7 @@ export function ChangesTab({ task, changes, sawDiff }) {
     },
     {
       key: "lines",
+      phone: "end",
       header: "Lines changed",
       className: "task-files__lines",
       render: (file) =>
@@ -205,18 +205,18 @@ export function ChangesTab({ task, changes, sawDiff }) {
 
   return (
     <div className="task-changes">
-      <section className="task-section task-changes__files" aria-labelledby="task-files">
-        <SectionHeading
-          id="task-files"
-          title="Files"
-          count={data.files.length}
-          note={
-            <Figures>
-              <span className="tone-added">+{data.totals?.added ?? 0}</span>{" "}
-              <span className="tone-failed">−{data.totals?.deleted ?? 0}</span>
-            </Figures>
-          }
-        />
+      <Section
+        className="task-changes__files"
+        id="task-files"
+        title="Files"
+        count={data.files.length}
+        note={
+          <Figures>
+            <span className="tone-added">+{data.totals?.added ?? 0}</span>{" "}
+            <span className="tone-failed">−{data.totals?.deleted ?? 0}</span>
+          </Figures>
+        }
+      >
         {head && base ? (
           <p className="quiet task-changes__compared">
             {data.merged_as ? (
@@ -258,7 +258,7 @@ export function ChangesTab({ task, changes, sawDiff }) {
             hideHeader
           />
         </div>
-      </section>
+      </Section>
       <div className="task-changes__diff">
         <FileDiff key={selected.path} taskId={task.id} file={selected} head={data.head?.sha ?? null} />
       </div>

@@ -12,7 +12,11 @@ import { ProjectResource, ProjectResources } from "./ProjectResources";
 import { ProjectLayout } from "./ProjectLayout";
 import { SprintQueue } from "./SprintQueue";
 import { NoProjectPage } from "../status/NoProjectPage";
+import { Button } from "../../ui/Button";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { paths } from "../../app/paths";
 
 import "../../styles/lists.css";
@@ -20,9 +24,25 @@ import "../../styles/project.css";
 
 /** /dashboard/projects/{id}: the project's page, the node Sprints. */
 export function ProjectPage({ params }) {
+  const [creating, setCreating] = useState(false);
   return (
-    <ProjectLayout projectId={params.projectId}>
-      {(revision, queue) => <SprintQueue projectId={params.projectId} revision={revision} queue={queue} />}
+    <ProjectLayout
+      projectId={params.projectId}
+      actions={
+        <Button icon="plus" onClick={() => setCreating(true)}>
+          New sprint
+        </Button>
+      }
+    >
+      {(revision, queue) => (
+        <SprintQueue
+          projectId={params.projectId}
+          revision={revision}
+          queue={queue}
+          creating={creating}
+          onCreatingDone={() => setCreating(false)}
+        />
+      )}
     </ProjectLayout>
   );
 }
@@ -54,12 +74,12 @@ export function ProjectResourcePage({ params }) {
 export function FinishedSprintsPage({ params }) {
   if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
   return (
-    <div className="project-page">
-      <div className="project-page__head">
-        <h1 className="page-title">Finished sprints</h1>
-      </div>
-      <FinishedList projectId={params.projectId} />
-    </div>
+    <Page>
+      <TitleBlock title="Finished sprints" />
+      <Section label="Finished sprints">
+        <FinishedList projectId={params.projectId} />
+      </Section>
+    </Page>
   );
 }
 
@@ -90,13 +110,11 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
     />
   );
   return (
-    <div className="project-page">
-      <div className="page-head">
-        <h1 className="page-title">Backlog</h1>
-        <p className="page-sub">
-          Work filed and accepted, the findings to decide, and the notes given to whoever works next.
-        </p>
-      </div>
+    <Page>
+      <TitleBlock
+        title="Backlog"
+        sub="Work filed and accepted, the findings to decide, and the notes given to whoever works next."
+      />
       {routeName === "project-notes" ? (
         <NotesTab projectId={params.projectId} projects={workspace.data?.projects ?? []} tabLine={tabLine} />
       ) : routeName === "project-findings" ? (
@@ -104,6 +122,6 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
       ) : (
         <BacklogTab projectId={params.projectId} revision={revision} onChanged={changed} tabLine={tabLine} />
       )}
-    </div>
+    </Page>
   );
 }

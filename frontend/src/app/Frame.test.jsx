@@ -70,6 +70,18 @@ describe("the bar", () => {
     expect(within(tree).queryByRole("link", { name: FINISHED[0].title })).toBeNull();
   });
 
+  it("has an icon beside each place, and for a task, where there is no room for its status, a dot with the words unseen", async () => {
+    renderApp(PROJECT, createFakeFetch(routes()));
+    const tree = await project();
+    const task = await within(tree).findByRole("link", { name: /^FOR-13/ });
+    for (const name of ["Sprints", "Backlog", "Activity", "Resources", "Settings"]) {
+      expect(within(tree).getByRole("link", { name }).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(task.querySelector("svg")).toBeNull();
+    expect(task.querySelector(".status__dot")).toHaveAttribute("aria-hidden", "true");
+    expect(within(task).getByText(/Waiting · Test/)).toHaveClass("visually-hidden");
+  });
+
   it.each([
     ["/dashboard", "Projects", ["Workspace"]],
     ["/dashboard/roles-and-workflows", "Roles and workflows", ["Workspace", "Roles and workflows"]],
@@ -172,6 +184,20 @@ describe("the bar", () => {
       ...Array(fetchImpl.calls.filter((call) => call.url === "/api/v1/workspace").length).fill("/api/v1/workspace"),
     ]);
     expect(fetchImpl.calls.filter((call) => call.url === "/api/v1/workspace").length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("the work on a task's page", () => {
+  it("comes with the frame's own answer when the task names its project before that", async () => {
+    const all = routes();
+    const answer = all["GET /api/v1/workspace"];
+    const waiting = [];
+    all["GET /api/v1/workspace"] = () => new Promise((resolve) => waiting.push(() => resolve(answer)));
+    renderApp("/dashboard/tasks/t-run", createFakeFetch(all));
+    await screen.findByRole("heading", { level: 1, name: "Title of FOR-13" });
+    // Only the request the page opened with is answered: the line does not wait for one of its own.
+    await act(async () => waiting[0]());
+    expect(await within(screen.getByRole("banner")).findByRole("button", { name: /^Work: Working/ })).toBeInTheDocument();
   });
 });
 

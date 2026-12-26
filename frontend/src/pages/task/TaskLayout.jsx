@@ -5,7 +5,9 @@ import { useForgetResources, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { onProjectEvent } from "../../app/projectEvents";
 import { Link, useNavigate } from "../../app/router";
+import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { useToast } from "../../ui/Toast";
 import { BacklogDecision } from "./BacklogDecision";
 import { Decision } from "./Decision";
@@ -77,15 +79,15 @@ export function TaskLayout({ taskId, children }) {
 
   if (!task.data) {
     return task.error ? (
-      <div className="status-page">
-        <h1 className="page-title">This task could not be shown</h1>
-        <p className="status-page__text" role="alert">
+      <Page>
+        <TitleBlock title="This task could not be shown" />
+        <p className="notice" role="alert">
           {task.error}{" "}
           <Link className="status-page__link" href={paths.workspace()}>
             Go to the workspace
           </Link>
         </p>
-      </div>
+      </Page>
     ) : null;
   }
 
@@ -100,7 +102,7 @@ export function TaskLayout({ taskId, children }) {
   }
 
   return (
-    <div className="task">
+    <Page className="task">
       <TaskHead task={current} changes={changes.data} checks={checks.data} onChanged={changed} onDeleted={deleted} />
       {task.error ? (
         <p className="notice notice--error" role="alert">
@@ -112,24 +114,20 @@ export function TaskLayout({ taskId, children }) {
       ) : (
         <Decision task={current} checks={checks.data} seen={seen} onDecided={changed} />
       )}
-      <div className="task__tabs">
-        <Tabs
-          label="Task"
-          items={[
-            { href: paths.task(taskId), label: "Overview" },
-            { href: paths.taskTimeline(taskId), label: "Timeline" },
-            {
-              href: paths.taskChanges(taskId),
-              label: "Changes",
-            },
-            { href: paths.taskChecks(taskId), label: "Checks" },
-            { href: paths.taskActivity(taskId), label: "Activity" },
-          ]}
-        />
-        <div className="task__tab">
-          {children({ task: current, checks, changes, revision, changed, sawDiff: seen.sawDiff })}
-        </div>
-      </div>
-    </div>
+      <Tabs
+        label="Task"
+        items={[
+          { href: paths.task(taskId), label: "Overview" },
+          { href: paths.taskTimeline(taskId), label: "Timeline" },
+          {
+            href: paths.taskChanges(taskId),
+            label: "Changes",
+          },
+          { href: paths.taskChecks(taskId), label: "Checks" },
+          { href: paths.taskActivity(taskId), label: "Activity" },
+        ]}
+      />
+      {children({ task: current, checks, changes, revision, changed, sawDiff: seen.sawDiff })}
+    </Page>
   );
 }
