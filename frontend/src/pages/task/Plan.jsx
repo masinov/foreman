@@ -2,7 +2,7 @@ import React from "react";
 
 import { InlineMarkdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { plural } from "../../ui/format";
 
 const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's judgement" };
@@ -96,8 +96,7 @@ export function Plan({ task }) {
   const criteria = plan.criteria ?? [];
   const files = plan.expected_files ?? [];
   return (
-    <section className="task-section" aria-labelledby="task-plan">
-      <SectionHeading id="task-plan" title="Plan" note="written by the planner" />
+    <Section id="task-plan" title="Plan" note="written by the planner">
       <p className="secondary">
         {plural(criteria.length, "criterion", "criteria")}, {plural(criteria.filter((item) => item.check !== "judgement").length, "check")},{" "}
         {plural(files.length, "expected file")}.
@@ -115,6 +114,6 @@ export function Plan({ task }) {
       ) : (
         <p className="empty">The planner named no files.</p>
       )}
-    </section>
+    </Section>
   );
 }

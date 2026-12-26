@@ -9,7 +9,8 @@ import { LongText } from "../../ui/LongText";
 import { Markdown } from "../../ui/Markdown";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
+import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, formatTokens, humanize } from "../../ui/format";
@@ -42,15 +43,14 @@ function Steps({ task, workflow }) {
     { key: "runs", header: "Attempts", numeric: true, render: (row) => (row.runs ? <Figures quiet>{row.runs}</Figures> : null) },
   ];
   return (
-    <section className="task-section" aria-labelledby="task-steps">
-      <SectionHeading id="task-steps" title="Steps" />
+    <Section id="task-steps" title="Steps" hideTitle>
       {workflow.error ? (
         <p className="notice notice--error" role="alert">
           {workflow.error}
         </p>
       ) : null}
-      {workflow.data ? <Table caption="Steps" columns={columns} rows={stepRows(task, workflow.data, engine)} /> : null}
-    </section>
+      {workflow.data ? <Table caption="Steps" phoneRows={false} columns={columns} rows={stepRows(task, workflow.data, engine)} /> : null}
+    </Section>
   );
 }
 
@@ -102,8 +102,7 @@ function Dependencies({ items, engine }) {
 function Filed({ task, onChanged }) {
   return (
     <>
-      <section className="task-section" aria-labelledby="task-description">
-        <SectionHeading id="task-description" title="Description" />
+      <Section id="task-description" title="Description">
         {task.description ? (
           <LongText className="task-text">
             <Markdown text={task.description} />
@@ -111,9 +110,8 @@ function Filed({ task, onChanged }) {
         ) : (
           <p className="empty">No description was filed.</p>
         )}
-      </section>
-      <section className="task-section" aria-labelledby="task-criteria">
-        <SectionHeading id="task-criteria" title="Acceptance criteria" />
+      </Section>
+      <Section id="task-criteria" title="Acceptance criteria">
         {task.plan && planCoversCriteria(task) ? (
           <PlannedCriteria task={task} />
         ) : task.acceptance_criteria ? (
@@ -124,7 +122,7 @@ function Filed({ task, onChanged }) {
           <p className="empty">No acceptance criteria were filed.</p>
         )}
         <FrozenFiles task={task} onChanged={onChanged} />
-      </section>
+      </Section>
       <Plan task={task} />
     </>
   );
@@ -262,17 +260,9 @@ function Details({ task, workflow, onChanged }) {
   ].filter((row) => row && row.value !== null);
 
   return (
-    <section className="task-section" aria-labelledby="task-details">
-      <SectionHeading id="task-details" title="Details" />
-      <dl className="details-list">
-        {rows.map((row) => (
-          <div key={row.key} className="details-list__row">
-            <dt>{row.term}</dt>
-            <dd>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <DetailsGroup id="task-details" title="Details" hideTitle>
+      <DetailsList rows={rows} />
+    </DetailsGroup>
   );
 }
 
@@ -290,17 +280,19 @@ export function OverviewTab({ task, changed }) {
   // Nothing reads guidance or an override once the task is finished.
   const finished = task.status === "done" || task.status === "cancelled";
   return (
-    <div className="page-overview">
-      <div className="page-overview__main">
-        <Steps task={task} workflow={workflow} />
-        <Filed task={task} onChanged={changed} />
-        <RestsOn task={task} onChanged={changed} />
-      </div>
-      <aside className="page-overview__aside" aria-label="Details and overrides">
-        <Details task={task} workflow={workflow} onChanged={changed} />
-        {finished ? null : <Overrides task={task} workflow={workflow.data} onSaved={() => changed(null)} />}
-      </aside>
-    </div>
+    <WithDetails
+      label="Details and overrides"
+      details={
+        <>
+          <Details task={task} workflow={workflow} onChanged={changed} />
+          {finished ? null : <Overrides task={task} workflow={workflow.data} onSaved={() => changed(null)} />}
+        </>
+      }
+    >
+      <Steps task={task} workflow={workflow} />
+      <Filed task={task} onChanged={changed} />
+      <RestsOn task={task} onChanged={changed} />
+    </WithDetails>
   );
 }
 

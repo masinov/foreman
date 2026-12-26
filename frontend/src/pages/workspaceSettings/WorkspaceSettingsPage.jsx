@@ -1,5 +1,7 @@
 import React from "react";
 
+import { Page } from "../../ui/Page";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { AccessSection } from "./AccessSection";
 import { ChannelsSection } from "./ChannelsSection";
 import { MachineSection } from "./MachineSection";
@@ -17,13 +19,13 @@ import "../../styles/workspaceSettings.css";
  */
 export function WorkspaceSettingsPage() {
   return (
-    <div className="workspace-settings">
-      <h1 className="page-title">Workspace settings</h1>
+    <Page className="workspace-settings">
+      <TitleBlock title="Workspace settings" />
       <AccessSection />
       <OwnTokensSection />
       <ChannelsSection />
       <RunnersSection />
       <MachineSection />
-    </div>
+    </Page>
   );
 }

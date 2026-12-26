@@ -115,13 +115,10 @@ export function ProjectSwitcher({ projects, project, onOpen }) {
                     href={paths.project(entry.id)}
                     aria-current={entry.id === project.id ? "true" : undefined}
                   >
-                    <span className={`status status--${tone}`}>
-                      <span className="status__dot" aria-hidden="true" />
-                    </span>
                     <span className="switcher__words">
                       <span className="switcher__project">{entry.name}</span>
                       <span className="visually-hidden">, </span>
-                      <span className="switcher__doing">{text}</span>
+                      <span className={`switcher__doing status status--${tone}`}>{text}</span>
                     </span>
                     {entry.needs_you > 0 ? (
                       <span className="node__count node__count--attention">

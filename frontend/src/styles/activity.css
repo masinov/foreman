@@ -76,27 +76,16 @@
   }
 }
 
-/* A phone keeps when, the subject (its key where it has one) and what
-   happened. */
+/* On a phone a row is two lines (ui.css): the subject is read whole. */
 @media (max-width: 640px) {
-  .table.activity-table {
-    min-width: var(--activity-table-narrow-min-width);
+  .activity-table__subject-text,
+  .activity-table td {
+    overflow: visible;
+    white-space: normal;
   }
 
-  .activity-table .activity-table__subject--titled,
-  .activity-table .activity-table__project,
-  .activity-table .activity-table__by,
-  .activity-table .activity-table__commit,
-  .activity-table .activity-table__took,
-  .activity-table .activity-table__spend {
-    display: none;
-  }
-
-  .activity-table .activity-table__when {
-    width: var(--activity-when-narrow-width);
-  }
-
-  .activity-table .activity-table__event {
-    width: var(--activity-event-narrow-width);
+  /* A sprint with no second half to its name: its link takes no room. */
+  .table.activity-table > tbody > tr > td:has(> .activity-table__subject-text:empty) {
+    flex: none;
   }
 }

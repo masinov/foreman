@@ -22,13 +22,13 @@ const taskNode = (taskId) => `task:${taskId}`;
 export function workspaceNodes({ projects = null, session = null } = {}) {
   const needsYou = (projects ?? []).reduce((sum, project) => sum + (project.needs_you ?? 0), 0);
   return [
-    { id: "projects", label: "Projects", href: paths.workspace(), count: needsYou || null, attention: true },
+    { id: "projects", icon: "folder", label: "Projects", href: paths.workspace(), count: needsYou || null, attention: true },
     // The server's workers and its registry of resources are an administrator's (ADR-0047, ADR-0051).
-    session?.is_administrator ? { id: "machines", label: "Machines and workers", href: paths.machines() } : null,
-    { id: "definitions", label: "Roles and workflows", href: paths.definitions() },
+    session?.is_administrator ? { id: "machines", icon: "machines", label: "Machines and workers", href: paths.machines() } : null,
+    { id: "definitions", icon: "branch", label: "Roles and workflows", href: paths.definitions() },
     // The accounts are an administrator's to see and manage (ADR-0050).
-    session?.is_administrator ? { id: "people", label: "People", href: paths.people() } : null,
-    { id: "workspace-settings", label: "Settings", href: paths.workspaceSettings() },
+    session?.is_administrator ? { id: "people", icon: "people", label: "People", href: paths.people() } : null,
+    { id: "workspace-settings", icon: "settings", label: "Settings", href: paths.workspaceSettings() },
   ].filter(Boolean);
 }
 
@@ -60,6 +60,8 @@ function activeSprint(sprint, project, tasks) {
         key: task.task_key,
         label: task.title,
         href: paths.task(task.id),
+        // Here there is no room for the word: a dot has its colour.
+        dot: true,
         tone: stage.tone,
         status: stage.word,
       };
@@ -96,6 +98,7 @@ export function projectNodes(project, { queue = null, tasks = {}, finished = nul
   return [
     {
       id: "sprints",
+      icon: "clock",
       label: "Sprints",
       href: paths.project(project.id),
       startsOpen: true,
@@ -107,21 +110,21 @@ export function projectNodes(project, { queue = null, tasks = {}, finished = nul
           label: "Finished sprints",
           href: paths.projectFinishedSprints(project.id),
           count: finished || null,
-          more: true,
         },
       ],
     },
     {
       id: "backlog",
+      icon: "inbox",
       label: "Backlog",
       href: paths.projectBacklog(project.id),
       // What needs the person there, never the accepted work (question 12).
       count: project.backlog_needs_you || null,
       attention: true,
     },
-    { id: "activity", label: "Activity", href: paths.projectActivity(project.id) },
-    { id: "resources", label: "Resources", href: paths.projectResources(project.id) },
-    { id: "project-settings", label: "Settings", href: paths.projectSettings(project.id) },
+    { id: "activity", icon: "activity", label: "Activity", href: paths.projectActivity(project.id) },
+    { id: "resources", icon: "resources", label: "Resources", href: paths.projectResources(project.id) },
+    { id: "project-settings", icon: "settings", label: "Settings", href: paths.projectSettings(project.id) },
   ];
 }
 

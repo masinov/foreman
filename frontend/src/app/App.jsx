@@ -7,6 +7,7 @@ import { RebuildingPage } from "../pages/status/RebuildingPage";
 import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
 import { ManagerPanel } from "../pages/manager/ManagerPanel";
 import { AgentPanel } from "../pages/task/AgentPanel";
+import { PageScrollbar } from "./PageScrollbar";
 import { managerTarget, useAgentOpen, useManagerOpen } from "./manager";
 import { onManagerRequest } from "./managerRequests";
 import { ManagerToggle } from "./ManagerToggle";
@@ -25,6 +26,7 @@ function StripRight({ route, params, projectId, toggle }) {
       {projectId ? (
         <WorkMenu projectId={projectId} viewedSprintId={route.level === "sprint" ? params.sprintId : null} />
       ) : null}
+      {toggle && projectId ? <span className="strip__divider" aria-hidden="true" /> : null}
       {toggle}
     </>
   );
@@ -63,6 +65,7 @@ export function App() {
           <SignedInApp />
         </SignInGate>
       )}
+      <PageScrollbar />
     </ToastProvider>
   );
 }

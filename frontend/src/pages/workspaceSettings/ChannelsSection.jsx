@@ -11,7 +11,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ProjectSelect } from "./ProjectSelect";
@@ -146,12 +146,11 @@ export function ChannelsSection() {
   const canAdd = !workspace.data || seen.length === 0 || projects.length > 0;
 
   return (
-    <section className="settings-block" aria-labelledby="channels-title">
-      <SectionHeading
-        id="channels-title"
-        title="Notification channels"
-        actions={canAdd ? <Button onClick={() => setAdding(true)}>Add channel</Button> : null}
-      />
+    <Section
+      id="channels-title"
+      title="Notification channels"
+      actions={canAdd ? <Button onClick={() => setAdding(true)}>Add channel</Button> : null}
+    >
       {readOnly.size > 0 ? (
         <p className="notice">
           Only an owner of a project or an administrator adds or removes its channels. You are a member of{" "}
@@ -227,6 +226,6 @@ export function ChannelsSection() {
           channels.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

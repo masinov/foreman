@@ -15,6 +15,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
   const columns = [
     {
       key: "stage",
+      phone: "end",
       header: "Status",
       className: "task-list__stage",
       render: (task) => {
@@ -31,6 +32,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
     },
     {
       key: "title",
+      phone: "main",
       header: "Task",
       render: (task) => (
         <Link className="row-link" href={paths.task(task.id)}>
@@ -55,6 +57,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
     },
     {
       key: "decision",
+      phone: "end",
       header: <span className="visually-hidden">Decision</span>,
       className: "task-list__decision",
       render: (task) =>

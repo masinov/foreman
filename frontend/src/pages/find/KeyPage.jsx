@@ -1,5 +1,8 @@
 import React, { useEffect } from "react";
 
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { createFinder } from "../../api/find";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
@@ -43,18 +46,18 @@ export function KeyPage({ params }) {
   if (!items.length) return <NotFoundPage />;
   const names = Object.fromEntries(projects.map((project) => [project.id, project.name]));
   return (
-    <section className="status-page" aria-labelledby="status-page-title">
-      <h1 className="page-title" id="status-page-title">
-        {params.key.toUpperCase()} is in several projects
-      </h1>
-      {items.map((item) => (
-        <div key={item.id}>
-          <p className="status-page__text" id={`found-in-${item.projectId}`}>
-            {names[item.projectId]}
-          </p>
-          <FoundList items={[item]} labelledBy={`found-in-${item.projectId}`} />
-        </div>
-      ))}
-    </section>
+    <Page>
+      <TitleBlock title={`${params.key.toUpperCase()} is in several projects`} />
+      <Section>
+        {items.map((item) => (
+          <div key={item.id}>
+            <p className="status-page__text" id={`found-in-${item.projectId}`}>
+              {names[item.projectId]}
+            </p>
+            <FoundList items={[item]} labelledBy={`found-in-${item.projectId}`} />
+          </div>
+        ))}
+      </Section>
+    </Page>
   );
 }

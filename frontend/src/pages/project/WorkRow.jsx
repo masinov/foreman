@@ -1,5 +1,6 @@
 import React from "react";
 
+import { Section } from "../../ui/Section";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
 import { StartWorker } from "../shared/StartWorker";
 import { UnusableDefinitions } from "../shared/UnusableDefinitions";
@@ -18,10 +19,7 @@ export function WorkRow({ projectId, project, onChanged }) {
   const work = project?.work ?? null;
   if (!project) return null;
   return (
-    <section className="work" aria-labelledby="work-title">
-      <h2 className="work__label" id="work-title">
-        Work
-      </h2>
+    <Section className="work" id="work-title" title="Work">
       <div className="work__state">
         <WorkStatus work={work} />
       </div>
@@ -29,6 +27,6 @@ export function WorkRow({ projectId, project, onChanged }) {
       {work?.no_worker ? <StartWorker projectId={projectId} onChanged={onChanged} /> : null}
       <UsageWaits projectId={projectId} waits={project.usage_waits} onChanged={onChanged} />
       <UnusableDefinitions projectId={projectId} unusable={work?.unusable} />
-    </section>
+    </Section>
   );
 }

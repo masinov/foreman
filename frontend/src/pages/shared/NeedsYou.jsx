@@ -15,7 +15,7 @@ import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { humanize, plural, shortSha } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -412,8 +412,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
 
   const headingId = projectId ? `needs-you-${projectId}` : "needs-you-title";
   return (
-    <section className="needs-you" aria-labelledby={headingId}>
-      <SectionHeading id={headingId} title="Needs you" count={total} attention note={note} />
+    <Section className="needs-you" id={headingId} title="Needs you" count={total} attention note={note}>
       {notice ? (
         <p className="notice notice--error" role="alert">
           {notice.text}
@@ -424,10 +423,10 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           {list.error}
         </p>
       ) : null}
-      {placeholder ? <Table caption="Needs you" columns={columns} hideHeader placeholderRows={3} /> : null}
+      {placeholder ? <Table caption="Needs you" columns={columns} phoneRows={false} hideHeader placeholderRows={3} /> : null}
       {items && items.length === 0 ? <p className="empty">{empty}</p> : null}
       {items && items.length > 0 ? (
-        <Table caption="Needs you" columns={columns} rows={visible} rowKey={itemId} hideHeader />
+        <Table caption="Needs you" columns={columns} rows={visible} rowKey={itemId} phoneRows={false} hideHeader />
       ) : null}
       {items && total > NEEDS_YOU_CAP ? (
         <Button
@@ -440,6 +439,6 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           {expanded ? "Show fewer" : `Show all ${total}`}
         </Button>
       ) : null}
-    </section>
+    </Section>
   );
 }

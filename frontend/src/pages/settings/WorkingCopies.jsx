@@ -9,7 +9,7 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -83,30 +83,29 @@ export function WorkingCopies({ projectId }) {
     ? data.copies.filter((copy) => !copy.is_integration && (!copy.exists || !copy.task_id || FINISHED.has(copy.task_status))).length
     : 0;
   return (
-    <section className="settings-section" aria-labelledby="settings-copies">
-      <SectionHeading
-        id="settings-copies"
-        title="Working copies"
-        count={forTasks ?? undefined}
-        note={
-          data
-            ? data.limit > 0
-              ? `for tasks, of at most ${data.limit} at once. Each task is worked on in its own copy of the repository.`
-              : "for tasks. Each task is worked on in its own copy of the repository."
-            : null
-        }
-        actions={
-          !canChange ? null : (
-          <Button
-            disabled={busy || !data || unusedCount === 0}
-            title={data && unusedCount === 0 ? "Every working copy is in use." : undefined}
-            onClick={removeUnused}
-          >
-            {busy ? "Removing…" : "Remove unused"}
-          </Button>
-          )
-        }
-      />
+    <Section
+      id="settings-copies"
+      title="Working copies"
+      count={forTasks ?? undefined}
+      note={
+        data
+          ? data.limit > 0
+            ? `for tasks, of at most ${data.limit} at once. Each task is worked on in its own copy of the repository.`
+            : "for tasks. Each task is worked on in its own copy of the repository."
+          : null
+      }
+      actions={
+        !canChange ? null : (
+        <Button
+          disabled={busy || !data || unusedCount === 0}
+          title={data && unusedCount === 0 ? "Every working copy is in use." : undefined}
+          onClick={removeUnused}
+        >
+          {busy ? "Removing…" : "Remove unused"}
+        </Button>
+        )
+      }
+    >
       {list.error ? (
         <p className="notice notice--error" role="alert">
           {list.error}
@@ -123,6 +122,6 @@ export function WorkingCopies({ projectId }) {
       {data && data.copies.length === 0 ? (
         <p className="empty">None yet. The first one is made when a task starts.</p>
       ) : null}
-    </section>
+    </Section>
   );
 }

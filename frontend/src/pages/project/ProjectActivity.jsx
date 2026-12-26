@@ -5,6 +5,9 @@ import { useDelayedFlag } from "../../api/useResource";
 import { usePagedList } from "../../api/usePagedList";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { MilestoneTable } from "../shared/milestones";
 
 // Design README: activity 25 at a time.
@@ -34,44 +37,46 @@ export function ProjectActivity({ projectId }) {
   const placeholder = useDelayedFlag(list.loading && !list.items);
 
   return (
-    <div className="project-page">
-      <div className="project-page__head">
-        <h1 className="page-title">Activity</h1>
-        <div className="filter-group" role="group" aria-label="Show">
-          {MILESTONE_FILTERS.map((entry) => (
-            <Button
-              key={entry.key}
-              variant="ghost"
-              small
-              className="filter-group__option"
-              aria-pressed={entry.key === filterKey}
-              onClick={() => setFilterKey(entry.key)}
-            >
-              {entry.label}
-            </Button>
-          ))}
-        </div>
-      </div>
-      <section className="activity" aria-label="Activity">
-      {list.error ? (
-        <p className="notice notice--error" role="alert">
-          {list.error}
-        </p>
-      ) : null}
-      {placeholder ? <MilestoneTable caption="Activity" placeholderRows={3} /> : null}
-      {list.items && list.items.length === 0 ? (
-        <p className="empty">{EMPTY[filterKey]}</p>
-      ) : null}
-      {list.items && list.items.length > 0 ? <MilestoneTable caption="Activity" items={list.items} /> : null}
-      <ListPager
-        more="Earlier"
-        loading={list.loadingMore}
-        hasMore={list.hasMore}
-        expanded={list.expanded}
-        onMore={() => list.loadMore()}
-        onFewer={list.collapse}
+    <Page>
+      <TitleBlock
+        title="Activity"
+        actions={
+          <div className="filter-group" role="group" aria-label="Show">
+            {MILESTONE_FILTERS.map((entry) => (
+              <Button
+                key={entry.key}
+                variant="ghost"
+                small
+                className="filter-group__option"
+                aria-pressed={entry.key === filterKey}
+                onClick={() => setFilterKey(entry.key)}
+              >
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+        }
       />
-      </section>
-    </div>
+      <Section label="Activity">
+        {list.error ? (
+          <p className="notice notice--error" role="alert">
+            {list.error}
+          </p>
+        ) : null}
+        {placeholder ? <MilestoneTable caption="Activity" placeholderRows={3} /> : null}
+        {list.items && list.items.length === 0 ? (
+          <p className="empty">{EMPTY[filterKey]}</p>
+        ) : null}
+        {list.items && list.items.length > 0 ? <MilestoneTable caption="Activity" items={list.items} /> : null}
+        <ListPager
+          more="Earlier"
+          loading={list.loadingMore}
+          hasMore={list.hasMore}
+          expanded={list.expanded}
+          onMore={() => list.loadMore()}
+          onFewer={list.collapse}
+        />
+      </Section>
+    </Page>
   );
 }

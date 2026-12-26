@@ -9,7 +9,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay, formatDayTime } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -193,12 +193,11 @@ export function PeopleSection() {
   }
 
   return (
-    <section className="settings-block" aria-labelledby="people-title">
-      <SectionHeading
-        id="people-title"
-        title="Accounts"
-        actions={<Button onClick={() => setAdding(true)}>Add a person</Button>}
-      />
+    <Section
+      id="people-title"
+      title="Accounts"
+      actions={<Button onClick={() => setAdding(true)}>Add a person</Button>}
+    >
       {people.error ? (
         <p className="notice notice--error" role="alert">
           {people.error}
@@ -228,7 +227,7 @@ export function PeopleSection() {
             ),
           },
           { key: "state", header: "State", render: stateOf },
-          { key: "added", header: "Added", render: (person) => formatDay(person.created_at) },
+          { key: "added", phone: "labelled", header: "Added", render: (person) => formatDay(person.created_at) },
           {
             key: "actions",
             header: <span className="visually-hidden">Actions</span>,
@@ -322,6 +321,6 @@ export function PeopleSection() {
           people.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

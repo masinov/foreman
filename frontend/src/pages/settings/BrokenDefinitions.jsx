@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 
 import { Button } from "../../ui/Button";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { DefinitionDialog } from "./DefinitionDialog";
 
@@ -17,8 +17,7 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
   if (!rows.length) return null;
   const title = kind === "role" ? "Roles that cannot be used" : "Workflows that cannot be used";
   return (
-    <section className={projectId ? "settings-section" : "settings-block"} aria-labelledby={`broken-${kind}s`}>
-      <SectionHeading id={`broken-${kind}s`} title={title} />
+    <Section id={`broken-${kind}s`} title={title}>
       <Table
         caption={title}
         rows={rows}
@@ -55,6 +54,6 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
           }}
         />
       ) : null}
-    </section>
+    </Section>
   );
 }

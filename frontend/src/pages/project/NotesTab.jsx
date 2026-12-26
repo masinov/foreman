@@ -11,7 +11,8 @@ import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { plural } from "../../ui/format";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { BACKEND_NAMES } from "../settings/definitionWords";
@@ -207,7 +208,7 @@ export function NotesTab({ projectId, projects, tabLine }) {
           ) : null}
         </>,
       )}
-      <div className="notes-tab" role="group" aria-label="Notes" ref={root} tabIndex={-1}>
+      <Page className="notes-tab" role="group" aria-label="Notes" ref={root} tabIndex={-1}>
         {settings ? <Rules projectId={projectId} settings={settings} /> : null}
         {notice || list.error ? (
           <p className="notice notice--error" role="alert">
@@ -215,21 +216,19 @@ export function NotesTab({ projectId, projects, tabLine }) {
           </p>
         ) : null}
         {waiting.length ? (
-          <section className="page-section" aria-labelledby="notes-waiting">
-            <SectionHeading
-              id="notes-waiting"
-              title={canDecide ? "Reported, waiting for you" : "Reported, waiting for a person"}
-              count={waiting.length}
-              attention={canDecide}
-            />
+          <Section
+            id="notes-waiting"
+            title={canDecide ? "Reported, waiting for you" : "Reported, waiting for a person"}
+            count={waiting.length}
+            attention={canDecide}
+          >
             {rows(waiting)}
-          </section>
+          </Section>
         ) : null}
         {kept.length ? (
-          <section className="page-section" aria-labelledby="notes-kept">
-            <SectionHeading id="notes-kept" title="Kept" count={kept.length} />
+          <Section id="notes-kept" title="Kept" count={kept.length}>
             {rows(kept)}
-          </section>
+          </Section>
         ) : null}
         {list.data && !waiting.length && !kept.length ? (
           <p className="empty">
@@ -239,15 +238,17 @@ export function NotesTab({ projectId, projects, tabLine }) {
         ) : null}
         {earlier.length ? (
           // A new key opens it for a note that was just looked up and is in it.
-          <Disclosure
-            key={earlier.some((note) => note.id === namedId) ? namedId : "earlier"}
-            defaultOpen={earlier.some((note) => note.id === namedId)}
-            summary={`${plural(earlier.length, "earlier note")}, discarded or ended, kept on record`}
-          >
-            {rows(earlier)}
-          </Disclosure>
+          <Section label="Earlier notes">
+            <Disclosure
+              key={earlier.some((note) => note.id === namedId) ? namedId : "earlier"}
+              defaultOpen={earlier.some((note) => note.id === namedId)}
+              summary={`${plural(earlier.length, "earlier note")}, discarded or ended, kept on record`}
+            >
+              {rows(earlier)}
+            </Disclosure>
+          </Section>
         ) : null}
-      </div>
+      </Page>
       <WriteNoteDialog
         open={writing}
         title="Write a note"

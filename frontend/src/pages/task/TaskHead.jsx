@@ -2,8 +2,8 @@ import React, { useState } from "react";
 
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
-import { Icon } from "../../ui/Icon";
 import { Mono } from "../../ui/Mono";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { humanize, shortSha } from "../../ui/format";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
@@ -25,35 +25,40 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
   const unknown = new Set(task.unknown_labels || []);
   const labels = (task.labels || []).map((name) => (unknown.has(name) ? `${name} (unknown)` : name));
   return (
-    <div className="task__title-row">
-      <div className="task__title">
-        <h1 className="page-title">{task.title}</h1>
-        <p className="facts task__facts">
-          {task.task_key ? <span>{task.task_key}</span> : null}
-          {task.task_type ? <span>{humanize(task.task_type)}</span> : null}
-          {task.branch_name ? (
-            <span className="facts__item">
-              <Icon name="branch" />
-              <Mono>{task.branch_name}</Mono>
-            </span>
-          ) : null}
-          {commit ? <Mono>{commit}</Mono> : null}
-          {totals?.files ? (
-            <Figures>
-              <span className="tone-added">+{totals.added}</span> <span className="tone-failed">−{totals.deleted}</span>
-            </Figures>
-          ) : null}
-        </p>
+    <>
+      <TitleBlock
+        title={task.title}
+        facts={[
+          task.task_key ? { key: "key", value: task.task_key } : null,
+          task.task_type ? { key: "type", value: humanize(task.task_type) } : null,
+          task.branch_name ? { key: "branch", icon: "branch", value: <Mono>{task.branch_name}</Mono> } : null,
+          commit ? { key: "commit", value: <Mono>{commit}</Mono> } : null,
+          totals?.files
+            ? {
+                key: "lines",
+                value: (
+                  <Figures>
+                    <span className="tone-added">+{totals.added}</span> <span className="tone-failed">−{totals.deleted}</span>
+                  </Figures>
+                ),
+              }
+            : null,
+        ]}
+        actions={
+          <>
+            <Button icon="edit" onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+            <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted(sentence) : onChanged(sentence))} />
+          </>
+        }
+      >
         {labels.length ? (
           <p className="task__labels" title="Labels the project names; one marked unknown is no longer named by it.">
             Labels: {labels.join(", ")}
           </p>
         ) : null}
-      </div>
-      <div className="task__actions">
-        <Button onClick={() => setEditing(true)}>Edit</Button>
-        <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted(sentence) : onChanged(sentence))} />
-      </div>
+      </TitleBlock>
       <EditTaskDialog
         open={editing}
         task={task}
@@ -63,6 +68,6 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
           onChanged(`Saved ${task.task_key || "the task"}.`);
         }}
       />
-    </div>
+    </>
   );
 }

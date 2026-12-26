@@ -1,31 +1,7 @@
-/* A project's Resources, and the workspace's Machines and workers
-   (docs/design/navigation-draft/06, 07, 13 and 14). */
-.machines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
 .machines__tab {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-.page-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.page-head .resource-facts {
-  margin-top: var(--space-2);
-}
-
-.page-sub {
-  max-width: var(--text-measure-sub);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
 }
 
 .resources__note {

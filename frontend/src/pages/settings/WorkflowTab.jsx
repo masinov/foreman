@@ -9,7 +9,8 @@ import { paths } from "../../app/paths";
 import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { humanize, plural } from "../../ui/format";
 import { Select } from "../../ui/Select";
@@ -59,20 +60,20 @@ function Chosen({ projectId, workflow, effective }) {
         ],
         effective.sprint_workflow
           ? [
-              "Sprints' workflow",
-              <>
-                {effective.sprint_workflow}
-                {sprint ? (
-                  <>
-                    {" "}
+            "Sprints' workflow",
+            <>
+              {effective.sprint_workflow}
+              {sprint ? (
+                <>
+                  {" "}
                     ·{" "}
-                    <Link className="wf-link" href={paths.sprintChecks(sprint.id)}>
+                  <Link className="wf-link" href={paths.sprintChecks(sprint.id)}>
                       where the active sprint is in its own
-                    </Link>
-                  </>
-                ) : null}
-              </>,
-            ]
+                  </Link>
+                </>
+              ) : null}
+            </>,
+          ]
           : null,
       ]}
     />
@@ -265,7 +266,7 @@ export function WorkflowTab({ projectId }) {
   if (error && !(workflow.data && settings.data)) {
     // The project's workflow cannot be read: what can be corrected here still is.
     return (
-      <div className="workflow">
+      <Page className="workflow">
         <p className="notice notice--error" role="alert">
           {error}
         </p>
@@ -279,12 +280,12 @@ export function WorkflowTab({ projectId }) {
           </p>
         ) : null}
         {canChange && definitions.data && !definitions.data.broken?.length ? (
-          <div>
+          <Section>
             <Button onClick={() => setChanging(true)}>Use another workflow</Button>
-          </div>
+          </Section>
         ) : null}
         {change(null)}
-      </div>
+      </Page>
     );
   }
   if (!workflow.data || !settings.data) return <p className="notice">Loading the workflow…</p>;
@@ -309,7 +310,7 @@ export function WorkflowTab({ projectId }) {
   );
 
   return (
-    <div className="workflow">
+    <Page className="workflow">
       {definitions.error ? (
         <p className="notice notice--error" role="alert">
           {definitions.error}
@@ -317,41 +318,42 @@ export function WorkflowTab({ projectId }) {
       ) : null}
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
       {brokenOnes}
-      <WorkflowWarnings workflows={definitions.data?.workflows} />
-      <Chosen projectId={projectId} workflow={definition} effective={effective} />
-      {(settings.data.workflow_rule_warnings ?? []).map((warning) => (
-        <p key={warning} className="notice">
-          {warning}
-        </p>
-      ))}
-      <section className="settings-section" aria-labelledby="workflow-drawn">
-        <SectionHeading
-          id="workflow-drawn"
-          title={
-            <>
-              {shown.name} <span className="quiet">{shown.id}</span>
-            </>
-          }
-          note={(isProjects && ORIGIN[own?.origin]) || undefined}
-          actions={
-            <>
-              <TaskChoice projectId={projectId} taskId={taskId} laid={laid?.task} />
-              {canChange ? (
-                <>
-                  {isProjects ? (
-                    <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
-                      Edit steps
-                    </Button>
-                  ) : null}
-                  <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
-                    New workflow
+      <Section>
+        <WorkflowWarnings workflows={definitions.data?.workflows} />
+        <Chosen projectId={projectId} workflow={definition} effective={effective} />
+        {(settings.data.workflow_rule_warnings ?? []).map((warning) => (
+          <p key={warning} className="notice">
+            {warning}
+          </p>
+        ))}
+      </Section>
+      <Section
+        id="workflow-drawn"
+        title={
+          <>
+            {shown.name} <span className="quiet">{shown.id}</span>
+          </>
+        }
+        note={(isProjects && ORIGIN[own?.origin]) || undefined}
+        actions={
+          <>
+            <TaskChoice projectId={projectId} taskId={taskId} laid={laid?.task} />
+            {canChange ? (
+              <>
+                {isProjects ? (
+                  <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
+                    Edit steps
                   </Button>
-                  <Button onClick={() => setChanging(true)}>Use another workflow</Button>
-                </>
-              ) : null}
-            </>
-          }
-        />
+                ) : null}
+                <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
+                  New workflow
+                </Button>
+                <Button onClick={() => setChanging(true)}>Use another workflow</Button>
+              </>
+            ) : null}
+          </>
+        }
+      >
         {pathError ? (
           <p className="notice notice--error" role="alert">
             The task's path could not be shown. {pathError}
@@ -366,10 +368,9 @@ export function WorkflowTab({ projectId }) {
           label={laid ? `The workflow ${shown.id} with the path of ${laid.name}` : `The workflow ${shown.id}`}
           pathWords={laid ? `the path ${laid.name} took` : ""}
         />
-      </section>
+      </Section>
 
-      <section className="settings-section" aria-labelledby="workflow-steps">
-        <SectionHeading id="workflow-steps" title="Its steps" />
+      <Section id="workflow-steps" title="Its steps">
         <StepsTable
           workflow={shown}
           path={laid?.path ?? null}
@@ -377,21 +378,18 @@ export function WorkflowTab({ projectId }) {
           decidedBy={decidedBy}
           testCommand={effective.test_command}
         />
-      </section>
+      </Section>
 
-      <section className="settings-section" aria-labelledby="workflow-finishing">
-        <SectionHeading id="workflow-finishing" title="What the merge requires" />
+      <Section id="workflow-finishing" title="What the merge requires">
         <Requirements workflow={shown} enforced={definition.requirements_enforced} />
-      </section>
+      </Section>
 
-      <section className="settings-section" aria-labelledby="workflow-roles">
-        <SectionHeading id="workflow-roles" title="Roles in this workflow" />
+      <Section id="workflow-roles" title="Roles in this workflow">
         <Roles roles={shown.roles} />
-      </section>
+      </Section>
 
       {otherWorkflows.length ? (
-        <section className="settings-section" aria-labelledby="workflow-others">
-          <SectionHeading id="workflow-others" title="Other workflows" />
+        <Section id="workflow-others" title="Other workflows">
           <Table
             caption="Other workflows"
             rows={otherWorkflows}
@@ -409,20 +407,20 @@ export function WorkflowTab({ projectId }) {
               { key: "origin", header: "Origin", render: (row) => ORIGIN[row.origin] || "" },
               ...(canChange
                 ? [
-                    {
-                      key: "action",
-                      header: "",
-                      render: (row) => (
-                        <Button variant="ghost" small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                  {
+                    key: "action",
+                    header: "",
+                    render: (row) => (
+                      <Button variant="ghost" small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
                           Edit
-                        </Button>
-                      ),
-                    },
-                  ]
+                      </Button>
+                    ),
+                  },
+                ]
                 : []),
             ]}
           />
-        </section>
+        </Section>
       ) : null}
 
       {change(definition.id)}
@@ -449,6 +447,6 @@ export function WorkflowTab({ projectId }) {
           reloadAll();
         }}
       />
-    </div>
+    </Page>
   );
 }

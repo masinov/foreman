@@ -1,58 +1,16 @@
-/* The sprint page: the title row, the goal beside the details, and the
-   Tasks and Activity tabs, each tab's controls on the tab line. */
-.sprint {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.sprint__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-}
-
-/* The title gives way to the actions (Pause, Stop, Resume beside Edit and
-   the state action, ADR-0043) before they wrap under it; a long title takes
-   a second line instead. */
-.sprint__title {
-  flex: 999 1 var(--sprint-title-min-width);
-  min-width: 0;
-}
-
 .sprint__goal {
   max-width: var(--text-measure);
   color: var(--color-text-secondary);
 }
 
-.sprint__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 /* The sprint's Pause, Stop and Resume are buttons of this row like Edit, and
    wrap with them (ADR-0043). */
-.sprint__actions > .hold-controls {
+.title-block__actions > .hold-controls {
   display: contents;
 }
 
-.sprint__actions .hold-controls__notice {
+.title-block__actions .hold-controls__notice {
   order: 99;
-}
-
-.sprint__tabs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.sprint__tab {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
 
 .sprint__board-note {
@@ -88,6 +46,11 @@
    width the board scrolls sideways. */
 .board-frame {
   position: relative;
+}
+
+/* The columns' lines fall from the tabs' line. */
+.sprint__board:has(> .board-frame:first-child) {
+  padding-block: 0;
 }
 
 .board {
@@ -129,7 +92,7 @@
   gap: var(--space-2);
   min-width: 0;
   max-height: var(--board-height, none);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-4) var(--space-3) var(--space-2);
   border-left: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -285,10 +248,6 @@
 
 
 /* The last thing in the row: its list opens leftwards to stay on the page. */
-.sprint__more .menu__list {
-  left: auto;
-  right: 0;
-}
 
 @media (max-width: 640px) {
   .task-list {

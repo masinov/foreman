@@ -53,7 +53,7 @@ function decision() {
 }
 
 /** The facts under the title, each on its own: distance parts them. */
-const taskFacts = () => [...document.querySelector(".task__facts").children].map((fact) => fact.textContent.trim());
+const taskFacts = () => [...document.querySelector(".title-block .facts").children].map((fact) => fact.textContent.trim());
 
 describe("the task page header", () => {
   it("stays in place when the tab changes: nothing above the tab is drawn or read again", async () => {
@@ -799,13 +799,15 @@ describe("the task's actions beside its title", () => {
     return screen.getByRole("menu", { name: "Task actions" });
   }
 
-  /** The words of the buttons beside the title, in order, with the menu closed. */
+  /** The names of the buttons beside the title, in order, with the menu closed (More is an icon with a name). */
   const inPlainSight = () =>
-    [...document.querySelector(".task__actions").querySelectorAll("button")].map((button) => button.textContent);
+    [...document.querySelector(".title-block__actions").querySelectorAll("button")].map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent,
+    );
 
   /** Press an action where it is: a button beside the title, else an item of More. */
   function choose(label) {
-    const button = within(document.querySelector(".task__actions")).queryByRole("button", { name: label });
+    const button = within(document.querySelector(".title-block__actions")).queryByRole("button", { name: label });
     if (button) fireEvent.click(button);
     else fireEvent.click(within(openMore()).getByRole("menuitem", { name: label }));
   }

@@ -9,8 +9,10 @@ import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { Notes } from "../shared/Notes";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
 import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
@@ -74,13 +76,11 @@ export function ProjectResources({ projectId }) {
   );
 
   return (
-    <div className="project-page">
-      <div className="page-head">
-        <h1 className="page-title">Resources</h1>
-        <p className="page-sub">
-          What the project’s steps use that is not unlimited, who decides its use, who holds it now and who waits for it.
-        </p>
-      </div>
+    <Page>
+      <TitleBlock
+        title="Resources"
+        sub="What the project’s steps use that is not unlimited, who decides its use, who holds it now and who waits for it."
+      />
       <Tabs
         label="Resources"
         controls={filters}
@@ -94,12 +94,14 @@ export function ProjectResources({ projectId }) {
           {resources.error}
         </p>
       ) : null}
-      {onWaits ? (
-        resources.data && <Waits resources={resources.data} shown={shown} href={href} />
-      ) : (
-        <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
-      )}
-    </div>
+      <Section>
+        {onWaits ? (
+          resources.data && <Waits resources={resources.data} shown={shown} href={href} />
+        ) : (
+          <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
+        )}
+      </Section>
+    </Page>
   );
 }
 
@@ -179,23 +181,29 @@ export function ProjectResource({ projectId, name }) {
 
   if (resources.error && !resources.data) {
     return (
-      <p className="notice notice--error" role="alert">
-        {resources.error}
-      </p>
+      <Page>
+        <p className="notice notice--error" role="alert">
+          {resources.error}
+        </p>
+      </Page>
     );
   }
   if (!resources.data) return null;
   if (!resource) {
     return (
-      <div className="project-page">
-        <h1 className="page-title">There is no resource {name} here</h1>
-        <p className="empty">
-          It may have been removed, or the project does not use it.{" "}
-          <Link className="row-link" href={paths.projectResources(projectId)}>
-            Go to the project’s resources
-          </Link>
-        </p>
-      </div>
+      <Page>
+        <TitleBlock
+          title={`There is no resource ${name} here`}
+          sub={
+            <>
+              It may have been removed, or the project does not use it.{" "}
+              <Link className="row-link" href={paths.projectResources(projectId)}>
+                Go to the project’s resources
+              </Link>
+            </>
+          }
+        />
+      </Page>
     );
   }
   const title = resourceTitle(resource);
@@ -203,21 +211,16 @@ export function ProjectResource({ projectId, name }) {
   // cap on a backend's steps, the API does not take from a person.
   const writable = resource.place !== PLACES.worker && !resource.caps_backend;
   return (
-    <div className="project-page">
-      <div className="page-head">
-        <div className="resources__title">
-          <h1 className="page-title">{title}</h1>
-          <Unconfirmed resource={resource} />
-        </div>
+    <Page>
+      <TitleBlock title={title} mark={<Unconfirmed resource={resource} />}>
         <ResourceSub resource={resource} projectName={project?.name} />
         <ResourceFacts resource={resource} />
         <ResourceOrigin resource={resource} />
-      </div>
+      </TitleBlock>
       {resource.held_by.length + resource.waiting.length ? (
-        <section className="page-section" aria-labelledby="order-title">
-          <SectionHeading id="order-title" title="Holds and waits" />
+        <Section id="order-title" title="Holds and waits">
           <OrderTable resource={resource} />
-        </section>
+        </Section>
       ) : null}
       <Notes
         about={{ kind: ABOUT.resource, id: resource.id }}
@@ -229,6 +232,6 @@ export function ProjectResource({ projectId, name }) {
         writeAbout={writable ? `resource:${resource.name}` : null}
         mayKeepForAll={Boolean(session.data?.is_administrator) && resource.place === PLACES.server}
       />
-    </div>
+    </Page>
   );
 }

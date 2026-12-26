@@ -31,7 +31,7 @@ describe("App routing and shell", () => {
 
   it("renders the shared not-built page naming the commands that do the job, and no link away", () => {
     const route = ROUTES.find((entry) => entry.name === "task");
-    render(<RebuildingPage route={route} params={{ taskId: "t1" }} />);
+    const { container: page } = render(<RebuildingPage route={route} params={{ taskId: "t1" }} />);
     expect(screen.getByRole("heading", { name: "This page is not built yet" })).toBeInTheDocument();
     const commands = screen.getByRole("list", { name: "Commands" });
     expect(within(commands).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
@@ -39,7 +39,6 @@ describe("App routing and shell", () => {
       "foreman approve t1",
       "foreman deny t1",
     ]);
-    const page = document.querySelector(".status-page");
     expect(within(page).queryAllByRole("link")).toHaveLength(0);
     expect(page.innerHTML).not.toMatch(/legacy|previous dashboard/i);
   });
@@ -54,7 +53,7 @@ describe("App routing and shell", () => {
   it("renders not-found at the old legacy address", () => {
     renderApp("/dashboard/legacy");
     expect(screen.getByRole("heading", { name: "Nothing is at this address" })).toBeInTheDocument();
-    expect(within(document.querySelector(".status-page")).queryAllByRole("link", { name: /dashboard/i })).toHaveLength(0);
+    expect(within(screen.getByRole("main")).queryAllByRole("link", { name: /dashboard/i })).toHaveLength(0);
   });
 
   it("renders not-found for an unknown path", () => {

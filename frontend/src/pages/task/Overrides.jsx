@@ -6,7 +6,7 @@ import { getProjectDefinitions } from "../../api/definitions";
 import { setTaskOverrides } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { DetailsGroup } from "../../ui/WithDetails";
 import { useNotice } from "../../ui/Toast";
 import { Select } from "../../ui/Select";
 import {
@@ -235,12 +235,11 @@ export function Overrides({ task, workflow, onSaved }) {
   }
 
   return (
-    <section className="task-section" aria-labelledby="task-overrides">
-      <SectionHeading
-        id="task-overrides"
-        title="Overrides for this task"
-        note="Empty uses the setting named under each row."
-      />
+    <DetailsGroup
+      id="task-overrides"
+      title="Overrides for this task"
+      note="Empty uses the setting named under each row."
+    >
       <form className="overrides" onSubmit={save} noValidate>
         {gates.map((gate) => (
           <GateRow
@@ -315,6 +314,6 @@ export function Overrides({ task, workflow, onSaved }) {
           ) : null}
         </div>
       </form>
-    </section>
+    </DetailsGroup>
   );
 }

@@ -6,7 +6,8 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { formatDayTime, plural } from "../../ui/format";
 import { shortOutcome } from "../settings/definitionWords";
@@ -139,20 +140,20 @@ function Fix({ fix, tasks }) {
           <dd>
             {merges.length
               ? merges.map((merge, index) => {
-                  const task = tasks.find((item) => item.task_key === merge.task_key);
-                  return (
-                    <React.Fragment key={`${merge.task_key}:${merge.sha}`}>
-                      {index ? ", " : ""}
-                      {task ? (
-                        <Link className="wf-link" href={paths.task(task.id)}>
-                          {merge.task_key}
-                        </Link>
-                      ) : (
-                        merge.task_key
-                      )}
-                    </React.Fragment>
-                  );
-                })
+                const task = tasks.find((item) => item.task_key === merge.task_key);
+                return (
+                  <React.Fragment key={`${merge.task_key}:${merge.sha}`}>
+                    {index ? ", " : ""}
+                    {task ? (
+                      <Link className="wf-link" href={paths.task(task.id)}>
+                        {merge.task_key}
+                      </Link>
+                    ) : (
+                      merge.task_key
+                    )}
+                  </React.Fragment>
+                );
+              })
               : "None on record"}
             <span className="quiet">
               {" · "}
@@ -242,43 +243,44 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
   const last = rows[rows.length - 1];
 
   return (
-    <div className="wf-page">
-      {read.error ? (
-        <p className="notice notice--error" role="alert">
-          {read.error}
-        </p>
-      ) : null}
-      <WorkflowFacts
-        rows={[
-          ["Where it is", instance ? whereWords(data, rows, sprint.status) : sprint.status === SPRINT_STATUSES.planned ? "Not started" : "Not on record"],
-          [
-            "Workflow",
-            <>
-              {workflow.id} <Mono quiet>{shortDigest(workflow.digest)}</Mono>
-              <span className="quiet">
-                {instance
-                  ? ` · pinned ${formatDayTime(instance.started_at)}${chosen ? ` · ${chosen}` : ""}`
-                  : sprint.status === SPRINT_STATUSES.planned
-                    ? " · the one it would start with now"
-                    : " · the one it ran through is not on record"}
-              </span>
-            </>,
-          ],
-        ]}
-      />
-      <WorkflowDrawing
-        workflow={workflow}
-        path={path}
-        details={details}
-        label={`The sprint's workflow ${workflow.id}${path ? ", with the way it has gone" : ""}`}
-        pathWords="the way the sprint has gone"
-        nowWords={at ? `now · visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
-        notes={caps.map(([step, words]) => `${step}: ${words}`).join(" · ")}
-      />
+    <Page>
+      <Section>
+        {read.error ? (
+          <p className="notice notice--error" role="alert">
+            {read.error}
+          </p>
+        ) : null}
+        <WorkflowFacts
+          rows={[
+            ["Where it is", instance ? whereWords(data, rows, sprint.status) : sprint.status === SPRINT_STATUSES.planned ? "Not started" : "Not on record"],
+            [
+              "Workflow",
+              <>
+                {workflow.id} <Mono quiet>{shortDigest(workflow.digest)}</Mono>
+                <span className="quiet">
+                  {instance
+                    ? ` · pinned ${formatDayTime(instance.started_at)}${chosen ? ` · ${chosen}` : ""}`
+                    : sprint.status === SPRINT_STATUSES.planned
+                      ? " · the one it would start with now"
+                      : " · the one it ran through is not on record"}
+                </span>
+              </>,
+            ],
+          ]}
+        />
+        <WorkflowDrawing
+          workflow={workflow}
+          path={path}
+          details={details}
+          label={`The sprint's workflow ${workflow.id}${path ? ", with the way it has gone" : ""}`}
+          pathWords="the way the sprint has gone"
+          nowWords={at ? `now · visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
+          notes={caps.map(([step, words]) => `${step}: ${words}`).join(" · ")}
+        />
+      </Section>
 
       {instance ? (
-        <section aria-labelledby="sprint-visits">
-          <SectionHeading id="sprint-visits" title="Its visits" />
+        <Section id="sprint-visits" title="Its visits">
           {rows.length ? (
             <ol className="timeline__rows" aria-label="Its visits">
               {rows.map((row) => (
@@ -294,25 +296,23 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
           ) : (
             <p className="empty">No visit is on record.</p>
           )}
-        </section>
+        </Section>
       ) : null}
 
       {fixes.length ? (
-        <section aria-labelledby="sprint-fixes">
-          <SectionHeading
-            id="sprint-fixes"
-            title={fixes.length > 1 ? "The fix tasks the check created" : "The fix task the check created"}
-          />
+        <Section
+          id="sprint-fixes"
+          title={fixes.length > 1 ? "The fix tasks the check created" : "The fix task the check created"}
+        >
           {fixes.map((fix) => (
             <Fix key={fix.fact.id} fix={fix} tasks={tasks} />
           ))}
-        </section>
+        </Section>
       ) : null}
 
-      <section aria-labelledby="sprint-steps">
-        <SectionHeading id="sprint-steps" title="Its steps" />
+      <Section id="sprint-steps" title="Its steps">
         <StepsTable workflow={workflow} path={path} pathHeader="What the sprint did" />
-      </section>
-    </div>
+      </Section>
+    </Page>
   );
 }

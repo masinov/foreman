@@ -12,10 +12,12 @@ import { Link, useRoute } from "../../app/router";
 import { formatDayTime, humanize } from "../../ui/format";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { Notes } from "../shared/Notes";
 import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable } from "../shared/ResourceTable";
@@ -198,8 +200,8 @@ function AdministratorOnly({ title, children }) {
   const session = useResource(["session"], getSession);
   if (session.data?.is_administrator) return children;
   return (
-    <div className="machines">
-      <h1 className="page-title">{title}</h1>
+    <Page>
+      <TitleBlock title={title} />
       {session.data ? (
         <p className="empty">
           Only an administrator sees the server’s workers and resources. Those a project uses are on its Resources page.
@@ -210,7 +212,7 @@ function AdministratorOnly({ title, children }) {
           {session.error}
         </p>
       ) : null}
-    </div>
+    </Page>
   );
 }
 
@@ -235,11 +237,8 @@ function Machines({ tab }) {
   // A removed worker is on record only: its page says so, and no list has it.
   const present = workers.data?.filter((worker) => !worker.revoked_at) ?? null;
   return (
-    <div className="machines">
-      <div className="page-head">
-        <h1 className="page-title">{LISTS}</h1>
-        <p className="page-sub">Where steps run: each worker, what it is doing, and what it offers.</p>
-      </div>
+    <Page>
+      <TitleBlock title={LISTS} sub="Where steps run: each worker, what it is doing, and what it offers." />
       <Tabs
         label={LISTS}
         items={[
@@ -252,12 +251,14 @@ function Machines({ tab }) {
           {shown.error}
         </p>
       ) : null}
-      {onResources ? (
-        <ResourcesTab resources={resources.data} projectNames={projectNames} placeholder={placeholder} />
-      ) : (
-        <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
-      )}
-    </div>
+      <Section>
+        {onResources ? (
+          <ResourcesTab resources={resources.data} projectNames={projectNames} placeholder={placeholder} />
+        ) : (
+          <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
+        )}
+      </Section>
+    </Page>
   );
 }
 
@@ -271,15 +272,19 @@ function Missing({ what, back, href, error, loaded }) {
   }
   if (!loaded) return null;
   return (
-    <div className="machines">
-      <h1 className="page-title">There is no {what}</h1>
-      <p className="empty">
-        It may have been removed, or the address is wrong.{" "}
-        <Link className="row-link" href={href}>
-          {back}
-        </Link>
-      </p>
-    </div>
+    <Page>
+      <TitleBlock
+        title={`There is no ${what}`}
+        sub={
+          <>
+            It may have been removed, or the address is wrong.{" "}
+            <Link className="row-link" href={href}>
+              {back}
+            </Link>
+          </>
+        }
+      />
+    </Page>
   );
 }
 
@@ -308,14 +313,15 @@ function OneWorker({ name }) {
   const served = worker.project_ids.length ? projects.filter((project) => worker.project_ids.includes(project.id)) : projects;
   const update = updateWords(worker);
   return (
-    <div className="machines">
-      <div className="page-head">
-        <h1 className="page-title">{worker.name}</h1>
-        <p className="page-sub">
-          {worker.revoked_at
+    <Page>
+      <TitleBlock
+        title={worker.name}
+        sub={
+          worker.revoked_at
             ? `A worker removed ${formatDayTime(worker.revoked_at)}. It takes no more steps, and its resources went with it.`
-            : "A worker: a program on a machine of its own that takes steps from this server, one at a time."}
-        </p>
+            : "A worker: a program on a machine of its own that takes steps from this server, one at a time."
+        }
+      >
         <dl className="summary resource-facts">
           <div className="summary__item">
             <dt>Doing</dt>
@@ -348,7 +354,7 @@ function OneWorker({ name }) {
             </div>
           ) : null}
         </dl>
-      </div>
+      </TitleBlock>
       <Notes
         about={{ kind: ABOUT.worker, id: worker.id }}
         title="Notes about this machine"
@@ -359,8 +365,7 @@ function OneWorker({ name }) {
         writeAbout={worker.revoked_at ? null : `worker:${worker.name}`}
         mayKeepForAll
       />
-      <section className="page-section" aria-labelledby="its-resources-title">
-        <SectionHeading id="its-resources-title" title="Its resources" />
+      <Section id="its-resources-title" title="Its resources">
         {resources.error ? (
           <p className="notice notice--error" role="alert">
             {resources.error}
@@ -379,8 +384,8 @@ function OneWorker({ name }) {
             )}
           </p>
         )}
-      </section>
-    </div>
+      </Section>
+    </Page>
   );
 }
 
@@ -417,18 +422,16 @@ function OneResource({ name }) {
   const writable = resource.place === PLACES.server && !resource.caps_backend && using.length > 0;
   const title = resourceTitle(resource);
   return (
-    <div className="machines">
-      <div className="page-head">
-        <h1 className="page-title">{title}</h1>
+    <Page>
+      <TitleBlock title={title}>
         <ResourceSub resource={resource} />
         <ResourceFacts resource={resource} projectNames={projectNames} />
         <ResourceOrigin resource={resource} projectNames={projectNames} />
-      </div>
+      </TitleBlock>
       {resource.held_by.length + resource.waiting.length ? (
-        <section className="page-section" aria-labelledby="order-title">
-          <SectionHeading id="order-title" title="Holds and waits" />
+        <Section id="order-title" title="Holds and waits">
           <OrderTable resource={resource} projectNames={projectNames} />
-        </section>
+        </Section>
       ) : null}
       <Notes
         about={{ kind: ABOUT.resource, id: resource.id }}
@@ -440,6 +443,6 @@ function OneResource({ name }) {
         writeAbout={writable ? `resource:${resource.name}` : null}
         mayKeepForAll
       />
-    </div>
+    </Page>
   );
 }

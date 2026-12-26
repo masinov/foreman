@@ -20,6 +20,9 @@ function projectsSection() {
   return screen.getByRole("region", { name: "Projects" });
 }
 
+/** The page's title and, beside it, what holds every project and Add project. */
+const titleBlock = () => screen.getByRole("heading", { level: 1, name: "Projects" }).closest(".title-block");
+
 describe("WorkspacePage", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -137,12 +140,12 @@ describe("WorkspacePage", () => {
     routes["POST /api/v1/workspace/block"] = { block: { reason: "release freeze" } };
     const fetchImpl = createFakeFetch(routes);
     renderApp("/dashboard", fetchImpl);
-    const projects = await waitFor(() => {
+    await waitFor(() => {
       const section = projectsSection();
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    const heading = projects.querySelector(".section-heading");
+    const heading = titleBlock();
     // A step runs and nothing is paused: Pause all and Stop all, no Resume all.
     expect(within(heading).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Pause all",
@@ -167,12 +170,12 @@ describe("WorkspacePage", () => {
     const routes = workspaceRoutes();
     routes["GET /api/v1/workspace"].block = { scope: "workspace", reason: "release freeze", by: "ana", at: "2026-11-02T14:02:00Z" };
     renderApp("/dashboard", createFakeFetch(routes));
-    const projects = await waitFor(() => {
+    await waitFor(() => {
       const section = projectsSection();
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    expect(within(projects.querySelector(".section-heading")).getAllByRole("button").map((button) => button.textContent)).toEqual([
+    expect(within(titleBlock()).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Unblock all",
       "Stop all",
       "Add project",
@@ -184,12 +187,12 @@ describe("WorkspacePage", () => {
     routes["POST /api/v1/workspace/stop"] = { task_keys: ["FOR-13"] };
     const fetchImpl = createFakeFetch(routes);
     renderApp("/dashboard", fetchImpl);
-    const projects = await waitFor(() => {
+    await waitFor(() => {
       const section = projectsSection();
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    fireEvent.click(within(projects.querySelector(".section-heading")).getByRole("button", { name: "Stop all" }));
+    fireEvent.click(within(titleBlock()).getByRole("button", { name: "Stop all" }));
     expect(fetchImpl.calls.some((call) => call.url === "/api/v1/workspace/stop")).toBe(false);
     const dialog = screen.getByRole("dialog", { name: "Stop every running step" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop all" }));
@@ -321,12 +324,12 @@ describe("someone who may not hold every project", () => {
     const routes = workspaceRoutes();
     routes["GET /api/v1/workspace"] = workspacePayloadAs("owner");
     renderApp("/dashboard", createFakeFetch(routes));
-    const projects = await waitFor(() => {
+    await waitFor(() => {
       const section = projectsSection();
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    const heading = projects.querySelector(".section-heading");
+    const heading = titleBlock();
     expect(within(heading).getAllByRole("button").map((button) => button.textContent)).toEqual(["Add project"]);
   });
 });

@@ -12,7 +12,9 @@ import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
+import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { narrate } from "./runWords";
@@ -239,54 +241,57 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
   const attempt = attemptOf(run, transcript);
   const facts = data ? stepFacts(run, transcript, { previous, next, task, repo: data }) : [];
   return (
-    <section className="task-section run-output" aria-labelledby="run-output">
-      <SectionHeading
+    <WithDetails
+      className="run-output"
+      label="About this step"
+      details={
+        data ? (
+          <DetailsGroup className="run-facts">
+            <DetailsList
+              rows={facts.map((fact) => ({
+                key: fact.key,
+                term: fact.term,
+                value: <FactValue fact={fact} task={task} onPick={onPick} />,
+              }))}
+            />
+            <DownloadTranscript task={task} run={run} output={data} />
+          </DetailsGroup>
+        ) : null
+      }
+    >
+      <Section
         id="run-output"
         title={humanize(run.step)}
         note={[attempt > 1 ? `attempt ${attempt}` : null, formatDayTime(run.started_at)].filter(Boolean).join(" · ")}
-      />
-      {output.error ? (
-        <p className="notice notice--error" role="alert">
-          {output.error}
-        </p>
-      ) : null}
-      {data ? (
-        <div className="page-overview">
-          <div className="page-overview__main">
-            {data.transcript_truncated ? (
-              <p className="notice" role="status">
-                This run recorded more than {data.cap_chars.toLocaleString("en-US")} characters; the earliest of its{" "}
-                {data.total_entries} events are shown. The transcript holds what was kept.
-              </p>
-            ) : null}
+      >
+        {output.error ? (
+          <p className="notice notice--error" role="alert">
+            {output.error}
+          </p>
+        ) : null}
+        {data?.transcript_truncated ? (
+          <p className="notice" role="status">
+            This run recorded more than {data.cap_chars.toLocaleString("en-US")} characters; the earliest of its{" "}
+            {data.total_entries} events are shown. The transcript holds what was kept.
+          </p>
+        ) : null}
+        {data ? (
+          <>
             <DeveloperReport record={run.record} />
             <ReviewVerdict record={run.record} confirmed={data.confirmed_commands ?? []} />
-            {lines.length ? (
-              <ol className="run-story" aria-label="What happened">
-                {lines.map((line, index) => (
-                  <RunLine key={index} line={line} />
-                ))}
-              </ol>
-            ) : (
-              <p className="empty">This run recorded nothing to read.</p>
-            )}
-          </div>
-          <aside className="page-overview__aside run-facts" aria-label="About this step">
-            <dl className="details-list">
-              {facts.map((fact) => (
-                <div key={fact.key} className="details-list__row">
-                  <dt>{fact.term}</dt>
-                  <dd>
-                    <FactValue fact={fact} task={task} onPick={onPick} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <DownloadTranscript task={task} run={run} output={data} />
-          </aside>
-        </div>
-      ) : null}
-    </section>
+          </>
+        ) : null}
+        {lines.length ? (
+          <ol className="run-story" aria-label="What happened">
+            {lines.map((line, index) => (
+              <RunLine key={index} line={line} />
+            ))}
+          </ol>
+        ) : data ? (
+          <p className="empty">This run recorded nothing to read.</p>
+        ) : null}
+      </Section>
+    </WithDetails>
   );
 }
 
@@ -366,14 +371,13 @@ export function ActivityTab({ task, revision }) {
   const totals = task.totals ?? {};
   const hasCost = (runs.total ?? 0) > 0 || (totals.total_cost_usd ?? 0) > 0;
   return (
-    <div className="task-activity">
-      <section className="task-section" aria-labelledby="task-runs">
-        <SectionHeading
-          id="task-runs"
-          title="Steps"
-          count={runs.total ?? undefined}
-          note={hasCost ? <><Spend amount={totals.total_cost_usd} /> in all</> : undefined}
-        />
+    <Page className="task-activity">
+      <Section
+        id="task-runs"
+        title="Steps"
+        count={runs.total ?? undefined}
+        note={hasCost ? <><Spend amount={totals.total_cost_usd} /> in all</> : undefined}
+      >
         {runs.error ? (
           <p className="notice notice--error" role="alert">
             {runs.error}
@@ -406,7 +410,7 @@ export function ActivityTab({ task, revision }) {
           onMore={() => runs.loadMore()}
           onFewer={runs.collapse}
         />
-      </section>
+      </Section>
       {selected ? (
         <RunOutput
           key={selected.id}
@@ -418,6 +422,6 @@ export function ActivityTab({ task, revision }) {
           pulse={selected.status === "running" ? pulse : 0}
         />
       ) : null}
-    </div>
+    </Page>
   );
 }

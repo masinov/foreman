@@ -70,6 +70,18 @@ describe("the bar", () => {
     expect(within(tree).queryByRole("link", { name: FINISHED[0].title })).toBeNull();
   });
 
+  it("has an icon beside each place, and for a task, where there is no room for its status, a dot with the words unseen", async () => {
+    renderApp(PROJECT, createFakeFetch(routes()));
+    const tree = await project();
+    const task = await within(tree).findByRole("link", { name: /^FOR-13/ });
+    for (const name of ["Sprints", "Backlog", "Activity", "Resources", "Settings"]) {
+      expect(within(tree).getByRole("link", { name }).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(task.querySelector("svg")).toBeNull();
+    expect(task.querySelector(".status__dot")).toHaveAttribute("aria-hidden", "true");
+    expect(within(task).getByText(/Waiting · Test/)).toHaveClass("visually-hidden");
+  });
+
   it.each([
     ["/dashboard", "Projects", ["Workspace"]],
     ["/dashboard/roles-and-workflows", "Roles and workflows", ["Workspace", "Roles and workflows"]],

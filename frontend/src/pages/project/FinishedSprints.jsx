@@ -8,7 +8,7 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { ListPager } from "../../ui/ListPager";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Field } from "../../ui/Field";
 import { Table } from "../../ui/Table";
 import { formatDay, splitTitle } from "../../ui/format";
@@ -140,27 +140,26 @@ export function FinishedSprints({ projectId, revision }) {
   const { total, items } = latest.data;
   if (total === 0) {
     return (
-      <section className="finished__group">
-        <SectionHeading title="Finished" />
+      <Section className="finished__group" title="Finished">
         <p className="empty">No sprint has finished yet.</p>
-      </section>
+      </Section>
     );
   }
   const newest = items[0];
   const when = formatDay(newest.completed_at);
   return (
-    <section className="finished__group">
-      <SectionHeading
-        title="Finished"
-        count={total}
-        note={`latest: ${splitTitle(newest.title)[0]}${when ? `, ${when}` : ""}`}
-        expanded={open}
-        onToggle={setOpen}
-        controls={contentId}
-      />
+    <Section
+      className="finished__group"
+      title="Finished"
+      count={total}
+      note={`latest: ${splitTitle(newest.title)[0]}${when ? `, ${when}` : ""}`}
+      expanded={open}
+      onToggle={setOpen}
+      controls={contentId}
+    >
       <div id={contentId} hidden={!open}>
         {open ? <FinishedList projectId={projectId} /> : null}
       </div>
-    </section>
+    </Section>
   );
 }

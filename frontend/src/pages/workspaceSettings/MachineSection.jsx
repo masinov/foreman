@@ -3,15 +3,14 @@ import React from "react";
 import { getMachine } from "../../api/access";
 import { useResource } from "../../api/useResource";
 import { Mono } from "../../ui/Mono";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { ReadOnlyRow } from "../settings/SettingRow";
 
 /** This machine: where Foreman keeps its data and what is running. */
 export function MachineSection() {
   const machine = useResource(["machine"], getMachine);
   return (
-    <section className="settings-block" aria-labelledby="machine-title">
-      <SectionHeading id="machine-title" title="This machine" />
+    <Section id="machine-title" title="This machine">
       {machine.error ? (
         <p className="notice notice--error" role="alert">
           {machine.error}
@@ -30,6 +29,6 @@ export function MachineSection() {
           </ReadOnlyRow>
         </dl>
       ) : null}
-    </section>
+    </Section>
   );
 }

@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { getProjectDefinitions } from "../../api/definitions";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { BrokenDefinitions } from "./BrokenDefinitions";
 import { BACKEND_NAMES, endsWords, originWords, toolsWords } from "./definitionWords";
@@ -37,12 +37,11 @@ export function RolesTab({ projectId = null }) {
   const edited = !editing ? null : editing.id === BLANK ? blank.role : roles.find((role) => role.id === editing.id);
 
   return (
-    <section className={projectId ? "settings-section" : "settings-block"} aria-labelledby="project-roles">
-      <SectionHeading
-        id="project-roles"
-        title="Roles"
-        actions={canEdit ? <Button onClick={() => setStarting(true)}>New role</Button> : null}
-      />
+    <Section
+      id="project-roles"
+      title="Roles"
+      actions={canEdit ? <Button onClick={() => setStarting(true)}>New role</Button> : null}
+    >
       {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
       <BrokenDefinitions kind="role" projectId={projectId} broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
       <Table
@@ -75,10 +74,11 @@ export function RolesTab({ projectId = null }) {
                 "Each project's default"
               ),
           },
-          { key: "tools", header: "Tools", render: (role) => toolsWords(role.tools) },
-          { key: "ends", header: "Ends with", render: endsWords },
+          { key: "tools", phone: "labelled", header: "Tools", render: (role) => toolsWords(role.tools) },
+          { key: "ends", phone: "labelled", header: "Ends with", render: endsWords },
           {
             key: "used",
+            phone: "labelled",
             header: "Used by",
             render: (role) =>
               role.used_by.length ? role.used_by.join(", ") : <span className="setting-row__none">No workflow</span>,
@@ -86,17 +86,17 @@ export function RolesTab({ projectId = null }) {
           { key: "backend", header: "Runs on", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
           ...(canEdit
             ? [
-                {
-                  key: "open",
-                  header: <span className="visually-hidden">Actions</span>,
-                  className: "settings-block__action",
-                  render: (role) => (
-                    <Button small variant="ghost" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+              {
+                key: "open",
+                header: <span className="visually-hidden">Actions</span>,
+                className: "settings-block__action",
+                render: (role) => (
+                  <Button small variant="ghost" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
                       Edit
-                    </Button>
-                  ),
-                },
-              ]
+                  </Button>
+                ),
+              },
+            ]
             : []),
         ]}
       />
@@ -123,6 +123,6 @@ export function RolesTab({ projectId = null }) {
           definitions.reload();
         }}
       />
-    </section>
+    </Section>
   );
 }

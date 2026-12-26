@@ -1,50 +1,15 @@
-/* The project's page: its head, Needs you and the sprint queue. */
-.project {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.project__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.project__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.project__title {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.tabs__count {
-  color: var(--color-text-quiet);
-}
-
 /* Work: the active sprint's status line and its controls (ADR-0043). */
 /* The label, the status and its detail are text of different sizes and
    faces on one line: they share a baseline. The buttons are boxes and centre
    on the line. */
-.work {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+.section.work {
+  flex-flow: row wrap;
+  align-items: center;
   gap: var(--space-2) var(--space-4);
 }
 
-.work__label {
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-regular);
+.work .section-heading {
+  margin-bottom: 0;
 }
 
 .work__state {
@@ -87,18 +52,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The sprint queue and the finished sprints */
-.sprints {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.queue .section-heading,
-.activity .section-heading {
-  align-items: center;
-}
-
 .queue__state,
 .queue__tasks,
 .queue__dates {
@@ -119,7 +72,7 @@
   color: var(--color-text-quiet);
 }
 
-.queue .table,
+.queue-table,
 .finished .table {
   min-width: var(--table-min-width);
 }
@@ -138,13 +91,6 @@
   color: var(--color-text);
 }
 
-/* Activity */
-.activity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 .filter-group {
   display: flex;
   flex-wrap: wrap;
@@ -157,11 +103,9 @@
   color: var(--color-text);
 }
 
-/* Backlog tab */
-.backlog {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+.findings__bar,
+.backlog__bar {
+  margin-bottom: var(--space-1);
 }
 
 .backlog__bar {
@@ -174,12 +118,6 @@
 
 .backlog__filter {
   min-width: var(--menu-min-width);
-}
-
-.backlog__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 .backlog__group .table {
@@ -228,21 +166,6 @@
   margin-top: var(--space-3);
 }
 
-/* The project's other pages (Backlog, Activity, Finished sprints) */
-.project-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.project-page__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-}
-
 .table th.queue__order,
 .table td.queue__order {
   width: var(--column-min-width);
@@ -253,13 +176,6 @@
 .queue__move {
   display: inline-flex;
   gap: var(--space-1);
-}
-
-/* Findings tab */
-.findings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
 }
 
 .findings__standalone {
@@ -361,17 +277,6 @@
 }
 
 @media (max-width: 640px) {
-  .backlog__group .table,
-  .findings .table {
-    min-width: 0;
-  }
-
-  .backlog__type,
-  .backlog__by,
-  .findings__sightings {
-    display: none;
-  }
-
   .findings__bar,
   .findings__filters {
     align-items: stretch;

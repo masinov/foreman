@@ -1,5 +1,7 @@
 import React from "react";
 
+import { Page } from "../../ui/Page";
+import { TitleBlock } from "../../ui/TitleBlock";
 import { getSession } from "../../api/access";
 import { useResource } from "../../api/useResource";
 import { PeopleSection } from "./PeopleSection";
@@ -15,8 +17,8 @@ import "../../styles/workspaceSettings.css";
 export function PeoplePage() {
   const session = useResource(["session"], getSession);
   return (
-    <div className="workspace-settings">
-      <h1 className="page-title">People</h1>
+    <Page className="workspace-settings">
+      <TitleBlock title="People" />
       {session.data?.is_administrator ? <PeopleSection /> : null}
       {session.data && !session.data.is_administrator ? (
         <p className="empty">Only an administrator sees and manages the accounts. The people of a project are in its settings.</p>
@@ -26,6 +28,6 @@ export function PeoplePage() {
           {session.error}
         </p>
       ) : null}
-    </div>
+    </Page>
   );
 }

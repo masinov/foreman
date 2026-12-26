@@ -25,19 +25,25 @@
   min-width: 0;
 }
 
-/* The bar: the tree of places, a column the height of the window that scrolls
-   on its own between its head and its foot. */
+/* The bar: the tree of places. Its line falls the whole height of the page;
+   what is in it stays in the window, and scrolls on its own between its head
+   and its foot. */
 .bar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: var(--layer-bar);
   flex: 0 0 var(--bar-width);
-  display: flex;
-  flex-direction: column;
+  align-self: stretch;
   width: var(--bar-width);
-  height: 100vh;
   background: var(--color-ground);
   border-right: var(--line-width) solid var(--color-line-frame);
+}
+
+.bar__window {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
 }
 
 .bar__head {
@@ -45,8 +51,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: calc(var(--strip-height) + var(--line-width));
-  padding: 0 var(--space-3) 0 calc(var(--space-4) + var(--space-1));
+  height: var(--strip-height);
+  padding: 0 var(--space-3) 0 var(--bar-padding);
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -83,24 +89,27 @@
 .bar__scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: var(--space-1) var(--space-2) var(--space-4);
+  padding: 0 var(--space-2) var(--space-4);
   overflow-y: auto;
 }
 
 .bar__group {
-  padding: var(--space-3) var(--space-3) var(--space-1);
+  padding: 0 var(--space-3) var(--space-1);
   color: var(--color-text-quiet);
   font-size: var(--font-size-label);
 }
 
 /* The project's name follows the workspace's nodes after a space. */
 .bar__project {
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .bar__foot {
   flex: none;
-  padding: var(--space-2);
+  display: flex;
+  align-items: center;
+  height: var(--strip-height);
+  padding-inline: var(--space-2);
   border-top: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -109,7 +118,7 @@
 .find {
   position: relative;
   flex: none;
-  padding: var(--space-3) var(--space-2) var(--space-1);
+  padding: var(--space-3) var(--space-2);
 }
 
 .find .find__field {
@@ -215,22 +224,25 @@
   list-style: none;
 }
 
-/* A node: its fold button, when it has one, in a column of its own, and its
-   link over the rest of the row. */
+/* A node: its link over the row and, at the row's end, the button that folds
+   it, when it has something under it. */
 .node {
   display: flex;
   align-items: stretch;
   min-height: var(--node-height);
+  margin-bottom: var(--node-gap);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
 }
 
-.node--depth-1 {
-  padding-left: var(--node-indent);
+/* What is under a node starts where the node's own words do. */
+.node--depth-1 .node__link,
+.node--depth-2 .node__link {
+  padding-left: calc(var(--space-3) + var(--node-indent));
 }
 
-.node--depth-2 {
-  padding-left: calc(2 * var(--node-indent));
+.node--depth-2.node--more .node__link {
+  padding-left: calc(var(--space-3) + var(--node-indent) + var(--status-dot-size) + var(--icon-gap));
 }
 
 .node:hover {
@@ -264,19 +276,36 @@
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: var(--icon-gap);
+  gap: var(--node-icon-gap);
   min-width: 0;
-  padding-inline: var(--node-toggle-width) var(--space-2);
+  padding-inline: var(--space-3);
   border-radius: var(--radius-control);
   color: inherit;
 }
 
-.node__toggle + .node__link {
-  padding-left: 0;
+.node--dotted .node__link {
+  gap: var(--icon-gap);
 }
 
-.node__link .status__dot,
-.switcher__choice .status__dot {
+.node__link .icon {
+  color: var(--color-text-quiet);
+}
+
+.node--current .node__link .icon {
+  color: var(--color-text);
+}
+
+/* An open node's button shows when the pointer or the keyboard is in the row;
+   a closed one says that something is under it. */
+@media (hover: hover) {
+  .node:not(:hover, :focus-within) .node__toggle[aria-expanded="true"] {
+    position: absolute;
+    opacity: 0;
+  }
+}
+
+.node__link .status__dot {
+  display: block;
   margin-right: 0;
 }
 
@@ -442,7 +471,7 @@
   display: flex;
   align-items: center;
   gap: 0 var(--space-3);
-  min-height: calc(var(--strip-height) + var(--line-width));
+  min-height: var(--strip-height);
   padding-inline: var(--page-gutter);
   background: var(--color-ground);
   border-bottom: var(--line-width) solid var(--color-line-frame);
@@ -461,9 +490,21 @@
   white-space: nowrap;
 }
 
-.strip__toggle[aria-pressed="true"] {
-  background: var(--color-selected);
-  --color-text-quiet: var(--color-text-secondary);
+.strip__divider {
+  width: var(--line-width);
+  height: var(--strip-divider-height);
+  background: var(--color-line-frame);
+}
+
+/* Words beside an icon, their end on the page's edge. */
+.button.strip__toggle {
+  gap: var(--space-2);
+  margin-right: calc(-1 * var(--space-2));
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+}
+
+.button.strip__toggle[aria-pressed="true"] {
   color: var(--color-text);
 }
 
@@ -496,7 +537,7 @@
 
 .path__step + .path__step::before {
   content: "/";
-  margin-inline: var(--space-2);
+  margin-inline: var(--path-gap);
   color: var(--color-line-drawing);
 }
 
@@ -526,11 +567,16 @@
   align-items: flex-start;
 }
 
+/* The page is as wide as the window leaves it, and at least as tall: its lines
+   reach its edges, and one that falls to its end does. Each block in it keeps
+   its own distance from the edges (ui.css, "The page's blocks"). */
 .page {
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  max-width: var(--page-max-width);
-  padding: calc(var(--space-5) + var(--space-1)) var(--page-gutter) calc(2 * var(--space-5));
+  min-height: calc(100vh - var(--strip-height));
+  container: page / inline-size;
 }
 
 .page:focus {
@@ -554,8 +600,8 @@
 
 .manager-slot > * {
   position: sticky;
-  top: calc(var(--strip-height) + var(--line-width));
-  height: calc(100vh - var(--strip-height) - var(--line-width));
+  top: var(--strip-height);
+  height: calc(100vh - var(--strip-height));
 }
 
 .manager-slot[hidden] {
@@ -594,6 +640,11 @@
   z-index: var(--layer-drawer);
 }
 
+.bar--over .bar__window,
+.bar--drawer .bar__window {
+  height: 100%;
+}
+
 .bar--drawer {
   position: fixed;
   inset: 0 auto 0 0;
@@ -612,6 +663,10 @@
     width: auto;
   }
 
+  .find__icon {
+    top: calc(var(--space-3) + (var(--control-height-touch) - var(--icon-size)) / 2);
+  }
+
   /* No keyboard to press it on. */
   .find__key {
     display: none;
@@ -625,7 +680,15 @@
 
   .strip {
     flex-wrap: wrap;
-    padding-inline: var(--page-gutter);
+  }
+
+  /* Its icon stands on the page's edge, and the finger has its height. */
+  .strip__menu {
+    margin-left: calc((var(--icon-size) - var(--node-height-touch)) / 2);
+  }
+
+  .button.strip__toggle {
+    height: var(--control-height-touch);
   }
 
   .strip__right {
@@ -636,7 +699,7 @@
   .path {
     order: 3;
     flex-basis: 100%;
-    padding-bottom: var(--space-2);
+    padding-bottom: var(--space-3);
   }
 
   /* The side bar is a sheet over the whole page. */
@@ -652,10 +715,6 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  .strip__toggle .icon {
-    margin-right: 0;
   }
 
   /* The trigger is not at the screen's edge (the toggle after it takes the
@@ -682,7 +741,9 @@
   gap: var(--space-3);
 }
 
-.work-menu__trigger {
+.work-menu .work-menu__trigger {
+  align-items: center;
+  min-height: var(--control-height);
   color: var(--color-text);
 }
 
@@ -699,14 +760,15 @@
 }
 
 /* Who is signed in is at the foot of the bar, so its list opens upwards. */
-.user-menu,
-.user-menu__trigger {
-  max-width: 100%;
+.user-menu {
+  width: 100%;
 }
 
 .user-menu .user-menu__trigger {
-  height: var(--control-height);
-  line-height: var(--control-height);
+  align-items: center;
+  gap: var(--node-icon-gap);
+  width: 100%;
+  height: var(--node-height);
   padding-inline: var(--space-3);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);

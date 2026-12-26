@@ -1,40 +1,8 @@
-/* The task page: head, the decision, tabs, and what each tab shows. */
-.task {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.task__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-3) var(--space-5);
-}
-
-.task__title {
-  display: flex;
-  flex: 999 1 var(--table-min-width);
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.task__facts {
-  overflow-wrap: anywhere;
-}
-
 /* The task's labels: one muted line under its facts, no chips. */
 .task__labels {
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--color-text-quiet);
-}
-
-.task__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .task__action-refusal {
@@ -76,9 +44,8 @@
   align-items: center;
   gap: var(--space-3) var(--space-6);
   padding-block: var(--space-4);
-  border-block: var(--line-width) solid var(--color-line-frame);
-  margin-inline: calc(-1 * var(--page-gutter));
-  padding-inline: var(--page-gutter);
+  border-top: var(--line-width) solid var(--color-line-frame);
+  padding-inline: var(--page-gutter) var(--page-end);
 }
 
 /* Every decision has the same shape whatever it asks and however wide the
@@ -132,21 +99,8 @@
   gap: var(--space-2);
 }
 
-.task__tabs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
 .task__tab-size {
   color: var(--color-text-quiet);
-}
-
-.task-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
 }
 
 .task-steps__step {
@@ -224,35 +178,30 @@
 
 /* What was filed reads as prose: secondary, and no wider than a line of
    text is comfortable to read. */
-.page-overview__main .task-text {
+.with-details__main .task-text {
   max-width: var(--text-measure);
   color: var(--color-text-secondary);
-}
-
-/* Changes and Activity: a list to pick from, and what the pick shows. */
-.task-checks,
-.task-activity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
 }
 
 /* Changes: the files on the left, the picked file's diff beside them. The
    list keeps to the height of the window and scrolls on its own, so picking
    a file never means scrolling past the list to reach its diff. */
 .task-changes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-5);
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(var(--changes-files-width), var(--changes-files-max-width)) minmax(0, 1fr);
+  align-items: start;
+}
+
+.task-changes .section {
+  --page-end: var(--page-gutter);
+  border-top: 0;
+  padding-top: var(--section-space-first);
 }
 
 .task-changes__files {
   position: sticky;
-  top: calc(var(--strip-height) + var(--space-4));
-  flex: 1 1 var(--changes-files-width);
-  max-width: var(--changes-files-max-width);
-  min-width: 0;
+  top: var(--strip-height);
 }
 
 .task-changes__compared {
@@ -266,15 +215,25 @@
   padding-inline: var(--row-reach);
 }
 
+/* The line between the two falls to the end of the page. */
 .task-changes__diff {
-  flex: 999 1 var(--changes-diff-min-width);
+  align-self: stretch;
   min-width: 0;
+  border-left: var(--line-width) solid var(--color-line-frame);
 }
 
 @media (max-width: 860px) {
+  .task-changes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .task-changes__files {
     position: static;
-    max-width: none;
+  }
+
+  .task-changes__diff {
+    border-top: var(--line-width) solid var(--color-line-frame);
+    border-left: 0;
   }
 }
 
@@ -476,6 +435,7 @@
 }
 
 .run-facts__download {
+  margin-top: var(--space-3);
   align-self: flex-start;
 }
 

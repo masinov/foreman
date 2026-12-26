@@ -1,6 +1,6 @@
 import React, { useId } from "react";
 
-import { SectionHeading } from "../../ui/SectionHeading";
+import { Section } from "../../ui/Section";
 
 /**
  * One row of a settings section: what it is called at the left, the control
@@ -54,9 +54,8 @@ export function ReadOnlyRow({ label, children, hint }) {
 /** A titled group of rows. */
 export function SettingsSection({ id, title, note, children }) {
   return (
-    <section className="settings-section" aria-labelledby={id}>
-      <SectionHeading id={id} title={title} note={note} />
+    <Section id={id} title={title} note={note}>
       <dl className="settings-section__rows">{children}</dl>
-    </section>
+    </Section>
   );
 }

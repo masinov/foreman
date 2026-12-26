@@ -7,16 +7,21 @@ import { getSprint, listSprintTasks, SPRINT_STATUSES } from "../../api/sprints";
 import { approveTask } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
-import { Link } from "../../app/router";
+import { usePhone } from "../../app/frame";
+import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { Page } from "../../ui/Page";
+import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
+import { TitleBlock } from "../../ui/TitleBlock";
+import { WithDetails } from "../../ui/WithDetails";
 import { plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
 import { decisionSentence, taskName } from "../shared/decisionWords";
 import { NewTaskDialog } from "../project/NewTaskDialog";
 import { AddFromBacklogDialog } from "./AddFromBacklogDialog";
 import { SprintActivity } from "./SprintActivity";
-import { SprintHead } from "./SprintHead";
+import { SprintDetails, SprintHead } from "./SprintHead";
 import { SprintWorkflow } from "./SprintWorkflow";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { TaskBoard } from "./TaskBoard";
@@ -56,7 +61,9 @@ function ViewToggle({ sprintId, view }) {
  * goal, details), then three tabs. Tasks shows them as a list or a board;
  * Activity is what happened to them; Checks and releases is the sprint's own
  * workflow (navigation-draft/11). Each tab's controls are on the tab
- * line. Only what is under the tabs changes with `view`.
+ * line. Only what is under the tabs changes with `view`. The details are a
+ * column beside the list and the activity; on a phone they are a tab of their
+ * own (`?tab=details`).
  */
 export function SprintLayout({ sprintId, view }) {
   const client = useApiClient();
@@ -69,6 +76,9 @@ export function SprintLayout({ sprintId, view }) {
     (apiClient, options) => getProjectWorkflow(apiClient, projectId, options),
     { enabled: view === VIEWS.board && Boolean(projectId) },
   );
+  const phone = usePhone();
+  const { query } = useRoute();
+  const onDetails = phone && view === VIEWS.list && query.get("tab") === "details";
   const [adding, setAdding] = useState(false);
   const [writing, setWriting] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -99,15 +109,15 @@ export function SprintLayout({ sprintId, view }) {
 
   if (!sprint.data) {
     return sprint.error ? (
-      <div className="status-page">
-        <h1 className="page-title">This sprint could not be shown</h1>
-        <p className="status-page__text" role="alert">
+      <Page>
+        <TitleBlock title="This sprint could not be shown" />
+        <p className="notice" role="alert">
           {sprint.error}{" "}
           <Link className="status-page__link" href={paths.workspace()}>
             Go to the workspace
           </Link>
         </p>
-      </div>
+      </Page>
     ) : null;
   }
 
@@ -126,28 +136,41 @@ export function SprintLayout({ sprintId, view }) {
           href: view === VIEWS.board ? paths.sprintBoard(sprintId) : paths.sprint(sprintId),
           label: "Tasks",
           count: tasks.data ? taskList.length : undefined,
-          current: view === VIEWS.list || view === VIEWS.board,
+          current: (view === VIEWS.list || view === VIEWS.board) && !onDetails,
         },
         { href: paths.sprintActivity(sprintId), label: "Activity" },
         { href: paths.sprintChecks(sprintId), label: "Checks and releases" },
+        ...(phone ? [{ href: paths.sprintDetails(sprintId), label: "Details", current: onDetails }] : []),
       ]}
     />
   );
 
+  const withDetails = (content) =>
+    phone ? (
+      content
+    ) : (
+      <WithDetails narrow details={<SprintDetails sprint={current} />}>
+        {content}
+      </WithDetails>
+    );
+
   return (
-    <div className="sprint">
+    <Page className="sprint">
       <SprintHead sprint={current} onChanged={changed} />
       {view === VIEWS.activity ? (
-        <SprintActivity sprintId={sprintId} tabLine={tabLine} />
+        <SprintActivity sprintId={sprintId} tabLine={tabLine} withDetails={withDetails} />
       ) : view === VIEWS.checks ? (
-        <div className="sprint__tabs">
+        <>
           {tabLine(null)}
-          <div className="sprint__tab">
-            <SprintWorkflow sprint={current} tasks={taskList} engine={engine} />
-          </div>
-        </div>
+          <SprintWorkflow sprint={current} tasks={taskList} engine={engine} />
+        </>
+      ) : onDetails ? (
+        <>
+          {tabLine(null)}
+          <SprintDetails sprint={current} />
+        </>
       ) : (
-        <div className="sprint__tabs">
+        <>
           {tabLine(
             <>
               {open ? (
@@ -161,36 +184,38 @@ export function SprintLayout({ sprintId, view }) {
               <ViewToggle sprintId={sprintId} view={view} />
             </>,
           )}
-          <div className="sprint__tab">
-            {notice ? (
-              <p className="notice notice--error" role="alert">
-                {notice.text}
-              </p>
-            ) : null}
-            {tasks.error ? (
-              <p className="notice notice--error" role="alert">
-                {tasks.error}
-              </p>
-            ) : null}
-            {view === VIEWS.board && workflow.error ? (
-              <p className="notice notice--error" role="alert">
-                {workflow.error}
-              </p>
-            ) : null}
-            {restart ? <p className="notice">{restart}</p> : null}
-            {tasks.data && taskList.length === 0 ? (
-              <p className="empty">
-                No task is planned into this sprint. {open ? "Add accepted work from the backlog." : ""}
-              </p>
-            ) : null}
-            {tasks.data && taskList.length > 0 && view === VIEWS.list ? (
-              <TaskList tasks={taskList} engine={engine} busy={approving} onApprove={approve} />
-            ) : null}
-            {tasks.data && taskList.length > 0 && view === VIEWS.board && workflow.data ? (
-              <TaskBoard projectId={projectId} tasks={taskList} workflow={workflow.data} busy={approving} onApprove={approve} />
-            ) : null}
-          </div>
-        </div>
+          {(view === VIEWS.list ? withDetails : (content) => content)(
+            <Section className={view === VIEWS.board ? "sprint__board" : ""}>
+              {notice ? (
+                <p className="notice notice--error" role="alert">
+                  {notice.text}
+                </p>
+              ) : null}
+              {tasks.error ? (
+                <p className="notice notice--error" role="alert">
+                  {tasks.error}
+                </p>
+              ) : null}
+              {view === VIEWS.board && workflow.error ? (
+                <p className="notice notice--error" role="alert">
+                  {workflow.error}
+                </p>
+              ) : null}
+              {restart ? <p className="notice">{restart}</p> : null}
+              {tasks.data && taskList.length === 0 ? (
+                <p className="empty">
+                  No task is planned into this sprint. {open ? "Add accepted work from the backlog." : ""}
+                </p>
+              ) : null}
+              {tasks.data && taskList.length > 0 && view === VIEWS.list ? (
+                <TaskList tasks={taskList} engine={engine} busy={approving} onApprove={approve} />
+              ) : null}
+              {tasks.data && taskList.length > 0 && view === VIEWS.board && workflow.data ? (
+                <TaskBoard projectId={projectId} tasks={taskList} workflow={workflow.data} busy={approving} onApprove={approve} />
+              ) : null}
+            </Section>,
+          )}
+        </>
       )}
       <NewTaskDialog
         projectId={projectId}
@@ -214,6 +239,6 @@ export function SprintLayout({ sprintId, view }) {
           changed();
         }}
       />
-    </div>
+    </Page>
   );
 }

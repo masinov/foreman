@@ -21,7 +21,7 @@ import "../../styles/activity.css";
  * the title, cut with "…" at the column's width, all of it on hover. What happened is a short phrase in its
  * colour; why (a reviewer's reason, a failure, a person's reason) is on hover
  * and on the page the row leads to, never under the row. At phone width the
- * project, who and the numbers give way; what happened stays.
+ * subject is a row's first line, and the rest its second.
  *
  * `describe(item)` returns `{ at, project, subject: { key, title, note }, event:
  * { word, tone, why }, by, byTitle, commit, took, spend, href }`; By names
@@ -61,6 +61,8 @@ export function ActivityTable({
     keyHeader
       ? {
           key: "key",
+          // A sprint's name is what the row is about.
+          phone: wideKey ? "main" : undefined,
           header: keyHeader,
           className: wideKey ? "activity-table__key activity-table__key--wide" : "activity-table__key",
           render: ({ row }) => (
@@ -72,6 +74,7 @@ export function ActivityTable({
       : null,
     {
       key: "subject",
+      phone: "main",
       header: subjectHeader,
       className: keyHeader ? "activity-table__subject activity-table__subject--titled" : "activity-table__subject",
       render: ({ item, row }) => (
@@ -85,6 +88,7 @@ export function ActivityTable({
     },
     {
       key: "event",
+      phone: "end",
       header: "What happened",
       className: "activity-table__event",
       render: ({ row }) => (
