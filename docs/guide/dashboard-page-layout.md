@@ -43,7 +43,8 @@ through `ui/holdPage.js`, which keeps the scrollbar's room meanwhile, so nothing
 
 ## A table on a phone
 
-Up to 640px every `Table` row is two lines. A column's `phone` says where its
+Up to 760px (`usePhone` in `app/frame.js`), where the bar is a drawer too, every `Table`
+row is two lines. A column's `phone` says where its
 value goes:
 
 | `phone` | Where |
@@ -58,8 +59,7 @@ value goes:
 | `"opened"` | under the row, after its header, when the row's "More of <name>" button is pressed (`rowName` when the row has no `name`) |
 | none | the second line |
 
-A row's actions go to the right of the second line. `stacked` gives every value
-its header; `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
+A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
 a list whose first column is a short name (a task's Steps): the name is a column
 at the left, its `"value"` and `"end"` are beside it, and the rest under them.
 
@@ -79,7 +79,7 @@ A title is never cut by its own words (at a colon, say): it is whole in one colu
 where the column ends it has an ellipsis. Put it in a `CellLine` (`ui/Table.jsx`), whose
 links and `.cell-line__text` give way while the rest of the line keeps its width, and
 mark the column `fill`, so that it takes what the others leave. On a phone it is read
-whole. Where the row opens to the rest of it (a finding), `cutOnPhone` keeps it to one
+whole, on as many lines as it takes; its facts are one line under it. Where the row opens to the rest of it (a finding), `cutOnPhone` keeps it to one
 line there too, and `whole` shows all of it while the row is open.
 
 ## What a list is filtered by, and what to do with a selection
@@ -150,6 +150,22 @@ A list of finished and unfinished things marks the finished rows with
 `finished={(row) => …}` on `Table`: their text is secondary. A choice of how one
 list is shown (a sprint's List or Board) is a `Menu` with
 `triggerClassName="menu__trigger--ghost"`, first among the tabs' controls.
+
+## Facts beside each other
+
+Facts are parted by space, or written as a sentence with commas; a middle dot does not
+join them. The Work line is one sentence made in one place (`workWords.js`), and a task's
+status in another (`taskStage.js`): use them, and write neither again.
+
+## A dialog
+
+`Dialog` stands `--dialog-top` under the top of the window, over a page that is dimmed and
+can still be read as a place.
+
+## Nothing left over
+
+`styles/unused.test.js` fails on a class that no page writes, a file that only a test
+imports and an exported name nothing reads; `styles/rules.test.js` on a token nothing reads.
 
 ## Checking it
 

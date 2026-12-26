@@ -206,7 +206,7 @@ Both pages read only; a resource is changed at the terminal, as above.
   with the project's notes about it. A hold or a wait of another
   project is shown as "Another project", without its task.
 - **How long each kept steps waiting** (FOR-353) is in the column "Waited this
-  sprint" ("42 min · 6 waits"), on the resource's own page, and in the tab
+  sprint" ("42 min in 6 waits"), on the resource's own page, and in the tab
   **Waits**, the longest first: the resource at the top bounds the project.
   It counts the project's own waits, of its steps, its agents' commands and a
   sprint's commits, asked while the active sprint was the active one, whichever

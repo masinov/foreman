@@ -213,8 +213,8 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 ## The dashboard shows a spent usage window and offers Try again (FOR-232, 2026-12-08)
 
 - The project page's Work row says, for each backend whose usage window the
-  worker waits for, until when and which steps wait ("Codex usage limit ·
-  until 14:30 · Waiting: FOR-13 Develop, FOR-14 Code review"), with **Try
+  worker waits for, until when and which steps wait ("Codex usage limit
+  until 14:30", "Waiting: FOR-13 Develop, FOR-14 Code review"), with **Try
   again**: it sends the `retry` engine command for that backend, and the line
   goes when the worker has lifted the wait.
 - `foreman engine status` lists the waiting steps under each wait; its JSON
