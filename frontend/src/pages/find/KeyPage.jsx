@@ -17,8 +17,9 @@ import "../../styles/status.css";
  * takes this one's place (navigation question 24). A key that no project the
  * person sees has is an address with nothing at it, whether or not another
  * project has it. A key that several of their projects have lists each.
+ * `placeOf` says where on its page a found thing opens, when not at its start.
  */
-export function KeyPage({ params }) {
+export function KeyPage({ params, placeOf = placeOfFound }) {
   const navigate = useNavigate();
   const workspace = useResource(["workspace"], getWorkspace);
   const projects = workspace.data?.projects ?? null;
@@ -28,7 +29,7 @@ export function KeyPage({ params }) {
     { enabled: Boolean(projects) },
   );
   const items = found.data;
-  const place = items?.length === 1 ? placeOfFound(items[0]) : null;
+  const place = items?.length === 1 ? placeOf(items[0]) : null;
   useEffect(() => {
     if (place) navigate(place, { replace: true });
   }, [place, navigate]);
@@ -54,7 +55,7 @@ export function KeyPage({ params }) {
             <p className="status-page__text" id={`found-in-${item.projectId}`}>
               {names[item.projectId]}
             </p>
-            <FoundList items={[item]} labelledBy={`found-in-${item.projectId}`} />
+            <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />
           </div>
         ))}
       </Section>

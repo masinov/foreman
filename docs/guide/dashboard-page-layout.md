@@ -36,10 +36,10 @@ the left while the block's line still reaches the edge. So a block is a direct
 child of `Page`, of a tab's `Page` or of `WithDetails`; a `.notice` or an
 `.empty` may stand between blocks and is padded the same way.
 
-The browser's own scrollbar takes a strip of the window, and every line would
-stop before it. The page's is hidden (`base.css`) and `app/PageScrollbar.jsx`
-draws one over the page; on a touch screen there is none. What scrolls inside
-the page (code, a diff, the board) keeps the browser's.
+The page scrolls with the browser's own scrollbar, thin and grey (`base.css`). A page
+that scrolls has its lines end at it; one that does not keeps no room for it, and they
+reach the window's edge. What stops the page from scrolling (a dialog, the drawer) goes
+through `ui/holdPage.js`, which keeps the scrollbar's room meanwhile, so nothing moves.
 
 ## A table on a phone
 
@@ -128,6 +128,21 @@ A diff is drawn in blocks of 100 lines with `content-visibility: auto`, so the b
 lays out only those in sight. A block out of sight does not say how wide it is; the
 longest line does, through `--diff-longest`: plain characters are counted, and a line with
 any other (Chinese, emoji) is measured as it is drawn.
+
+## A page that holds one thing
+
+`CentredCard` (`ui/CentredCard.jsx`) is the raised card of `18-sign-in.html` in the middle
+of the page: signing in, setting a password, answering the command line's sign-in, an
+address with nothing at it. Give its one button or link `centred-card__submit`.
+`app/SignedOutFrame.jsx` puts the wordmark over it for somebody who is not signed in.
+
+## The side bar on the right
+
+The Manager's and the Agent's share `styles/manager.css` and `PanelHead`
+(`pages/shared/PanelHead.jsx`): who it is with, about what, a menu and a close button on a
+line as tall as the top bar. What a person said is a bubble at the right, an answer is
+plain text. What goes with the message (the page one is on, when it is read) stands beside
+the button that sends it.
 
 ## Finished rows, and a choice of view
 

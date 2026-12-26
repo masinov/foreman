@@ -73,6 +73,19 @@ describe("design rules", () => {
     expect(rule[1]).toContain("white-space: nowrap");
   });
 
+  it("leaves the page's scrollbar to the browser, and keeps no room for one it does not need", () => {
+    const base = stripComments(stylesheets["./base.css"]);
+    expect(base).not.toMatch(/scrollbar-width: none|::-webkit-scrollbar\s*\{[^}]*display: none/);
+    expect(base).not.toContain("scrollbar-gutter");
+    expect(base).toMatch(/\n::-webkit-scrollbar\s*\{[^}]*width: var\(--scrollbar-size\)/);
+  });
+
+  it("writes what cannot be undone in red in a menu, its icon in the others' grey", () => {
+    const danger = [...stripComments(stylesheets["./ui.css"]).matchAll(/([^{}]*\.menu__item--danger[^{}]*)\{([^}]*)\}/g)];
+    expect(danger.map(([, selector]) => selector.trim())).toEqual([".menu__item--danger"]);
+    expect(danger[0][2]).toContain("var(--color-danger)");
+  });
+
   it("has a token stylesheet and stylesheets per area", () => {
     expect(Object.keys(stylesheets)).toEqual(expect.arrayContaining(["./tokens.css", "./base.css", "./shell.css", "./ui.css"]));
     for (const [name, css] of Object.entries(stylesheets)) expect(css.length, `${name} was read`).toBeGreaterThan(0);

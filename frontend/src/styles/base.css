@@ -8,20 +8,14 @@
 html {
   background: var(--color-ground);
   color-scheme: dark;
-  /* The page's own scrollbar is drawn over the page (app/PageScrollbar.jsx):
-     the browser's takes a strip of the window, and every line of the page
-     would stop before the window's edge. */
-  scrollbar-width: none;
 }
 
-html::-webkit-scrollbar {
-  display: none;
-}
-
-/* One scrollbar for everything that scrolls in the page: thin, a grey
-   thumb that lightens on hover, no track (owner, 2026-11-18). Chromium and
-   Safari read the ::-webkit- rules; Firefox reads scrollbar-color, kept
-   apart because Chromium would let it override them. */
+/* One scrollbar for everything that scrolls, the page itself too: the
+   browser's own, thin, a grey thumb that lightens on hover, no track (owner,
+   2026-11-18). A page that does not scroll keeps no room for it, so its lines
+   reach the window's edge; on one that does they reach the scrollbar.
+   Chromium and Safari read the ::-webkit- rules; Firefox reads
+   scrollbar-color, kept apart because Chromium would let it override them. */
 ::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
@@ -44,8 +38,7 @@ html::-webkit-scrollbar {
 }
 
 @supports (-moz-appearance: none) {
-  body,
-  body * {
+  * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-control) transparent;
   }
@@ -99,44 +92,6 @@ b {
   font-weight: var(--font-weight-strong);
   letter-spacing: var(--letter-spacing-title);
   line-height: var(--line-height-title);
-}
-
-.page-scrollbar {
-  position: fixed;
-  top: var(--strip-height);
-  right: 0;
-  bottom: 0;
-  z-index: var(--layer-menu);
-  display: none;
-  width: var(--scrollbar-size);
-  pointer-events: none;
-}
-
-/* Beside the open side bar it is the page's: at the page's edge. */
-body:has(.manager-slot:not(.manager-slot--over)) .page-scrollbar {
-  right: var(--manager-width);
-}
-
-.page-scrollbar__thumb {
-  height: var(--thumb-length);
-  transform: translateY(var(--thumb-top));
-  background: var(--color-border-control);
-  background-clip: padding-box;
-  border: calc(var(--scrollbar-size) / 4) solid transparent;
-  border-radius: var(--radius-code);
-  pointer-events: auto;
-}
-
-.page-scrollbar__thumb:hover,
-.page-scrollbar__thumb:active {
-  background-color: var(--color-line-drawing);
-}
-
-/* A finger scrolls the page itself. */
-@media (hover: hover) {
-  .page-scrollbar--needed {
-    display: block;
-  }
 }
 
 .visually-hidden {

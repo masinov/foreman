@@ -63,7 +63,7 @@ export function blocksOf(text) {
     const heading = line.match(HEADING);
     if (bullet) {
       flush();
-      blocks.push({ kind: "item", depth: Math.floor(bullet[1].length / 2), ordered: bullet[2] !== undefined, text: bullet[3] });
+      blocks.push({ kind: "item", depth: Math.floor(bullet[1].length / 2), ordered: bullet[2] !== undefined, number: Number(bullet[2]), text: bullet[3] });
     } else if (heading) {
       flush();
       blocks.push({ kind: "heading", text: heading[1] });
@@ -81,7 +81,11 @@ export function blocksOf(text) {
   return blocks;
 }
 
-/** Consecutive list items as nested lists: a deeper item belongs to the item above it. */
+/**
+ * Consecutive list items as nested lists: a deeper item belongs to the item
+ * above it. Points and numbers are two lists, and one that goes on after a
+ * piece of code keeps its number.
+ */
 function list(items, start, depth, key) {
   const entries = [];
   let index = start;
@@ -94,12 +98,13 @@ function list(items, start, depth, key) {
       index = next;
       continue;
     }
+    if (item.ordered !== ordered) break;
     entries.push({ index, text: item.text, nested: [] });
     index += 1;
   }
   const Tag = ordered ? "ol" : "ul";
   const element = (
-    <Tag key={key}>
+    <Tag key={key} start={ordered && items[start].number !== 1 ? items[start].number : undefined}>
       {entries.map((entry) => (
         <li key={entry.index}>
           {inline(entry.text, `${key}-${entry.index}`)}

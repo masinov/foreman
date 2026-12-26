@@ -6,15 +6,16 @@ import { useResource } from "../../api/useResource";
 import { useOverlay } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
-import { Button } from "../../ui/Button";
+import { Caret } from "../../ui/Caret";
 import { Status } from "../../ui/Status";
 import { wrapTab } from "../../ui/focus";
-import { formatDayTime, humanize } from "../../ui/format";
+import { formatWhen, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { stageOf } from "../sprint/taskStage";
 import { narrate } from "./runWords";
 import { RunLine, withDays } from "./RunStory";
 import { runRole, runTook, stepOutcome } from "../shared/activityWords";
+import { PanelHead } from "../shared/PanelHead";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { DeveloperReport, developerReport } from "./DeveloperReport";
 import { ReviewVerdict, reviewVerdict } from "./ReviewVerdict";
@@ -90,27 +91,27 @@ function StepStory({ run, pulse }) {
 }
 
 /**
- * One step of the task in the conversation: a line that says which step, how
- * it ended, who did it, how long it took and what it cost, and under it, when
- * open, what was said and done.
+ * One step of the task in the conversation: which step and how it ended, under
+ * that who did it, when, how long it took and what it cost, and, when open,
+ * what was said and done.
  */
 function Step({ run, previous, task, open, pulse, onToggle }) {
   const bodyId = useId();
   const result = stepOutcome(run, previous);
   const by = runRole(run, task);
   const took = runTook(run);
+  const started = formatWhen(run.started_at);
   const spend = run.cost_usd ? <Spend amount={run.cost_usd} where="row" /> : null;
   return (
     <li className="agent__step">
       <button type="button" className="agent__step-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
         <span className="agent__step-name">{humanize(run.step)}</span>
         <span className={`agent__step-result tone-${result.tone}`}>{result.word}</span>
+        <Caret direction={open ? "up" : "down"} />
         <span className="agent__step-facts">
-          {by.text ? <span title={by.title || undefined}>{by.text}</span> : null}
-          {by.text && took ? " · " : null}
-          {took || null}
-          {spend ? (by.text || took ? " · " : "") : null}
-          {spend}
+          {/* The spaces part them where they are read aloud; the eye has the gap. */}
+          {by.text ? <span title={by.title || undefined}>{by.text}</span> : null}{" "}
+          {started ? <span>{started}</span> : null} {took ? <span>{took}</span> : null} {spend}
         </span>
       </button>
 
@@ -129,9 +130,11 @@ function Said({ note }) {
   const state = noteState(note);
   return (
     <li className="agent__said">
-      <span className="agent__said-who">You · {formatDayTime(note.recorded_at)}</span>
-      <p className="agent__said-text">{note.text}</p>
-      <Status tone={state.tone}>{state.word}</Status>
+      <span className="visually-hidden">You</span>
+      <p className="manager__text">{note.text}</p>
+      <span className="agent__said-facts">
+        <span>{formatWhen(note.recorded_at)}</span> <Status className="agent__said-state">{state}</Status>
+      </span>
     </li>
   );
 }
@@ -221,6 +224,7 @@ export function AgentPanel({ task, onClose }) {
     if (node) atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight <= FOLLOW_SLACK;
   }
 
+  const stage = inProgress ? { tone: "running", word: `${humanize(inProgress.step)} is running` } : task ? stageOf(task, engine) : null;
   const finished = task ? task.status === "done" || task.status === "cancelled" : false;
   const isOpen = (run) => (run === shown) !== toggled.has(run.id);
   const toggle = (run) =>
@@ -241,20 +245,9 @@ export function AgentPanel({ task, onClose }) {
       ref={root}
       onKeyDown={onKeyDown}
     >
-      <div className="manager__head">
-        <h2 className="manager__title" id={headingId}>
-          Agent
-        </h2>
-        {task ? <span className="manager__project">{task.task_key || task.title}</span> : null}
-        {task ? (
-          <span className="manager__where">
-            {inProgress ? `${humanize(inProgress.step)} is running` : stageOf(task, engine).word}
-          </span>
-        ) : null}
-        <Button variant="ghost" small className="manager__close" onClick={onClose}>
-          Close
-        </Button>
-      </div>
+      <PanelHead title="Agent" titleId={headingId} about={task ? task.task_key || task.title : null} onClose={onClose}>
+        {stage ? <Status tone={stage.tone}>{stage.word}</Status> : null}
+      </PanelHead>
 
       <div className="manager__thread" role="log" aria-live="polite" ref={thread} onScroll={onScroll}>
         {runs.error ? (

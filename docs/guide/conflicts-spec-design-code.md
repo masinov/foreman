@@ -388,10 +388,19 @@ were then.
   Activity. The board and Checks and releases have the page's whole width, so there
   the details are one click away, on List; on a phone they are a tab, Details.
   Chosen by the developer from the drawings; the owner may change it.
-- 2026-12-26, FOR-384: the browser's scrollbar of the page is hidden and one is
-  drawn over the page instead, because the browser's takes 8px from every line that
-  must reach the edge. It can be dragged; a click on its track does nothing.
-  Chosen by the developer; the owner may change it.
+- 2026-12-26, FOR-391: the page has the browser's own scrollbar again, thin and grey, as
+  dashboard-v7 says. FOR-384 had hidden it and drawn one over the page, so that lines
+  reached the window's edge beside it; that request was mistaken (the steward,
+  2026-12-26), because a drawn one loses the click on its track, the middle click, the
+  system's settings and assistive tools. Lines reach the scrollbar on a page that
+  scrolls and the window's edge on one that does not.
+- 2026-12-26, FOR-391: where drawings 16 to 18 leave out what the product has, it is
+  kept in a quieter place. "You are on: ..." is beside Send and "Start a new
+  conversation" is behind the three dots, in red as what cannot be undone; a step in
+  the Agent side bar still opens and closes and says its result and spend; "You" and
+  "Manager" over each message, and the heading "Sign in", are only read aloud, because
+  the place of the message and the button say them. Chosen by the developer; the owner
+  may change it.
 - 2026-12-26, FOR-385: where the drawings of the workspace, a project's page and
   Activity move what dashboard-v7 places, the drawings are followed. The sprints are
   one section, "Sprints", with the latest five finished ones open under the queue and

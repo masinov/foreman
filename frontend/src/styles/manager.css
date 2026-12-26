@@ -1,5 +1,8 @@
-/* The manager side bar's contents: header, thread, composer. */
+/* The side bar on the right: the manager's conversation and, on a task, its
+   agents' (docs/design/look/17-manager.html, 16-task-decision-and-agent.html).
+   Its head, the thread, and the box to write in, with a line between them. */
 .manager {
+  --side-padding: calc(var(--space-4) + var(--space-1));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -7,63 +10,76 @@
 }
 
 .manager__head {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-3) calc(var(--space-4) + var(--space-1));
+  gap: var(--space-2);
+  min-height: var(--strip-height);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--side-padding);
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 .manager__title {
+  flex: none;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-strong);
 }
 
-.manager__project,
-.manager__where {
-  font-size: var(--font-size-label);
+.manager__about {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  min-width: 0;
   color: var(--color-text-quiet);
 }
 
-.manager__where {
-  margin-left: auto;
+.manager__project,
+.manager__about .status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-/* Only the overlay needs a way out; beside the page the strip toggles it. */
-.manager .manager__close {
-  display: none;
-}
-
-.manager-slot--over .manager__close {
-  display: inline-flex;
-  align-items: center;
-  margin-left: auto;
-}
-
-.manager-slot--over .manager__where {
-  margin-left: 0;
+.manager__controls {
+  flex: none;
+  display: flex;
 }
 
 .manager__thread {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--message-gap);
   min-height: 0;
-  padding: calc(var(--space-4) + var(--space-1));
+  /* The scrollbar stands in the margin: what is said keeps its right edge. */
+  padding: var(--side-padding) calc(var(--side-padding) - var(--scrollbar-size)) var(--side-padding) var(--side-padding);
+  scrollbar-gutter: stable;
   overflow-y: auto;
 }
 
+/* An answer is plain text; what a person said is a bubble at the right. */
 .manager__turn {
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-secondary);
 }
 
-.manager__who {
-  font-size: var(--font-size-label);
-  color: var(--color-text-quiet);
+.manager__turn--user,
+.agent__said {
+  align-self: flex-end;
+  max-width: var(--message-max-width);
+}
+
+.manager__turn--user .manager__text,
+.agent__said .manager__text {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-menu);
+  background: var(--color-raised);
+  color: var(--color-text);
 }
 
 .manager__text {
@@ -71,8 +87,14 @@
   overflow-wrap: anywhere;
 }
 
-.manager__turn--assistant .manager__text {
-  color: var(--color-text-secondary);
+/* A finished reply is formatted: the shared Markdown keeps its own spacing. */
+.manager__text--formatted {
+  white-space: normal;
+}
+
+.manager__text--formatted .markdown__heading,
+.manager__text--formatted strong {
+  color: var(--color-text);
 }
 
 .manager__cursor {
@@ -84,9 +106,12 @@
   background: var(--color-text-secondary);
 }
 
+.manager__cursor:first-child:last-child {
+  margin-left: 0;
+}
+
 .manager__tools,
 .manager__quiet {
-  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -95,91 +120,109 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   color: var(--color-danger);
+  overflow-wrap: anywhere;
 }
 
 .manager__older {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
+/* Words only: they stand on the text's edge. */
+.manager__older .button {
+  margin-left: calc(-1 * var(--space-2));
+}
+
 .manager__composer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) calc(var(--space-4) + var(--space-1)) var(--space-4);
+  flex: none;
+  padding: var(--space-3) var(--side-padding) var(--space-4);
   border-top: var(--line-width) solid var(--color-line-frame);
 }
 
+.manager__composer,
+.tell-agent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .manager__composer .field__input--multiline {
-  height: auto;
+  height: var(--composer-height);
+  padding-block: var(--space-2);
   resize: none;
 }
 
 .manager__actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
+}
+
+/* What goes with the message, beside the button that sends it. */
+.manager__where {
+  min-width: 0;
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  overflow-wrap: anywhere;
 }
 
 .manager__send {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin-left: auto;
 }
 
-/* A proposal: what will be created, changed and left, then Not now / Confirm. */
-/* It is a message with something to decide in it: raised, with lines between its parts. */
+/* A proposal: what will be created, changed and left, then Confirm and Not
+   now. A message with something to decide in it, so it is raised. */
 .proposal {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--details-space) var(--space-4);
   border-radius: var(--radius-menu);
   background: var(--color-raised);
-  border: var(--line-width) solid var(--color-line-frame);
+}
+
+.manager__turn > .proposal:not(:first-child, .visually-hidden + *) {
+  margin-top: var(--space-2);
 }
 
 .proposal__head {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
 }
 
 .proposal__rows {
   display: grid;
-  margin: 0;
   grid-template-columns: var(--proposal-term-width) minmax(0, 1fr);
-  column-gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-}
-
-.proposal__term,
-.proposal__what {
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
   margin: 0;
-  padding: var(--space-1) 0;
 }
 
 .proposal__term {
-  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
+/* A description comes as it was written, its lines kept. */
 .proposal__what {
+  margin: 0;
+  color: var(--color-text);
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .proposal__what--quiet {
   color: var(--color-text-secondary);
-}
-
-.proposal__outcome {
-  padding: var(--space-2) var(--space-3);
-  border-top: var(--line-width) solid var(--color-line-frame);
-  font-size: var(--font-size-label);
 }
 
 .proposal__outcome--applied {
@@ -196,17 +239,15 @@
 
 .proposal__actions {
   display: flex;
-  justify-content: flex-end;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-top: var(--line-width) solid var(--color-line-frame);
+  margin-top: var(--space-1);
 }
 
-/* The conversation with a task's agents: the same side bar on a task page. */
+/* The conversation with a task's agents. */
 .agent__thread {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--message-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -219,48 +260,58 @@
   min-width: 0;
 }
 
-/* One line per step: which, how it ended, then who, how long and the cost. */
+/* Which step and how it ended, and under that who, when, how long and the cost. */
 .agent__step-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
   align-items: baseline;
-  gap: var(--space-1) var(--space-2);
   width: 100%;
-  padding: var(--space-1) 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  background: none;
-  border: 0;
-  border-bottom: var(--line-width) solid var(--color-line-row);
   cursor: pointer;
 }
 
-.agent__step-head:hover .agent__step-name,
-.agent__step-head:focus-visible .agent__step-name {
+.agent__step-head .caret {
+  align-self: center;
+  color: var(--color-text-quiet);
+}
+
+.agent__step-head:hover .caret {
   color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: var(--underline-offset);
 }
 
 .agent__step-name {
-  font-weight: var(--font-weight-strong);
+  font-weight: var(--font-weight-medium);
+}
+
+.agent__step-result {
+  overflow-wrap: anywhere;
+}
+
+.agent__step-result:is(.tone-passed, .tone-idle) {
+  color: var(--color-text-secondary);
 }
 
 .agent__step-facts {
-  margin-left: auto;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-}
-
-/* Why a step ended as it did, first in the opened step. */
-.agent__step-why {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-label);
 }
 
 .agent__step-body {
   min-width: 0;
+}
+
+/* Why a step ended as it did, first in the opened step. */
+.agent__step-why {
+  margin-bottom: var(--space-2);
 }
 
 /* In the side bar there is no room for the time beside every line. */
@@ -272,25 +323,6 @@
   display: none;
 }
 
-.agent__said {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-raised);
-  border-radius: var(--radius-menu);
-}
-
-.agent__said-who {
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-}
-
-.agent__said-text {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
 /* A long command is three lines here; the Activity tab has all of it. */
 .agent__story .run-line__head {
   display: -webkit-box;
@@ -300,7 +332,24 @@
   -webkit-line-clamp: 3;
 }
 
-/* A finished reply is formatted: the shared Markdown keeps its own spacing. */
-.manager__text--formatted {
+.agent__said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+/* When it was said, and whether it was read. */
+.agent__said-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-3);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.agent__said-state {
   white-space: normal;
 }

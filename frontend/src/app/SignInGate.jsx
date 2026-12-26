@@ -43,9 +43,11 @@ function SignInPage({ onSignedIn }) {
   return (
     <SignedOutFrame
       title="Sign in"
+      // The button says it, right under the two fields.
+      hideTitle
       foot="An administrator makes your account and gives you a link to set your password."
     >
-      <form className="sign-in__form" onSubmit={submit} noValidate>
+      <form className="centred-card__form" onSubmit={submit} noValidate>
         <Field
           label="Login"
           autoComplete="username"
@@ -79,7 +81,7 @@ function SignInPage({ onSignedIn }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" variant="primary" className="sign-in__submit" disabled={checking}>
+        <Button type="submit" variant="primary" className="centred-card__submit" disabled={checking}>
           {checking ? "Signing in…" : "Sign in"}
         </Button>
       </form>

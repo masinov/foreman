@@ -1434,8 +1434,8 @@ button.row-link:disabled {
   color: var(--color-text-secondary);
 }
 
-.menu__item--danger,
-.menu__item--danger .icon {
+/* The words are red; the icon stays as grey as the others'. */
+.menu__item--danger {
   color: var(--color-danger);
 }
 
@@ -1555,6 +1555,93 @@ button.row-link:disabled {
 
 .dialog__footer-note {
   margin-right: auto;
+}
+
+/* A page that holds one thing: a card in the middle of it (ui/CentredCard.jsx). */
+.centred {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5) var(--page-gutter) var(--centred-lift);
+}
+
+.centred__column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--centred-card-width);
+}
+
+.centred__foot {
+  margin-top: var(--space-4);
+  color: var(--color-text-quiet);
+  text-align: center;
+}
+
+.centred-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: var(--line-width) solid var(--color-line-frame);
+  border-radius: var(--radius-dialog);
+  background: var(--color-raised);
+  overflow-wrap: anywhere;
+}
+
+.centred-card__title {
+  font-size: var(--font-size-dialog-title);
+  font-weight: var(--font-weight-strong);
+}
+
+.centred-card__text {
+  color: var(--color-text-secondary);
+}
+
+.centred-card__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.centred-card__form .field {
+  gap: var(--details-row-padding);
+}
+
+.centred-card__form .field__label {
+  color: var(--color-text);
+}
+
+.centred-card .field__input,
+.centred-card .button {
+  height: var(--control-height-large);
+}
+
+.centred-card .button {
+  line-height: calc(var(--control-height-large) - 2 * var(--line-width));
+}
+
+.centred-card .notice {
+  padding-block: 0;
+}
+
+/* The one thing to do on the page: as wide as the fields above it. */
+.centred-card__submit {
+  width: 100%;
+  margin-top: var(--space-1);
+}
+
+/* Two answers, each half of the card. */
+.centred-card__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.centred-card__actions .button {
+  flex: 1 1 0;
 }
 
 /* Field */
@@ -2041,6 +2128,14 @@ label > .checkbox {
   font-size: var(--font-size-button-small);
   font-weight: var(--font-weight-medium);
   line-height: var(--control-height-small);
+}
+
+/* Three dots with nothing around them, beside other icons. */
+.menu__trigger--ghost.menu__trigger--icon {
+  height: var(--control-height);
+  padding: 0;
+  border-radius: var(--radius-control);
+  line-height: var(--control-height);
 }
 
 .menu__trigger.menu__trigger--ghost:hover:not(:disabled),

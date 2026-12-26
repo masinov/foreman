@@ -785,93 +785,24 @@
   bottom: calc(100% + var(--space-1));
 }
 
-/* Signed out (sign in, set a password): no bar; the wordmark above one
-   panel, in the middle of the page and a third of the way down. */
+/* Signed out (sign in, set a password): no bar; the wordmark over the card. */
 .signed-out {
   display: flex;
   flex-direction: column;
-  align-items: center;
   min-height: 100vh;
-  padding: var(--space-5) var(--page-gutter);
 }
 
-.signed-out::before {
-  content: "";
-  flex: 1 1 0;
-}
-
-.signed-out::after {
-  content: "";
-  flex: 2 1 0;
-}
-
-.signed-out__main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  width: 100%;
-  max-width: var(--sign-in-width);
-}
-
-.signed-out__main:focus {
+.signed-out:focus {
   outline: none;
   box-shadow: none;
 }
 
 .signed-out__brand {
+  margin-bottom: calc(var(--space-5) + var(--space-1));
+  line-height: var(--line-height-body);
   text-align: center;
 }
 
 .signed-out__brand .logo {
   font-size: var(--logo-size-large);
-}
-
-.signed-out__foot {
-  color: var(--color-text-quiet);
-  text-align: center;
-}
-
-.sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  background: var(--color-raised);
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-dialog);
-}
-
-.sign-in__text {
-  color: var(--color-text-secondary);
-}
-
-.sign-in__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding-top: var(--space-2);
-}
-
-.sign-in__form .field__input,
-.sign-in__form .button {
-  height: var(--control-height-large);
-}
-
-.sign-in__form .button {
-  line-height: calc(var(--control-height-large) - 2 * var(--line-width));
-}
-
-.sign-in__form .notice {
-  padding-block: 0;
-}
-
-/* The one thing to do on the page: as wide as the fields above it. */
-.sign-in__submit {
-  width: 100%;
-}
-
-.sign-in__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
