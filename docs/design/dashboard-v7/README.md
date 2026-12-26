@@ -4,6 +4,10 @@ The UI reference for the Foreman dashboard, agreed with the owner on
 2026-11-12 (ADR-0020). It replaces `docs/mockups/foreman-mockup-v6.html` as
 the authority for the dashboard's structure, wording and look.
 
+**The look was revised on 2026-12-26** by the owner: `docs/design/look/` says how
+everything here is drawn. This file says what each page holds, does and calls
+things; "gold" in it is that look's amber, and only for what needs a person.
+
 **The frame was revised on 2026-12-23** (FOR-338): the left bar, the strip and
 the tree below replace the breadcrumb as the structure, the project page's two
 tabs and the two buttons in its title row. Claude decided it as Foreman's
@@ -401,56 +405,18 @@ Workspace
 
 ## Look
 
-| Token | Value |
-|---|---|
-| Ground | `#0c0c0e` |
-| Bar and inset surface | `#101013` |
-| Panel (a group of things to act on) | `#131317` |
-| Selected | `#1b1b20` |
-| Item on a panel (a board card) | `#1b1b20`, its own token |
-| Scrollbar thumb, and on hover | `#2e2e35`, `#4a4a52` |
-| Text | `#dedcd8` |
-| Secondary text | `#a3a19c` |
-| Quiet text | `#85837e` |
-| Gold (needs you, primary decision) | `#c9a55a`, outline `#6d5a2f` |
-| Green (passed, approved) | `#6fbf9d` |
-| Red (failed) | `#e08a8a` |
-| Blue (running) | `#7fb4d2` |
-| Structural line | `#26262b` |
-| Table header line | `#2c2c33` |
-| Row line inside a tinted surface | `#202026` |
-| Row line | `#18181c` |
-| Control border | `#34343a`, input `#2c2c32` |
+**Revised by the owner on 2026-12-26: see [`docs/design/look/`](../look/README.md)**
+(`docs/directions/the-look.md`). It holds the colours, type, distances, shapes,
+components and how each page is laid out, with drawings. Until a page has been
+rebuilt it shows the older look, which is in this file's history.
 
-- **Type:** Inter 13px for everything; Source Serif 4, 600, 21px for the
-  page title only; JetBrains Mono 11.5px for keys, commits, paths and
-  amounts. Section headings are 13px/600. Table headers are 11px quiet.
-- **Controls:** 26px high (24px inside rows), radius 3px, 12px text. An
-  approval in a list is an outlined gold button. The one filled gold button
-  is the decision on the task page.
-- **Lines have three weights** (see the table). Structural lines sit at
-  the bar's right, under the strip, under a tab row and around the side bar. A table has
-  one line under its column headers and faint lines between rows, none
-  above the first row or below the last. Sections are separated by space.
-- **A panel holds a group of things one may act on:** Needs you, the
-  decision on the task page, each column of a sprint's board, a manager's
-  proposal. It is the tinted tone with the 3px radius, and has no outline.
-  A thing that sits on a panel as an object of its own (a board card) is
-  one step lighter. What needs the person is said in gold, not by the
-  panel. Nothing else is boxed: settings, tables, lists and activity are
-  lines and space. (Revised by the owner on 2026-11-18. Before, the tinted
-  surface meant "act here" and only Needs you and the decision had it.)
-- **Scrollbars** are thin (8px), a grey thumb with no track, everywhere,
-  the page's own included.
-- **The manager side bar** has the page's ground, not the bar tone, so a
-  panel in it reads as it does on the page. Its structural line sets it
-  apart.
-- **Status** is a 6px dot and a word, never a pill.
+What stays from before:
+
 - **Lists are capped:** Needs you 5, planned sprints 5, finished sprints 10,
   backlog 25, activity 25, each with a way to see the rest.
-- **Width:** the page, beside the bar, is at most 1200px wide and must work down to phone
-  width without sideways scrolling of the page (tables may scroll inside
-  their own container).
+- **Scrollbars** are thin (8px), a grey thumb with no track, everywhere,
+  the page's own included.
+- A page works down to phone width without sideways scrolling.
 
 ## Words
 
