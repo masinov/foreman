@@ -25,14 +25,9 @@
   width: var(--activity-project-width);
 }
 
-/* A task's key, as wide as the task list's Key column; a sprint's name or
-   "Engine" needs a little more. */
+/* A task's key, as wide as the task list's Key column. */
 .activity-table .activity-table__key {
   width: var(--activity-key-width);
-}
-
-.activity-table .activity-table__key--wide {
-  width: var(--activity-key-wide-width);
 }
 
 .activity-table .activity-table__event {
@@ -72,11 +67,65 @@
   color: var(--color-text-quiet);
 }
 
+/* A project's and the workspace's: what happened first, in the text's colour, and
+   what it happened to in the grey beside it. */
+.activity-table--event-first .activity-table__event {
+  width: var(--activity-event-first-width);
+}
+
+.activity-table--event-first td.activity-table__project,
+.activity-table--event-first td.activity-table__subject,
+.activity-table--event-first td.activity-table__subject .row-link {
+  color: var(--color-text-secondary);
+}
+
+.activity-table--event-first td.activity-table__by {
+  color: var(--color-text-quiet);
+}
+
+/* The time alone, its day being the heading. */
+.activity-table--day .activity-table__when {
+  width: var(--activity-time-first-width);
+}
+
+/* A title and, in what it leaves of the line, more about what happened. The
+   title is cut only where it fills the column alone. */
+.activity-table__line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cell-gap);
+}
+
+.activity-table__line > .activity-table__subject-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.activity-table__said {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-quiet);
+  text-overflow: ellipsis;
+}
+
+.section.activity-day {
+  padding-block: var(--space-4) var(--space-3);
+}
+
 /* Above phone width, keep the subject column readable instead of collapsing
    it to zero on narrow tablets or while a side bar is open. */
 @media (min-width: 641px) {
   .table.activity-table {
     min-width: var(--activity-table-min-width);
+  }
+
+  .table.activity-table--event-first {
+    min-width: var(--table-min-width);
+  }
+
+  .table.activity-table--day {
+    min-width: var(--activity-day-min-width);
   }
 }
 
@@ -88,6 +137,15 @@
     white-space: normal;
   }
 
+  .activity-table__line {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .activity-table__said {
+    flex-basis: 100%;
+  }
+
   /* What a run took, to the minute, and closer together: the second line is one line. */
   .activity-table__seconds {
     display: none;
@@ -95,10 +153,5 @@
 
   .table.activity-table > tbody > tr {
     column-gap: var(--space-2);
-  }
-
-  /* A sprint's name and the rest of its title follow each other. */
-  .table.activity-table > tbody > tr > .activity-table__key.activity-table__key--wide {
-    flex: 0 1 auto;
   }
 }

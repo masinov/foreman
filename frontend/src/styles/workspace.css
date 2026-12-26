@@ -1,45 +1,71 @@
-.projects__project {
-  min-width: var(--column-min-width);
+/* The projects (docs/design/look/10-workspace.html): two lines a row, the
+   second quieter, each cut where its column ends. */
+.table.projects {
+  min-width: var(--projects-table-width);
+  table-layout: fixed;
 }
 
-/* Beside the bar the table is narrower: a sprint's title keeps room for words. */
-.projects__sprint {
-  min-width: var(--projects-sprint-width);
+.projects .projects__project {
+  width: var(--projects-project-share);
 }
 
-.projects__number {
-  text-align: right;
-  white-space: nowrap;
+.projects .projects__work {
+  width: var(--projects-work-width);
 }
 
-.projects__last {
-  min-width: var(--column-min-width);
+.projects .projects__needs {
+  width: var(--projects-needs-width);
 }
 
-.workspace .table:not(.activity-table) {
-  min-width: var(--table-min-width);
+.projects .projects__backlog {
+  width: var(--projects-backlog-width);
 }
 
-.workspace__block-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-3);
+.projects .projects__spend {
+  width: var(--projects-spend-width);
 }
 
-.workspace__block-detail {
+.projects .projects__last {
+  width: var(--projects-last-width);
+}
+
+.projects__backlog .row-link {
   color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
+}
+
+.projects__last .cell-line {
+  justify-content: flex-end;
+}
+
+.projects__last .row-link {
+  color: inherit;
+}
+
+@container page (max-width: 1099px) {
+  .table.projects {
+    min-width: var(--projects-table-width-narrow);
+  }
+
+  .projects .projects__work {
+    width: var(--projects-work-width-narrow);
+  }
+
+  .projects .projects__last {
+    width: var(--projects-last-width-narrow);
+  }
+}
+
+/* On a phone the sprint and the button that opens the row share its second line. */
+@media (max-width: 640px) {
+  .table.table--lines > tbody > tr > .projects__sprint-line {
+    flex: 1 1 0;
+  }
+
+  .projects__more .button {
+    margin: calc((var(--line-height-body) - var(--control-height-small)) / 2) calc((var(--icon-size) - var(--control-height-small)) / 2);
+  }
 }
 
 .workspace__hold-notice {
   order: 99;
-}
-
-@media (max-width: 640px) {
-  /* Needs you is stacked here, not a table wider than the screen. */
-  .workspace .needs-you .table {
-    min-width: 0;
-  }
-
 }

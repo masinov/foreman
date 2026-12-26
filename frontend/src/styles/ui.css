@@ -270,7 +270,8 @@
 .section,
 .page-stack > .notice,
 .page-stack > .empty,
-.page-stack > .page-band {
+.page-stack > .page-band,
+.page-stack > .list-pager {
   padding-inline: var(--page-gutter) var(--page-end);
 }
 
@@ -346,6 +347,7 @@
 .with-details__main > .section:first-child,
 .with-details__aside > .section:first-child,
 .tabs + .section,
+.control-line + .section,
 .tabs + .page-stack > .section:first-child {
   border-top: 0;
 }
@@ -579,6 +581,22 @@
 
 .tabs__select {
   width: auto;
+}
+
+.page-stack > .list-pager {
+  margin-top: 0;
+  padding-block: var(--space-1) var(--page-space-end);
+}
+
+/* The controls of a page without tabs, over the line that tabs would draw. */
+.control-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-line-height);
+  padding: var(--space-1) var(--page-end) var(--space-1) var(--page-gutter);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 /* Facts as label and value, one per row. */
@@ -905,6 +923,13 @@
     order: 1;
   }
 
+  /* The first line keeps the page's edge: what stands beside the title is as
+     wide as its words. */
+  .table.table--lines > tbody > tr > .table__cell--beside {
+    order: 1;
+    text-align: right;
+  }
+
   .table.table--lines > tbody > tr > .table__cell--end,
   .table.table--lines > tbody > tr > .table__actions {
     order: 4;
@@ -965,6 +990,47 @@
   height: var(--placeholder-bar-height);
   border-radius: var(--radius-code);
   background: var(--color-code);
+}
+
+/* A column that takes the width the others leave. */
+.table .table__fill {
+  width: 100%;
+  min-width: var(--column-min-width);
+  max-width: 0;
+}
+
+/* One line of a cell. The pieces that give way are cut themselves, not the
+   line, so that a link's focus ring is whole. */
+.cell-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.cell-line > * {
+  flex: none;
+}
+
+.cell-line > a,
+.cell-line > .cell-line__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .cell-line {
+    white-space: normal;
+  }
+
+  .cell-line > a,
+  .cell-line > .cell-line__text {
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
 }
 
 .cell-stack {
@@ -1067,7 +1133,7 @@ button.row-link:disabled {
 }
 
 .menu__note {
-  max-width: var(--needs-you-reason-width);
+  max-width: var(--menu-note-width);
   color: var(--color-text-secondary);
   font-size: inherit;
   line-height: inherit;

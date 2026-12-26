@@ -3,6 +3,8 @@ import { counts, MERGE_ITEM, milestone, needsYouPage, on, UNBLOCK_ITEM, workspac
 
 export const QUEUE_URL = "GET /api/v1/projects/foreman/sprints?status=active&status=planned&order=queue";
 export const LATEST_FINISHED_URL = "GET /api/v1/projects/foreman/sprints?status=completed&limit=1&order=recent";
+/** What the project's page lists of them (docs/design/look/01-project.html). */
+export const FINISHED_SHOWN_URL = "GET /api/v1/projects/foreman/sprints?status=completed&limit=5&order=recent";
 export const PROJECT_NEEDS_YOU_URL = "GET /api/v1/projects/foreman/needs-you?limit=5&offset=0";
 
 export function finishedUrl({ q = "", offset = 0 } = {}) {
@@ -56,6 +58,7 @@ export function projectRoutes({ queue = [ACTIVE, PLANNED], finished = FINISHED, 
     [PROJECT_NEEDS_YOU_URL]: needsYouPage(needsYou),
     [QUEUE_URL]: { sprints: queue, total: queue.length },
     [LATEST_FINISHED_URL]: { sprints: finished.slice(0, 1), total: finished.length },
+    [FINISHED_SHOWN_URL]: { sprints: finished.slice(0, 5), total: finished.length },
     [finishedUrl()]: page(finished, 0),
     [finishedUrl({ offset: 10 })]: page(finished, 10),
     [milestonesUrl()]: {

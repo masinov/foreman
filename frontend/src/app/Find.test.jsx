@@ -379,7 +379,7 @@ describe("the find field where the bar is not shown", () => {
   it("lays a hidden bar over the page while it is used, and still remembers it hidden", async () => {
     window.localStorage.setItem("foreman.dashboard.bar.hidden", "true");
     renderApp(ACTIVITY, createFakeFetch(routes()));
-    await screen.findByRole("table", { name: "Activity" });
+    await screen.findAllByRole("table", { name: /^Activity, / });
     expect(screen.queryByRole("search")).toBeNull();
     press("/");
     expect(field()).toHaveFocus();
@@ -405,7 +405,7 @@ describe("the find field where the bar is not shown", () => {
   it("is the first row of a phone's drawer, which a choice or Escape closes", async () => {
     stubWidth(390);
     renderApp(ACTIVITY, createFakeFetch(routes()));
-    await screen.findByRole("table", { name: "Activity" });
+    await screen.findAllByRole("table", { name: /^Activity, / });
     press("k", { ctrlKey: true });
     const drawer = screen.getByRole("dialog", { name: "Menu" });
     expect(within(drawer).getByRole("searchbox")).toHaveFocus();

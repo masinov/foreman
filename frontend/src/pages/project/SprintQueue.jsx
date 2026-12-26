@@ -10,7 +10,7 @@ import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
-import { Table } from "../../ui/Table";
+import { CellLine, Table } from "../../ui/Table";
 import { formatDay } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { useToast } from "../../ui/Toast";
@@ -23,44 +23,51 @@ export const PLANNED_CAP = 5;
 
 const COLUMNS = [
   {
-    key: "state",
-    phone: "end",
-    header: "State",
-    className: "queue__state",
-    render: (sprint) =>
-      sprint.status === SPRINT_STATUSES.active ? <Status tone="running">Active</Status> : <Status>Planned</Status>,
-  },
-  {
     key: "sprint",
     phone: "main",
     header: "Sprint",
     render: (sprint) => (
-      <div className="cell-stack">
-        <Link className="row-link row-link--strong" href={paths.sprint(sprint.id)}>
+      <CellLine>
+        <Link className="row-link row-link--strong" href={paths.sprint(sprint.id)} title={sprint.title}>
           {sprint.title}
         </Link>
-      </div>
+      </CellLine>
     ),
   },
-  { key: "tasks", header: "Tasks", className: "queue__tasks", render: (sprint) => <TaskCounts counts={sprint.task_counts} /> },
-  {
-    key: "dates",
-    header: "Dates",
-    className: "queue__dates",
-    render: (sprint) =>
-      sprint.status === SPRINT_STATUSES.active && sprint.started_at ? (
-        `since ${formatDay(sprint.started_at)}`
-      ) : (
-        <span className="quiet">not started</span>
-      ),
-  },
+  { key: "state", phone: "end", header: "State", className: "sprints__state", render: (sprint) => <State sprint={sprint} /> },
+  { key: "tasks", header: "Tasks", numeric: true, className: "sprints__tasks", render: (sprint) => <TaskCounts counts={sprint.task_counts} /> },
   {
     key: "spend",
     header: "Spend",
     numeric: true,
+    className: "sprints__spend",
     render: (sprint) => <Spend amount={sprint.totals?.total_cost_usd} where="row" />,
   },
+  {
+    key: "started",
+    phone: "beside",
+    header: "Started",
+    numeric: true,
+    className: "sprints__date",
+    render: (sprint) =>
+      sprint.status === SPRINT_STATUSES.active && sprint.started_at ? (
+        formatDay(sprint.started_at)
+      ) : (
+        <span className="quiet">not started</span>
+      ),
+  },
 ];
+
+/** Active, or ready to finish once its every task is done or cancelled (ADR-0037); or planned. */
+function State({ sprint }) {
+  if (sprint.status !== SPRINT_STATUSES.active) return <Status>Planned</Status>;
+  if (!sprint.ready_to_finish) return <Status tone="running">Active</Status>;
+  return (
+    <span title="Every task is done or cancelled.">
+      <Status tone="attention">Ready to finish</Status>
+    </span>
+  );
+}
 
 function EmptyQueue({ active, planned }) {
   if (active.length === 0 && planned.length === 0) {
@@ -76,8 +83,9 @@ function EmptyQueue({ active, planned }) {
 }
 
 /**
- * The sprint queue on the project's page: the active sprint, then the planned
- * ones in the order they will run; finished sprints are a closed line below.
+ * The sprints on the project's page (docs/design/look/01-project.html): the
+ * active one, then the planned ones in the order they will run, and under them
+ * the latest finished ones.
  * `creating` opens the dialog of a new sprint, which the page's title offers.
  */
 export function SprintQueue({ projectId, revision, queue, creating = false, onCreatingDone }) {
@@ -112,16 +120,19 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
   const columns =
     planned.length > 1
       ? [
-          ...COLUMNS,
+          COLUMNS[0],
+          // Beside the title, so that the figures stay over the finished sprints'.
           {
             key: "order",
-            header: "Order",
-            className: "queue__order",
+            phone: "end",
+            actions: true,
+            header: <span className="visually-hidden">Order</span>,
+            className: "sprints__order",
             render: (sprint) => {
               const index = planned.findIndex((entry) => entry.id === sprint.id);
               if (index < 0) return null;
               return (
-                <span className="queue__move">
+                <span className="sprints__move">
                   <Button
                     variant="ghost"
                     small
@@ -146,12 +157,13 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
               );
             },
           },
+          ...COLUMNS.slice(1),
         ]
       : COLUMNS;
 
   return (
     <>
-      <Section id="queue-title" title="Active and planned">
+      <Section id="queue-title" title="Sprints">
         {queue.error ? (
           <p className="notice notice--error" role="alert">
             {queue.error}
@@ -162,9 +174,9 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
             {moveError}
           </p>
         ) : null}
-        {placeholder ? <Table caption="Sprint queue" columns={COLUMNS} placeholderRows={2} /> : null}
+        {placeholder ? <Table caption="Sprint queue" columns={COLUMNS} placeholderRows={2} className="sprints" /> : null}
         {queue.data && sprints.length > 0 ? (
-          <Table caption="Sprint queue" columns={columns} rows={[...active, ...shownPlanned]} />
+          <Table caption="Sprint queue" columns={columns} rows={[...active, ...shownPlanned]} className="sprints" />
         ) : null}
         {queue.data ? <EmptyQueue active={active} planned={planned} /> : null}
         {planned.length > PLANNED_CAP ? (
@@ -173,8 +185,8 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
             {allPlanned ? "Show fewer" : `Show all ${planned.length} planned`}
           </Button>
         ) : null}
+        <FinishedSprints projectId={projectId} revision={revision} />
       </Section>
-      <FinishedSprints projectId={projectId} revision={revision} />
       <NewSprintDialog
         projectId={projectId}
         open={creating}

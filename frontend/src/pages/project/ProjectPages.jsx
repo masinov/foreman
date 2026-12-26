@@ -14,7 +14,6 @@ import { SprintQueue } from "./SprintQueue";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
-import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
 import { TitleBlock } from "../../ui/TitleBlock";
 import { paths } from "../../app/paths";
@@ -70,15 +69,13 @@ export function ProjectResourcePage({ params }) {
   return <ProjectResource projectId={params.projectId} name={params.resourceName} />;
 }
 
-/** /dashboard/projects/{id}/finished-sprints: the whole list the project's page keeps folded. */
+/** /dashboard/projects/{id}/finished-sprints: the whole list, of which the project's page has the latest. */
 export function FinishedSprintsPage({ params }) {
   if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
   return (
     <Page>
       <TitleBlock title="Finished sprints" />
-      <Section label="Finished sprints">
-        <FinishedList projectId={params.projectId} />
-      </Section>
+      <FinishedList projectId={params.projectId} />
     </Page>
   );
 }
