@@ -79,20 +79,57 @@ function FolderCrumbs({ dir, onPick }) {
 // are not in sight, so a diff of thousands of lines opens as fast as a short one.
 export const LINES_TOGETHER = 100;
 
-/** How many characters wide a line is drawn, a tab taking it to the next multiple of eight. */
+// A line of these alone is as wide as its characters are many. Any other (Chinese,
+// emoji, a combining accent) is as wide as the browser draws it.
+const PLAIN = /^[\t\x20-\x7e]*$/;
+
+/** How many characters wide a line is, a tab taking it to the next multiple of eight. */
 function widthOf(text) {
   let width = 0;
   for (const character of text) width += character === "\t" ? 8 - (width % 8) : 1;
   return width;
 }
 
+/** How wide the widest of `lines` is drawn in `diff`'s face, in its characters; 0 where nothing is drawn. */
+function drawnWidthOf(lines, diff) {
+  const ruler = document.createElement("div");
+  ruler.className = "diff__ruler";
+  const text = document.createElement("span");
+  text.textContent = lines.join("\n");
+  const character = document.createElement("span");
+  character.textContent = "0";
+  ruler.append(text, character);
+  diff.parentElement.append(ruler);
+  const one = character.getBoundingClientRect().width;
+  const width = text.getBoundingClientRect().width;
+  ruler.remove();
+  return one ? Math.ceil(width / one) : 0;
+}
+
 export function DiffLines({ rows }) {
   const ref = useRef(null);
-  // A block out of sight does not say how wide it is: the longest line gives
-  // the width of them all from the start.
+  // A block out of sight does not say how wide it is, and cuts what goes past
+  // it: the longest line gives the width of them all from the start.
   useLayoutEffect(() => {
-    const longest = rows.reduce((most, row) => Math.max(most, widthOf(row.text)), 0);
-    ref.current.style.setProperty("--diff-longest", String(longest));
+    let shown = true;
+    const lines = rows.map((row) => row.text);
+    const other = lines.filter((line) => !PLAIN.test(line));
+    const widest = (some) => some.reduce((most, line) => Math.max(most, widthOf(line)), 0);
+    const counted = widest(lines.filter((line) => PLAIN.test(line)));
+    function measure() {
+      const drawn = other.length ? drawnWidthOf(other, ref.current) || widest(other) : 0;
+      ref.current.style.setProperty("--diff-longest", String(Math.max(counted, drawn)));
+    }
+    measure();
+    // Measured in a face that is still on its way, they are measured again in it.
+    if (other.length && document.fonts?.status === "loading") {
+      document.fonts.ready.then(() => {
+        if (shown) measure();
+      });
+    }
+    return () => {
+      shown = false;
+    };
   }, [rows]);
   const blocks = [];
   for (let at = 0; at < rows.length; at += LINES_TOGETHER) blocks.push(rows.slice(at, at + LINES_TOGETHER));

@@ -462,12 +462,27 @@
   display: block;
 }
 
-.diff {
-  width: max(100%, calc(2 * var(--diff-number-width) + var(--diff-sign-width) + var(--diff-longest, 0) * var(--diff-character) + var(--page-gutter)));
+.diff,
+.diff__ruler {
   font-family: var(--font-mono);
   font-size: var(--font-size-code-block);
   line-height: var(--line-height-body);
   tab-size: 8;
+}
+
+/* Where DiffLines measures the lines whose characters are not all one width. */
+.diff__ruler {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}
+
+.diff__ruler > span {
+  display: inline-block;
+}
+
+.diff {
+  width: max(100%, calc(2 * var(--diff-number-width) + var(--diff-sign-width) + var(--diff-longest, 0) * var(--diff-character) + var(--page-gutter)));
 }
 
 /* What is out of sight is not laid out; its height is what its lines will take. */
@@ -710,6 +725,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Under the story, on a phone or a tablet, a finger cannot ask for the rest: it is read whole. */
+@container page (max-width: 1099px) {
+  .run-changes__subject {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .run-facts__download {

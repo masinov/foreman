@@ -775,13 +775,14 @@ class TestATasksChanges:
         yield
         page.unroute_all(behavior="ignoreErrors")
 
-    def _open(self, page: Page, url: str, width: int) -> None:
+    def _open(self, page: Page, url: str, width: int, lines: list[str] | None = None) -> None:
         sha = "b232eb1aa0c0ffee"
         files = [
             {"path": path, "status": "added", "added": self.LINES, "deleted": 0, "binary": False, "old_path": None}
             for path in self.FILES
         ]
-        text = "\n".join(["+" + "x" * 2000, *(f"+line {number}" for number in range(2, self.LINES + 1))])
+        lines = lines or ["x" * 2000, *(f"line {number}" for number in range(2, self.LINES + 1))]
+        text = "\n".join(f"+{line}" for line in lines)
 
         def as_changed(route) -> None:
             if route.request.url.split("?")[0].endswith("/changes"):
@@ -797,7 +798,7 @@ class TestATasksChanges:
                 return
             route.fulfill(json={
                 "path": "x", "old_path": None, "status": "added", "truncated": False,
-                "diff": f"@@ -0,0 +1,{self.LINES} @@\n{text}\n",
+                "diff": f"@@ -0,0 +1,{len(lines)} @@\n{text}\n",
             })
 
         page.route(re.compile(rf"/api/v1/tasks/{_TASK_BLOCKED_ID}/(changes|diff)"), as_changed)
@@ -820,6 +821,34 @@ class TestATasksChanges:
         }""") == [True, True]
         assert page.evaluate("window.scrollX") == 0
         assert page.locator(".diff__line").count() == self.LINES + 1
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    @pytest.mark.parametrize(
+        "longest",
+        ["船" * 300, "🚢" * 200, "👩‍👩‍👧‍👦" * 150, "\tテスト\tabc" * 40, "e\u0301" * 400, "é" * 400],
+        ids=["chinese", "emoji", "joined-emoji", "tabs", "combining", "accented"],
+    )
+    def test_a_diff_is_as_wide_as_its_longest_line_is_drawn(
+        self, page: Page, live_dashboard_url: str, longest: str, width: int
+    ) -> None:
+        # Whole blocks of 100 lines, which cut what goes past them, and the longest far from the first in sight.
+        lines = [f"line {number}" for number in range(1, 301)]
+        lines[249] = longest
+        self._open(page, live_dashboard_url, width, lines)
+        page.evaluate("document.fonts.ready")
+        drawn = page.get_by_role("group", name="Diff").evaluate("""(el) => {
+            const cell = el.querySelectorAll(".diff__text")[250];
+            cell.scrollIntoView({ block: "center" });
+            el.scrollLeft = el.scrollWidth;
+            const words = document.createRange();
+            words.selectNodeContents(cell);
+            const view = el.getBoundingClientRect();
+            return { scrolled: el.scrollLeft > 0, after: view.right - words.getBoundingClientRect().right };
+        }""")
+        assert drawn["scrolled"]
+        # The page's gutter is after the last character, and no more than that and one wide character.
+        assert 0 <= drawn["after"] <= 24 + 16
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     def test_the_list_hangs_from_the_tabs_line_and_keeps_the_left_edge(
         self, page: Page, live_dashboard_url: str
@@ -877,3 +906,47 @@ class TestATasksChanges:
                 };
                 return drawn(el) || drawn(el.closest("tr") ?? el);
             }""")
+
+
+class TestAPickedStep:
+    """What a picked step of a task's Activity says of itself, beside or under what happened."""
+
+    SUBJECT = "feat: a task's Overview, decision and Timeline in the new look, commits in mono and empty radio buttons (E2E-3)"
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    @pytest.mark.parametrize("width", [390, 800])
+    def test_the_commits_a_merge_brought_in_are_read_whole(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        run = {
+            "id": "run-9", "step": "merge", "role_id": "_builtin:merge", "model": None, "backend": "builtin",
+            "status": "completed", "outcome": "success", "started_at": "2024-12-24T10:00:00Z",
+            "finished_at": "2024-12-24T10:00:02Z", "duration_ms": 2000, "cost_usd": 0, "tokens": 0,
+        }
+        output = {
+            "run_id": "run-9", "task_id": _TASK_BLOCKED_ID, "prompt": None, "prompt_truncated": False,
+            "transcript": [{"at": "2024-12-24T10:00:02Z", "kind": "engine.merge", "text": "",
+                            "data": {"branch": "feat/x", "target": "main", "sha": "c6aa057aaaa"}}],
+            "transcript_truncated": False, "total_entries": 1, "cap_chars": 200000, "raw_entries": 0,
+            "raw_included": False, "session": None,
+            "merge": {
+                "target_before": "0db4ca5bbbb", "commits_total": 2,
+                "commits": [{"sha": "c248621ae45e", "subject": self.SUBJECT * 2}, {"sha": "0a5b562ffff", "subject": "x" * 200}],
+                "changes": {"files": [], "files_total": 9, "added": 383, "removed": 4},
+            },
+        }
+        page.route(re.compile(rf"/api/v1/tasks/{_TASK_BLOCKED_ID}/runs(\?|$)"), lambda route: route.fulfill(
+            json={"runs": [run], "total": 1, "limit": 25, "offset": 0}))
+        page.route(re.compile(r"/runs/run-9/output"), lambda route: route.fulfill(json=output))
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/tasks/{_TASK_BLOCKED_ID}/activity")
+        subject = page.get_by_role("complementary", name="About this step").get_by_text(self.SUBJECT)
+        expect(subject).to_be_visible()
+        assert page.locator(".run-changes__subject").evaluate_all(
+            "(all) => all.map((el) => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth - 16])"
+        ) == [[True, True], [True, True]]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

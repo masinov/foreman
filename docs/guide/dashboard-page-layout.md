@@ -114,7 +114,8 @@ breadcrumb when it is scrolled to has `scroll-margin-top` or `top` of `--strip-b
 
 A diff is drawn in blocks of 100 lines with `content-visibility: auto`, so the browser
 lays out only those in sight. A block out of sight does not say how wide it is; the
-longest line does, through `--diff-longest`.
+longest line does, through `--diff-longest`: plain characters are counted, and a line with
+any other (Chinese, emoji) is measured as it is drawn.
 
 ## Finished rows, and a choice of view
 

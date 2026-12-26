@@ -1761,6 +1761,32 @@ describe("Changes", () => {
     expect(screen.getByRole("group", { name: "Diff" })).toHaveAttribute("tabindex", "0");
   });
 
+  it("measures a line whose characters are not one wide, again once its face has arrived", async () => {
+    // A character is 7px; the line is 70px in the face at hand, then 210px in its own.
+    let wide = 70;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      const width = this.parentElement?.className === "diff__ruler" ? (this.textContent === "0" ? 7 : wide) : 0;
+      return { width, left: 0, top: 0, right: width, bottom: 0, height: 0 };
+    });
+    let arrive;
+    document.fonts = { status: "loading", ready: new Promise((resolve) => (arrive = resolve)) };
+    try {
+      const routes = taskRoutes();
+      routes[diffUrl("foreman/builtins.py")] = diffPayload("foreman/builtins.py", "@@ -0,0 +1,2 @@\n+船船船船\n+ab\n");
+      await renderTask(`${BASE}/changes`, routes);
+      const diff = await screen.findByRole("table", { name: /Lines changed/ });
+      // The hunk's own line, "@@ -0,0 +1,2 @@", is 15 characters.
+      expect(diff.style.getPropertyValue("--diff-longest")).toBe("15");
+      wide = 210;
+      arrive();
+      await waitFor(() => expect(diff.style.getPropertyValue("--diff-longest")).toBe("30"));
+      expect(document.querySelector(".diff__ruler")).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      delete document.fonts;
+    }
+  });
+
   it("says a binary file has no lines", async () => {
     const routes = taskRoutes();
     routes[diffUrl("docs/shot.png")] = diffPayload("docs/shot.png", "", { status: "added" });
