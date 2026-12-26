@@ -168,7 +168,7 @@ describe("project settings for a member", () => {
   it("leaves General as it is for an owner", async () => {
     renderApp(GENERAL, createFakeFetch(routesAs("owner")));
     const spend = await screen.findByLabelText("Spend per sprint");
-    await screen.findByText("Foreman · /srv/foreman");
+    await screen.findByText("/srv/foreman", { selector: ".facts *" });
     expect(spend).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     expect(screen.queryByText(OWNERS_ONLY)).toBeNull();
@@ -193,7 +193,7 @@ describe("project settings for a member", () => {
   it("keeps the ways to change the workflow for an owner", async () => {
     renderApp(WORKFLOW, createFakeFetch(routesAs("owner")));
     await screen.findByRole("table", { name: "Steps of the workflow" });
-    await screen.findByText("Foreman · /srv/foreman");
+    await screen.findByText("/srv/foreman", { selector: ".facts *" });
     for (const name of ["Use another workflow", "Edit steps", "New workflow"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
@@ -211,7 +211,7 @@ describe("project settings for a member", () => {
   it("keeps New role and Edit for an owner", async () => {
     renderApp(ROLES, createFakeFetch(routesAs("owner")));
     await screen.findByRole("table", { name: "Roles" });
-    await screen.findByText("Foreman · /srv/foreman");
+    await screen.findByText("/srv/foreman", { selector: ".facts *" });
     expect(screen.getByRole("button", { name: "New role" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^Edit role/ }).length).toBeGreaterThan(0);
     expect(screen.queryByText(OWNERS_ONLY)).toBeNull();

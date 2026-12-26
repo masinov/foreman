@@ -50,7 +50,7 @@ function Turn({ turn, onRetry, canRetry }) {
         <p className="manager__failure" role="alert">
           <span>{turn.error}</span>
           {canRetry ? (
-            <Button variant="quiet" inRow onClick={onRetry}>
+            <Button variant="ghost" small onClick={onRetry}>
               Retry
             </Button>
           ) : null}
@@ -183,7 +183,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
         </h2>
         {projectName ? <span className="manager__project">{projectName}</span> : null}
         {page ? <span className="manager__where">You are on: {page}</span> : null}
-        <Button variant="quiet" inRow className="manager__close" onClick={onClose}>
+        <Button variant="ghost" small className="manager__close" onClick={onClose}>
           Close
         </Button>
       </div>
@@ -191,7 +191,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
       <div className="manager__thread" role="log" aria-live={streaming ? "off" : "polite"} aria-busy={streaming} ref={thread} onScroll={onThreadScroll}>
         {conversation.hasMore ? (
           <div className="manager__older">
-            <Button variant="quiet" inRow onClick={loadOlder} disabled={conversation.loadingOlder}>
+            <Button variant="ghost" small onClick={loadOlder} disabled={conversation.loadingOlder}>
               {conversation.loadingOlder ? "Loading earlier messages" : "Earlier messages"}
             </Button>
             {conversation.olderError ? <span className="manager__error">{conversation.olderError}</span> : null}
@@ -200,7 +200,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
         {conversation.loadError ? (
           <p className="manager__failure" role="alert">
             <span>{conversation.loadError}</span>
-            <Button variant="quiet" inRow onClick={conversation.reloadHistory}>
+            <Button variant="ghost" small onClick={conversation.reloadHistory}>
               Retry
             </Button>
           </p>
@@ -227,12 +227,12 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
           disabled={!projectId}
         />
         <div className="manager__actions">
-          <Button variant="quiet" onClick={() => setAsking(true)} disabled={streaming || turns.length === 0}>
+          <Button variant="ghost" onClick={() => setAsking(true)} disabled={streaming || turns.length === 0}>
             Start a new conversation
           </Button>
           <div className="manager__send">
             {conversation.canStop ? (
-              <Button variant="quiet" onClick={conversation.stop}>
+              <Button variant="ghost" onClick={conversation.stop}>
                 Stop
               </Button>
             ) : null}

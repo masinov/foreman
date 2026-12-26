@@ -9,7 +9,7 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
@@ -27,7 +27,7 @@ const COLUMNS = [
     header: "State",
     className: "queue__state",
     render: (sprint) =>
-      sprint.status === SPRINT_STATUSES.active ? <StatusDot tone="running">Active</StatusDot> : <StatusDot>Planned</StatusDot>,
+      sprint.status === SPRINT_STATUSES.active ? <Status tone="running">Active</Status> : <Status>Planned</Status>,
   },
   {
     key: "sprint",
@@ -121,20 +121,20 @@ export function SprintQueue({ projectId, revision, queue }) {
               return (
                 <span className="queue__move">
                   <Button
-                    variant="quiet"
-                    inRow
+                    variant="ghost"
+                    small
                     icon="up"
-                    className="button--icon"
+                    iconOnly
                     disabled={moving || index === 0}
                     aria-label={`Move ${sprint.title} earlier`}
                     title="Run earlier"
                     onClick={() => move(sprint, "up")}
                   />
                   <Button
-                    variant="quiet"
-                    inRow
+                    variant="ghost"
+                    small
                     icon="down"
-                    className="button--icon"
+                    iconOnly
                     disabled={moving || index === planned.length - 1}
                     aria-label={`Move ${sprint.title} later`}
                     title="Run later"
@@ -175,7 +175,7 @@ export function SprintQueue({ projectId, revision, queue }) {
         ) : null}
         {queue.data ? <EmptyQueue active={active} planned={planned} /> : null}
         {planned.length > PLANNED_CAP ? (
-          <Button variant="quiet" className="list-more expander" onClick={() => setAllPlanned((value) => !value)}>
+          <Button variant="ghost" className="list-more expander" onClick={() => setAllPlanned((value) => !value)}>
             <Caret direction={allPlanned ? "up" : "down"} />
             {allPlanned ? "Show fewer" : `Show all ${planned.length} planned`}
           </Button>

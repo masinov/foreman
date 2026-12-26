@@ -23,7 +23,7 @@ export function MachineSection() {
             <Mono quiet>{machine.data.database_path}</Mono>
           </ReadOnlyRow>
           <ReadOnlyRow label="Foreman version">
-            <Mono quiet>{machine.data.version}</Mono>
+            <span className="quiet">{machine.data.version}</span>
           </ReadOnlyRow>
           <ReadOnlyRow label="Dashboard address">
             <Mono quiet>{machine.data.address}</Mono>

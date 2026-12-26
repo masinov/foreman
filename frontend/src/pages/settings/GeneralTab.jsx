@@ -7,6 +7,7 @@ import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { useNotice } from "../../ui/Toast";
+import { Select } from "../../ui/Select";
 import { PolicyRules } from "./PolicyRules";
 import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
@@ -17,13 +18,13 @@ import { DECIDERS, machineRows, NOTE_CHOICES, NOTIFICATIONS, ON_OFF_CHOICES } fr
 
 function Choice({ options, value, onChange, ...controlProps }) {
   return (
-    <select className="field__input" value={value} onChange={(event) => onChange(event.target.value)} {...controlProps}>
+    <Select value={value} onChange={(event) => onChange(event.target.value)} {...controlProps}>
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.word}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -355,10 +356,10 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
 
       {readOnly ? null : (
       <div className="settings__actions">
-        <Button type="submit" variant="default" disabled={!dirty || saving}>
+        <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
           {saving ? "Saving…" : "Save changes"}
         </Button>
-        <Button type="reset" variant="quiet" disabled={!dirty || saving}>
+        <Button type="reset" variant="ghost" disabled={!dirty || saving}>
           Discard
         </Button>
         {notice ? (

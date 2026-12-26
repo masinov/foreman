@@ -3,8 +3,8 @@ import React from "react";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
-import { StatusDot } from "../../ui/StatusDot";
+import { Figures } from "../../ui/Figures";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Spend } from "../../ui/Spend";
 import { TaskChecks } from "./TaskChecks";
@@ -19,7 +19,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       className: "task-list__stage",
       render: (task) => {
         const { tone, word, title } = stageOf(task, engine);
-        const dot = <StatusDot tone={tone}>{word}</StatusDot>;
+        const dot = <Status tone={tone}>{word}</Status>;
         return title ? <span title={title}>{dot}</span> : dot;
       },
     },
@@ -27,7 +27,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       key: "key",
       header: "Key",
       className: "task-list__key",
-      render: (task) => <Mono quiet>{task.task_key || "—"}</Mono>,
+      render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
     },
     {
       key: "title",
@@ -44,7 +44,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       header: "Runs",
       numeric: true,
       className: "task-list__runs",
-      render: (task) => <Mono>{task.totals?.run_count ?? 0}</Mono>,
+      render: (task) => <Figures>{task.totals?.run_count ?? 0}</Figures>,
     },
     {
       key: "spend",
@@ -60,8 +60,8 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       render: (task) =>
         waitsForMerge(task) ? (
           <Button
-            variant="gold-outline"
-            inRow
+            variant="ordinary"
+            small
             disabled={busy}
             aria-label={`Approve ${task.task_key || task.title}`}
             onClick={() => onApprove(task)}

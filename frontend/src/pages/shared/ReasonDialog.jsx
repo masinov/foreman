@@ -81,10 +81,10 @@ export function ReasonDialog({
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             {cancel}
           </Button>
-          <Button type="submit" variant={danger ? "danger" : "default"} disabled={pending}>
+          <Button type="submit" variant={danger ? "confirm-danger" : "primary"} disabled={pending}>
             {pending ? doing : confirm}
           </Button>
         </div>

@@ -37,6 +37,9 @@
 
 .activity-table .activity-table__by {
   width: var(--activity-by-width);
+}
+
+.activity-table td.activity-table__by {
   color: var(--color-text-secondary);
 }
 

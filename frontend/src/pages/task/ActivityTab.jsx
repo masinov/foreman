@@ -10,6 +10,7 @@ import { useResource } from "../../api/useResource";
 import { ListPager } from "../../ui/ListPager";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
@@ -99,9 +100,9 @@ export const FILES_SHOWN = 5;
 /** `+70 −14`, as the Changes tab writes and colours it. */
 function Lines({ added, removed }) {
   return (
-    <Mono>
-      <span className="tone-passed">+{added ?? 0}</span> <span className="tone-failed">−{removed ?? 0}</span>
-    </Mono>
+    <Figures>
+      <span className="tone-added">+{added ?? 0}</span> <span className="tone-failed">−{removed ?? 0}</span>
+    </Figures>
   );
 }
 
@@ -136,7 +137,7 @@ function Changed({ changes }) {
         ))}
       </ul>
       {files.length > FILES_SHOWN ? (
-        <Button variant="quiet" className="expander" aria-expanded={all} onClick={() => setAll(!all)}>
+        <Button variant="ghost" className="expander" aria-expanded={all} onClick={() => setAll(!all)}>
           <Caret direction={all ? "up" : "down"} />
           {all ? "Show fewer" : `Show all ${files.length}`}
         </Button>
@@ -296,8 +297,8 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
  * A link may name the run to show (`?run=`, from a sprint's or a project's
  * activity); it is picked while it is among the runs listed.
  *
- * Picking is pressing a run's row. The picked row is shaded and its time is
- * gold, as a picked file is on the Changes tab. A row has no caret: a caret
+ * Picking is pressing a run's row. The picked row is shaded, as a
+ * picked file is on the Changes tab. A row has no caret: a caret
  * says "this opens right under me", and what a run shows is under the whole
  * list. The newest run is shown until a person picks one; after that the
  * pick stays while newer runs arrive above it.

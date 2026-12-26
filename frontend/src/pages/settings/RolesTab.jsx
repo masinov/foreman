@@ -3,7 +3,6 @@ import React, { useState } from "react";
 import { getProjectDefinitions } from "../../api/definitions";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { BrokenDefinitions } from "./BrokenDefinitions";
@@ -67,9 +66,9 @@ export function RolesTab({ projectId = null }) {
             className: "definition__nowrap",
             render: (role) =>
               role.models?.length ? (
-                <Mono>{role.models.join(" › ")}</Mono>
+                <span>{role.models.join(" › ")}</span>
               ) : role.model ? (
-                <Mono>{role.model}</Mono>
+                <span>{role.model}</span>
               ) : projectId ? (
                 "Project default"
               ) : (
@@ -92,7 +91,7 @@ export function RolesTab({ projectId = null }) {
                   header: <span className="visually-hidden">Actions</span>,
                   className: "settings-block__action",
                   render: (role) => (
-                    <Button inRow variant="quiet" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+                    <Button small variant="ghost" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
                       Edit
                     </Button>
                   ),

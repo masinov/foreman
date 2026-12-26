@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 
 import { readKey } from "../api/find";
 import { useDelayedFlag } from "../api/useResource";
+import { Icon } from "../ui/Icon";
 import { plural } from "../ui/format";
 import { FIND_KEYS } from "./findKeys";
 import { FoundList } from "./found";
@@ -125,6 +126,7 @@ export function Find({ projects, project, fieldRef, onLeave }) {
 
   return (
     <div className="find" role="search" ref={root} onKeyDown={onKeyDown} onBlur={onBlur} onClick={onClick}>
+      <Icon name="search" className="find__icon" />
       <input
         ref={fieldRef}
         type="search"
@@ -140,7 +142,7 @@ export function Find({ projects, project, fieldRef, onLeave }) {
         onFocus={() => setOpen(true)}
       />
       {text ? null : (
-        <kbd className="find__key" aria-hidden="true">
+        <kbd className="kbd find__key" aria-hidden="true">
           /
         </kbd>
       )}

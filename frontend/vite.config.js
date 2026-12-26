@@ -1,10 +1,26 @@
+import { readdirSync, readFileSync } from "node:fs";
+
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const backendUrl = process.env.FOREMAN_DASHBOARD_BACKEND_URL || "http://127.0.0.1:8080";
 
+/** The fonts' licences go wherever the fonts go: beside them in the bundle's assets. */
+function fontLicences() {
+  const folder = new URL("./src/fonts/", import.meta.url);
+  return {
+    name: "font-licences",
+    apply: "build",
+    generateBundle() {
+      for (const file of readdirSync(folder).filter((name) => name.endsWith("-OFL.txt"))) {
+        this.emitFile({ type: "asset", fileName: `assets/${file}`, source: readFileSync(new URL(file, folder)) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), fontLicences()],
   server: {
     proxy: {
       "/api": {

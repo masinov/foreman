@@ -2157,7 +2157,7 @@ opens on the latest; **Show the ... earlier** gives the rest.
 **See its path on the workflow** opens the project's **Settings, Workflow**
 with the task's path laid over the drawing
 (`/dashboard/projects/<id>/settings/workflow?task=<task id>`): the way it went
-in gold with its visits counted, a person's override dashed and named, a step a
+in a bright, heavier line with its visits counted, a person's override dashed and named, a step a
 condition passed over dashed and named, and where it is now. The drawing is of
 the version the task started with, and says so when the project's is another.
 **Lay a task's path over it** chooses another task. The table under the drawing

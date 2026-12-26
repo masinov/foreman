@@ -13,11 +13,11 @@ const story = (line) => render(<ul>{<RunLine line={{ at: "2026-11-20T17:00:47Z",
 describe("a line of a run's story", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("writes the amount first and the tokens after it, in the mono font", () => {
+  it("writes the amount first and the tokens after it, in figures of one width", () => {
     story({ says: "Finished in 3 s", spend: { amount: 0.09, tokens: 3500 } });
-    const spend = screen.getByText("$0.09 · 3.5K tokens");
-    expect(spend).toHaveClass("mono");
-    expect(spend.parentElement).toHaveTextContent("Finished in 3 s · $0.09 · 3.5K tokens");
+    const spend = screen.getByText("$0.09, 3.5K tokens");
+    expect(spend).toHaveClass("figures");
+    expect(spend.parentElement).toHaveTextContent("Finished in 3 s · $0.09, 3.5K tokens");
   });
 
   it("shows what an agent or a user wrote whole and formatted, with nothing to press", () => {

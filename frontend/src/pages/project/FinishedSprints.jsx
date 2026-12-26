@@ -100,7 +100,7 @@ export function FinishedList({ projectId }) {
       >
         {(list.total ?? 0) - (list.items?.length ?? 0) > FINISHED_PAGE ? (
           <Button
-            variant="quiet"
+            variant="ghost"
             className="expander"
             disabled={list.loadingMore}
             onClick={() => list.loadMore(Math.min(list.total - list.items.length, MAX_PAGE))}

@@ -103,7 +103,7 @@ const many = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
  * them when nothing runs.
  */
 export function workspaceWorkWords(projects, block, now = new Date()) {
-  if (block) return { tone: "attention", text: joined("Blocked", whenSet(block.at, now)) };
+  if (block) return { tone: "failed", text: joined("Blocked", whenSet(block.at, now)) };
   const works = (projects ?? []).map((project) => project.work).filter(Boolean);
   const running = works.filter((work) => work.step_running);
   const paused = works.reduce((sum, work) => sum + (work.paused ?? 0), 0);

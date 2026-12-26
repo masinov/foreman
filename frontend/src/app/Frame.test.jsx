@@ -244,7 +244,7 @@ describe("the side bar where the window is narrow", () => {
     renderApp(PROJECT, createFakeFetch(routes()));
     await project();
     expect(covers()).toBe(false);
-    act(() => resize(1212));
+    act(() => resize(1208));
     expect(covers()).toBe(true);
     // The bar put away gives its room to the page.
     fireEvent.click(screen.getByRole("button", { name: "Hide the bar" }));

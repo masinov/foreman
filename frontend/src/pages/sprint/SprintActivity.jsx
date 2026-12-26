@@ -7,6 +7,7 @@ import { paths } from "../../app/paths";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
 import { shortSha } from "../../ui/format";
+import { Select } from "../../ui/Select";
 import { ActivityTable } from "../shared/ActivityTable";
 import { runRole, runTook, stepEvent, whoWord } from "../shared/activityWords";
 
@@ -80,20 +81,20 @@ export function SprintActivity({ sprintId, tabLine }) {
           <label className="tabs__label" htmlFor={byId}>
             By
           </label>
-          <select id={byId} className="field__input tabs__select" value={by} onChange={(event) => setBy(event.target.value)}>
+          <Select id={byId} className="tabs__select" value={by} onChange={(event) => setBy(event.target.value)}>
             <option value="">Everyone</option>
             {byOptions(list.meta?.who, by).map((value) => (
               <option key={value} value={value}>
                 {whoWord(value)}
               </option>
             ))}
-          </select>
+          </Select>
           <div className="filter-group" role="group" aria-label="Show">
             {FILTERS.map((entry) => (
               <Button
                 key={entry.key}
-                variant="quiet"
-                inRow
+                variant="ghost"
+                small
                 className="filter-group__option"
                 aria-pressed={entry.key === filterKey}
                 onClick={() => setFilterKey(entry.key)}

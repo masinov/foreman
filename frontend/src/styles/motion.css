@@ -4,12 +4,12 @@
    All of it is off for anyone who asks for reduced motion. */
 
 a,
-.logo,
 .button,
 .tabs__link,
 .menu__item,
 .node,
-.field__input {
+.field__input,
+.checkbox {
   transition:
     color var(--motion-fast) ease,
     background-color var(--motion-fast) ease,
@@ -21,11 +21,7 @@ a,
 }
 
 .table tbody tr.table__row--pickable:hover td {
-  background-color: var(--color-row-hover);
-}
-
-.table--tinted tbody tr.table__row--pickable:hover td {
-  background-color: var(--color-row-hover-tinted);
+  background-color: var(--color-hover);
 }
 
 /* Working: the status dot breathes while something is running. */

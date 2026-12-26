@@ -7,7 +7,7 @@ import { updateProjectSettings } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Mono } from "../../ui/Mono";
+import { Select } from "../../ui/Select";
 import { stepLabel } from "./workflowWords";
 
 /**
@@ -57,10 +57,10 @@ export function ChangeWorkflowDialog({ open, projectId, current, onClose, onChan
       onClose={onClose}
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!picked || saving} onClick={confirm}>
+          <Button variant="primary" disabled={!picked || saving} onClick={confirm}>
             {saving ? "Changing…" : picked ? `Use ${picked.name}` : "Use this workflow"}
           </Button>
         </>
@@ -76,9 +76,8 @@ export function ChangeWorkflowDialog({ open, projectId, current, onClose, onChan
           <label className="field__label" htmlFor={selectId}>
             Workflow
           </label>
-          <select
+          <Select
             id={selectId}
-            className="field__input"
             value={chosen}
             data-autofocus
             onChange={(event) => setChosen(event.target.value)}
@@ -89,12 +88,12 @@ export function ChangeWorkflowDialog({ open, projectId, current, onClose, onChan
                 {workflow.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         {picked ? (
           <div className="change-workflow">
             <p>
-              <Mono>{picked.id}</Mono> goes through {picked.steps.map((step) => stepLabel(step.id)).join(", then ")}.
+              <span>{picked.id}</span> goes through {picked.steps.map((step) => stepLabel(step.id)).join(", then ")}.
             </p>
             <p>
               Tasks already underway are not moved. A task waiting at a step this workflow does not have cannot

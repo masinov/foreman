@@ -167,7 +167,7 @@ export function stepRows(task, workflow, engine = null) {
     if (here && task.status === "blocked" && (task.blocked_kind === "gate" || task.blocked_kind === "question" || step.role === HUMAN_GATE)) {
       result = { tone: "attention", word: "Waiting for you" };
     } else if (here && task.status === "blocked") {
-      result = { tone: "attention", word: "Blocked here" };
+      result = { tone: "failed", word: "Blocked here" };
     } else if (here && task.status === "in_progress") {
       // The same rule as the task's stage: a user's hold first (ADR-0043),
       // then Running while a step of it runs, else waiting for its turn.

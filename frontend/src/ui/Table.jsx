@@ -3,12 +3,14 @@ import React from "react";
 import { useOptionalNavigate } from "../app/router";
 
 /**
- * A table: one line under the column headers, faint lines between rows, none
- * above the first row or below the last. `tinted` is the variant that sits
- * inside the tinted surface, with its inset row line.
+ * A table: one line of column labels, faint lines between rows and none after
+ * the last. The text keeps the page's edge; a row's ground, under the pointer
+ * or when it is selected, reaches past it.
  *
- * `columns` are `{ key, header, render(row), className?, numeric? }`; a
- * numeric column is set to the right, header and figures alike. `selected(row)`
+ * `columns` are `{ key, header, render(row), className?, numeric?, actions? }`;
+ * a numeric column is set to the right, header and figures alike. A column of
+ * `actions` holds what may be done with a row: it shows when the pointer or
+ * the keyboard is in the row, and always on a touch screen. `selected(row)`
  * marks the row a person picked (its control says so to assistive
  * technology; the row is shaded). With `onRowClick(row)` the whole row
  * picks, not only its control. `arrived(row)` marks a row that was not in
@@ -26,7 +28,7 @@ import { useOptionalNavigate } from "../app/router";
  * other after its column's header.
  */
 const cellClass = (column) =>
-  [column.className, column.numeric ? "table__number" : ""].filter(Boolean).join(" ") || undefined;
+  [column.className, column.numeric ? "table__number" : "", column.actions ? "table__actions" : ""].filter(Boolean).join(" ") || undefined;
 
 export function Table({
   caption,
@@ -39,14 +41,13 @@ export function Table({
   arrived = null,
   isExpanded = null,
   renderExpanded = null,
-  tinted = false,
   hideHeader = false,
   placeholderRows = null,
   stacked = false,
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const classes = ["table", tinted ? "table--tinted" : "", stacked ? "table--stacked" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", stacked ? "table--stacked" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

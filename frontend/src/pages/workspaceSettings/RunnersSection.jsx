@@ -13,7 +13,7 @@ function Models({ runner }) {
       {runner.models.map((model, index) => (
         <React.Fragment key={model}>
           {index > 0 ? ", " : null}
-          <Mono>{model}</Mono>
+          <span>{model}</span>
         </React.Fragment>
       ))}
     </>

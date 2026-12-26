@@ -57,7 +57,7 @@ async function open(options) {
 beforeEach(() => window.localStorage.clear());
 
 describe("the Notes tab", () => {
-  it("is a tab of the Backlog, and its gold count is what waits", async () => {
+  it("is a tab of the Backlog, and its amber count is what waits", async () => {
     await open();
     const tabs = screen.getByRole("navigation", { name: "Backlog, findings and notes" });
     const tab = await within(tabs).findByRole("link", { name: "Notes 3" });

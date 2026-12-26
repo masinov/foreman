@@ -9,20 +9,20 @@
 .manager__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  border-bottom: var(--line-width) solid var(--color-line-structural);
+  padding: var(--space-3) calc(var(--space-4) + var(--space-1));
+  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 .manager__title {
-  font-size: var(--font-size-section);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-strong);
 }
 
 .manager__project,
 .manager__where {
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -51,7 +51,7 @@
   flex-direction: column;
   gap: var(--space-4);
   min-height: 0;
-  padding: var(--space-4);
+  padding: calc(var(--space-4) + var(--space-1));
   overflow-y: auto;
 }
 
@@ -62,7 +62,7 @@
 }
 
 .manager__who {
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -86,7 +86,7 @@
 
 .manager__tools,
 .manager__quiet {
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -96,7 +96,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .manager__older {
@@ -110,8 +110,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-top: var(--line-width) solid var(--color-line-structural);
+  padding: var(--space-3) calc(var(--space-4) + var(--space-1)) var(--space-4);
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
 .manager__composer .field__input--multiline {
@@ -133,19 +133,19 @@
 }
 
 /* A proposal: what will be created, changed and left, then Not now / Confirm. */
-/* A proposal is a panel, like Needs you and a task's decision; its lines are
-   the ones drawn inside a panel. */
+/* It is a message with something to decide in it: raised, with lines between its parts. */
 .proposal {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius);
-  background: var(--color-tinted);
+  border-radius: var(--radius-menu);
+  background: var(--color-raised);
+  border: var(--line-width) solid var(--color-line-frame);
 }
 
 .proposal__head {
   padding: var(--space-2) var(--space-3);
-  border-bottom: var(--line-width) solid var(--color-line-row-tinted);
-  font-size: var(--font-size-control);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -164,7 +164,7 @@
 }
 
 .proposal__term {
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 
@@ -178,12 +178,12 @@
 
 .proposal__outcome {
   padding: var(--space-2) var(--space-3);
-  border-top: var(--line-width) solid var(--color-line-row-tinted);
-  font-size: var(--font-size-control);
+  border-top: var(--line-width) solid var(--color-line-frame);
+  font-size: var(--font-size-label);
 }
 
 .proposal__outcome--applied {
-  color: var(--color-green);
+  color: var(--color-text);
 }
 
 .proposal__outcome--declined {
@@ -191,7 +191,7 @@
 }
 
 .proposal__outcome--failed {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .proposal__actions {
@@ -199,7 +199,7 @@
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-top: var(--line-width) solid var(--color-line-row-tinted);
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
 /* The conversation with a task's agents: the same side bar on a task page. */
@@ -238,7 +238,9 @@
 
 .agent__step-head:hover .agent__step-name,
 .agent__step-head:focus-visible .agent__step-name {
-  color: var(--color-gold);
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: var(--underline-offset);
 }
 
 .agent__step-name {
@@ -248,13 +250,13 @@
 .agent__step-facts {
   margin-left: auto;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 /* Why a step ended as it did, first in the opened step. */
 .agent__step-why {
   margin: 0 0 var(--space-2);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .agent__step-body {
@@ -275,13 +277,13 @@
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
-  background: var(--color-tinted);
-  border-radius: var(--radius);
+  background: var(--color-raised);
+  border-radius: var(--radius-menu);
 }
 
 .agent__said-who {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .agent__said-text {

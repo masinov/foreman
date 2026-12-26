@@ -19,11 +19,14 @@ import { Field } from "../../ui/Field";
 import { ListPager } from "../../ui/ListPager";
 import { LongText } from "../../ui/LongText";
 import { Menu } from "../../ui/Menu";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, plural, shortSha } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
+import { Select } from "../../ui/Select";
+import { Checkbox } from "../../ui/Checkbox";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import {
   AcceptFindingsDialog,
@@ -94,10 +97,10 @@ function escapeWaitingWords(escape) {
 
 function TaskRef({ item }) {
   if (!item) return null;
-  if (!item.exists || !item.id) return <Mono quiet>{item.task_key}</Mono>;
+  if (!item.exists || !item.id) return <Figures quiet>{item.task_key}</Figures>;
   return (
     <Link className="row-link" href={paths.task(item.id)}>
-      {item.task_key ? <Mono quiet>{item.task_key}</Mono> : null} {item.title || ""}
+      {item.task_key ? <Figures quiet>{item.task_key}</Figures> : null} {item.title || ""}
     </Link>
   );
 }
@@ -168,7 +171,7 @@ function FindingDetailRow({
           term: "Came back from",
           value: (
             <>
-              <Mono quiet>{full.came_back_from.finding_key || full.came_back_from.id}</Mono>{" "}
+              <Figures quiet>{full.came_back_from.finding_key || full.came_back_from.id}</Figures>{" "}
               {full.came_back_from.title || ""}
             </>
           ),
@@ -186,7 +189,7 @@ function FindingDetailRow({
                 </>
               ) : full.decision === "duplicate" && full.duplicate_of ? (
                 <>
-                  Duplicate of <Mono quiet>{full.duplicate_of.finding_key || full.duplicate_of.id}</Mono>{" "}
+                  Duplicate of <Figures quiet>{full.duplicate_of.finding_key || full.duplicate_of.id}</Figures>{" "}
                   {full.duplicate_of.title || ""}
                 </>
               ) : full.decision === "declined" ? (
@@ -219,7 +222,7 @@ function FindingDetailRow({
                   {entry.found_task_key ? (
                     <>
                       {" on "}
-                      <Mono quiet>{entry.found_task_key}</Mono>
+                      <Figures quiet>{entry.found_task_key}</Figures>
                     </>
                   ) : null}
                 </li>
@@ -236,7 +239,7 @@ function FindingDetailRow({
             <ul className="task-details__list">
               {full.duplicates.map((dup) => (
                 <li key={dup.id}>
-                  <Mono quiet>{dup.finding_key}</Mono> {dup.title}
+                  <Figures quiet>{dup.finding_key}</Figures> {dup.title}
                 </li>
               ))}
             </ul>
@@ -252,7 +255,7 @@ function FindingDetailRow({
               {esc.introduced_by ? (
                 <div className="findings__escape-summary">
                   <span>
-                    Introduced by <Mono>{esc.introduced_by}</Mono>
+                    Introduced by <Figures>{esc.introduced_by}</Figures>
                     {esc.missed_by_words ? ` · missed by ${esc.missed_by_words}` : ""}
                     {waitsWords ? (
                       <>
@@ -271,16 +274,16 @@ function FindingDetailRow({
               )}
               {canDecide ? (
                 <div className="findings__escape-actions">
-                  <Button inRow disabled={busy} onClick={() => onEditEscape(full)}>
+                  <Button small disabled={busy} onClick={() => onEditEscape(full)}>
                     {esc.introduced_by ? "Edit escape" : "Set escape"}
                   </Button>
                   {esc.introduced_by ? (
-                    <Button inRow disabled={busy} onClick={() => onRecordCheck(full)}>
+                    <Button small disabled={busy} onClick={() => onRecordCheck(full)}>
                       {esc.check ? "Update check" : "Record check"}
                     </Button>
                   ) : null}
                   {esc.check ? (
-                    <Button variant="quiet" inRow disabled={busy} onClick={() => onClearCheck(full)}>
+                    <Button variant="ghost" small disabled={busy} onClick={() => onClearCheck(full)}>
                       Clear check
                     </Button>
                   ) : null}
@@ -489,10 +492,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       ? {
           key: "select",
           header: (
-            <input
+            <Checkbox
               ref={selectAllRef}
-              type="checkbox"
-              className="checkbox"
               aria-label="Select every undecided finding"
               checked={allChosen}
               disabled={selectable.length === 0}
@@ -502,9 +503,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
           className: "backlog__select",
           render: (finding) =>
             UNDECIDED_FINDING_STATES.has(finding.state) ? (
-              <input
-                type="checkbox"
-                className="checkbox"
+              <Checkbox
                 aria-label={`Select: ${finding.finding_key} ${finding.title}`}
                 checked={selected.has(finding.id)}
                 onChange={() => toggleSelected(finding)}
@@ -516,7 +515,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       key: "key",
       header: "Key",
       className: "backlog__key",
-      render: (finding) => <Mono quiet>{finding.finding_key}</Mono>,
+      render: (finding) => <Figures quiet>{finding.finding_key}</Figures>,
     },
     {
       key: "title",
@@ -543,7 +542,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       header: "Severity",
       className: "findings__severity",
       render: (finding) => (
-        <Mono className={SEVERITY_TONES[finding.severity] || ""}>{finding.severity}</Mono>
+        <Figures className={SEVERITY_TONES[finding.severity] || ""}>{finding.severity}</Figures>
       ),
     },
     {
@@ -551,7 +550,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       header: "State",
       className: "findings__state",
       render: (finding) => (
-        <StatusDot tone={stateTone(finding)}>{finding.state_words}</StatusDot>
+        <Status tone={stateTone(finding)}>{finding.state_words}</Status>
       ),
     },
     {
@@ -570,13 +569,14 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
       header: "Sightings",
       numeric: true,
       className: "findings__sightings",
-      render: (finding) => (finding.sightings > 0 ? <Mono quiet>{finding.sightings}</Mono> : null),
+      render: (finding) => (finding.sightings > 0 ? <Figures quiet>{finding.sightings}</Figures> : null),
     },
     canDecide
       ? {
           key: "action",
           header: "Action",
           className: "backlog__actions findings__actions",
+          actions: true,
           render: (finding) => {
             const undecided = UNDECIDED_FINDING_STATES.has(finding.state);
             const menuItems = undecided
@@ -618,8 +618,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
               <span className="findings__row-buttons">
                 {undecided ? (
                   <Button
-                    variant="gold-outline"
-                    inRow
+                    variant="ordinary"
+                    small
                     disabled={busy}
                     aria-label={`Accept ${finding.finding_key}`}
                     onClick={() => setAccepting([finding])}
@@ -628,7 +628,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
                   </Button>
                 ) : (
                   <Button
-                    inRow
+                    small
                     disabled={busy}
                     aria-label={`Undo decision on ${finding.finding_key}`}
                     onClick={() => undoDecision(finding)}
@@ -676,9 +676,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
             }}
             className="backlog__filter"
           />
-          <select
-            aria-label="Filter by state"
-            className="field__input findings__select"
+          <Select
+            aria-label="Filter by state" className="findings__select"
             value={stateFilter}
             onChange={(event) => {
               const value = event.target.value;
@@ -691,10 +690,9 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
                 {opt.label}
               </option>
             ))}
-          </select>
-          <select
-            aria-label="Filter by severity"
-            className="field__input findings__select"
+          </Select>
+          <Select
+            aria-label="Filter by severity" className="findings__select"
             value={severityFilter}
             onChange={(event) => {
               const value = event.target.value;
@@ -707,7 +705,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
                 {opt.label}
               </option>
             ))}
-          </select>
+          </Select>
           <Button
             className="filter-group__option"
             aria-pressed={onlyEscapes}
@@ -722,7 +720,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
         </div>
 
         {canDecide && chosen.length > 0 ? (
-          <Button variant="gold-outline" disabled={busy} onClick={() => setAccepting(chosen)}>
+          <Button variant="ordinary" disabled={busy} onClick={() => setAccepting(chosen)}>
             Accept selected ({chosen.length})
           </Button>
         ) : null}

@@ -29,7 +29,6 @@
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-mono);
 }
 
 .task__actions {
@@ -70,12 +69,16 @@
   min-width: 0;
 }
 
-/* The decision: the one panel on this page. */
+/* The decision: between two lines that run to the edges of the page. */
 .decision {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-6);
+  padding-block: var(--space-4);
+  border-block: var(--line-width) solid var(--color-line-frame);
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
 }
 
 /* Every decision has the same shape whatever it asks and however wide the
@@ -90,9 +93,9 @@
 }
 
 .decision__question {
-  font-size: var(--font-size-section);
-  font-weight: var(--font-weight-strong);
-  color: var(--color-gold);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-attention);
   overflow-wrap: anywhere;
 }
 
@@ -136,15 +139,13 @@
 }
 
 .task__tab-size {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-mono);
   color: var(--color-text-quiet);
 }
 
 .task-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -208,7 +209,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .task-details__list {
@@ -261,6 +262,8 @@
 .task-changes__list {
   max-height: calc(100vh - var(--changes-list-offset));
   overflow-y: auto;
+  margin-inline: calc(-1 * var(--row-reach));
+  padding-inline: var(--row-reach);
 }
 
 .task-changes__diff {
@@ -286,9 +289,10 @@
   overflow-wrap: anywhere;
 }
 
-.file-pick:hover,
-.file-pick[aria-pressed="true"] {
-  color: var(--color-gold);
+.file-pick:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: var(--underline-offset);
 }
 
 .task-files__lines {
@@ -297,15 +301,13 @@
 
 .diff-scroll {
   overflow-x: auto;
-  background: var(--color-inset);
-  border-radius: var(--radius);
 }
 
 .diff {
   width: 100%;
   border-collapse: collapse;
   font-family: var(--font-mono);
-  font-size: var(--font-size-mono);
+  font-size: var(--font-size-code-block);
   line-height: var(--line-height-body);
 }
 
@@ -334,12 +336,12 @@
 
 .diff__line--add .diff__sign,
 .diff__line--add .diff__text {
-  color: var(--color-green);
+  color: var(--color-added);
 }
 
 .diff__line--del .diff__sign,
 .diff__line--del .diff__text {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .diff__line--hunk td,
@@ -406,7 +408,6 @@
 .run-line--day {
   display: block;
   padding-top: var(--space-2);
-  font-size: var(--font-size-table-header);
   color: var(--color-text-quiet);
 }
 
@@ -513,7 +514,7 @@
 .overrides__hint {
   grid-column: 1 / -1;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
 }
 
 .overrides__actions {
@@ -557,7 +558,7 @@
 
 .folder-crumbs__step:hover,
 .folder-pick:hover {
-  color: var(--color-gold);
+  color: var(--color-text);
 }
 
 .folder-list {
@@ -572,7 +573,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-1) var(--row-inset);
+  padding: var(--space-1) 0;
   text-align: left;
 }
 
@@ -607,7 +608,7 @@
 .run-report__heading {
   margin: 0;
   font-size: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .run-report__heading {
@@ -654,18 +655,16 @@
 }
 
 .run-report__severity {
-  font-family: var(--font-mono);
-  font-size: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   color: var(--color-text-secondary);
 }
 
 .run-report__severity--s1 {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .run-report__severity--s2 {
-  color: var(--color-gold);
+  color: var(--color-attention);
 }
 
 /* How a criterion was checked: what it ran, what it read, what it took from the report. */
@@ -678,7 +677,7 @@
 }
 
 .run-report__basis dt {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .run-report__basis dd {
@@ -696,10 +695,10 @@
 .rests-on__text {
   position: relative;
   margin: 0;
-  max-height: 60vh;
+  max-height: var(--document-max-height);
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-code-block);
 }
 
 .rests-on__chunk {
@@ -710,8 +709,8 @@
 
 .rests-on__section {
   padding: var(--space-2) var(--space-3);
-  background: var(--color-tinted);
-  border-left: var(--tab-underline-width) solid var(--color-gold-outline);
+  background: var(--color-code);
+  border-radius: var(--radius-item);
 }
 
 .rests-on__chunk + .rests-on__section,
@@ -741,17 +740,13 @@
   cursor: pointer;
 }
 
-.question__radio {
-  accent-color: var(--color-gold);
-}
-
 .question__words {
   overflow-wrap: anywhere;
 }
 
 .question__recommended {
-  color: var(--color-gold);
-  font-weight: var(--font-weight-strong);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
 }
 
 .question__why {
@@ -780,5 +775,12 @@
   .task-checks__result {
     width: auto;
     white-space: normal;
+  }
+}
+
+/* On a phone the question has the whole width and the buttons stand under it. */
+@media (max-width: 640px) {
+  .decision__body {
+    flex-basis: 100%;
   }
 }

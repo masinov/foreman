@@ -438,12 +438,22 @@ The current suite covers:
   and the node nearest to a page; `Frame.test.jsx` for the bar, the path, the
   switcher and the drawer (`testing/phone.js` gives jsdom a width);
   `Find.test.jsx` for the find field, its keys and the address of a key alone
-- `frontend/src/ui/` one test file per primitive
+- `frontend/src/ui/` one test file per primitive (`Choices.test.jsx` holds the
+  check box, the radio button, the select and figures)
+- `frontend/src/bundle.test.js` builds the bundle as `foreman dashboard` does and
+  fails when a page, a stylesheet or a script names another host; it also holds
+  the fonts, their licences and the tab icon
 - `frontend/src/pages/workspace/WorkspacePage.test.jsx` for rows from API
   data, the empty Needs you, Approve calling the approve endpoint and
   reloading, an API error shown, placeholders after 200 ms, and the cap of 5
-- `frontend/src/styles/rules.test.js` for the design rules: no colour or size
-  outside `tokens.css`, no inline styles, no `fetch` in pages or primitives
+- `frontend/src/styles/rules.test.js` for the design rules: no colour, size,
+  radius or line weight outside `tokens.css`, no token that nothing reads, the
+  breakpoints as recorded, the wordmark, no inline styles, no `fetch` in pages
+  or primitives
+- `frontend/src/styles/contrast.test.js` computes from `tokens.css` that text and
+  the status colours have a contrast of at least 4.5 to 1 on every ground; quiet
+  text is the secondary grey on the two lightest grounds, and a rule that sets
+  one of them without saying so fails
 
 ## Checking the look
 
@@ -458,18 +468,21 @@ node scripts/dashboard_shot.mjs http://localhost:8080/dashboard/projects/foreman
 node scripts/dashboard_shot.mjs http://localhost:8080/dashboard /tmp/zoom.png --scale=3 --size=700x300
 ```
 
-What a change to the frontend is checked against, before a person sees it:
+How anything is drawn is in `docs/design/look/README.md`, with a drawing for each
+kind of page; put the picture beside its drawing. What a change to the frontend
+is checked against, before a person sees it:
 
 1. Tabs change what a page shows. Anything that opens another page is a
    button or a link and is never in a tab row.
 2. Every step of the path and every node of the bar is a place: clicking it
    lands on a page that shows that path. No tab names.
 3. One way to each place; no two adjacent controls go to the same page.
-4. A section title sits on a rule, joined to what it names. It is a short
-   name; details and actions go beside it on the same row.
+4. A section title stands over what it names, on the page's one left edge. It is
+   a short name; details and actions go beside it on the same row.
 5. A count is a figure beside its label: smaller, a fixed gap away, on the
-   baseline. Gold only when it counts things that wait for a person.
-6. Gold means "needs you"; green, red and blue mean a result or a state.
+   baseline. Amber only when it counts things that wait for a person.
+6. A status is a word in its colour: amber needs a person, blue runs, red failed
+   or is blocked, quiet waits or is done. Green is only for lines added.
 7. The same thing is said the same way on every page (checks, task counts,
    engine state).
 8. Text on one line shares a baseline (check at `--scale=3`); numbers sit

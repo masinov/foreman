@@ -6,6 +6,7 @@ import asyncio
 import shutil
 import re
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
@@ -505,6 +506,28 @@ class DashboardBackendTests(unittest.TestCase):
         entry = asset_response.body.decode("utf-8")
         self.assertIn("createRoot", entry)
         self.assertNotIn("mountLegacy", entry)
+
+    def test_fastapi_dashboard_serves_its_own_fonts(self):
+        """The fonts come from Foreman, with a font's type and kept by the browser; their licences are beside them."""
+        from foreman.api.assets import dashboard_assets_present
+
+        if not dashboard_assets_present():
+            self.skipTest("the dashboard frontend is not built (npm --prefix frontend run build)")
+        html = self.call_route("/dashboard").body.decode("utf-8")
+        self.assertNotRegex(html, r"""(?:src|href)=["'](?:https?:)?//""")
+        fonts = re.findall(r'href="/assets/([^"]+\.woff2)"', html)
+        self.assertEqual(len(fonts), 2)
+        # A system whose list of types does not know the font's.
+        with mock.patch("foreman.api.app.mimetypes.guess_type", return_value=(None, None)):
+            for name in fonts:
+                font = self.call_route("/assets/{asset_path:path}", asset_path=name)
+                self.assertEqual(font.status_code, 200)
+                self.assertEqual(font.headers["content-type"], "font/woff2")
+                self.assertIn("immutable", font.headers["cache-control"])
+                self.assertEqual(font.body[:4], b"wOF2")
+        licence = self.call_route("/assets/{asset_path:path}", asset_path="fraunces-OFL.txt")
+        self.assertIn(b"SIL OPEN FONT LICENSE", licence.body)
+        self.assertNotIn("cache-control", licence.headers)
 
 
 class DashboardApproveDenyIntegrationTests(unittest.TestCase):

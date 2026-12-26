@@ -6,8 +6,8 @@ import { answerTask } from "../../api/tasks";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { InlineMarkdown } from "../../ui/Markdown";
-import { Surface } from "../../ui/Surface";
 import { humanize } from "../../ui/format";
+import { Radio } from "../../ui/Checkbox";
 import { taskName } from "../shared/decisionWords";
 
 /** The sentence an answer is acknowledged with, from the API's own words. */
@@ -47,7 +47,7 @@ export function QuestionDecision({ task, onDecided }) {
   }
 
   return (
-    <Surface as="section" className="decision decision--question" aria-labelledby="task-decision">
+    <section className="decision decision--question" aria-labelledby="task-decision">
       <form className="decision__body" onSubmit={answer} noValidate>
         <h2 className="decision__question" id="task-decision">
           <InlineMarkdown text={asked.question} />
@@ -63,9 +63,7 @@ export function QuestionDecision({ task, onDecided }) {
               const number = index + 1;
               return (
                 <label className="question__option" key={number}>
-                  <input
-                    type="radio"
-                    className="question__radio"
+                  <Radio
                     name={`question-${task.id}`}
                     checked={option === number}
                     onChange={() => setOption(number)}
@@ -103,11 +101,11 @@ export function QuestionDecision({ task, onDecided }) {
           </p>
         ) : null}
         <div className="decision__actions question__actions">
-          <Button variant="gold" type="submit" disabled={pending || !ready}>
+          <Button variant="primary" type="submit" disabled={pending || !ready}>
             {pending ? "Recording…" : "Answer"}
           </Button>
         </div>
       </form>
-    </Surface>
+    </section>
   );
 }

@@ -41,7 +41,7 @@ describe("the page around project settings", () => {
     );
     expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
-    expect(await screen.findByText("Foreman · /srv/foreman")).toBeInTheDocument();
+    expect(await screen.findByText("/srv/foreman", { selector: ".facts *" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Project settings" });
     expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES, PEOPLE]);
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("General");

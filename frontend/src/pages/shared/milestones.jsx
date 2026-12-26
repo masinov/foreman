@@ -25,7 +25,7 @@ const EVENTS = {
   [K.workPaused]: () => ({ word: "Paused", tone: "idle" }),
   [K.workStopped]: () => ({ word: "Stopped", tone: "idle" }),
   [K.workResumed]: () => ({ word: "Resumed", tone: "idle" }),
-  [K.workBlocked]: (m) => ({ word: "Blocked", tone: "attention", why: m.detail || "" }),
+  [K.workBlocked]: (m) => ({ word: "Blocked", tone: "failed", why: m.detail || "" }),
   [K.workUnblocked]: () => ({ word: "Unblocked", tone: "idle" }),
 };
 

@@ -118,10 +118,10 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving || projects.length === 0}>
+          <Button variant="primary" type="submit" disabled={saving || projects.length === 0}>
             {saving ? "Adding…" : "Add channel"}
           </Button>
         </div>
@@ -197,7 +197,7 @@ export function ChannelsSection() {
               className: "settings-block__action",
               render: (channel) =>
                 readOnly.has(channel.project_id) ? null : (
-                  <Button inRow aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
+                  <Button small aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
                     Remove
                   </Button>
                 ),
