@@ -19,9 +19,9 @@ function DeadLink({ sentence }) {
       <p className="notice notice--error" role="alert">
         {sentence}
       </p>
-      <p className="sign-in__text">
-        <Link href={paths.workspace()}>Go to sign in</Link>
-      </p>
+      <Link className="button button--primary centred-card__submit" href={paths.workspace()}>
+        Go to sign in
+      </Link>
     </>
   );
 }
@@ -76,11 +76,11 @@ export function SetPasswordPage({ params }) {
     const who = link.data;
     body = (
       <>
-        <p className="sign-in__text">
-          Set the password for {who.name} (<span className="mono">{who.login}</span>).
+        <p className="centred-card__text">
+          Set the password for {who.name} ({who.login}).
           {who.has_password ? " It replaces the one you have now." : null}
         </p>
-        <form className="sign-in__form" onSubmit={submit} noValidate>
+        <form className="centred-card__form" onSubmit={submit} noValidate>
           <Field
             label="Password"
             type="password"
@@ -112,7 +112,7 @@ export function SetPasswordPage({ params }) {
               {error}
             </p>
           ) : null}
-          <Button type="submit" variant="primary" className="sign-in__submit" disabled={saving}>
+          <Button type="submit" variant="primary" className="centred-card__submit" disabled={saving}>
             {saving ? "Setting…" : "Set password"}
           </Button>
         </form>

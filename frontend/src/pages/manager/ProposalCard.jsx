@@ -25,7 +25,7 @@ function RowText({ row }) {
 
 /**
  * A proposal the manager made, in the conversation: what it will create,
- * change and leave, with "Not now" and "Confirm" while it waits, and what
+ * change and leave, with "Confirm" and "Not now" while it waits, and what
  * happened once it was decided. Deciding reloads the page's data.
  */
 export function ProposalCard({ proposalId }) {
@@ -87,11 +87,11 @@ export function ProposalCard({ proposalId }) {
       ) : null}
       {waiting ? (
         <div className="proposal__actions">
-          <Button small disabled={Boolean(pending)} onClick={() => decide("decline")}>
-            {pending === "decline" ? "Declining" : "Not now"}
-          </Button>
-          <Button small variant="ordinary" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
+          <Button small variant="primary" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
             {pending === "confirm" ? "Applying" : "Confirm"}
+          </Button>
+          <Button small variant="ghost" disabled={Boolean(pending)} onClick={() => decide("decline")}>
+            {pending === "decline" ? "Declining" : "Not now"}
           </Button>
         </div>
       ) : null}

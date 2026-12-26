@@ -1,4 +1,4 @@
-import React from "react";
+import React, { forwardRef } from "react";
 import { Icon } from "./Icon";
 
 const VARIANTS = new Set(["ordinary", "primary", "ghost", "danger", "confirm-danger"]);
@@ -12,7 +12,7 @@ const VARIANTS = new Set(["ordinary", "primary", "ghost", "danger", "confirm-dan
  * drawn before the label; `iconOnly` makes the button the icon's square, and
  * its name is then its aria-label.
  */
-export function Button({
+export const Button = forwardRef(function Button({
   variant = "ordinary",
   small = false,
   iconOnly = false,
@@ -21,7 +21,7 @@ export function Button({
   className = "",
   children,
   ...rest
-}) {
+}, ref) {
   const resolved = VARIANTS.has(variant) ? variant : "ordinary";
   const classes = [
     "button",
@@ -33,9 +33,9 @@ export function Button({
     .filter(Boolean)
     .join(" ");
   return (
-    <button type={type} className={classes} {...rest}>
+    <button ref={ref} type={type} className={classes} {...rest}>
       {icon ? <Icon name={icon} /> : null}
       {children}
     </button>
   );
-}
+});

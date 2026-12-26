@@ -2,12 +2,10 @@ import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { FOCUSABLE, wrapTab } from "./focus";
+import { holdPage } from "./holdPage";
 import { Icon } from "./Icon";
 
-// Shared across all mounted dialogs so closing stacked dialogs in one render
-// (e.g. a form dialog and its confirmation) always restores body scrolling.
-let openDialogCount = 0;
-let savedBodyOverflow = "";
+// The dialogs that are open, the last one on top: Escape is for that one.
 const openDialogStack = [];
 
 function focusPanel(panel) {
@@ -56,11 +54,7 @@ export function Dialog({
   useEffect(() => {
     if (!open) return undefined;
     const previous = document.activeElement;
-    if (openDialogCount === 0) {
-      savedBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-    }
-    openDialogCount += 1;
+    const release = holdPage();
     const entry = Symbol("dialog");
     openDialogStack.push(entry);
 
@@ -78,10 +72,7 @@ export function Dialog({
       document.removeEventListener("keydown", handleDocumentKeyDown);
       const idx = openDialogStack.lastIndexOf(entry);
       if (idx >= 0) openDialogStack.splice(idx, 1);
-      openDialogCount = Math.max(0, openDialogCount - 1);
-      if (openDialogCount === 0) {
-        document.body.style.overflow = savedBodyOverflow;
-      }
+      release();
       if (previous && typeof previous.focus === "function" && document.contains(previous)) previous.focus();
     };
   }, [open]);

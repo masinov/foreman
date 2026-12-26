@@ -1,21 +1,22 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { sendGuidance } from "../../api/tasks";
 import { Button } from "../../ui/Button";
-import { formatDayTime, humanize } from "../../ui/format";
+import { formatWhen, humanize } from "../../ui/format";
+import { Field } from "../../ui/Field";
 import { useNotice } from "../../ui/Toast";
 
 /** A step an agent is doing right now. */
 export const agentAtWork = (run) => run.status === "running" && !String(run.role_id || "").startsWith("_builtin:");
 
-/** Whether an agent step has been given a note, in words. */
+/** Whether an agent step has been given a note, in words. Nothing in it needs a person: it waits, or it is done. */
 export function noteState(note) {
-  if (!note.delivered) return { tone: "attention", word: "Waiting for the developer's next step" };
+  if (!note.delivered) return "Waiting for the developer's next step";
   const step = note.delivered_step ? humanize(note.delivered_step).toLowerCase() : "";
-  const when = formatDayTime(note.delivered_at);
-  return { tone: "passed", word: ["Read by the agent", step ? `at ${step}` : "", when ? `on ${when}` : ""].filter(Boolean).join(" ") };
+  const when = formatWhen(note.delivered_at);
+  return `${["Read by the agent", step ? `at ${step}` : ""].filter(Boolean).join(" ")}${when ? `, ${when}` : ""}`;
 }
 
 // What was typed and not yet sent, by task: switching to another task and
@@ -36,7 +37,6 @@ export function clearDrafts() {
  */
 export function TellAgent({ task, running, onSent }) {
   const client = useApiClient();
-  const fieldId = useId();
   const [text, setText] = useState(() => drafts.get(task.id) ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useNotice();
@@ -68,7 +68,7 @@ export function TellAgent({ task, running, onSent }) {
 
   return (
     <form
-      className="guidance tell-agent"
+      className="tell-agent"
       aria-label="Tell the agent"
       onSubmit={(event) => {
         event.preventDefault();
@@ -76,13 +76,13 @@ export function TellAgent({ task, running, onSent }) {
       }}
       noValidate
     >
-      <label className="field__label" htmlFor={fieldId}>
-        {running ? `Tell the agent (${humanize(running.step)} is running)` : "Tell the agent"}
-      </label>
-      <textarea
-        id={fieldId}
-        className="field__input field__input--multiline"
+      {/* The bar's head shows what is running; the label says it where the field is read alone. */}
+      <Field
+        label={running ? `Tell the agent (${humanize(running.step)} is running)` : "Tell the agent"}
+        hideLabel
+        multiline
         rows={2}
+        placeholder="Tell the agent something for its next step"
         value={text}
         onChange={(event) => {
           const next = event.target.value;
@@ -92,16 +92,18 @@ export function TellAgent({ task, running, onSent }) {
           if (notice) setNotice(null);
         }}
       />
-      <span className="field__hint">The developer reads this on its next step.</span>
-      <div className="guidance__actions">
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save for next step"}
-        </Button>
-        {notice ? (
-          <span className="notice notice--error" role="alert">
-            {notice.text}
-          </span>
-        ) : null}
+      {notice ? (
+        <span className="manager__failure" role="alert">
+          {notice.text}
+        </span>
+      ) : null}
+      <div className="manager__actions">
+        <span className="manager__where">The developer reads this on its next step.</span>
+        <div className="manager__send">
+          <Button type="submit" small disabled={busy}>
+            {busy ? "Saving…" : "Save for next step"}
+          </Button>
+        </div>
       </div>
     </form>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { wrapTab } from "../ui/focus";
+import { holdPage } from "../ui/holdPage";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
 import { Bar, useOpened } from "./Bar";
@@ -151,11 +152,10 @@ export function Shell({
       focusNext.current = menuRef;
       setDrawerOpen(false);
     }
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const release = holdPage();
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = overflow;
+      release();
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [drawer]);

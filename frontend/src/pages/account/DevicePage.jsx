@@ -7,6 +7,7 @@ import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { CentredCard } from "../../ui/CentredCard";
 import { Field } from "../../ui/Field";
 import { formatDayTime } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
@@ -32,10 +33,14 @@ function CodeForm({ current = "", label = "Continue", onSame }) {
   }
 
   return (
-    <form className="sign-in__form" onSubmit={submit} noValidate>
+    <form className="centred-card__form" onSubmit={submit} noValidate>
       <Field
         label="Code"
-        hint="The code foreman login shows in your terminal, for example ABCD-EFGH."
+        hint={
+          <>
+            The code <Mono>foreman login</Mono> shows in your terminal, for example ABCD-EFGH.
+          </>
+        }
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck={false}
@@ -48,9 +53,9 @@ function CodeForm({ current = "", label = "Continue", onSame }) {
         required
         autoFocus
       />
-      <div>
-        <Button type="submit">{label}</Button>
-      </div>
+      <Button type="submit" variant="primary" className="centred-card__submit">
+        {label}
+      </Button>
     </form>
   );
 }
@@ -83,14 +88,14 @@ function DeviceRequest({ code }) {
 
   if (answered === "approved") {
     return (
-      <p className="sign-in__text" role="status">
+      <p className="centred-card__text" role="status">
         The command line is signed in. You can close this page.
       </p>
     );
   }
   if (answered === "refused") {
     return (
-      <p className="sign-in__text" role="status">
+      <p className="centred-card__text" role="status">
         You refused this sign-in. The command line is not signed in. You can close this page.
       </p>
     );
@@ -130,23 +135,23 @@ function DeviceRequest({ code }) {
         )}
         . It will act as you in every project you are in.
       </p>
-      <p className="sign-in__text">
+      <p className="centred-card__text">
         Code <Mono>{asked.user_code}</Mono>
         {since ? `, asked for ${since}` : null}.
       </p>
-      <p className="notice">
-        Approve only if this is the code you see in your own terminal. If you did not run foreman login, refuse.
+      <p className="centred-card__text">
+        Approve only if this is the code you see in your own terminal. If you did not run <Mono>foreman login</Mono>, refuse.
       </p>
       {error ? (
         <p className="notice notice--error" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="sign-in__actions">
-        <Button disabled={Boolean(sending)} onClick={() => answer(true)}>
+      <div className="centred-card__actions">
+        <Button variant="primary" disabled={Boolean(sending)} onClick={() => answer(true)}>
           {sending === "approve" ? "Approving…" : "Approve"}
         </Button>
-        <Button variant="ghost" disabled={Boolean(sending)} onClick={() => answer(false)}>
+        <Button disabled={Boolean(sending)} onClick={() => answer(false)}>
           {sending === "refuse" ? "Refusing…" : "Refuse"}
         </Button>
       </div>
@@ -164,20 +169,17 @@ export function DevicePage() {
   const { query } = useRoute();
   const code = (query.get("code") || "").trim();
   return (
-    <section className="sign-in" aria-labelledby="device-title">
-      <h1 className="page-title" id="device-title">
-        Sign in the command line
-      </h1>
+    <CentredCard title="Sign in the command line">
       {code ? (
         <DeviceRequest key={code} code={code} />
       ) : (
         <>
-          <p className="sign-in__text">
+          <p className="centred-card__text">
             Run <Mono>foreman login</Mono> in your terminal and type the code it shows.
           </p>
           <CodeForm />
         </>
       )}
-    </section>
+    </CentredCard>
   );
 }

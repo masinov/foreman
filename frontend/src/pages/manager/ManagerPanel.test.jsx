@@ -14,7 +14,6 @@ import { QUEUE_URL } from "../../testing/projectFixture";
 
 const readStyles = (name) => readFileSync(join(process.cwd(), "src", "styles", name), "utf8");
 const shellCss = readStyles("shell.css");
-const managerCss = readStyles("manager.css");
 
 const HISTORY = "GET /api/v1/projects/foreman/meta/history?limit=30";
 const MESSAGE = "POST /api/v1/projects/foreman/meta/message";
@@ -108,6 +107,12 @@ describe("the Manager toggle", () => {
     expect(window.localStorage.getItem("foreman.dashboard.manager.open")).toBe("false");
   });
 });
+
+/** Clearing the conversation is behind the three dots at the head of the bar. */
+function askForNewConversation() {
+  fireEvent.click(within(panel()).getByRole("button", { name: "More" }));
+  fireEvent.click(within(panel()).getByRole("menuitem", { name: "Start a new conversation" }));
+}
 
 describe("You are on", () => {
   it("is named from the route", () => {
@@ -326,7 +331,7 @@ describe("the conversation", () => {
     });
     fetchImpl.routes[SESSION] = { project_id: "foreman", cleared: true };
     await within(panel()).findByText("Done.");
-    fireEvent.click(within(panel()).getByRole("button", { name: "Start a new conversation" }));
+    askForNewConversation();
     const dialog = screen.getByRole("dialog", { name: "Start a new conversation?" });
     expect(dialog).toHaveTextContent("2 messages");
     expect(fetchImpl.calls.some((entry) => entry.method === "DELETE")).toBe(false);
@@ -335,7 +340,7 @@ describe("the conversation", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(panel()).getByText("Done.")).toBeInTheDocument();
 
-    fireEvent.click(within(panel()).getByRole("button", { name: "Start a new conversation" }));
+    askForNewConversation();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Start a new conversation" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetchImpl.calls.filter((entry) => entry.method === "DELETE").map((entry) => entry.url)).toEqual([
@@ -355,7 +360,7 @@ describe("the conversation", () => {
     expect(within(thread).getByText("Ran Read.")).toBeInTheDocument();
     expect(document.querySelector(".manager__cursor")).not.toBeNull();
     expect(within(panel()).getByRole("button", { name: "Replying" })).toBeDisabled();
-    expect(within(panel()).getByRole("button", { name: "Start a new conversation" })).toBeDisabled();
+    expect(within(panel()).getByRole("button", { name: "More" })).toBeDisabled();
 
     // The reply ends; the side bar reads the conversation again and shows it.
     fetchImpl.routes[HISTORY] = {
@@ -401,7 +406,7 @@ describe("the conversation", () => {
       waiting_proposals: 1,
     });
     await within(panel()).findByText("Proposed.");
-    fireEvent.click(within(panel()).getByRole("button", { name: "Start a new conversation" }));
+    askForNewConversation();
     expect(screen.getByRole("dialog", { name: "Start a new conversation?" })).toHaveTextContent(
       "1 proposal still waiting for your answer is declined.",
     );
@@ -412,11 +417,24 @@ describe("the conversation", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Close" }));
     expect(document.querySelector(".manager-slot")).toBeNull();
     expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    // What was pressed is gone with the bar: the keyboard goes on from the toggle.
+    expect(toggle()).toHaveFocus();
+  });
+
+  it("keeps points and numbers apart in a reply, and a number after a piece of code", async () => {
+    await openAt("/dashboard/projects/foreman", projectRoutes(), {
+      turns: [turn("t1", "assistant", "- a point\n\n1. first\n\n```\nmake\n```\n\n2. second")],
+      has_more: false,
+    });
+    const thread = within(panel()).getByRole("log");
+    await within(thread).findByText("a point");
+    expect([...thread.querySelectorAll("ul, ol")].map((list) => `${list.tagName} ${list.textContent}`)).toEqual(["UL a point", "OL first", "OL second"]);
+    expect(thread.querySelectorAll("ol")[1]).toHaveAttribute("start", "2");
   });
 });
 
 describe("the narrow layout", () => {
-  it("covers the page where both do not fit, with a close control shown only there", () => {
+  it("covers the page where both do not fit", () => {
     expect(shellCss).toMatch(/\n\.manager-slot--over\s*\{[^}]*position: fixed;/);
     // Stretched between top and bottom, so the composer stays on the screen.
     expect(shellCss).toMatch(/\n\.manager-slot--over\s*\{[^}]*bottom: 0;/);
@@ -426,8 +444,6 @@ describe("the narrow layout", () => {
     expect(shellCss).toMatch(
       /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--strip-height\)\);/,
     );
-    expect(managerCss).toMatch(/\.manager \.manager__close\s*\{\s*display: none;/);
-    expect(managerCss).toMatch(/\.manager-slot--over \.manager__close\s*\{\s*display: inline-flex;/);
   });
 });
 
@@ -506,7 +522,7 @@ describe("a proposal in the conversation", () => {
     ]);
     expect(box.getAllByRole("definition").at(-1)).toHaveClass("proposal__what--quiet");
     expect(box.getByRole("button", { name: "Not now" })).toBeEnabled();
-    expect(box.getByRole("button", { name: "Confirm" })).toHaveClass("button--ordinary");
+    expect(box.getByRole("button", { name: "Confirm" })).toHaveClass("button--primary");
     await stream.push({ type: "done", session_id: "s1" });
     await stream.end();
   });

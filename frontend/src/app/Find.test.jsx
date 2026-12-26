@@ -457,6 +457,33 @@ describe("where a found finding or note is shown", () => {
   });
 });
 
+describe("a key where a task's address has its id", () => {
+  it.each(["", "/timeline", "/changes", "/checks", "/activity?run=r-1"])("leads /dashboard/tasks/FOR-246%s to the same tab at the task's own address", async (tab) => {
+    const steps = window.history.length;
+    await open(`/dashboard/tasks/FOR-246${tab}`);
+    await waitFor(() => expect(path()).toBe(`/dashboard/tasks/t-246${tab}`));
+    // It takes the place of the one with the key: Back does not return to it.
+    expect(window.history.length).toBe(steps);
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
+    expect(await within(crumbs).findByText("FOR-246")).toBeInTheDocument();
+  });
+
+  it("is the not-found page for a key nothing has", async () => {
+    await open("/dashboard/tasks/FOR-999/checks");
+    expect(await screen.findByRole("heading", { name: "Nothing is at this address" })).toBeInTheDocument();
+  });
+
+  it("lists each on that tab when several projects have the key", async () => {
+    await open("/dashboard/tasks/FOR-77/checks", {
+      [`${API}/tasks/FOR-77`]: reply(400, { error: "The key FOR-77 is in several projects.", code: "invalid_request" }),
+      [`${API}/projects/foreman/tasks`]: { sprints: [], tasks: [{ id: "t-77", key: "FOR-77", title: "Ours", status: "todo" }] },
+      [`${API}/projects/other/tasks`]: { sprints: [], tasks: [{ id: "o-77", key: "FOR-77", title: "Theirs", status: "todo" }] },
+    });
+    expect(await screen.findByRole("link", { name: /Ours/ })).toHaveAttribute("href", "/dashboard/tasks/t-77/checks");
+    expect(screen.getByRole("link", { name: /Theirs/ })).toHaveAttribute("href", "/dashboard/tasks/o-77/checks");
+  });
+});
+
 describe("the address of a key alone", () => {
   it.each([
     ["FOR-246", "/dashboard/tasks/t-246"],

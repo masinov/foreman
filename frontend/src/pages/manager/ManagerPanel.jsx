@@ -5,6 +5,8 @@ import { Field } from "../../ui/Field";
 import { wrapTab } from "../../ui/focus";
 import { plural } from "../../ui/format";
 import { Markdown } from "../../ui/Markdown";
+import { MoreMenu } from "../../ui/Menu";
+import { PanelHead } from "../shared/PanelHead";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { useDataRefresh } from "../../api/ApiProvider";
 import { useOverlay } from "../../app/frame";
@@ -28,7 +30,8 @@ function Turn({ turn, onRetry, canRetry }) {
   const mine = turn.role === "user";
   return (
     <div className={`manager__turn manager__turn--${turn.role}`}>
-      <div className="manager__who">{mine ? "You" : "Manager"}</div>
+      {/* Where it stands says it to the eye: yours at the right, on a ground of its own. */}
+      <span className="visually-hidden">{mine ? "You" : "Manager"}</span>
       {turn.text || turn.state === "streaming" ? (
         // Your words and a reply still arriving stay as written (half-written
         // Markdown would reflow as it grows); a finished reply is formatted.
@@ -177,16 +180,20 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
       ref={root}
       onKeyDown={onPanelKeyDown}
     >
-      <div className="manager__head">
-        <h2 className="manager__title" id={headingId}>
-          Manager
-        </h2>
-        {projectName ? <span className="manager__project">{projectName}</span> : null}
-        {page ? <span className="manager__where">You are on: {page}</span> : null}
-        <Button variant="ghost" small className="manager__close" onClick={onClose}>
-          Close
-        </Button>
-      </div>
+      <PanelHead
+        title="Manager"
+        titleId={headingId}
+        about={projectName}
+        onClose={onClose}
+        menu={
+          <MoreMenu
+            ghost
+            label="Conversation"
+            disabled={streaming || turns.length === 0}
+            items={[{ key: "new", label: "Start a new conversation", danger: true, onSelect: () => setAsking(true) }]}
+          />
+        }
+      />
 
       <div className="manager__thread" role="log" aria-live={streaming ? "off" : "polite"} aria-busy={streaming} ref={thread} onScroll={onThreadScroll}>
         {conversation.hasMore ? (
@@ -227,16 +234,14 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
           disabled={!projectId}
         />
         <div className="manager__actions">
-          <Button variant="ghost" onClick={() => setAsking(true)} disabled={streaming || turns.length === 0}>
-            Start a new conversation
-          </Button>
+          {page ? <span className="manager__where">You are on: {page}</span> : null}
           <div className="manager__send">
             {conversation.canStop ? (
-              <Button variant="ghost" onClick={conversation.stop}>
+              <Button variant="ghost" small onClick={conversation.stop}>
                 Stop
               </Button>
             ) : null}
-            <Button type="submit" disabled={!draft.trim() || streaming || !projectId}>
+            <Button type="submit" variant="primary" small disabled={!draft.trim() || streaming || !projectId}>
               {streaming ? "Replying" : "Send"}
             </Button>
           </div>
@@ -251,6 +256,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
             ? ` ${plural(conversation.waitingProposals, "proposal")} still waiting for your answer ${conversation.waitingProposals === 1 ? "is" : "are"} declined.`
             : ""
         }`}
+        danger
         confirm="Start a new conversation"
         doing="Clearing"
         run={conversation.clear}
