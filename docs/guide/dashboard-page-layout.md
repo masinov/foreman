@@ -21,6 +21,8 @@ without a rule of its own.
   right, or in a row of their own under the line where they do not fit.
 - **`Section`** is a part of the page under a full-width line. `title` gives it a
   heading, `hideTitle` one that is only read aloud, `label` a name without one.
+  With `beside` its heading, `note` and `actions` stand at the left and what it holds
+  at the right (a group of settings); on a narrow page they are over it.
 - **`WithDetails`** sets the details column beside the main one: 320px, or 288px
   with `narrow`. Its line falls to the end of the page. It goes by the page's
   width, not the window's (below 1100px it is under the main column), so an open
@@ -52,6 +54,8 @@ value goes:
 | `"end"` | the right of the second line: a status |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
 | `"value"` | with `phoneRows="labels"`: beside the name |
+| `"rest"` | the second line, all that the others leave of it |
+| `"opened"` | under the row, after its header, when the row's "More of <name>" button is pressed (`rowName` when the row has no `name`) |
 | none | the second line |
 
 A row's actions go to the right of the second line. `stacked` gives every value
@@ -78,6 +82,14 @@ tabs, over the same full-width line. Its `actions` stand at the right: how many 
 selected and what may be done with them. Give a `Field` in it the class
 `control-line__filter`. What makes something new (New task, Report finding) stays on the
 tabs' line.
+
+## A field
+
+A row of settings is a `SettingRow` (`pages/settings/SettingRow.jsx`): the name, the
+field, and the hint or the error, which the field is described by. `UnitInput` shows
+a number's unit after what was typed; the unit is not a part of the value, and a
+screen reader gets it as the field's description. What empty means is the
+placeholder. `Select` with `small` and `icon` stands among small buttons.
 
 ## A row's buttons
 
