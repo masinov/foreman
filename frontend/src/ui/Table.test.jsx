@@ -118,6 +118,19 @@ describe("Table", () => {
     expect(pickAll).toHaveAttribute("data-header", "Select all");
   });
 
+  it("puts a value beside a short name on a phone, for a list of steps", () => {
+    const steps = [
+      { key: "name", header: "Step", render: (row) => row.name },
+      { key: "state", header: "Result", phone: "value", render: () => "Passed" },
+      { key: "took", header: "Took", phone: "end", render: () => "7 s" },
+    ];
+    render(<Table caption="Steps" columns={steps} rows={rows} phoneRows="labels" />);
+    const table = screen.getByRole("table");
+    expect(table).toHaveClass("table--lines", "table--labels");
+    expect(within(table).getAllByText("Passed")[0].closest("td")).toHaveClass("table__cell--value");
+    expect(within(table).getByText("Alpha").closest("td")).toHaveClass("table__cell--main");
+  });
+
   it("stays a table on a phone when it is told to", () => {
     render(<Table caption="Things" columns={columns} rows={rows} phoneRows={false} />);
     expect(screen.getByRole("table")).not.toHaveClass("table--lines");

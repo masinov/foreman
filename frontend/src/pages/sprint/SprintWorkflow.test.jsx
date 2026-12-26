@@ -39,9 +39,9 @@ describe("a sprint's Checks and releases", () => {
     await open();
     const visits = screen.getByRole("list", { name: "Its visits" });
     const rows = within(visits).getAllByRole("listitem").filter((row) => row.classList.contains("timeline__row"));
-    expect(rows.map((row) => within(row).getByRole("heading", { level: 3 }).textContent)).toEqual(["1 · Tasks", "2 · Check", "3 · Fix", "4 · Tasks · now"]);
+    expect(rows.map((row) => within(row).getByRole("heading", { level: 3 }).textContent)).toEqual(["Tasks", "Check", "Fix", "Tasks, second time now"]);
     expect(rows[0]).toHaveTextContent("every task of the sprint is done or cancelled");
-    expect(rows[1]).toHaveTextContent("1 of 1,438 tests failed");
+    expect(rows[1]).toHaveTextContent("1 of 1,438 failed");
     expect(within(rows[2]).getByRole("link", { name: "FOR-17" })).toHaveAttribute("href", "/dashboard/tasks/t-q1");
     expect(visits.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     expect(rows[3]).toHaveAttribute("aria-current", "step");

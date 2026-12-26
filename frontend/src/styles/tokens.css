@@ -158,6 +158,8 @@
   --details-width: 320px;
   --details-width-narrow: 288px;
   --details-label-width: 84px;
+  /* A phone's list whose rows are a name and what is beside it. */
+  --phone-label-width: 100px;
   --details-row-padding: 6px;
   --count-gap: 8px;
   --section-heading-height: 28px;
@@ -279,13 +281,17 @@
   --changes-list-offset: 140px;
 
   /* A task's timeline: the column of steps, and those inside a row */
-  --timeline-at-width: 200px;
-  --timeline-level-width: 76px;
+  --timeline-at-width: 248px;
+  --timeline-level-width: 92px;
+  --timeline-fact-padding: 5px;
   --timeline-term-width: 130px;
   --timeline-part-width: 240px;
   --timeline-digest-width: 130px;
 
   /* Widths of particular columns */
+  --task-step-width: 140px;
+  --task-by-width: 126px;
+  --task-figure-width: 72px;
   --task-status-width: 140px;
   --task-status-width-narrow: 112px;
   --task-title-min-width: 180px;

@@ -19,53 +19,88 @@ async function renderTimeline(payload, extra = {}) {
   const list = await screen.findByRole("list", { name: "Timeline" });
   const rows = () => [...list.children];
   const row = (name) => screen.getByRole("heading", { level: 3, name }).closest("li");
-  return { ...utils, fetchImpl, list, rows, row };
+  /** Press the folded part of a row whose button starts with `words`. */
+  const unfold = (name, words) => {
+    const button = within(row(name)).getByRole("button", { name: (label) => label.startsWith(words) });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+  };
+  /** The lines of a row's facts, each starting with who established it. */
+  const facts = (name) => [...within(row(name)).getByRole("list", { name: "What is on record" }).children].map((item) => item.textContent.trim());
+  return { ...utils, fetchImpl, list, rows, row, unfold, facts };
 }
 
 const reads = (fetchImpl) => fetchImpl.calls.filter((call) => `${call.method} ${call.url}` === TIMELINE_URL).length;
 
 describe("a task's timeline", () => {
-  it("lists the visits in order, a step passed over as a row of its own with no number", async () => {
+  it("lists the visits in order, a step passed over as a row of its own that says it did not run", async () => {
     const { rows } = await renderTimeline(timelinePayload(storyEntries()));
     expect(rows().map((item) => within(item).getByRole("heading", { level: 3 }).textContent)).toEqual([
-      "1 · Develop",
-      "2 · Test",
-      "3 · Develop",
-      "4 · Test",
+      "Develop",
+      "Test",
+      "Develop, second time",
+      "Test, second time",
       "Security review",
-      "5 · Review",
-      "6 · Merge approval",
-      "7 · Merge",
+      "Review",
+      "Merge approval",
+      "Merge",
     ]);
     expect(screen.getByRole("link", { name: "Timeline" })).toHaveAttribute("aria-current", "page");
   });
 
   it("says who ran a visit, when and at what cost, the move out and who made it", async () => {
     const { row } = await renderTimeline(timelinePayload(storyEntries()));
-    const develop = row("1 · Develop");
-    expect(develop).toHaveTextContent("Developer · Claude Code");
-    expect(develop).toHaveTextContent(/11 Nov, \d\d:02–\d\d:31 · \$0\.84/);
-    expect(develop).toHaveTextContent("Moved to: Test by the step: its outcome done");
-    expect(within(develop).getByRole("link", { name: "In Activity (1 · Develop)" })).toHaveAttribute("href", `/dashboard/tasks/${TASK_ID}/activity?run=run-1`);
-    expect(row("2 · Test")).toHaveTextContent("the project's tests · on worker-a");
-    expect(row("3 · Develop")).toHaveTextContent("visit 2");
-    expect(row("6 · Merge approval")).toHaveTextContent("Moved to: Merge by a policy: merge_approval=auto, for commit 77b2d10");
-    expect(row("7 · Merge")).toHaveTextContent("Moved to: The end");
+    const develop = row("Develop");
+    expect(develop).toHaveTextContent("Developer, Claude Code");
+    expect(develop).toHaveTextContent(/11 Nov, \d\d:02 to \d\d:31, \$0\.84/);
+    // The step's own outcome, which nobody else decided.
+    expect(within(develop).getByText("Done")).toHaveAttribute("title", "The outcome is “done”");
+    expect(develop).toHaveTextContent("Done then Test");
+    expect(within(develop).getByRole("link", { name: "In Activity (Develop)" })).toHaveAttribute("href", `/dashboard/tasks/${TASK_ID}/activity?run=run-1`);
+    expect(row("Test")).toHaveTextContent("Foreman, the project's tests, on worker-a");
+    expect(row("Test")).toHaveTextContent("Failed then Develop");
+    expect(row("Merge approval")).toHaveTextContent("Approved then Merge, by a policy: merge_approval=auto, for commit 77b2d10");
+    expect(row("Merge")).toHaveTextContent("Merged then the end");
   });
 
   it("puts what the engine established beside what was said, each with its level in words", async () => {
-    const { row } = await renderTimeline(timelinePayload(storyEntries()));
-    const develop = row("1 · Develop");
-    expect(within(develop).getByRole("region", { name: "The engine established" })).toHaveTextContent("Engine saw commit a41c0e2, 2 files +40 −7");
-    const said = within(develop).getByRole("region", { name: "An agent or a person said" });
-    expect(said).toHaveTextContent("Agent said “The reclaim skips a leased tree.”criteria 1 and 2 verified; criterion 3 not verified");
-    const test = row("2 · Test");
-    expect(test).toHaveTextContent("Engine ran pytest -q at a41c0e2 · exit 1 · 2 of 1,412 tests failed");
-    expect(test).toHaveTextContent("Nothing: this step has no agent.");
-    expect(test).not.toHaveTextContent("What it was given");
-    const review = row("5 · Review");
-    expect(review).toHaveTextContent("ran pytest a: passed (the engine saw exit 0)");
-    expect(review).toHaveTextContent("ran npm test: passed (the engine did not see it run)");
+    const { row, unfold, facts } = await renderTimeline(timelinePayload(storyEntries()));
+    expect(facts("Develop")).toEqual([
+      "Engine saw Commit a41c0e2, 2 files, +40 −7",
+      "Agent said “The reclaim skips a leased tree.”",
+      "Agent said Criteria 1 and 2 verified; criterion 3 not verified.",
+    ]);
+    expect(facts("Test")[0]).toMatch(/^Engine ran pytest -q 2 of 1,412 failed, at a41c0e2, exit 1/);
+    // Foreman's own step: nobody was given anything, or had anything to say.
+    expect(row("Test")).toHaveTextContent("Foreman, the project's tests");
+    expect(row("Test")).not.toHaveTextContent("What it was given");
+    expect(row("Test")).not.toHaveTextContent("Nothing an agent or a person said");
+    // What the agent says it ran, and what the engine saw of it, are apart.
+    expect(facts("Review")[1]).toMatch(/^Agent said 2 commands it says it ran, all passed\. The engine did not see 1 run/);
+    expect(row("Review")).not.toHaveTextContent("npm test");
+    unfold("Review", "Show commands");
+    expect(row("Review")).toHaveTextContent("pytest a Passed (the engine saw exit 0)");
+    expect(row("Review")).toHaveTextContent("npm test Passed (the engine did not see it run)");
+    expect(facts("Review")[2]).toBe("Engine saw pytest a Exit 0");
+  });
+
+  it("starts every fact of every row with who established it", async () => {
+    const { list } = await renderTimeline(timelinePayload(storyEntries()));
+    for (const button of within(list).getAllByRole("button", { expanded: false })) fireEvent.click(button);
+    const lines = [...list.querySelectorAll(".timeline__facts > li")];
+    expect(lines.length).toBeGreaterThan(12);
+    for (const line of lines) {
+      expect(line.firstElementChild).toHaveClass("timeline-level");
+      expect(line.firstElementChild.textContent).toMatch(/^(Engine ran|Engine saw|Agent said|Person said|Policy|Override)$/);
+    }
+  });
+
+  it("keeps a command the engine's record contradicts in sight while the commands are folded", async () => {
+    const check = (command, exit_code, word) => ({ command, said: "passed", engine_saw: { exit_code }, check: word });
+    const said = [fact("review.tests", "agent_said", [], { checks: [check("pytest a", 0, "confirmed"), check("pytest b", 1, "contradicted")] })];
+    const { row } = await renderTimeline(timelinePayload([visit("review", 1, { runs: [visitRun("r", "code_reviewer")], said })]));
+    expect(within(row("Review")).getByRole("button", { name: "Show commands" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(row("Review")).getByText(/The engine’s record contradicts 1/)).toHaveClass("tone-failed");
   });
 
   it("cuts a long command after its second line, with Show all, and leaves how it ended in view", async () => {
@@ -85,14 +120,14 @@ describe("a task's timeline", () => {
       }),
     ];
     const { row } = await renderTimeline(timelinePayload(entries));
-    const text = within(row("1 · Test")).getByText(long).closest(".long-text__text");
+    const text = within(row("Test")).getByText(long).closest(".long-text__text");
     expect(text).toHaveClass("long-text__text--folded");
     expect(text.style.getPropertyValue("--long-text-lines")).toBe("2");
     expect(text).not.toHaveTextContent("exit 1");
-    expect(row("1 · Test")).toHaveTextContent("exit 1");
-    fireEvent.click(within(row("1 · Test")).getByRole("button", { name: "Show all" }));
+    expect(row("Test")).toHaveTextContent("exit 1");
+    fireEvent.click(within(row("Test")).getByRole("button", { name: "Show all" }));
     expect(text).not.toHaveClass("long-text__text--folded");
-    expect(within(row("2 · Test")).queryByRole("button", { name: "Show all" })).toBeNull();
+    expect(within(row("Test, second time")).queryByRole("button", { name: "Show all" })).toBeNull();
     heights.mockRestore();
   });
 
@@ -109,42 +144,42 @@ describe("a task's timeline", () => {
       visit("review", 2, { runs: [visitRun("r2", "code_reviewer")], engine: [seen("pytest a", 0)] }),
       visit("test", 1, { runs: [visitRun("t", "_builtin:run_tests")], engine: [ran("first end"), ran("second end")] }),
     ];
-    const { row } = await renderTimeline(timelinePayload(entries));
-    const lines = (name) => within(within(row(name)).getByRole("region", { name: "The engine established" })).getAllByRole("listitem");
-    expect(lines("1 · Review").map((line) => line.textContent)).toEqual([
-      "Engine saw ran pytest a: exit 0 · 3 times",
-      "Engine saw ran pytest b: exit 0",
-      "Engine saw ran pytest a: exit 1",
+    const { row, unfold, facts } = await renderTimeline(timelinePayload(entries));
+    expect(facts("Review")).toEqual([
+      "Agent said pytest a Passed (the engine saw exit 0), 2 times",
+      "Engine saw 5 commands the review ran: 4 passed, 1 did not Show commands",
     ]);
-    expect(row("1 · Review")).toHaveTextContent("ran pytest a: passed (the engine saw exit 0) · 2 times");
+    unfold("Review", "Show commands");
+    const commands = [...row("Review").querySelectorAll(".timeline__commands > *")].map((item) => item.textContent.trim());
+    expect(commands).toEqual(["pytest a Exit 0, 3 times", "pytest b Exit 0", "pytest a Exit 1"]);
     // Another visit counts its own.
-    expect(lines("2 · Review").map((line) => line.textContent)).toEqual(["Engine saw ran pytest a: exit 0"]);
+    expect(facts("Review, second time")).toEqual(["Engine saw pytest a Exit 0"]);
     // Each output is kept.
-    expect(lines("3 · Test")).toHaveLength(1);
-    expect(row("3 · Test")).toHaveTextContent("exit 1 · 2 times");
+    expect(facts("Test")).toHaveLength(1);
+    expect(row("Test")).toHaveTextContent("exit 1, 2 times");
     for (const [name, output] of [["1 of 2", "first end"], ["2 of 2", "second end"]]) {
-      fireEvent.click(within(row("3 · Test")).getByRole("button", { name: `The end of its output, ${name}` }));
-      expect(row("3 · Test")).toHaveTextContent(output);
+      fireEvent.click(within(row("Test")).getByRole("button", { name: `The end of its output, ${name}` }));
+      expect(row("Test")).toHaveTextContent(output);
     }
   });
 
   it("shows a person's override with the person, the reason, where the outcome led and the checks passed over", async () => {
     const { row } = await renderTimeline(timelinePayload(storyEntries()));
-    const review = row("5 · Review");
-    expect(review).toHaveTextContent(/Moved to: Merge approval by an override \(move\): mia, 11 Nov, /);
+    const review = row("Review");
+    expect(review).toHaveTextContent(/Moved then Merge approval, by an override: mia, 11 Nov, /);
     expect(review).toHaveTextContent("“The rename asked for is cosmetic.”");
     expect(review).toHaveTextContent("The outcome deny would have led to Develop. Passed over: code review approved, at 77b2d10.");
-    const merge = within(row("7 · Merge")).getByRole("region", { name: "What the merge requires, and how each was met" });
+    const merge = within(row("Merge")).getByRole("list", { name: "What the merge requires, and how each was met" });
     const lines = within(merge).getAllByRole("listitem").map((item) => item.textContent);
-    expect(lines).toContain("Met · tests passed · at 77b2d10, Engine ran");
-    expect(lines).toContain("Met · merge approved · by the policy merge_approval=auto");
-    expect(lines).toContain("Passed over · code review approved · by the override of mia");
+    expect(lines).toContain("Met: tests passed, at 77b2d10, Engine ran");
+    expect(lines).toContain("Met: merge approved, by the policy merge_approval=auto");
+    expect(lines).toContain("Passed over: code review approved, by the override of mia");
   });
 
   it("shows what a condition read when it passed a step over", async () => {
     const { row } = await renderTimeline(timelinePayload(storyEntries()));
     const over = row("Security review");
-    expect(over).toHaveTextContent("passed over · not run");
+    expect(over).toHaveTextContent("Passed over, not run");
     expect(over).toHaveTextContent("Its route holds when the task changed files in security.");
     const read = Object.fromEntries([...over.querySelectorAll("dl > div")].map((item) => [item.children[0].textContent, item.children[1].textContent]));
     expect(read).toEqual({
@@ -169,17 +204,17 @@ describe("a task's timeline", () => {
   it("folds what a step was given, and reads its notes only when it is opened", async () => {
     const { row, fetchImpl } = await renderTimeline(timelinePayload(storyEntries()), NOTES);
     // A part of size 0 was given nothing.
-    expect(within(row("1 · Develop")).getByRole("button", { name: /^What it was given · 2 parts to/ })).toHaveAttribute("aria-expanded", "false");
-    const develop = row("3 · Develop");
+    expect(within(row("Develop")).getByRole("button", { name: /^What it was given, 2 parts to/ })).toHaveAttribute("aria-expanded", "false");
+    const develop = row("Develop, second time");
     const noteReads = () => fetchImpl.calls.filter((call) => call.url.includes("/notes/")).length;
     expect(noteReads()).toBe(0);
-    const button = within(develop).getByRole("button", { name: "What it was given · 2 parts to Develop, visit 2" });
+    const button = within(develop).getByRole("button", { name: "What it was given, 2 parts to Develop, second time" });
     button.focus();
     fireEvent.click(button);
     expect(button).toHaveFocus();
     const table = within(develop).getByRole("table", { name: "What it was given" });
-    expect(table).toHaveTextContent("Carried feedbacksha256:a7c3d8…not given at visit 1");
-    expect(within(table).getByRole("link", { name: "from 2 · Test" })).toHaveAttribute("href", `/dashboard/tasks/${TASK_ID}/activity?run=run-2`);
+    expect(table).toHaveTextContent("Carried feedbacksha256:a7c3d8…Not given at visit 1");
+    expect(within(table).getByRole("link", { name: "From Test" })).toHaveAttribute("href", `/dashboard/tasks/${TASK_ID}/activity?run=run-2`);
     expect(await within(table).findByText(/Close the worktree/)).toBeInTheDocument();
     expect(table).toHaveTextContent("Note FOR-N12 kept “Close the worktree.”");
     expect(table).toHaveTextContent("Note FOR-N17 reported (now kept) “Run it as the worker's user.”");
@@ -200,7 +235,7 @@ describe("a task's timeline", () => {
       visit("review", 1, { move_out: move("review", "merge", "move", { made_by: "override", actor: "cli", reason: "move" }) }),
     ];
     const { row } = await renderTimeline(timelinePayload(entries, { instance: null }));
-    const develop = row("1 · Develop");
+    const develop = row("Develop");
     expect(develop).toHaveTextContent("Who ran it is not on record");
     expect(develop).toHaveTextContent(/First record 11 Nov/);
     expect(develop).toHaveTextContent("How it left this step is not on record.");
@@ -208,15 +243,15 @@ describe("a task's timeline", () => {
     expect(develop).toHaveTextContent("What it was given is not on record.");
     expect(develop).toHaveTextContent("Its run is no longer kept");
     expect(within(develop).queryByRole("link")).toBeNull();
-    const test = row("2 · Test");
+    const test = row("Test");
     expect(test).toHaveTextContent("the project's tests");
-    expect(test).toHaveTextContent("a commit not on record · no exit status on record");
+    expect(test).toHaveTextContent("a commit not on record, no exit status on record");
     expect(test).not.toHaveTextContent("What it was given");
     expect(row("A step not on record")).toHaveTextContent("Which step it leads to is not on record.");
     expect(row("A step not on record")).toHaveTextContent("What had changed is not on record.");
-    const review = row("3 · Review");
+    const review = row("Review");
     expect(review).toHaveTextContent("No run on record");
-    expect(review).toHaveTextContent("by an override (move): a person who is not named");
+    expect(review).toHaveTextContent("by an override: a person who is not named");
     expect(review).toHaveTextContent("No reason is on record.");
     expect(review).toHaveTextContent("Where the outcome would have led is not on record. It passed over no check.");
     expect(screen.getByText("The workflow it ran through is not on record.")).toBeInTheDocument();
@@ -233,19 +268,21 @@ describe("a task's timeline", () => {
         }),
       }),
     ];
-    const { row } = await renderTimeline(timelinePayload(entries));
-    const merge = within(row("7 · Merge")).getByRole("region", { name: "It rested on" });
+    const { row, unfold } = await renderTimeline(timelinePayload(entries));
+    unfold("Merge", "What it rested on, 5 facts for Merge");
+    const merge = within(row("Merge")).getByRole("list", { name: "What it rested on" });
     expect(within(merge).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Engine ran the merge, by Foreman, at 3f9c2a1",
-      "Policy a setting’s approval, by merge_approval=auto, at 77b2d10 · Merge approval",
-      "Engine ran the tests’ result, by Foreman, at 77b2d10 · Test, visit 2",
-      "Override a person’s override, by mia, at 77b2d10 · Review",
-      "Engine ran the check of what the merge requires, by Foreman, at 77b2d10",
+      "Engine ran The merge, by Foreman, at 3f9c2a1",
+      "Policy A setting’s approval, by merge_approval=auto, at 77b2d10 (Merge approval)",
+      "Engine ran The tests’ result, by Foreman, at 77b2d10 (Test, second time)",
+      "Override A person’s override, by mia, at 77b2d10 (Review)",
+      "Engine ran The check of what the merge requires, by Foreman, at 77b2d10",
     ]);
-    const review = within(row("8 · Review")).getByRole("region", { name: "It rested on" });
+    unfold("Review, second time", "What it rested on, 3 facts");
+    const review = within(row("Review, second time")).getByRole("list", { name: "What it rested on" });
     expect(within(review).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Agent said the review’s verdict, by Code reviewer, at 77b2d10",
-      "Engine saw a command the review ran, by Code reviewer, at 77b2d10 · Review · 2 times",
+      "Agent said The review’s verdict, by Code reviewer, at 77b2d10",
+      "Engine saw A command the review ran, by Code reviewer, at 77b2d10 (Review), 2 times",
       "fact-gone, not on record",
     ]);
   });
@@ -256,8 +293,8 @@ describe("a task's timeline", () => {
       visit("test", 1, { move_out: move("test", "review", "success", { rested_on: null }) }),
     ];
     const { row } = await renderTimeline(timelinePayload(entries));
-    expect(within(row("1 · Develop")).getByText("It names no fact it rested on.")).toBeInTheDocument();
-    expect(row("2 · Test")).toHaveTextContent("It names no fact it rested on: it was written before moves named them.");
+    expect(within(row("Develop")).getByText("It names no fact it rested on.")).toBeInTheDocument();
+    expect(row("Test")).toHaveTextContent("It names no fact it rested on: it was written before moves named them.");
   });
 
   it("shows a block, a move and a fact of no visit where they happened", async () => {
@@ -274,8 +311,8 @@ describe("a task's timeline", () => {
       { kind: "fact", ...fact("merge.landed", "person_said", { sha: "3f9c2a1000", target: "main" }, { actor: "olga" }) },
     ];
     const { row } = await renderTimeline(timelinePayload(entries));
-    expect(row("Start")).toHaveTextContent("Moved to: Develop by the step: its outcome start");
-    expect(row("Blocked")).toHaveTextContent("person · at Develop");
+    expect(row("Start")).toHaveTextContent("Started then Develop");
+    expect(row("Blocked")).toHaveTextContent("Person, at Develop");
     expect(row("Blocked")).toHaveTextContent("Person said olga: “Wait for the release.”It has not ended.");
     expect(row("On record outside a visit")).toHaveTextContent("Person said olga: merged into main as 3f9c2a1");
   });
@@ -295,7 +332,7 @@ describe("a task's timeline", () => {
     expect(list.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     const now = rows()[ROWS_SHOWN - 1];
     expect(now).toHaveAttribute("aria-current", "step");
-    expect(now).toHaveTextContent(`${count} · Develop · now`);
+    expect(within(now).getByRole("heading", { level: 3 })).toHaveTextContent(/^Develop, .+ now$/);
     expect(now).toHaveTextContent("Still at this step.");
     const button = screen.getByRole("button", { name: "Show the 30 earlier" });
     button.focus();

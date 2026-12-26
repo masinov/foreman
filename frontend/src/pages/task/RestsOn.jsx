@@ -44,7 +44,7 @@ function DocumentDialog({ task, document, onClose }) {
       title={document.path}
       description={
         document.heading
-          ? `${document.heading} · As it was at ${shortCommit(document.commit)}.`
+          ? `${document.heading}, as it was at ${shortCommit(document.commit)}.`
           : `As it was at ${shortCommit(document.commit)}.`
       }
       onClose={onClose}
@@ -158,8 +158,8 @@ export function RestsOn({ task, onChanged }) {
                 title={
                   // The heading is part of what opens: one button, so the whole name wraps as text.
                   <button type="button" className="row-link rests-on__open" onClick={() => setOpen(item)}>
-                    {item.path}
-                    {item.heading ? <span className="secondary"> · {item.heading}</span> : null}
+                    <Mono>{item.path}</Mono>{" "}
+                    {item.heading ? <span className="rests-on__heading">{item.heading}</span> : null}
                   </button>
                 }
                 detail={
@@ -167,7 +167,7 @@ export function RestsOn({ task, onChanged }) {
                     Named at <Mono quiet>{shortCommit(item.commit)}</Mono>
                     {changed ? (
                       <>
-                        {" · "}
+                        {", "}
                         <span className="tone-attention">
                           changed in {changed.task_key ? `${changed.task_key}'s` : "a"} merge (<Mono quiet>{shortCommit(changed.commit)}</Mono>)
                         </span>

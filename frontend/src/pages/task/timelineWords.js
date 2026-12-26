@@ -4,7 +4,7 @@
 
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
-import { ORCHESTRATOR, outcomeTone, testCountWords, userName } from "../shared/activityWords";
+import { FOREMAN, ORCHESTRATOR, outcomeTone, outcomeWord, testResultWords, userName } from "../shared/activityWords";
 
 /** Who established a fact, in two words (navigation question 30). */
 export const LEVEL_WORDS = {
@@ -23,6 +23,19 @@ export const LEGEND = [
 ];
 
 const BUILTIN = "_builtin:";
+
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+
+/** "second time": which visit of its step one is, or "" for the first. */
+export function timeWords(visit) {
+  if (!(visit > 1)) return "";
+  return ORDINALS[visit - 1] ? `${ORDINALS[visit - 1]} time` : `visit ${visit}`;
+}
+
+/** A visit by its step's name and which time it is: "Test", "Test, second time". */
+export function visitName({ step, visit }) {
+  return [humanize(step), timeWords(visit)].filter(Boolean).join(", ");
+}
 
 /**
  * The task's runs that no visit holds. `ran` is false when the record holds
@@ -54,17 +67,19 @@ export function runsApartWords(timeline) {
     .join(" ");
 }
 
-/** What a built-in step is, where there is no agent to name. */
+/** What a built-in step does, where there is no agent to name: Foreman runs it. */
 const BUILTIN_WORDS = {
   run_tests: "the project's tests",
-  command: "command",
-  human_gate: "gate",
-  merge: "merge",
+  command: "a command",
+  human_gate: "a gate",
+  merge: "the merge",
   mark_done: "closes the task",
   run_tasks: "the sprint's tasks",
   create_tasks: "creates tasks",
   close_sprint: "closes the sprint",
 };
+
+const foremanRan = (builtin) => `${FOREMAN}, ${BUILTIN_WORDS[builtin] ?? humanize(builtin).toLowerCase()}`;
 
 const builtinOf = (role) => (String(role ?? "").startsWith(BUILTIN) ? role.slice(BUILTIN.length) : null);
 
@@ -107,17 +122,17 @@ export function whoRan(visit) {
     visit.runs.map((run) => {
       if (!run.role_id) return null;
       const builtin = builtinOf(run.role_id);
-      if (builtin) return BUILTIN_WORDS[builtin] ?? humanize(builtin).toLowerCase();
-      return [humanize(run.role_id), BACKEND_NAMES[run.backend] ?? run.backend].filter(Boolean).join(" · ");
+      if (builtin) return foremanRan(builtin);
+      return [humanize(run.role_id), BACKEND_NAMES[run.backend] ?? run.backend].filter(Boolean).join(", ");
     }),
   );
   const worker = workerOf(visit);
-  if (words.length) return [words.join(", then "), worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
+  if (words.length) return [words.join("; then "), worker ? `on ${worker}` : ""].filter(Boolean).join(", ");
   const builtin = factBuiltin(visit);
-  if (builtin) return [BUILTIN_WORDS[builtin], worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
+  if (builtin) return [foremanRan(builtin), worker ? `on ${worker}` : ""].filter(Boolean).join(", ");
   // A sprint's step may have no run of its own: what it is comes from its workflow.
   const step = builtinOf(visit.role);
-  if (step) return BUILTIN_WORDS[step] ?? humanize(step).toLowerCase();
+  if (step) return foremanRan(step);
   const said = same(visit.said.filter((fact) => fact.level === "agent_said").map((fact) => fact.actor));
   if (said.length) return said.map(humanize).join(", then ");
   return visit.runs.length ? "Who ran it is not on record" : "No run on record";
@@ -130,7 +145,7 @@ function until(at, since) {
   return time && day.slice(0, cut) === time.slice(0, time.lastIndexOf(", ")) ? day.slice(cut + 2) : day;
 }
 
-/** When a visit ran: "11 Nov, 10:02–10:31", and which end of it is not on record. */
+/** When a visit ran: "11 Nov, 10:02 to 10:31", and which end of it is not on record. */
 export function whenRan(visit) {
   const start = formatDayTime(visit.started_at);
   const pruned = visit.start_read_from === "ledger" && visit.runs.some((run) => run.id && run.kept?.run === false);
@@ -138,7 +153,7 @@ export function whenRan(visit) {
   const from = !start ? "Start not on record" : pruned ? `First record ${start}` : start;
   // Over within the minute (a gate a policy answered): one time says it.
   if (visit.ended_at && start === formatDayTime(visit.ended_at)) return from;
-  if (visit.ended_at) return start ? `${from}–${until(visit.ended_at, visit.started_at)}` : `${from}, left ${formatDayTime(visit.ended_at)}`;
+  if (visit.ended_at) return start ? `${from} to ${until(visit.ended_at, visit.started_at)}` : `${from}, left ${formatDayTime(visit.ended_at)}`;
   return visit.open ? `${from}, not ended` : `${from}, end not on record`;
 }
 
@@ -169,9 +184,21 @@ export function stepWord(step) {
   return step ? humanize(step) : "no step";
 }
 
-/** Where a move went, after its arrow. */
+/**
+ * What a step's outcome says, as a person says it: "Passed", "Approved",
+ * "Sent back". A step that only succeeded says what that is for what it does.
+ */
+export function moveWord(move, visit = null) {
+  const outcome = String(move.outcome ?? "").toLowerCase();
+  if (outcome === "start") return "Started";
+  if (outcome !== "success") return outcomeWord(outcome);
+  const builtin = visit ? (builtinOf(visit.role) ?? builtinOf(visit.runs.find((run) => run.role_id)?.role_id) ?? factBuiltin(visit)) : null;
+  return { run_tests: "Passed", merge: "Merged", mark_done: "Closed", close_sprint: "Closed" }[builtin] ?? "Done";
+}
+
+/** Where a move went, after "then". */
 export function whereTo(move, { ended = false } = {}) {
-  if (!move.to_step) return ended ? "The end" : "No step";
+  if (!move.to_step) return ended ? "the end" : "no step";
   return move.to_step === move.from_step ? `${humanize(move.to_step)} again` : humanize(move.to_step);
 }
 
@@ -284,13 +311,10 @@ export function factLines(facts) {
 
 /** What a test command counted, where its report was read: "2 of 1,412 tests failed". */
 export function countWords(value) {
-  const words = testCountWords(value.counts);
-  if (!words) return "";
-  const [tests, ...skipped] = words.split(/, (?=\S+ skipped$)/);
-  return [`${tests} ${Number(value.counts.failed) ? "failed" : "passed"}`, ...skipped].join(", ");
+  return testResultWords(value.counts);
 }
 
-/** 1, 2, 3, 5 -> "1–3 and 5". */
+/** 1, 2, 3, 5 -> "1 to 3 and 5". */
 export function numberWords(numbers) {
   const spans = [];
   for (const number of numbers) {
@@ -298,11 +322,11 @@ export function numberWords(numbers) {
     if (last && last[1] === number - 1) last[1] = number;
     else spans.push([number, number]);
   }
-  const words = spans.flatMap(([from, to]) => (from === to ? [`${from}`] : to === from + 1 ? [`${from}`, `${to}`] : [`${from}–${to}`]));
+  const words = spans.flatMap(([from, to]) => (from === to ? [`${from}`] : to === from + 1 ? [`${from}`, `${to}`] : [`${from} to ${to}`]));
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "");
 }
 
-/** The criteria by what was said of them: "criteria 1–3 verified", "criterion 4 judgement". */
+/** The criteria by what was said of them: "criteria 1 to 3 verified", "criterion 4 judgement". */
 export function criteriaWords(criteria, wordOf) {
   const groups = new Map();
   criteria.forEach((item, index) => {
@@ -310,6 +334,20 @@ export function criteriaWords(criteria, wordOf) {
     groups.set(word, [...(groups.get(word) ?? []), index + 1]);
   });
   return [...groups].map(([word, numbers]) => `${numbers.length === 1 ? "criterion" : "criteria"} ${numberWords(numbers)} ${word}`).join("; ");
+}
+
+/**
+ * Several commands in one line, by how they ended: "9 commands the review ran,
+ * all passed", "5 commands the review ran: 4 passed, 1 did not". `ends` is
+ * true, false or null (not on record) for each.
+ */
+export function commandsWords(what, ends) {
+  const count = (end) => ends.filter((item) => item === end).length;
+  const [passed, failed, unknown] = [count(true), count(false), count(null)];
+  const said = `${plural(ends.length, "command")} ${what}`;
+  if (passed === ends.length) return `${said}, all passed`;
+  const parts = [passed ? `${passed} passed` : "", failed ? `${failed} did not` : "", unknown ? `${unknown} with no result on record` : ""];
+  return `${said}: ${parts.filter(Boolean).join(", ")}`;
 }
 
 /** What the engine saw of a test a review says it ran. */
@@ -340,8 +378,8 @@ export function partWords(part) {
 
 /** How a part compares with the step's hand-over before it. */
 export function changeWords(part, given) {
-  if (part.change === "changed") return `changed since visit ${given.compared_with_visit}`;
-  if (part.change === "added") return `not given at visit ${given.compared_with_visit}`;
+  if (part.change === "changed") return `Changed since visit ${given.compared_with_visit}`;
+  if (part.change === "added") return `Not given at visit ${given.compared_with_visit}`;
   return "";
 }
 
@@ -366,13 +404,12 @@ export function valueWords(value) {
   };
   if (value === null || typeof value !== "object") return short(value);
   if (Array.isArray(value)) return `${plural(value.length, "item")}: ${value.map(short).join(", ")}`;
-  return Object.entries(value).map(([key, item]) => `${humanize(key).toLowerCase()} ${short(item)}`).join(" · ");
+  return Object.entries(value).map(([key, item]) => `${humanize(key).toLowerCase()} ${short(item)}`).join(", ");
 }
 
-/** The tone a step's outcome is shown in; an outcome that only says it is done has none. */
-export function moveTone(outcome) {
-  const tone = outcomeTone(outcome);
-  return outcome === "done" || tone === "idle" ? "" : tone;
+/** The tone of an outcome that is over: only a failure has a colour, since amber is for what needs a person now. */
+export function pastTone(outcome) {
+  return outcomeTone(outcome) === "failed" ? "failed" : "";
 }
 
 /** "Read at 77b2d10", or that the record holds no commit. */

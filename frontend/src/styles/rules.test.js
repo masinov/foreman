@@ -56,6 +56,15 @@ describe("design rules", () => {
     expect(buttons.length).toBeGreaterThan(0);
   });
 
+  it("draws a radio button of an unanswered question empty", () => {
+    // A browser calls each radio of a group with none chosen "indeterminate",
+    // and they were drawn filled, with a dash (FOR-F425).
+    const ui = stripComments(stylesheets["./ui.css"]);
+    const drawn = ui.match(/[^\s,{}]*:indeterminate[^\s,{]*/g);
+    expect(drawn.length).toBeGreaterThan(0);
+    for (const selector of drawn) expect(selector).toContain(":not(.checkbox--radio)");
+  });
+
   it("keeps the commit sha in Brought in on one line without shrinking", () => {
     const taskCss = stripComments(stylesheets["./task.css"]);
     const rule = taskCss.match(/\.run-changes__commit\s*>\s*:first-child\s*\{([^}]*)\}/);

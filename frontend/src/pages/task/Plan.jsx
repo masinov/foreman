@@ -62,7 +62,7 @@ export function PlannedCriteria({ task }) {
   const own = criteriaItems(task.acceptance_criteria);
   const items = own.length ? own : (task.plan?.criteria ?? []).map((item) => item.criterion);
   return (
-    <ol className="run-report__criteria" aria-label="Criteria and their checks">
+    <ol className="task-text task-criteria" aria-label="Criteria and their checks">
       {items.map((text, index) => {
         const key = criterionKey(text);
         const item = key ? checks.get(key) : undefined;
@@ -70,10 +70,10 @@ export function PlannedCriteria({ task }) {
           <li key={index}>
             <div>
               <InlineMarkdown text={text} />
-              {item ? <span className="secondary"> · {item.origin === "planner" ? "planner" : "filed"}</span> : null}
+              {item ? <span className="quiet"> ({item.origin === "planner" ? "planner" : "filed"})</span> : null}
             </div>
             {item ? (
-              <div className="secondary plan-check">
+              <div className="quiet plan-check">
                 {CHECK_WORDS[item.check] ?? item.check}:{" "}
                 {item.check === "judgement" ? <InlineMarkdown text={item.how} /> : <Mono quiet>{item.how}</Mono>}
               </div>
@@ -103,10 +103,10 @@ export function Plan({ task }) {
       </p>
       <h3 className="run-report__heading">Expected files</h3>
       {files.length ? (
-        <ul className="task-details__list quiet plan-check" aria-label="Expected files">
+        <ul className="task-details__list secondary plan-check" aria-label="Expected files">
           {files.map((file) => (
             <li key={file.path}>
-              <Mono quiet>{file.path}</Mono>
+              <Mono>{file.path}</Mono>
               <span className="secondary"> <InlineMarkdown text={file.why} /></span>
             </li>
           ))}

@@ -6,28 +6,42 @@ import { Disclosure } from "../../ui/Disclosure";
 import { LongText } from "../../ui/LongText";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
+import { formatCount, formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { outcomeTone, outcomeWord } from "../shared/activityWords";
 import {
   againWords,
   checkedWords,
   checkWords,
+  commandsWords,
   commitWord,
   countWords,
   criteriaWords,
   exitWords,
+  factLines,
   seenOnce,
   LEVEL_WORDS,
+  pastTone,
   personWord,
   valueWords,
 } from "./timelineWords";
 
 /** Who established a fact, as a word before it: never only a colour. */
 export function Level({ level }) {
-  return <span className={`timeline-level timeline-level--${level}`}>{LEVEL_WORDS[level] ?? humanize(level)}</span>;
+  return <span className="timeline-level">{LEVEL_WORDS[level] ?? humanize(level)}</span>;
+}
+
+/** One line of what happened: who established it at the left, what it is beside it. */
+export function FactItem({ level, children }) {
+  return (
+    <li className="timeline__fact">
+      <Level level={level} /> <div className="timeline__fact-value">{children}</div>
+    </li>
+  );
 }
 
 const Sha = ({ sha }) => (sha ? <Mono title={sha}>{shortSha(sha)}</Mono> : <span className="quiet">a commit not on record</span>);
+
+const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The lines a command keeps before it is cut. */
 const COMMAND_LINES = 2;
@@ -45,18 +59,36 @@ export function Quote({ children }) {
  * A command and what came of it. A long command is cut after its second line,
  * and what came of it is under it, never cut with it.
  */
-function Command({ command, ran = false, times = 1, children }) {
+function Command({ command, times = 1, children, more = null }) {
   return (
     <div className="timeline__command">
       <LongText lines={COMMAND_LINES}>
-        {ran ? "ran " : ""}
-        <Mono>{command}</Mono>
-        {ran ? ":" : ""}
+        <Mono code>{command}</Mono>
       </LongText>{" "}
+      <div className="timeline__result">
+        <span>
+          {children}
+          {times > 1 ? `, ${againWords(times)}` : ""}
+        </span>{" "}
+        {more}
+      </div>
+    </div>
+  );
+}
+
+/** Commands in one line that says how they ended, each of them one press away. One alone is shown as it is. */
+function Commands({ words, warning = null, children }) {
+  const items = React.Children.toArray(children);
+  if (items.length === 1) return items[0];
+  return (
+    <div className="timeline__result">
       <span>
-        {children}
-        {times > 1 ? ` · ${againWords(times)}` : ""}
-      </span>
+        {words}
+        {warning}
+      </span>{" "}
+      <Disclosure className="timeline__more" summary="Show commands">
+        <div className="timeline__commands">{items}</div>
+      </Disclosure>
     </div>
   );
 }
@@ -67,49 +99,92 @@ function CommandResult({ fact, facts }) {
   const passed = value.exit_code === 0 && !value.timed_out;
   const counted = countWords(value);
   return (
-    <>
-      <Command command={value.command} times={facts.length}>
-        at <Sha sha={fact.subject.commit} /> · <span className={passed ? "tone-passed" : "tone-failed"}>{exitWords(value)}</span>
-        {counted ? ` · ${counted}` : ""}
-        {value.uncommitted ? " · in a tree with uncommitted changes, so not a result of the commit alone" : ""}
-      </Command>
-      {outputs.map((output, index) => (
+    <Command
+      command={value.command}
+      times={facts.length}
+      more={outputs.map((output, index) => (
         <Disclosure
           key={index}
-          className="timeline__output"
+          className="timeline__more"
           summary={outputs.length > 1 ? `The end of its output, ${index + 1} of ${outputs.length}` : "The end of its output"}
         >
           <pre className="run-output__text">{output}</pre>
         </Disclosure>
       ))}
-    </>
+    >
+      {counted ? `${counted}, at ` : "At "}
+      <Sha sha={fact.subject.commit} />, <span className={passed ? undefined : "tone-failed"}>{exitWords(value)}</span>
+      {value.uncommitted ? ", in a tree with uncommitted changes, so not a result of the commit alone" : ""}
+    </Command>
   );
 }
 
-function ReviewTests({ checks }) {
-  if (!checks.length) return "it names no test it ran";
-  const lines = seenOnce(checks, (check) => [check.command, check.said, check.check, checkedWords(check)]);
-  return lines.map(([check, ...again], index) => (
-    <Command key={index} ran command={check.command} times={again.length + 1}>
-      {check.said ? humanize(check.said).toLowerCase() : "no result given"}{" "}
-      <span className={check.check === "contradicted" ? "tone-failed" : "quiet"}>({checkedWords(check)})</span>
-    </Command>
+/** How a command ended: true when it passed, false when it did not, null when that is not on record. */
+const ended = (value) => (value.timed_out ? false : value.exit_code === null || value.exit_code === undefined ? null : value.exit_code === 0);
+
+/** The commands the engine saw a review run, in one line for each who saw them. */
+export function ReviewCommands({ facts }) {
+  return seenOnce(facts, (fact) => fact.level).map((seen) => (
+    <FactItem key={seen[0].level} level={seen[0].level}>
+      <Commands words={commandsWords("the review ran", seen.map((fact) => ended(fact.value)))}>
+        {factLines(seen).map((again) => (
+          <Command key={again[0].id} command={again[0].value.command} times={again.length}>
+            {upperFirst(exitWords(again[0].value))}
+          </Command>
+        ))}
+      </Commands>
+    </FactItem>
   ));
 }
 
-function Claims({ value }) {
+function ReviewTests({ checks }) {
+  if (!checks.length) return "It names no test it ran";
+  const lines = seenOnce(checks, (check) => [check.command, check.said, check.check, checkedWords(check)]);
+  const against = checks.filter((check) => check.check === "contradicted").length;
+  const unseen = checks.filter((check) => !check.engine_saw).length;
+  return (
+    <Commands
+      words={commandsWords(
+        "it says it ran",
+        checks.map((check) => (check.said ? outcomeTone(check.said) === "passed" : null)),
+      )}
+      warning={
+        <>
+          {against ? <span className="tone-failed">. The engine’s record contradicts {against}</span> : null}
+          {unseen ? `. The engine did not see ${unseen} run` : ""}
+        </>
+      }
+    >
+      {lines.map(([check, ...again], index) => (
+        <Command key={index} command={check.command} times={again.length + 1}>
+          {check.said ? humanize(check.said) : "No result given"}{" "}
+          <span className={check.check === "contradicted" ? "tone-failed" : "quiet"}>({checkedWords(check)})</span>
+        </Command>
+      ))}
+    </Commands>
+  );
+}
+
+const claimed = (item) => (item.verified ? "verified" : "not verified");
+
+/** What an agent's report claims: its words, then its count of the criteria and of what it did not verify. */
+function Claims({ fact }) {
+  const value = fact.value ?? {};
   const criteria = value.criteria ?? [];
   const missing = value.not_verified ?? [];
+  const counted = [
+    criteria.length ? `${upperFirst(criteriaWords(criteria, claimed))}.` : "",
+    missing.length ? `${plural(missing.length, "thing")} it says it did not verify.` : "",
+  ].filter(Boolean);
   return (
     <>
-      {value.summary ? <Quote>{value.summary}</Quote> : <span className="timeline__line">a report with no summary on record</span>}
-      {criteria.length ? (
-        <span className="timeline__line">{criteriaWords(criteria, (item) => (item.verified ? "verified" : "not verified"))}</span>
-      ) : null}
-      {missing.length ? <span className="timeline__line">{plural(missing.length, "thing")} it says it did not verify</span> : null}
+      <FactItem level={fact.level}>{value.summary ? <Quote>{value.summary}</Quote> : "A report with no summary on record"}</FactItem>
+      {counted.length ? <FactItem level={fact.level}>{counted.join(" ")}</FactItem> : null}
     </>
   );
 }
+
+const past = (outcome, children) => <span className={pastTone(outcome) ? "tone-failed" : undefined}>{children}</span>;
 
 /** What a fact says, in words, by its name; one with no words of its own is shown field by field. */
 function FactValue({ fact, facts }) {
@@ -121,51 +196,42 @@ function FactValue({ fact, facts }) {
     case "step.changes":
       return (
         <>
-          commit <Sha sha={value.to_sha} />, {plural(value.files_total, "file")}{" "}
+          Commit <Sha sha={value.to_sha} />, {plural(value.files_total, "file")},{" "}
           <Figures>
-            <span className="tone-added">+{value.added}</span> <span className="tone-failed">−{value.removed}</span>
+            <span className="tone-added">+{formatCount(value.added)}</span> <span className="tone-failed">−{formatCount(value.removed)}</span>
           </Figures>
         </>
-      );
-    case "review.command":
-      return (
-        <Command ran command={value.command} times={facts.length}>
-          {exitWords(value)}
-        </Command>
       );
     case "review.verdict":
       return (
         <>
-          verdict{value.review_kind && value.review_kind !== "none" ? ` of the ${value.review_kind} review` : ""}:{" "}
-          <span className={`tone-${outcomeTone(value.outcome)}`}>{outcomeWord(value.outcome).toLowerCase()}</span>
+          {past(value.outcome, outcomeWord(value.outcome))}
           {fact.subject.commit ? (
             <>
               {" "}
               at <Sha sha={fact.subject.commit} />
             </>
           ) : null}
+          , the verdict{value.review_kind && value.review_kind !== "none" ? ` of the ${value.review_kind} review` : ""}
         </>
       );
     case "review.criteria":
       return Array.isArray(value) && value.length
-        ? criteriaWords(value, (item) => (item.status ? humanize(item.status).toLowerCase() : "with no status given"))
-        : "no criteria listed";
+        ? upperFirst(criteriaWords(value, (item) => (item.status ? humanize(item.status).toLowerCase() : "with no status given")))
+        : "No criteria listed";
     case "review.tests":
       return <ReviewTests checks={fact.checks ?? []} />;
-    case "report.claims":
-      return <Claims value={value} />;
     case "gate.decision":
       return (
         <>
-          {personWord(fact.actor)}: <span className={`tone-${outcomeTone(value.decision)}`}>{outcomeWord(value.decision).toLowerCase()}</span> at{" "}
-          <Sha sha={fact.subject.commit} />
+          {personWord(fact.actor)}: {past(value.decision, outcomeWord(value.decision).toLowerCase())} at <Sha sha={fact.subject.commit} />
           {value.note ? <Quote>{value.note}</Quote> : null}
         </>
       );
     case "merge.landed":
       return (
         <>
-          {fact.level === "person_said" ? `${personWord(fact.actor)}: ` : ""}merged into <Mono>{value.target}</Mono> as <Sha sha={value.sha} />
+          {fact.level === "person_said" ? `${personWord(fact.actor)}: merged` : "Merged"} into <Mono>{value.target}</Mono> as <Sha sha={value.sha} />
           {value.carried_by ? (
             <>
               , carried by <Sha sha={value.carried_by} />
@@ -190,7 +256,7 @@ function FactValue({ fact, facts }) {
     case "tasks.created":
       return (
         <>
-          created{" "}
+          Created{" "}
           {(value.tasks ?? []).map((task, index) => (
             <React.Fragment key={task.id}>
               {index ? ", " : ""}
@@ -199,38 +265,38 @@ function FactValue({ fact, facts }) {
               </Link>
             </React.Fragment>
           ))}
-          {value.cap ? ` · ${(value.created_before ?? 0) + (value.tasks ?? []).length} of at most ${value.cap}` : ""}
-          {value.failed_step ? ` · from the failure of ${humanize(value.failed_step)}` : ""}
+          {value.cap ? `, ${(value.created_before ?? 0) + (value.tasks ?? []).length} of at most ${value.cap}` : ""}
+          {value.failed_step ? `, from the failure of ${humanize(value.failed_step)}` : ""}
         </>
       );
     case "sprint.tag":
       return (
         <>
-          tagged <Mono>{value.tag}</Mono> at <Sha sha={value.sha} />
+          Tagged <Mono>{value.tag}</Mono> at <Sha sha={value.sha} />
           {value.remote ? `, pushed to ${value.remote}` : ""}
         </>
       );
     case "sprint.commit":
       return (
         <>
-          committed <Sha sha={value.sha} />: <Mono>{(value.paths ?? []).join(", ")}</Mono>
+          Committed <Sha sha={value.sha} />: <Mono>{(value.paths ?? []).join(", ")}</Mono>
         </>
       );
     default:
-      return `${humanize(fact.name.replace(/\./g, " ")).toLowerCase()}: ${valueWords(value)}`;
+      return `${humanize(fact.name.replace(/\./g, " "))}: ${valueWords(value)}`;
   }
 }
 
 /** One line of a visit: a fact, or a command's facts when it was seen more than once (`factLines`). */
 export function FactLine({ facts }) {
   const [fact] = facts;
+  if (fact.name === "report.claims") return <Claims fact={fact} />;
+  if (fact.name === "review.command") return <ReviewCommands facts={facts} />;
+  if (fact.name === "merge.guard") return <MergeGuard fact={fact} />;
   return (
-    <li className="timeline__fact">
-      <Level level={fact.level} />{" "}
-      <div className="timeline__fact-value">
-        <FactValue fact={fact} facts={facts} />
-      </div>
-    </li>
+    <FactItem level={fact.level}>
+      <FactValue fact={fact} facts={facts} />
+    </FactItem>
   );
 }
 
@@ -247,16 +313,16 @@ function MetBy({ item }) {
   return (
     <>
       <Level level={item.level} />
-      {item.level === "person_said" ? personWord(item.actor) : ""}
+      {item.level === "person_said" ? ` ${personWord(item.actor)}` : ""}
     </>
   );
 }
 
 function Requirement({ word, tone, name, children }) {
   return (
-    <li className="timeline__requirement">
-      <span className={tone}>{word}</span> · {checkWords(name)}
-      {children ? <> · {children}</> : null}
+    <li>
+      <span className={tone}>{word}</span>: {checkWords(name)}
+      {children ? <>, {children}</> : null}
     </li>
   );
 }
@@ -265,7 +331,7 @@ function Requirement({ word, tone, name, children }) {
  * What the merge requires and how each was met. What a person passed over is
  * never shown as met.
  */
-export function MergeGuard({ fact }) {
+function MergeGuard({ fact }) {
   const guard = fact.guard ?? {};
   const met = [...(guard.met_by_engine ?? []), ...(guard.met_by_said ?? [])];
   const other = fact.value?.other_refusals ?? [];
@@ -273,36 +339,36 @@ export function MergeGuard({ fact }) {
   const unmet = [...(guard.unmet ?? []), ...other.filter((item) => item.status === "unmet").map((item) => ({ ...item, name: item.check }))];
   const none = !met.length && !over.length && !unmet.length && !guard.not_applicable?.length;
   return (
-    <ul className="timeline__facts">
-      {met.map((item) => (
-        <Requirement key={`met-${item.name}`} word="Met" tone="tone-passed" name={item.name}>
-          {item.subject ? (
-            <>
-              at <Sha sha={item.subject} />,{" "}
-            </>
-          ) : null}
-          <MetBy item={item} />
-        </Requirement>
-      ))}
-      {over.map((item) => (
-        <Requirement key={`over-${item.name}`} word="Passed over" tone="tone-attention" name={item.name}>
-          by the override of {item.passed_over_by ? personWord(item.passed_over_by) : "a person not on record"}
-        </Requirement>
-      ))}
-      {unmet.map((item) => (
-        <Requirement key={`unmet-${item.name}`} word="Not met" tone="tone-failed" name={item.name}>
-          {item.reason}
-        </Requirement>
-      ))}
-      {(guard.not_applicable ?? []).map((item) => (
-        <Requirement key={`na-${item.name}`} word="Does not apply" tone="quiet" name={item.name}>
-          {item.reason}
-        </Requirement>
-      ))}
-      {none ? <li className="quiet">It lists no requirement.</li> : null}
-      <li className="quiet">
-        Read at <Mono>{commitWord(fact.subject.commit)}</Mono>, {formatDayTime(fact.at)}
-      </li>
-    </ul>
+    <FactItem level={fact.level}>
+      What the merge requires, read at <Mono>{commitWord(fact.subject.commit)}</Mono>, {formatDayTime(fact.at)}
+      <ul className="timeline__requirements" aria-label="What the merge requires, and how each was met">
+        {met.map((item) => (
+          <Requirement key={`met-${item.name}`} word="Met" name={item.name}>
+            {item.subject ? (
+              <>
+                at <Sha sha={item.subject} />,{" "}
+              </>
+            ) : null}
+            <MetBy item={item} />
+          </Requirement>
+        ))}
+        {over.map((item) => (
+          <Requirement key={`over-${item.name}`} word="Passed over" tone="timeline__stress" name={item.name}>
+            by the override of {item.passed_over_by ? personWord(item.passed_over_by) : "a person not on record"}
+          </Requirement>
+        ))}
+        {unmet.map((item) => (
+          <Requirement key={`unmet-${item.name}`} word="Not met" tone="tone-failed" name={item.name}>
+            {item.reason}
+          </Requirement>
+        ))}
+        {(guard.not_applicable ?? []).map((item) => (
+          <Requirement key={`na-${item.name}`} word="Does not apply" tone="quiet" name={item.name}>
+            {item.reason}
+          </Requirement>
+        ))}
+        {none ? <li className="quiet">It lists no requirement.</li> : null}
+      </ul>
+    </FactItem>
   );
 }

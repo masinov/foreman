@@ -28,7 +28,10 @@ import { useOptionalNavigate } from "../app/router";
  * first line (the first column, when none says so), "pick" the control before
  * it (the column's own, which picks every row, stands over the list as "Select
  * all"), "end" at the right of the second (a status), "labelled" on the second
- * after its header, for a figure that says nothing alone. With `stacked` every
+ * after its header, for a figure that says nothing alone. With
+ * `phoneRows="labels"` the first line is a short name and, beside it, its
+ * "value", with "end" at its right; the rest stand under the value (a task's
+ * steps, docs/design/look/08). With `stacked` every
  * value but the first has its header, and with `phoneRows={false}` a table that
  * fits a phone stays a table. The table scrolls inside its own container, so
  * the page never scrolls sideways.
@@ -67,9 +70,10 @@ export function Table({
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const lines = phoneRows && !stacked;
+  const lines = Boolean(phoneRows) && !stacked;
+  const labels = lines && phoneRows === "labels";
   const columns = lines ? withMain(given) : given;
-  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", labels ? "table--labels" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

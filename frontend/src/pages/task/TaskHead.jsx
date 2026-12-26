@@ -4,7 +4,7 @@ import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { TitleBlock } from "../../ui/TitleBlock";
-import { humanize, shortSha } from "../../ui/format";
+import { formatCount, humanize, shortSha } from "../../ui/format";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
 
@@ -14,7 +14,7 @@ export function headCommit(changes, checks) {
 }
 
 /**
- * Title, its facts (key, type, branch, commit, size of change), Edit and
+ * Title, its facts (key, type, commit, size of change), Edit and
  * More. The same on all five tabs. `onChanged(sentence)` runs after an edit
  * or an action; `onDeleted()` after the task is gone.
  */
@@ -31,14 +31,18 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
         facts={[
           task.task_key ? { key: "key", value: task.task_key } : null,
           task.task_type ? { key: "type", value: humanize(task.task_type) } : null,
-          task.branch_name ? { key: "branch", icon: "branch", value: <Mono>{task.branch_name}</Mono> } : null,
-          commit ? { key: "commit", value: <Mono>{commit}</Mono> } : null,
+          // Where the branch is; its name is in Overview's Details, and here until it has a commit.
+          commit
+            ? { key: "commit", icon: "branch", value: <Mono title={task.branch_name || undefined}>{commit}</Mono> }
+            : task.branch_name
+              ? { key: "branch", icon: "branch", value: <Mono>{task.branch_name}</Mono> }
+              : null,
           totals?.files
             ? {
                 key: "lines",
                 value: (
                   <Figures>
-                    <span className="tone-added">+{totals.added}</span> <span className="tone-failed">−{totals.deleted}</span>
+                    <span className="tone-added">+{formatCount(totals.added)}</span> <span className="tone-failed">−{formatCount(totals.deleted)}</span>
                   </Figures>
                 ),
               }
