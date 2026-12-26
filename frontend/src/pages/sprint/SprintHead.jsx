@@ -171,7 +171,7 @@ export function SprintDetails({ sprint }) {
           { key: "state", term: "State", value: <StateWords sprint={sprint} /> },
           // What its work is doing now (ADR-0043), the line the strip shows.
           isOpen(sprint) && sprint.work ? { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> } : null,
-          { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} /> },
+          { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} separator=", " /> },
           { key: "spend", term: "Spend", value: <Spend amount={totals.total_cost_usd} tokens={totals.total_token_count} /> },
           sprint.picks_own_tasks
             ? { key: "foreman", term: "Started by Foreman", value: `${sprint.started_by_foreman ?? 0} of ${sprint.foreman_limit ?? 0}` }
@@ -184,8 +184,8 @@ export function SprintDetails({ sprint }) {
 
 /**
  * The title, the goal under it (its first lines, then "Show all"), and what
- * may be done: Pause, Stop or Resume, Edit, the state action that applies and
- * More. `onChanged` runs after a save or a state change so the page reads
+ * may be done: Pause, Stop or Resume, the state action that applies, and Edit
+ * with the rest under More. `onChanged` runs after a save or a state change so the page reads
  * again.
  */
 export function SprintHead({ sprint, onChanged }) {
@@ -238,9 +238,6 @@ export function SprintHead({ sprint, onChanged }) {
                 onChanged={onChanged}
               />
             ) : null}
-            <Button icon="edit" onClick={() => setEditing(true)}>
-              Edit
-            </Button>
             {action ? (
               <Button
                 disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
@@ -252,16 +249,19 @@ export function SprintHead({ sprint, onChanged }) {
             ) : null}
             <MoreMenu
               label="Sprint actions"
-              items={sprintActionsFor(sprint).map((name) => ({
-                key: name,
-                label: SPRINT_ACTIONS[name].label,
-                danger: Boolean(SPRINT_ACTIONS[name].danger),
-                divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
-                onSelect: () => {
-                  setRefusal(null);
-                  setChosen(name);
-                },
-              }))}
+              items={[
+                { key: "edit", label: "Edit sprint", onSelect: () => setEditing(true) },
+                ...sprintActionsFor(sprint).map((name) => ({
+                  key: name,
+                  label: SPRINT_ACTIONS[name].label,
+                  danger: Boolean(SPRINT_ACTIONS[name].danger),
+                  divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
+                  onSelect: () => {
+                    setRefusal(null);
+                    setChosen(name);
+                  },
+                })),
+              ]}
             />
           </>
         }
@@ -270,7 +270,7 @@ export function SprintHead({ sprint, onChanged }) {
           {sprint.goal ? (
             <LongText short>{sprint.goal}</LongText>
           ) : (
-            <p>No goal is written. Edit adds one; the manager plans the sprint from it.</p>
+            <p>No goal is written. Edit sprint, under More, adds one; the manager plans the sprint from it.</p>
           )}
         </div>
       </TitleBlock>

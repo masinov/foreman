@@ -2390,6 +2390,21 @@ describe("details beyond the usual", () => {
     expect(details).toHaveTextContent("The engine starts nothing more until FOR-12 ends and it restarts onto new code.");
   });
 
+  it("says in its Status which resource its step waits for, who holds it and since when", async () => {
+    const asked = new Date();
+    asked.setHours(14, 6, 0, 0);
+    const waits_for_resources = {
+      step: "test", asked_at: asked.toISOString(), needs: ["staging"], words: "staging (held by FOR-258)",
+      waits_for: [{ name: "Staging environment", place: "server", held_by: ["FOR-258"], cap: null }],
+    };
+    const task = taskDetail({ status: "in_progress", blocked_kind: null, awaiting_human_gate: false, workflow_current_step: "test", step_running: false, waits_for_resources });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    const status = within(details).getByText("Status").closest(".details-list__row");
+    expect(status).toHaveTextContent("Waiting · Test");
+    expect(within(status).getByText("Staging environment in use by FOR-258, since 14:06")).toBeInTheDocument();
+  });
+
   it("says what a finished task's kept working copy holds", async () => {
     const path = "/srv/foreman/.foreman/worktrees/FOR-14";
     const task = taskDetail({ worktree_path: path, worktree_kept: { path, holds: "1 commit on no branch (abc1234 feat: x)" } });

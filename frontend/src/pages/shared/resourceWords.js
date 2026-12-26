@@ -1,6 +1,7 @@
 import { DECIDERS, PLACES } from "../../api/resources";
 import { formatDuration, humanize, plural } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
+import { whenSet } from "./workWords";
 
 // A resource in words, the same on a project's Resources and on the
 // workspace's (docs/design/navigation-draft/06, 07 and 14).
@@ -72,4 +73,34 @@ export function aboutWords(resource) {
   if (resource.built_in) return "One merge of the project at a time.";
   if (resource.caps_backend) return "How many of its steps run at once on this server, of every project.";
   return [resource.description, resource.location].filter(Boolean).join(" · ");
+}
+
+const STEPS_OF = "steps.";
+
+/** The name of a resource a step waits for, as the resource's own page heads it. */
+function waitedName({ name, place, cap }) {
+  if (cap && name.startsWith(STEPS_OF)) {
+    const backend = name.slice(STEPS_OF.length);
+    return resourceTitle({ caps_backend: backend });
+  }
+  return name === "merge" && place === PLACES.project ? resourceTitle({ built_in: true }) : name;
+}
+
+/**
+ * Why a step waits for its resources, from the API's `waits_for_resources`:
+ * `{ text, title }`, or null when it waits for none. `text` names each one it
+ * could not take, who holds it, and since when the step waits: "staging in use
+ * by FOR-258, since 14:06". `title` adds how many may hold a backend's steps.
+ */
+export function resourceWait(wait, now = new Date()) {
+  if (!wait?.waits_for?.length) return null;
+  const each = wait.waits_for.map((item) =>
+    item.held_by?.length ? `${waitedName(item)} in use by ${item.held_by.join(", ")}` : `${waitedName(item)}: its turn has not come`,
+  );
+  const since = whenSet(wait.asked_at, now);
+  const caps = wait.waits_for.map((item) => item.cap).filter(Boolean);
+  return {
+    text: [each.join("; "), since ? `since ${since}` : ""].filter(Boolean).join(", "),
+    title: [since ? `The step has waited since ${since}.` : "The step waits.", ...caps.map((cap) => `${cap}.`)].join(" "),
+  };
 }

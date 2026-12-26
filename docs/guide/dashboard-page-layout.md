@@ -60,3 +60,10 @@ its header; `phoneRows={false}` keeps a table that fits a phone.
 `scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at the
 widths between as well (760 and 1100px, where the frame and the details column
 change), with the side bar open and closed.
+
+A list of finished and unfinished things marks the finished rows with
+`finished={(row) => …}` on `Table`: their text is secondary. A choice of how one
+list is shown (a sprint's List or Board) is a `Menu` with
+`triggerClassName="menu__trigger--ghost"`, first among the tabs' controls. A
+sprint's Activity is one `Section` per day (`pages/shared/activityDays.js`), each
+an `ActivityTable` with `ofOneDay`; only the first shows its column labels.

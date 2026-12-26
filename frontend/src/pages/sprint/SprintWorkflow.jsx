@@ -57,10 +57,13 @@ function Unfinished({ sprintId, tasks, engine }) {
         <ul className="wf-tasks" aria-label="Tasks it is on">
           {moving.map(({ task, stage }) => (
             <li key={task.id} className="wf-tasks__item">
-              <Link className="wf-link" href={paths.task(task.id)}>
-                {task.task_key ? <Figures>{task.task_key}</Figures> : null} {task.title}
+              <Link className="row-link" href={paths.task(task.id)}>
+                {task.task_key ? <Figures quiet>{task.task_key}</Figures> : null} {task.title}
               </Link>
-              <Status tone={stage.tone}>{stage.word}</Status>
+              {stage.step ? <span className="secondary">{stage.step}</span> : null}
+              <span title={stage.title || undefined}>
+                <Status tone={stage.tone}>{stage.status}</Status>
+              </span>
             </li>
           ))}
         </ul>
@@ -104,10 +107,11 @@ function Fix({ fix, tasks }) {
         const stage = task ? stageOf(task) : null;
         return (
           <p key={made.id} className="wf-tasks__item">
-            <Link className="wf-link" href={paths.task(made.id)}>
-              {made.key ? <Figures>{made.key}</Figures> : null} {made.title}
+            <Link className="row-link" href={paths.task(made.id)}>
+              {made.key ? <Figures quiet>{made.key}</Figures> : null} {made.title}
             </Link>
-            {stage ? <Status tone={stage.tone}>{stage.word}</Status> : null}
+            {stage?.step ? <span className="secondary">{stage.step}</span> : null}
+            {stage ? <Status tone={stage.tone}>{stage.status}</Status> : null}
           </p>
         );
       })}
@@ -117,7 +121,7 @@ function Fix({ fix, tasks }) {
           <dd>
             {failure ? (
               <>
-                <Mono>{failure.value.command}</Mono> · <span className="tone-failed">{exitWords(failure.value)}</span> · at{" "}
+                <Mono>{failure.value.command}</Mono>, <span className="tone-failed">{exitWords(failure.value)}</span>, at{" "}
                 <Mono title={failure.subject?.commit}>{commitWord(failure.subject?.commit)}</Mono>
               </>
             ) : (
@@ -156,7 +160,7 @@ function Fix({ fix, tasks }) {
               })
               : "None on record"}
             <span className="quiet">
-              {" · "}
+              {"; "}
               {passed ? <>it last passed at <Mono>{commitWord(passed.subject?.commit)}</Mono></> : "it had not passed in this sprint"}
             </span>
           </dd>
@@ -182,7 +186,7 @@ function whereWords({ step, visits }, rows, status) {
     after?.outcome ? `after ${stepLabel(before.step)}: ${after.made_by === "override" ? "a person's override" : shortOutcome(role, after.outcome)}` : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /**
@@ -259,10 +263,10 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
                 {workflow.id} <Mono quiet>{shortDigest(workflow.digest)}</Mono>
                 <span className="quiet">
                   {instance
-                    ? ` · pinned ${formatDayTime(instance.started_at)}${chosen ? ` · ${chosen}` : ""}`
+                    ? `, pinned ${formatDayTime(instance.started_at)}${chosen ? `, ${chosen}` : ""}`
                     : sprint.status === SPRINT_STATUSES.planned
-                      ? " · the one it would start with now"
-                      : " · the one it ran through is not on record"}
+                      ? ", the one it would start with now"
+                      : ", the one it ran through is not on record"}
                 </span>
               </>,
             ],
@@ -275,7 +279,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
           label={`The sprint's workflow ${workflow.id}${path ? ", with the way it has gone" : ""}`}
           pathWords="the way the sprint has gone"
           nowWords={at ? `now · visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
-          notes={caps.map(([step, words]) => `${step}: ${words}`).join(" · ")}
+          notes={caps.map(([step, words]) => `${step}: ${words}`).join("; ")}
         />
       </Section>
 

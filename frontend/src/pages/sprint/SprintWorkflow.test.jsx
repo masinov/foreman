@@ -31,7 +31,7 @@ describe("a sprint's Checks and releases", () => {
     expect(svg.querySelector('[data-step="fix"]')).toHaveTextContent("creates tasks · 1 created");
     expect(svg.querySelector('[data-edge="check>fix"]')).toHaveClass("wf-edge--taken");
     expect(svg.querySelector('[data-edge="check>finish"]')).not.toHaveClass("wf-edge--taken");
-    expect(screen.getByText("Tasks, visit 2 · after Fix: created")).toBeInTheDocument();
+    expect(screen.getByText("Tasks, visit 2, after Fix: created")).toBeInTheDocument();
     expect(screen.getByText(/Check: at most 3 visits/)).toBeInTheDocument();
   });
 
@@ -55,9 +55,9 @@ describe("a sprint's Checks and releases", () => {
   it("shows the fix task with the failure it carries, and leaves who let it in unsaid", async () => {
     await open();
     const section = screen.getByRole("region", { name: "The fix task the check created" });
-    expect(section).toHaveTextContent("pytest -q · exit 1 · at e81d4c0");
+    expect(section).toHaveTextContent("pytest -q, exit 1, at e81d4c0");
     expect(section).toHaveTextContent("FAILED test_heartbeat_expiry");
-    expect(section).toHaveTextContent("FOR-10, FOR-9 · it had not passed in this sprint");
+    expect(section).toHaveTextContent("FOR-10, FOR-9; it had not passed in this sprint");
     expect(within(section).getByRole("link", { name: "FOR-10" })).toHaveAttribute("href", "/dashboard/tasks/t-done");
     expect(within(section).queryByRole("link", { name: "FOR-9" })).toBeNull();
     expect(section).toHaveTextContent("Not said by the engine");

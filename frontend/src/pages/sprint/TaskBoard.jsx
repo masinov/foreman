@@ -6,9 +6,11 @@ import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { plural } from "../../ui/format";
+import { Spend } from "../../ui/Spend";
+import { Status } from "../../ui/Status";
 import { finishedByHand } from "../shared/finishWords";
 import { TaskChecks } from "./TaskChecks";
-import { boardColumns, waitsForMerge } from "./taskStage";
+import { boardColumns, stageOf, waitsForMerge } from "./taskStage";
 
 // Which columns a person folded or opened themselves, per project, in this
 // browser. A column nobody chose for is folded when it is empty.
@@ -59,6 +61,7 @@ function useFolding(projectId) {
 const BOARD_MIN_HEIGHT = 400;
 const BOARD_BOTTOM_GAP = 16;
 const BOARD_EXTRA_HEIGHT = 160;
+const BOARD_HEADING_HEIGHT = 44;
 
 /**
  * Keep the board within the window: its height limit, and whether columns
@@ -100,20 +103,44 @@ function useBoardFit(ref, contentKey) {
 
 const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-function Card({ task, busy, onApprove }) {
+/**
+ * What a card says at its key's right: what the task cost once it is done,
+ * else its status. "Queued" and "Done" are the column's own name.
+ */
+function CardStatus({ task, stage }) {
+  if (task.status === "done") return <Spend amount={task.totals?.total_cost_usd} where="row" quiet />;
+  if (stage.status === "Queued") return null;
+  return (
+    <span title={stage.title || undefined}>
+      <Status tone={stage.tone}>{stage.status}</Status>
+    </span>
+  );
+}
+
+function Card({ task, engine, busy, onApprove }) {
   // A task a person finished by hand says so, and who: the column only says Done.
   const hand = finishedByHand(task);
+  const stage = stageOf(task, engine);
   return (
     <article className={task.status === "done" ? "board-card board-card--done" : "board-card"}>
       <div className="board-card__head">
         <Figures quiet>{task.task_key || "—"}</Figures>
-        <span className="board-card__checks">
-          <TaskChecks task={task} />
-        </span>
+        <CardStatus task={task} stage={stage} />
       </div>
       <Link className="row-link" href={paths.task(task.id)}>
         {task.title}
       </Link>
+      {stage.wait ? (
+        <span className="board-card__wait" title={stage.wait.title}>
+          {stage.wait.text}
+        </span>
+      ) : null}
+      {/* Nothing of a task that has not started is checked: its card is its key and its title. */}
+      {task.status === "todo" || task.status === "triage" ? null : (
+        <span className="board-card__checks">
+          <TaskChecks task={task} />
+        </span>
+      )}
       {hand ? (
         <span className="board-card__finished" title={hand.sentence}>
           {hand.who ? `${upperFirst(hand.how)} by ${hand.who}` : upperFirst(hand.how)}
@@ -139,21 +166,19 @@ function Count({ column }) {
   return <span className={column.needsYou ? "board__count board__count--attention" : "board__count"}>{column.tasks.length}</span>;
 }
 
-function Column({ column, folded, onToggle, busy, onApprove }) {
+function Column({ column, engine, folded, onToggle, busy, onApprove }) {
   const bodyId = useId();
   if (folded) {
-    // The whole strip opens it: the caret, then the name read downwards with
-    // its count after it, as in an open column's heading.
+    // The whole strip opens it: the name read downwards with its count after
+    // it, as in an open column's heading, then the caret.
     return (
       <section className="board__column board__column--folded" aria-label={column.label}>
         <button type="button" className="board__unfold" aria-expanded="false" aria-label={`Show ${column.label}`} onClick={onToggle}>
-          <span className="board__folded-head">
-            <Caret direction="right" />
-          </span>
           <span className="board__folded-name">
             {column.label}
             <Count column={column} />
           </span>
+          <Caret direction="right" />
         </button>
       </section>
     );
@@ -176,7 +201,7 @@ function Column({ column, folded, onToggle, busy, onApprove }) {
       </h3>
       <div className="board__cards" id={bodyId}>
         {column.tasks.map((task) => (
-          <Card key={task.id} task={task} busy={busy} onApprove={onApprove} />
+          <Card key={task.id} task={task} engine={engine} busy={busy} onApprove={onApprove} />
         ))}
       </div>
     </section>
@@ -193,7 +218,7 @@ function Column({ column, folded, onToggle, busy, onApprove }) {
  * them under its heading, so the sideways scrollbar stays in view; an edge
  * where columns are cut off fades out (owner, 2026-11-18).
  */
-export function TaskBoard({ projectId, tasks, workflow, busy, onApprove }) {
+export function TaskBoard({ projectId, tasks, workflow, engine, busy, onApprove }) {
   const columns = boardColumns(tasks, workflow);
   const cancelled = tasks.filter((task) => task.status === "cancelled").length;
   const [isFolded, toggle] = useFolding(projectId || "");
@@ -208,7 +233,7 @@ export function TaskBoard({ projectId, tasks, workflow, busy, onApprove }) {
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    if (fit.height) frame.style.setProperty("--board-height", `${fit.height}px`);
+    if (fit.height) frame.style.setProperty("--board-cards-height", `${fit.height - BOARD_HEADING_HEIGHT}px`);
     frame.style.setProperty("--board-scrollbar", `${fit.bar}px`);
   }, [fit.height, fit.bar]);
   return (
@@ -219,6 +244,7 @@ export function TaskBoard({ projectId, tasks, workflow, busy, onApprove }) {
             <Column
               key={column.key}
               column={column}
+              engine={engine}
               folded={isFolded(column)}
               onToggle={() => toggle(column)}
               busy={busy}
@@ -228,7 +254,7 @@ export function TaskBoard({ projectId, tasks, workflow, busy, onApprove }) {
         </div>
       </div>
       {cancelled > 0 ? (
-        <p className="quiet">{plural(cancelled, "cancelled task")} not shown on the board.</p>
+        <p className="board-note">{plural(cancelled, "cancelled task")} not shown on the board.</p>
       ) : null}
     </>
   );

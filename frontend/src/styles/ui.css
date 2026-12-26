@@ -948,6 +948,12 @@
   --color-text-quiet: var(--color-text-secondary);
 }
 
+/* A finished row is quieter, its title with it. */
+.table__row--finished td,
+.table__row--finished .row-link {
+  color: var(--color-text-secondary);
+}
+
 /* The whole row picks or leads somewhere, not only the control in it. */
 .table__row--pickable {
   cursor: pointer;
@@ -1597,33 +1603,6 @@ label > .checkbox {
   color: var(--color-attention);
 }
 
-/* A choice of how one list is shown: quiet words, the chosen one shaded. */
-.view-toggle {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-
-.view-toggle__link {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-height-small);
-  padding-inline: var(--control-padding-small);
-  border-radius: var(--radius-item);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-button-small);
-  font-weight: var(--font-weight-medium);
-}
-
-.view-toggle__link:hover {
-  color: var(--color-text);
-}
-
-.view-toggle__link--current {
-  --color-text-quiet: var(--color-text-secondary);
-  background: var(--color-selected);
-  color: var(--color-text);
-}
-
 /* A quiet link at the right of a section heading, to the fuller view. */
 .section-link {
   color: var(--color-text-secondary);
@@ -1648,6 +1627,23 @@ label > .checkbox {
   background: var(--color-ordinary-hover);
 }
 
+/* A choice of how one list is shown, on the tabs' line: its words and an angle. */
+.menu__trigger.menu__trigger--ghost {
+  height: var(--control-height-small);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-item);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-button-small);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--control-height-small);
+}
+
+.menu__trigger.menu__trigger--ghost:hover:not(:disabled),
+.menu__trigger.menu__trigger--ghost[aria-expanded="true"] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
 /* A list of things to tick, inside a dialog */
 .choice-list {
   display: flex;
@@ -1667,23 +1663,23 @@ label > .checkbox {
 }
 
 /* A key in a list of things to tick stays on one line. */
-.choice-list__label .mono {
+.choice-list__label .figures {
   flex: none;
   white-space: nowrap;
 }
 
 .choice-list--picker {
   max-height: var(--choice-list-picker-max-height);
-  border-block: var(--line-width) solid var(--color-line-frame);
+  border-block: var(--line-width) solid var(--color-line-popover);
 }
 
-.choice-list--picker .mono {
+.choice-list--picker .figures {
   min-width: var(--activity-key-width);
 }
 
 .choice-list--picker .choice-list__item + .choice-list__item,
 .choice-list--picker .choice-list__more {
-  border-top: var(--line-width) solid var(--color-line-row);
+  border-top: var(--line-width) solid var(--color-line-popover);
 }
 
 .choice-list--picker .choice-list__label {
@@ -1834,14 +1830,14 @@ body:has(.manager-slot--over) .toast-region {
    36px of height; what one types or picks from is as tall as that. */
 @media (max-width: 640px) {
   .button,
-  .menu__trigger--button,
-  .view-toggle__link {
+  .menu__trigger--ghost,
+  .menu__trigger--button {
     position: relative;
   }
 
   .button::after,
-  .menu__trigger--button::after,
-  .view-toggle__link::after {
+  .menu__trigger--ghost::after,
+  .menu__trigger--button::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -1852,5 +1848,10 @@ body:has(.manager-slot--over) .toast-region {
 
   .field__input:not(.field__input--multiline) {
     height: var(--control-height-touch);
+  }
+
+  /* First on a line of its own under the tabs, its words stand on the page's edge. */
+  .tabs__controls > .menu:first-child > .menu__trigger--ghost {
+    margin-left: calc(-1 * var(--space-2));
   }
 }

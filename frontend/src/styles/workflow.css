@@ -13,7 +13,6 @@
 
 .wf-drawing__svg {
   display: block;
-  margin-inline: auto;
 }
 
 /* A drawing a little wider than its frame gives way to it, down to where its
