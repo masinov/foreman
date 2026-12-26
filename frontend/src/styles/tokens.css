@@ -109,8 +109,10 @@
   --logo-lift: -1px;
   /* Signed out, the wordmark stands alone above one form, with controls a
      size up from the dashboard's. */
-  --logo-size-large: 30px;
-  --sign-in-width: 380px;
+  --logo-size-large: 32px;
+  --centred-card-width: 340px;
+  /* The card stands a little over the middle of the page. */
+  --centred-lift: 80px;
   --control-height-large: 36px;
 
   /* Distance: steps of 4px */
@@ -269,6 +271,9 @@
 
   /* The side bar on the right */
   --proposal-term-width: 76px;
+  --composer-height: 64px;
+  --message-max-width: 85%;
+  --message-gap: 18px;
   --block-cursor-width: 7px;
   --block-cursor-height: 14px;
 

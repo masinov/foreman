@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 
 import { WorkMenu } from "../pages/shared/WorkMenu";
 import { WorkspaceWorkMenu } from "../pages/shared/WorkspaceWorkMenu";
@@ -7,7 +7,6 @@ import { RebuildingPage } from "../pages/status/RebuildingPage";
 import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
 import { ManagerPanel } from "../pages/manager/ManagerPanel";
 import { AgentPanel } from "../pages/task/AgentPanel";
-import { PageScrollbar } from "./PageScrollbar";
 import { managerTarget, useAgentOpen, useManagerOpen } from "./manager";
 import { onManagerRequest } from "./managerRequests";
 import { ManagerToggle } from "./ManagerToggle";
@@ -65,7 +64,6 @@ export function App() {
           <SignedInApp />
         </SignInGate>
       )}
-      <PageScrollbar />
     </ToastProvider>
   );
 }
@@ -84,6 +82,12 @@ function SignedInApp() {
   const taskId = onTask ? params.taskId : null;
   const panelOpen = onTask ? agentOpen : managerOpen;
   const setPanel = onTask ? setAgentOpen : setManagerOpen;
+  const toggleRef = useRef(null);
+  // Closed from inside, what had the focus is gone: it goes to the toggle.
+  function closePanel() {
+    setPanel(false);
+    toggleRef.current?.focus();
+  }
   useEffect(() => onManagerRequest(() => setManagerOpen(true)), [setManagerOpen]);
   useLiveData({ projectId: target.projectId, poll: isPolled(route.name) });
 
@@ -114,7 +118,7 @@ function SignedInApp() {
           projectId={target.projectId}
           toggle={
             target.hasManager ? (
-              <ManagerToggle open={panelOpen} word={onTask ? "Agent" : "Manager"} onToggle={() => setPanel(!panelOpen)} />
+              <ManagerToggle ref={toggleRef} open={panelOpen} word={onTask ? "Agent" : "Manager"} onToggle={() => setPanel(!panelOpen)} />
             ) : null
           }
         />
@@ -124,7 +128,7 @@ function SignedInApp() {
       sideLabel={onTask ? "Agent" : "Manager"}
       side={
         onTask ? (
-          <AgentPanel key={taskId} task={navigation.task} onClose={() => setPanel(false)} />
+          <AgentPanel key={taskId} task={navigation.task} onClose={closePanel} />
         ) : target.hasManager ? (
           <ManagerPanel
             key={target.projectId || "no-project"}
@@ -132,7 +136,7 @@ function SignedInApp() {
             projectName={navigation.ownProject?.name ?? target.projectId}
             page={target.page}
             context={target.context}
-            onClose={() => setPanel(false)}
+            onClose={closePanel}
           />
         ) : null
       }

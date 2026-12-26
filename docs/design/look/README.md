@@ -101,7 +101,8 @@ it stands on.
   the touch.
 - The title block has 28px above and 24px below it. A section has 18 to 24px
   above its heading.
-- The lines run to the page's edge at every width. What stands between them is
+- The lines run to the page's edge at every width: the window's edge, or the
+  browser's own scrollbar on a page that scrolls. What stands between them is
   at most 1440px wide, from the left.
 
 ## Shape

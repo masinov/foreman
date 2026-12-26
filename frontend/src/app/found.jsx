@@ -24,12 +24,15 @@ export function foundWords({ kind, status }) {
   return word ? `${KIND_WORDS[kind]}, ${word}` : KIND_WORDS[kind];
 }
 
-/** Found things as links, each with its key, its title and what it is. `here` is the address of the page. */
-export function FoundList({ items, here = null, label, labelledBy }) {
+/**
+ * Found things as links, each with its key, its title and what it is. `here` is the address of the page;
+ * `placeOf` where each leads, when not to its page or its place in a list.
+ */
+export function FoundList({ items, here = null, placeOf = placeOfFound, label, labelledBy }) {
   return (
     <ul className="found" aria-label={label} aria-labelledby={labelledBy}>
       {items.map((found) => {
-        const href = placeOfFound(found);
+        const href = placeOf(found);
         return (
           <li key={foundId(found)}>
             <Link className="found__link" data-found={foundId(found)} href={href} aria-current={href === here ? "page" : undefined}>

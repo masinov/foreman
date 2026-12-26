@@ -256,8 +256,8 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   );
 }
 
-/** What else may be done here, behind an icon: the last of a group of buttons. */
-export function MoreMenu({ label, triggerLabel = "More", small = false, className = "", ...menu }) {
+/** What else may be done here, behind an icon: the last of a group of buttons. `ghost` draws the icon alone. */
+export function MoreMenu({ label, triggerLabel = "More", small = false, ghost = false, className = "", ...menu }) {
   return (
     <Menu
       label={label}
@@ -266,7 +266,7 @@ export function MoreMenu({ label, triggerLabel = "More", small = false, classNam
       trigger={<Icon name="more" />}
       triggerLabel={triggerLabel}
       title={triggerLabel}
-      triggerClassName={["menu__trigger--button menu__trigger--icon", small ? "menu__trigger--small" : ""].filter(Boolean).join(" ")}
+      triggerClassName={[ghost ? "menu__trigger--ghost" : "menu__trigger--button", "menu__trigger--icon", small ? "menu__trigger--small" : ""].filter(Boolean).join(" ")}
       {...menu}
     />
   );

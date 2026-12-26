@@ -31,8 +31,8 @@ describe("Signing in the command line", () => {
     );
     expect(screen.getByText(/^Code/)).toHaveTextContent(/^Code ABCD-EFGH, asked for 11 Nov( \d{4})?, \d\d:\d\d\.$/);
     expect(
-      screen.getByText("Approve only if this is the code you see in your own terminal. If you did not run foreman login, refuse."),
-    ).toBeInTheDocument();
+      screen.getByText(/^Approve only if this is the code you see in your own terminal\./),
+    ).toHaveTextContent(/ If you did not run foreman login, refuse\.$/);
     expect(document.title).toBe("Sign in the command line · Foreman");
     // An ordinary page of the dashboard: inside the shell, behind the sign-in.
     expect(screen.getByRole("navigation", { name: "Where you are" })).toHaveTextContent("Sign in the command line");

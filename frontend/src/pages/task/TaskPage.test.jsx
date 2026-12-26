@@ -2650,7 +2650,7 @@ describe("The agent's side bar", () => {
     const facts = [...panel.querySelectorAll(".agent__step-facts")];
     const spend = within(facts[1]).getByText("$0.09");
     expect(spend).toHaveClass("figures");
-    expect(facts[1].textContent.endsWith(" · $0.09")).toBe(true);
+    expect(facts[1].lastElementChild).toBe(spend);
     expect(facts[0].textContent).not.toContain("$");
   });
 
@@ -2790,10 +2790,10 @@ describe("The agent's side bar", () => {
     const thread = within(panel).getByRole("list", { name: "Steps and what was said" });
     const order = Array.from(thread.children).map((item) => item.textContent);
     expect(order).toHaveLength(4);
-    expect(order[0]).toMatch(/Earlier advice\.Read by the agent at develop on 10 Nov/);
+    expect(order[0]).toMatch(/Earlier advice\..*Read by the agent at develop, 10 Nov/);
     expect(order[1]).toMatch(/^DevelopFailed/);
     expect(order[2]).toMatch(/^DevelopRunning/);
-    expect(order[3]).toMatch(/Newer advice\.Waiting for the developer's next step/);
+    expect(order[3]).toMatch(/Newer advice\..*Waiting for the developer's next step/);
   });
 
   it("saves the note for the next step without interrupting while running", async () => {
