@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { Link, RouterProvider } from "../app/router";
 
-import { Table } from "./Table";
+import { CellLine, Table } from "./Table";
 
 const columns = [
   { key: "name", header: "Name", render: (row) => row.name },
@@ -31,6 +31,31 @@ describe("Table", () => {
     // Still there for assistive technology.
     expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
     expect(table.querySelector("thead")).toHaveClass("visually-hidden");
+  });
+
+  it("takes the columns' widths from their classes where the header is hidden", () => {
+    const { rerender } = render(<Table caption="Things" columns={columns} rows={rows} hideHeader />);
+    const cols = () => [...screen.getByRole("table").querySelectorAll("colgroup > col")];
+    expect(cols()).toHaveLength(2);
+    expect(cols()[1]).toHaveClass("number");
+    rerender(<Table caption="Things" columns={columns} rows={rows} />);
+    expect(cols()).toHaveLength(0);
+  });
+
+  it("says which column fills, which value stands beside a phone row's first, and cuts a line only in a CellLine", () => {
+    render(
+      <Table
+        caption="Things"
+        columns={[
+          { key: "name", header: "Name", fill: true, render: (row) => <CellLine className="mine">{row.name}</CellLine> },
+          { key: "count", header: "Count", phone: "beside", render: (row) => row.count },
+        ]}
+        rows={rows}
+      />,
+    );
+    expect(screen.getByText("Alpha")).toHaveClass("cell-line", "mine");
+    expect(screen.getByText("Alpha").closest("td")).toHaveClass("table__fill", "table__cell--main");
+    expect(screen.getByText("1")).toHaveClass("table__cell--beside");
   });
 
   it("marks the column of a row's buttons, which show on hover, on focus and on touch", () => {

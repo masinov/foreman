@@ -165,6 +165,7 @@
   --section-heading-height: 28px;
   --tab-height: 40px;
   --tab-gap: 24px;
+  --control-line-height: 44px;
   /* Over a title, over a section's heading, over what stands right under the
      tabs' line, and under the last thing on the page. */
   --title-space: 28px;
@@ -178,6 +179,7 @@
   /* Menus, dialogs, toasts. A toast is lifted by the clearance where the
      manager side bar covers the page, so it sits above its composer. */
   --menu-min-width: 240px;
+  --menu-note-width: 320px;
   --menu-max-height: 60vh;
   --choice-list-picker-max-height: 50vh;
   --dialog-width: 460px;
@@ -194,7 +196,9 @@
   --activity-time-width: 3.75rem;
   --activity-project-width: 7rem;
   --activity-key-width: 4.5rem;
-  --activity-key-wide-width: 7rem;
+  --activity-time-first-width: 96px;
+  --activity-event-first-width: 146px;
+  --activity-day-min-width: 560px;
   --activity-by-width: 8.5rem;
   --activity-commit-width: 5rem;
   --activity-took-width: 6.5rem;
@@ -292,11 +296,17 @@
   --task-step-width: 140px;
   --task-by-width: 126px;
   --task-figure-width: 72px;
+  --needs-you-what-width: 200px;
+  --needs-you-what-width-narrow: 136px;
+  --needs-you-project-width: 160px;
+  --needs-you-project-width-medium: 128px;
+  --needs-you-project-width-narrow: 88px;
+  --needs-you-facts-width: 300px;
+  --needs-you-facts-width-medium: 184px;
+  --needs-you-facts-width-narrow: 104px;
   --task-status-width: 140px;
   --task-status-width-narrow: 112px;
   --task-title-min-width: 180px;
-  --needs-you-reason-width: 320px;
-  --needs-you-question-width: 520px;
   --board-column-width: 240px;
   --board-heading-height: 44px;
   --board-card-line-height: 19px;
@@ -308,7 +318,21 @@
   --label-column-width: 160px;
   --checks-check-width: 160px;
   --checks-result-width: 220px;
-  --projects-sprint-width: 220px;
+  --projects-table-width: 900px;
+  --projects-project-share: 24%;
+  --projects-work-width: 160px;
+  --projects-needs-width: 76px;
+  --projects-backlog-width: 68px;
+  --projects-spend-width: 92px;
+  --projects-last-width: 180px;
+  --projects-table-width-narrow: 800px;
+  --projects-work-width-narrow: 120px;
+  --projects-last-width-narrow: 140px;
+  --sprints-order-width: 88px;
+  --sprints-state-width: 130px;
+  --sprints-tasks-width: 236px;
+  --sprints-spend-width: 90px;
+  --sprints-date-width: 108px;
   --resources-table-width: 860px;
   --resource-order-width: 560px;
   --workers-doing-width: 280px;

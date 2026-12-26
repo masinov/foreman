@@ -16,7 +16,7 @@ import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { CellLine, Table } from "../../ui/Table";
 import { humanize, plural, shortSha } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
 import { decisionSentence } from "./decisionWords";
@@ -48,10 +48,10 @@ const itemId = (item) =>
   item.gate?.id ?? item.task_id ?? (SPRINT_KINDS.has(item.kind) ? `${item.kind}:${item.sprint_id}` : `${item.kind}:${item.project_id}`);
 const itemName = (item) => item.task_key || item.task_title || "the sprint order";
 
-// The same words and colours as a task's checks in the sprint list: a word
-// alone in green passed; anything else says what is wrong.
+// A result that passed is said in words, in the text's colour; anything else in
+// the colour of what is wrong.
 const TESTS_PARTS = {
-  passed: { tone: "passed", text: "tests" },
+  passed: { tone: "passed", text: "tests passed" },
   failed: { tone: "failed", text: "tests failed" },
   stale: { tone: "attention", text: "tests stale" },
   uncommitted: { tone: "attention", text: "tests not of the commit" },
@@ -64,107 +64,131 @@ const rowCommit = (item) => shownCommit(item.evidence?.head_sha, item.gate_versi
 
 /** The facts a person weighs at the merge gate (ADR-0018), as words. */
 function MergeFacts({ evidence, commit }) {
-  if (!evidence) {
-    return commit ? (
-      <span className="checks">
-        <span className="quiet">Nothing checked yet</span> · <Mono quiet>{shortSha(commit)}</Mono>
-      </span>
-    ) : (
-      <span className="quiet">Nothing checked yet</span>
-    );
-  }
-  const words = [];
-  if (TESTS_PARTS[evidence.tests_status]) words.push({ key: "tests", ...TESTS_PARTS[evidence.tests_status] });
-  if (evidence.review_outcome) {
-    words.push(
+  const facts = [];
+  if (!evidence) facts.push({ key: "none", text: "nothing checked yet" });
+  if (TESTS_PARTS[evidence?.tests_status]) facts.push({ key: "tests", ...TESTS_PARTS[evidence.tests_status] });
+  if (evidence?.review_outcome) {
+    facts.push(
       GOOD_REVIEWS.has(evidence.review_outcome)
-        ? { key: "review", tone: "passed", text: "review" }
+        ? { key: "review", tone: "passed", text: "review approved" }
         : { key: "review", tone: "attention", text: `review ${humanize(evidence.review_outcome).toLowerCase()}` },
     );
   }
   const sha = shortSha(commit);
-  return (
-    <span className="checks">
-      {words.map((word, index) => (
-        <React.Fragment key={word.key}>
-          {index > 0 ? " · " : ""}
-          <span className={`checks__${word.tone}`}>{word.text}</span>
-        </React.Fragment>
-      ))}
-      {sha ? (
-        <>
-          {words.length ? " · " : ""}
-          <Mono quiet>{sha}</Mono>
-        </>
-      ) : null}
-    </span>
-  );
+  if (sha) facts.push({ key: "commit", text: <Mono>{sha}</Mono> });
+  return facts.map((fact, index) => (
+    <React.Fragment key={fact.key}>
+      {index > 0 ? ", " : ""}
+      <span className={fact.tone ? `checks__${fact.tone}` : undefined}>{fact.text}</span>
+    </React.Fragment>
+  ));
+}
+
+const atStep = (step) => (step ? `at ${humanize(step)}` : "");
+
+/** What a row says at its right, in few words: how far, how many, where it stopped. */
+function Facts({ item }) {
+  switch (item.kind) {
+    case NEEDS_YOU_KINDS.approveMerge:
+      return <MergeFacts evidence={item.evidence} commit={rowCommit(item)} />;
+    case NEEDS_YOU_KINDS.answerQuestion: {
+      const { question } = item;
+      if (!question) return null;
+      const recommended = question.recommendation?.option;
+      return [`${question.options.length} options`, recommended ? `recommends ${recommended}` : "", atStep(question.step)]
+        .filter(Boolean)
+        .join(", ");
+    }
+    case NEEDS_YOU_KINDS.unblock:
+    case NEEDS_YOU_KINDS.unblockSprint:
+      return atStep(item.blocked?.step);
+    case NEEDS_YOU_KINDS.answerRequests:
+      return "in the backlog";
+    case NEEDS_YOU_KINDS.decideFindings:
+      return "S1 and S2";
+    case NEEDS_YOU_KINDS.decideNotes:
+      return "reported by agents";
+    case NEEDS_YOU_KINDS.finishSprint:
+      return describeTaskCounts(item.task_counts ?? {});
+    default:
+      // Where the task is: a title of any length, cut at the column's end.
+      return item.gate || !item.sprint_title ? null : (
+        <CellLine>
+          <span className="cell-line__text" title={item.sprint_title}>
+            {item.sprint_title}
+          </span>
+        </CellLine>
+      );
+  }
 }
 
 /** The order a manager proposes for the sprints, and why. */
-function OrderProposal({ gate }) {
+function orderProposal(gate) {
   const order = gate.suggested_order.map((entry) => entry.title || entry.sprint_id).join(" → ");
-  return (
-    <span className="quiet">
-      {order ? `Proposed: ${order}` : "No order proposed"}
-      {gate.suggested_reason ? ` · ${gate.suggested_reason}` : ""}
-    </span>
-  );
+  const reason = gate.suggested_reason ? ` ${gate.suggested_reason}` : "";
+  return `${order ? `Proposed: ${order}.` : "No order proposed."}${reason}`;
 }
 
-/** The question an agent asked, and which option it recommends. */
-function QuestionFacts({ question }) {
-  if (!question) return <span className="quiet">A question</span>;
-  const recommended = question.recommendation?.option;
-  return (
-    <span className="needs-you__question" title={question.question}>
-      <span className="needs-you__asked">{question.question}</span>
-      <span className="quiet">
-        {`${question.options.length} options`}
-        {recommended ? ` · recommends ${recommended}` : ""}
-        {question.step ? ` · at ${humanize(question.step)}` : ""}
-      </span>
-    </span>
-  );
-}
-
-/** Why a task is blocked and the step it stopped at: what a person weighs before unblocking it. */
-function BlockedFacts({ blocked }) {
-  const reason = blocked?.reason || "No reason recorded";
-  const step = blocked?.step ? ` · at ${humanize(blocked.step)}` : "";
-  return (
-    <span className="needs-you__blocked" title={`${reason}${step}`}>
-      <span className="needs-you__reason">{reason}</span>
-      {step ? <span className="quiet">{step}</span> : null}
-    </span>
-  );
-}
-
-function Detail({ item }) {
-  if (item.gate) return <OrderProposal gate={item.gate} />;
-  if (item.kind === NEEDS_YOU_KINDS.approveMerge) return <MergeFacts evidence={item.evidence} commit={rowCommit(item)} />;
-  if (item.kind === NEEDS_YOU_KINDS.answerQuestion) return <QuestionFacts question={item.question} />;
-  if (item.kind === NEEDS_YOU_KINDS.unblock || item.kind === NEEDS_YOU_KINDS.unblockSprint) {
-    return <BlockedFacts blocked={item.blocked} />;
+/** What the row's decision rests on, in a line of its own: why it is blocked, what is asked, the order proposed. */
+function Why({ item }) {
+  if (item.gate) {
+    const proposal = orderProposal(item.gate);
+    return <CellLine className="needs-you__why"><span className="cell-line__text" title={proposal}>{proposal}</span></CellLine>;
   }
-  if (item.kind === NEEDS_YOU_KINDS.answerRequests) return <span className="quiet">Backlog</span>;
-  if (item.kind === NEEDS_YOU_KINDS.decideFindings) return <span className="quiet">Findings · S1 and S2</span>;
-  if (item.kind === NEEDS_YOU_KINDS.decideNotes) return <span className="quiet">Notes · reported by agents</span>;
-  if (item.kind === NEEDS_YOU_KINDS.finishSprint) return <span className="quiet">{describeTaskCounts(item.task_counts ?? {})}</span>;
-  return <span className="quiet">{item.sprint_title || ""}</span>;
+  if (item.kind === NEEDS_YOU_KINDS.unblock || item.kind === NEEDS_YOU_KINDS.unblockSprint) {
+    const reason = item.blocked?.reason || "No reason recorded";
+    return <CellLine className="needs-you__why"><span className="cell-line__text" title={reason}>{reason}</span></CellLine>;
+  }
+  if (item.kind === NEEDS_YOU_KINDS.answerQuestion && item.question) {
+    // A question is read to be answered: up to three lines of it.
+    return <span className="needs-you__why needs-you__asked" title={item.question.question}>{item.question.question}</span>;
+  }
+  return null;
 }
 
-/** The kinds whose row carries its decision; the others lead to where they are decided. */
-const DECIDED_HERE = new Set([
-  NEEDS_YOU_KINDS.approveMerge,
-  NEEDS_YOU_KINDS.answerQuestion,
-  NEEDS_YOU_KINDS.finishSprint,
-  NEEDS_YOU_KINDS.unblockSprint,
-  NEEDS_YOU_KINDS.unblock,
-]);
+/** What the row is about, and where that is: `{ href, words, name }`; `name` is what its Review button reviews. */
+function aboutOf(item) {
+  switch (item.kind) {
+    case NEEDS_YOU_KINDS.answerRequests: {
+      const requests = plural(item.count ?? 0, "request");
+      return { href: paths.projectBacklog(item.project_id), words: `${requests} from agents and other systems`, name: requests };
+    }
+    case NEEDS_YOU_KINDS.decideFindings: {
+      const findings = plural(item.count ?? 0, "finding");
+      return {
+        href: paths.projectFindings(item.project_id, { state: "open,open_again", severity: "S1,S2" }),
+        words: `${findings} to decide`,
+        name: findings,
+      };
+    }
+    case NEEDS_YOU_KINDS.decideNotes: {
+      const notes = plural(item.count ?? 0, "note");
+      return { href: paths.projectNotes(item.project_id), words: `${notes} to decide`, name: notes };
+    }
+    default:
+      if (SPRINT_KINDS.has(item.kind)) return { href: paths.sprint(item.sprint_id), words: item.sprint_title, name: "the sprint" };
+      if (item.gate) return { href: paths.sprint(item.sprint_id), words: item.gate.conflict_description, name: "the order" };
+      return { href: paths.task(item.task_id), words: item.task_title, name: itemName(item) };
+  }
+}
+
+function What({ item }) {
+  const { href, words } = aboutOf(item);
+  return (
+    <div className="cell-stack">
+      <CellLine>
+        {item.task_key ? <Figures quiet>{item.task_key}</Figures> : null}
+        <Link className="row-link" href={href} title={words}>
+          {words}
+        </Link>
+      </CellLine>
+      <Why item={item} />
+    </div>
+  );
+}
 
 /**
- * Needs you: what waits for a person, its first decision the primary button. Without `projectId` it spans every
+ * Needs you: what waits for a person, the first row's button the primary one. Without `projectId` it spans every
  * project and names each item's project.
  *
  * A row carries the main button of its task's decision when the row can show
@@ -172,7 +196,7 @@ const DECIDED_HERE = new Set([
  * commit and has Approve; a blocked task shows why it is blocked and where
  * it stopped and has Unblock; a proposed sprint order shows the order and
  * has Accept and Reject. A plan has to be read, and requests are several, so
- * those rows only link to where they are decided.
+ * those rows have Review, which leads to where they are decided.
  *
  * `onChanged` runs after a decision, for whatever else on the page counts
  * what waits.
@@ -261,55 +285,37 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
   const total = list.total;
   const visible = items ? (expanded ? items : items.slice(0, NEEDS_YOU_CAP)) : [];
 
-  // One primary button in the list: the first thing that is decided here.
-  const first = visible.find((item) => item.gate || DECIDED_HERE.has(item.kind));
+  // One primary button in the list: the first row's.
+  const first = visible[0];
 
   const columns = [
     projectId
       ? null
-      : { key: "project", header: "Project", className: "needs-you__project", render: (item) => item.project_name },
+      : {
+          key: "project",
+          header: "Project",
+          className: "needs-you__project",
+          render: (item) => (
+            <CellLine>
+              <span className="cell-line__text" title={item.project_name}>
+                {item.project_name}
+              </span>
+            </CellLine>
+          ),
+        },
     { key: "kind", header: "Kind", className: "needs-you__kind", render: (item) => KIND_WORDS[item.kind] ?? humanize(item.kind) },
+    { key: "what", header: "What", className: "needs-you__what", fill: true, render: (item) => <What item={item} /> },
     {
-      key: "key",
-      header: "Task",
-      className: "needs-you__key",
-      render: (item) => (item.task_key ? <Figures>{item.task_key}</Figures> : null),
+      key: "facts",
+      header: "Facts",
+      numeric: true,
+      className: "needs-you__facts",
+      render: (item) => (
+        <div className="needs-you__facts-text">
+          <Facts item={item} />
+        </div>
+      ),
     },
-    {
-      key: "title",
-      header: "Title",
-      className: "needs-you__title",
-      render: (item) =>
-        item.kind === NEEDS_YOU_KINDS.answerRequests ? (
-          <Link className="row-link" href={paths.projectBacklog(item.project_id)}>
-            {plural(item.count ?? 0, "request")} from agents and other systems
-          </Link>
-        ) : item.kind === NEEDS_YOU_KINDS.decideFindings ? (
-          <Link
-            className="row-link"
-            href={paths.projectFindings(item.project_id, { state: "open,open_again", severity: "S1,S2" })}
-          >
-            {plural(item.count ?? 0, "finding")} to decide
-          </Link>
-        ) : item.kind === NEEDS_YOU_KINDS.decideNotes ? (
-          <Link className="row-link" href={paths.projectNotes(item.project_id)}>
-            {plural(item.count ?? 0, "note")} to decide
-          </Link>
-        ) : SPRINT_KINDS.has(item.kind) ? (
-          <Link className="row-link" href={paths.sprint(item.sprint_id)}>
-            {item.sprint_title}
-          </Link>
-        ) : item.gate ? (
-          <Link className="row-link" href={paths.sprint(item.sprint_id)}>
-            {item.gate.conflict_description}
-          </Link>
-        ) : (
-          <Link className="row-link" href={paths.task(item.task_id)}>
-            {item.task_title}
-          </Link>
-        ),
-    },
-    { key: "detail", header: "What was checked", className: "needs-you__checked", render: (item) => <Detail item={item} /> },
     {
       key: "action",
       header: "Action",
@@ -405,7 +411,13 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
             </Button>
           );
         }
-        return null;
+        // Decided where it is read: the button leads there, as the title does.
+        const { href, name } = aboutOf(item);
+        return (
+          <Button variant={item === first ? "primary" : "ordinary"} small aria-label={`Review ${name}`} onClick={() => navigate(href)}>
+            Review
+          </Button>
+        );
       },
     },
   ].filter(Boolean);
@@ -431,7 +443,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
       {items && total > NEEDS_YOU_CAP ? (
         <Button
           variant="ghost"
-          className="needs-you__more expander"
+          className="list-more expander"
           disabled={list.loadingMore}
           onClick={() => (expanded ? setExpanded(false) : showAll())}
         >

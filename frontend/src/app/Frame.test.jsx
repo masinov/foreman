@@ -173,7 +173,7 @@ describe("the bar", () => {
     const tree = await project();
     await within(tree).findByRole("link", { name: /^FOR-0/ });
     expect(within(tree).getAllByRole("link", { name: /^FOR-/ })).toHaveLength(8);
-    await screen.findByRole("table", { name: "Activity" });
+    await screen.findAllByRole("table", { name: /^Activity, / });
     expect(fetchImpl.calls.map((call) => call.url).sort()).toEqual([
       "/api/v1/projects/foreman/milestones?limit=25&offset=0",
       "/api/v1/projects/foreman/sprints?status=active&status=planned&order=queue",

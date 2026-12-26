@@ -48,6 +48,7 @@ value goes:
 |---|---|
 | `"main"` | the first line; the first column when none says so |
 | `"pick"` | the check box before it. The header's, which picks every row, stands over the list as "Select all" |
+| `"beside"` | the right of the first line: a date |
 | `"end"` | the right of the second line: a status |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
 | `"value"` | with `phoneRows="labels"`: beside the name |
@@ -61,15 +62,37 @@ at the left, its `"value"` and `"end"` are beside it, and the rest under them.
 A commit, path or command is in `Mono`; `<Mono code>` is a command. A commit named
 inside a sentence is set in mono by `<WithCommits text commits />`.
 
+## A long title in a list
+
+A title is never cut by its own words (at a colon, say): it is whole in one column, and
+where the column ends it has an ellipsis. Put it in a `CellLine` (`ui/Table.jsx`), whose
+links and `.cell-line__text` give way while the rest of the line keeps its width, and
+mark the column `fill`, so that it takes what the others leave. On a phone it is read
+whole.
+
+## Controls without tabs
+
+`ControlLine` (`ui/ControlLine.jsx`) holds a page's filter under its title, over the
+same full-width line that tabs would draw.
+
+## A list by day
+
+`byDay` (`pages/shared/activityDays.js`) groups items by the day in the reader's time
+zone, and `ActivityTable` with `ofOneDay` shows a day's rows with the time alone. Give
+`byDay` every item loaded so far, not a page of them: a day that a page cut then goes on
+under its own heading. `ActivityDays` (`pages/shared/ActivityTable.jsx`) draws both, a
+`Section` for each day without column labels (a project's Activity). A sprint's Activity
+has more columns, so its first day shows their labels.
+
+## Finished rows, and a choice of view
+
+A list of finished and unfinished things marks the finished rows with
+`finished={(row) => …}` on `Table`: their text is secondary. A choice of how one
+list is shown (a sprint's List or Board) is a `Menu` with
+`triggerClassName="menu__trigger--ghost"`, first among the tabs' controls.
+
 ## Checking it
 
 `scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at the
 widths between as well (760 and 1100px, where the frame and the details column
 change), with the side bar open and closed.
-
-A list of finished and unfinished things marks the finished rows with
-`finished={(row) => …}` on `Table`: their text is secondary. A choice of how one
-list is shown (a sprint's List or Board) is a `Menu` with
-`triggerClassName="menu__trigger--ghost"`, first among the tabs' controls. A
-sprint's Activity is one `Section` per day (`pages/shared/activityDays.js`), each
-an `ActivityTable` with `ofOneDay`; only the first shows its column labels.

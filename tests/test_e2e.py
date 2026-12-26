@@ -285,6 +285,60 @@ class TestNewSprint:
         expect(dashboard_page.get_by_role("main").get_by_text("E2E New Sprint")).to_be_visible()
 
 
+class TestNeedsYou:
+    """Every row's button is in view, however long the title of the task's sprint is."""
+
+    _SPRINT = (
+        "The backlog's remaining work: branches kept current, the command step in the editor, "
+        "and the database and CLI by address"
+    )
+
+    @pytest.mark.parametrize("width", [390, 660, 760, 1100, 1440])
+    @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}"], ids=["workspace", "project"])
+    def test_a_long_sprint_title_is_cut_and_the_buttons_stay(
+        self, page: Page, live_dashboard_url: str, place: str, width: int
+    ) -> None:
+        def item(number: int, kind: str, **more: object) -> dict:
+            return {
+                "kind": kind,
+                "project_id": _PROJECT_ID,
+                "project_name": "A project whose name is rather long",
+                "sprint_id": "s",
+                "sprint_title": self._SPRINT,
+                "task_id": f"t{number}",
+                "task_key": f"E2E-{number}",
+                "task_title": "Make the test step report what happened, and say it on every page that shows the task",
+                "since": "2026-11-02T14:02:00Z",
+                **more,
+            }
+
+        evidence = {"tests_status": "stale", "review_outcome": "changes_requested", "head_sha": "b232eb1aa0c0ffee"}
+        items = [
+            item(1, "approve_plan"),
+            item(2, "accept_filed_work"),
+            item(3, "approve_merge", evidence=evidence),
+        ]
+        page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": items, "total": 3}))
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard{place}")
+        rows = page.locator(".needs-you tbody tr")
+        expect(rows).to_have_count(3)
+        drawn = page.locator(".needs-you .table-scroll").evaluate("""(box) => ({
+            over: box.scrollWidth - box.clientWidth,
+            right: box.getBoundingClientRect().right,
+            buttons: [...box.querySelectorAll(".needs-you__action .button")].map((each) => each.getBoundingClientRect().right),
+            facts: [...box.querySelectorAll("td.needs-you__facts")].map((each) => each.getBoundingClientRect().width),
+            what: box.querySelector("td.needs-you__what").getBoundingClientRect().width,
+        })""")
+        assert drawn["over"] <= 0
+        assert len(drawn["buttons"]) == 3
+        assert max(drawn["buttons"]) <= drawn["right"]
+        title = rows.first.locator(".needs-you__facts").get_by_text(self._SPRINT)
+        expect(title).to_have_attribute("title", self._SPRINT)
+        if width == 1440:
+            assert drawn["what"] > max(drawn["facts"])
+
+
 class TestADecision:
 
     @pytest.mark.parametrize("width", [390, 1440])

@@ -37,17 +37,6 @@ export function formatDay(timestamp, now = new Date()) {
   return date.getFullYear() === now.getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date);
 }
 
-/**
- * Split a sprint title at its first colon: "Sprint 55: baseline" gives
- * `["Sprint 55", "baseline"]`. A title without one gives `[title, ""]`.
- */
-export function splitTitle(title) {
-  const text = String(title ?? "");
-  const at = text.indexOf(":");
-  if (at <= 0) return [text, ""];
-  return [text.slice(0, at).trim(), text.slice(at + 1).trim()];
-}
-
 const dayMonthTime = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dayMonthYearTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -72,6 +61,40 @@ export function formatTime(timestamp) {
   if (!timestamp) return "";
   const date = new Date(timestamp);
   return Number.isNaN(date.getTime()) ? "" : hourMinute.format(date);
+}
+
+/** The day a moment falls on where the reader is, as a key: "2026-12-26". Empty for no date. */
+export function dayOf(timestamp) {
+  const date = new Date(timestamp ?? NaN);
+  if (Number.isNaN(date.getTime())) return "";
+  const two = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** "Today" or "Yesterday", or nothing for any other day. */
+function nearDay(day, now) {
+  if (day === dayOf(now)) return "Today";
+  // The day before by the calendar, not 24 hours before: a day may have 23 or 25.
+  return day === dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)) ? "Yesterday" : "";
+}
+
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long" });
+const dayFullMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" });
+
+/** A day as the heading of what happened on it: "Today", "Yesterday", "Monday 21 December", with the year when it is not this year's. */
+export function dayHeading(timestamp, now = new Date()) {
+  const day = dayOf(timestamp);
+  if (!day) return "";
+  const date = new Date(timestamp);
+  const year = date.getFullYear() === now.getFullYear() ? "" : ` ${date.getFullYear()}`;
+  return nearDay(day, now) || `${weekday.format(date)} ${dayFullMonth.format(date)}${year}`;
+}
+
+/** "14:02" today, "Yesterday, 14:02", then "11 Nov, 14:02". Empty for no date. */
+export function formatWhen(timestamp, now = new Date()) {
+  const near = nearDay(dayOf(timestamp), now);
+  if (!near) return formatDayTime(timestamp, now);
+  return near === "Today" ? formatTime(timestamp) : `${near}, ${formatTime(timestamp)}`;
 }
 
 const clockTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });

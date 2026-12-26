@@ -7,8 +7,10 @@ import { useOptionalNavigate } from "../app/router";
  * the last. The text keeps the page's edge; a row's ground, under the pointer
  * or when it is selected, reaches past it.
  *
- * `columns` are `{ key, header, render(row), className?, numeric?, actions? }`;
- * a numeric column is set to the right, header and figures alike. A column of
+ * `columns` are `{ key, header, render(row), className?, numeric?, fill?,
+ * actions? }`; a numeric column is set to the right, header and figures alike. A
+ * `fill` column takes the width the others leave, and what is in a CellLine
+ * there is cut with an ellipsis at the column's end. A column of
  * `actions` holds what may be done with a row: it shows when the pointer or
  * the keyboard is in the row, and always on a touch screen. `selected(row)`
  * marks the row a person picked (its control says so to assistive
@@ -27,11 +29,11 @@ import { useOptionalNavigate } from "../app/router";
  * each other. A column's `phone` says where its value goes: "main" on the
  * first line (the first column, when none says so), "pick" the control before
  * it (the column's own, which picks every row, stands over the list as "Select
- * all"), "end" at the right of the second (a status), "labelled" on the second
- * after its header, for a figure that says nothing alone. With
- * `phoneRows="labels"` the first line is a short name and, beside it, its
- * "value", with "end" at its right; the rest stand under the value (a task's
- * steps, docs/design/look/08). With `stacked` every
+ * all"), "beside" at the right of the first (a date), "end" at the right of the
+ * second (a status), "labelled" on the second after its header, for a figure
+ * that says nothing alone. With `phoneRows="labels"` the first line is a short
+ * name and, beside it, its "value", with "end" at its right; the rest stand
+ * under the value (a task's steps, docs/design/look/08). With `stacked` every
  * value but the first has its header, and with `phoneRows={false}` a table that
  * fits a phone stays a table. The table scrolls inside its own container, so
  * the page never scrolls sideways.
@@ -40,11 +42,25 @@ const cellClass = (column) =>
   [
     column.className,
     column.numeric ? "table__number" : "",
+    column.fill ? "table__fill" : "",
     column.actions ? "table__actions" : "",
     column.phone ? `table__cell--${column.phone}` : "",
   ]
     .filter(Boolean)
     .join(" ") || undefined;
+
+/**
+ * One line of a cell, cut with an ellipsis where the column ends and never
+ * before; at phone width it is read whole. Its links and `.cell-line__text`
+ * give way; whatever else is in it keeps its width.
+ */
+export function CellLine({ className = "", children, ...rest }) {
+  return (
+    <span className={["cell-line", className].filter(Boolean).join(" ")} {...rest}>
+      {children}
+    </span>
+  );
+}
 
 const withMain = (columns) =>
   columns.some((column) => column.phone === "main")
@@ -93,6 +109,14 @@ export function Table({
     <div className="table-scroll">
       <table className={classes} aria-busy={placeholders ? "true" : undefined}>
         {caption ? <caption className="visually-hidden">{caption}</caption> : null}
+        {hideHeader ? (
+          // A hidden header is out of the table, so the columns take their widths from here.
+          <colgroup>
+            {columns.map((column) => (
+              <col key={column.key} className={cellClass(column)} />
+            ))}
+          </colgroup>
+        ) : null}
         <thead className={hideHeader ? "visually-hidden" : undefined}>
           <tr>
             {columns.map((column) => (

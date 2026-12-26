@@ -17,7 +17,7 @@ export function backendName(backend) {
 
 /**
  * `{ text, steps, detail, backendName, backend }` for one wait: `text` is
- * "Codex usage limit · until 14:30", `steps` "Waiting: FOR-13 Develop,
+ * "Codex usage limit until 14:30", `steps` "Waiting: FOR-13 Develop,
  * FOR-14 Review" (or that none waits now), `detail` what the backend said.
  * `backend` is what a Try again names: none for a wait on every backend.
  */
@@ -26,7 +26,7 @@ export function usageWaitWords(wait, now = new Date()) {
   const until = whenSet(wait.until, now);
   const steps = wait.steps ?? [];
   return {
-    text: [`${name} usage limit`, until ? `until ${until}` : ""].filter(Boolean).join(" · "),
+    text: [`${name} usage limit`, until ? `until ${until}` : ""].filter(Boolean).join(" "),
     steps: steps.length
       ? `Waiting: ${steps.map((step) => `${step.task_key || step.task_id} ${humanize(step.step)}`).join(", ")}`
       : "No step waits for it now",
