@@ -41,6 +41,14 @@ describe("an activity list by day", () => {
     expect(shown()).toEqual(days);
   });
 
+  it("has one section for a day, also where an item of it comes late", async () => {
+    const ActivityDays = await daysIn("UTC");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T07:30:00Z") });
+    const late = ["2026-12-23T23:00:00Z", "2026-12-22T04:00:00Z", "2026-12-23T04:00:00Z"];
+    render(<ActivityDays caption="Activity" items={late} describe={describeItem} rowKey={(at) => at} />);
+    expect(shown()).toEqual([["Yesterday", ["23:00", "04:00"]], ["Tuesday 22 December", ["04:00"]]]);
+  });
+
   it("has the rows without a date under a heading that says so", async () => {
     const ActivityDays = await daysIn("UTC");
     render(<ActivityDays caption="Activity" items={[null]} describe={describeItem} rowKey={() => "none"} />);

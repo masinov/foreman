@@ -5,13 +5,12 @@ import { dayHeading, dayOf } from "../../ui/format";
 
 /** `items`, in their order, as `[{ key, label, items }]`, one per day of `atOf(item)` where the reader is. */
 export function byDay(items, atOf, now = new Date()) {
-  const days = [];
+  const days = new Map();
   for (const item of items) {
     const at = atOf(item);
     const key = dayOf(at) || "unknown";
-    const last = days[days.length - 1];
-    if (last?.key === key) last.items.push(item);
-    else days.push({ key, label: dayHeading(at, now) || "Time not on record", items: [item] });
+    if (!days.has(key)) days.set(key, { key, label: dayHeading(at, now) || "Time not on record", items: [] });
+    days.get(key).items.push(item);
   }
-  return days;
+  return [...days.values()];
 }

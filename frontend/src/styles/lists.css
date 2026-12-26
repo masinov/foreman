@@ -39,6 +39,10 @@
   .needs-you__facts-text {
     max-width: var(--needs-you-facts-width-medium);
   }
+
+  .needs-you__project > .cell-line {
+    max-width: var(--needs-you-project-width-medium);
+  }
 }
 
 @container page (max-width: 760px) {
@@ -48,6 +52,10 @@
 
   .needs-you__facts-text {
     max-width: var(--needs-you-facts-width-narrow);
+  }
+
+  .needs-you__project > .cell-line {
+    max-width: var(--needs-you-project-width-narrow);
   }
 }
 
