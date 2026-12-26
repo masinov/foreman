@@ -36,6 +36,20 @@ describe("Section", () => {
     expect(screen.getByRole("region", { name: "Activity" })).toBeInTheDocument();
   });
 
+  it("puts its name, its sentence and its actions beside what it holds", () => {
+    render(
+      <Section beside title="Limits" note="A task that reaches one stops." actions={<button type="button">Add</button>}>
+        <p>Fields</p>
+      </Section>,
+    );
+    const group = screen.getByRole("region", { name: "Limits" });
+    expect(group).toHaveClass("section--beside");
+    const aside = group.querySelector(".section__aside");
+    expect(aside).toHaveTextContent("A task that reaches one stops.");
+    expect(aside).toContainElement(screen.getByRole("button", { name: "Add" }));
+    expect(group.querySelector(".section__body")).toContainElement(screen.getByText("Fields"));
+  });
+
   it("folds from its heading", () => {
     const onToggle = vi.fn();
     render(<Section title="Finished" expanded={false} onToggle={onToggle} />);

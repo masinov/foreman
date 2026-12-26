@@ -208,18 +208,19 @@
 
   /* A workflow's graph and its editor */
   --wf-step-width: 340px;
-  --graph-line-width: 1.5px;
+  --graph-line-width: 1.25px;
   --graph-dash: 4 3;
   --graph-legend-swatch-width: 18px;
   --graph-legend-swatch-height: 10px;
-  --wf-drawing-min-width: 960px;
   --wf-taken-width: 1.8px;
   --wf-halo-width: 8px;
   --wf-swatch-width: 24px;
   --wf-rule-number-width: 56px;
   --wf-rule-lead-width: 32px;
-  --wf-kind-share: 30%;
-  --wf-leaves-share: 35%;
+  --wf-title-size: 13px;
+  --wf-step-name-width: 166px;
+  --wf-by-width: 206px;
+  --wf-needs-width: 150px;
 
   /* What lies over what: a menu under the strip, the find list over it, the
      drawer over all but a dialog */
@@ -319,8 +320,15 @@
   --board-scrollbar: 0px;
   --scrollbar-size: 8px;
   --board-column-folded-width: 40px;
+  /* A group of settings: its name and sentence, the name of one, and its fields. */
   --settings-label-width: 272px;
-  --label-column-width: 160px;
+  --settings-aside-measure: 236px;
+  --setting-name-width: 200px;
+  --setting-row-padding: 9px;
+  --setting-number-width: 130px;
+  --setting-text-width: 220px;
+  --setting-wide-width: 440px;
+  --setting-hint-width: 240px;
   --checks-check-width: 160px;
   --checks-result-width: 220px;
   --projects-table-width: 900px;
@@ -338,7 +346,7 @@
   --sprints-tasks-width: 236px;
   --sprints-spend-width: 90px;
   --sprints-date-width: 108px;
-  --resources-table-width: 860px;
+  --resources-table-width: 820px;
   --resource-order-width: 560px;
   --workers-doing-width: 280px;
 }
