@@ -5,6 +5,8 @@ import { shortOutcome } from "./definitionWords";
 // shown or edited. Nothing here names a step of a particular workflow.
 
 const BUILTIN = "_builtin:";
+/** The step a person, or a policy, answers. */
+export const GATE = "_builtin:human_gate";
 
 export const stepLabel = (id) => humanize(id);
 

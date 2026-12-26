@@ -28,22 +28,30 @@ async function openPeople(routes = accessRoutes()) {
 
 const posts = (fetchImpl) => fetchImpl.calls.filter((call) => call.method === "POST");
 
+/** The menu of what is done to an account less often. */
+const more = (name) => fireEvent.click(screen.getByRole("button", { name: `More for ${name}` }));
+
+function choose(name, item) {
+  more(name);
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+
 describe("The people page", () => {
   it("lists every account with its login and its state", async () => {
     const { table } = await openPeople();
     const row = (name) => within(table).getByText(name).closest("tr");
-    expect(row("Ada Lovelace")).toHaveTextContent("Ada Lovelace · ada");
+    expect(row("Ada Lovelace")).toHaveTextContent("Ada Lovelace ada");
     expect(row("Ada Lovelace")).toHaveTextContent("Administrator");
-    expect(row("Ana Example")).toHaveTextContent("Active · No password yet");
+    expect(row("Ana Example")).toHaveTextContent("Active, no password yet");
     expect(row("Ben Example")).toHaveTextContent("Disabled 8 Nov");
     // A disabled person is offered Enable and nothing else.
     expect(within(row("Ben Example")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Enable"]);
-    expect(within(row("Ana Example")).getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "New password link",
-      "Make administrator",
-      "Disable",
-    ]);
-    expect(within(row("Ada Lovelace")).getByRole("button", { name: "Stop Ada Lovelace being an administrator" })).toBeInTheDocument();
+    expect(within(row("Ana Example")).getByRole("button", { name: "New password link for Ana Example" })).toBeInTheDocument();
+    more("Ana Example");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Make administrator", "Disable"]);
+    more("Ana Example");
+    more("Ada Lovelace");
+    expect(screen.getByRole("menuitem", { name: "Stop being administrator" })).toBeInTheDocument();
   });
 
   it("says whose it is to someone who is not an administrator, and does not ask for the accounts", async () => {
@@ -145,12 +153,12 @@ describe("The people page", () => {
       return { person: { ...ANA, disabled: true } };
     };
     const { fetchImpl, table } = await openPeople(routes);
-    fireEvent.click(screen.getByRole("button", { name: "Disable Ana Example" }));
+    choose("Ana Example", "Disable");
     const confirm = screen.getByRole("dialog", { name: "Disable Ana Example?" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(posts(fetchImpl)).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disable Ana Example" }));
+    choose("Ana Example", "Disable");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disable" }));
     expect(await within(table).findByText("Disabled 11 Nov")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -162,7 +170,7 @@ describe("The people page", () => {
     const routes = accessRoutes();
     routes[`POST /api/v1/people/${ADA.id}/disable`] = reply(400, { error: sentence, code: "invalid_request" });
     await openPeople(routes);
-    fireEvent.click(screen.getByRole("button", { name: "Disable Ada Lovelace" }));
+    choose("Ada Lovelace", "Disable");
     const confirm = screen.getByRole("dialog", { name: "Disable Ada Lovelace?" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Disable" }));
     expect(await within(confirm).findByRole("alert")).toHaveTextContent(sentence);
@@ -175,7 +183,8 @@ describe("The people page", () => {
     const { fetchImpl } = await openPeople(routes);
     fireEvent.click(screen.getByRole("button", { name: "Enable Ben Example" }));
     await waitFor(() => expect(posts(fetchImpl)).toHaveLength(1));
-    fireEvent.click(await screen.findByRole("button", { name: "Make Ana Example an administrator" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "More for Ana Example" })).toBeEnabled());
+    choose("Ana Example", "Make administrator");
     await waitFor(() => expect(posts(fetchImpl)).toHaveLength(2));
     expect(posts(fetchImpl)[1].url).toBe(`/api/v1/people/${ANA.id}/administrator`);
     expect(posts(fetchImpl)[1].body).toEqual({ is_administrator: true });
@@ -187,7 +196,7 @@ describe("The people page", () => {
     const routes = accessRoutes();
     routes[`POST /api/v1/people/${ADA.id}/administrator`] = reply(400, { error: sentence, code: "invalid_request" });
     await openPeople(routes);
-    fireEvent.click(screen.getByRole("button", { name: "Stop Ada Lovelace being an administrator" }));
+    choose("Ada Lovelace", "Stop being administrator");
     expect(await within(section("Accounts")).findByRole("alert")).toHaveTextContent(sentence);
   });
 });

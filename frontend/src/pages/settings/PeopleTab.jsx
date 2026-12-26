@@ -146,22 +146,20 @@ export function PeopleTab({ projectId }) {
       key: "person",
       header: "Person",
       render: (member) => (
-        <span className={member.disabled ? "settings-block__revoked" : undefined}>
-          {member.name}
-          <span className="settings-block__aside">
-            {" "}
-            · <span>{member.login}</span>
-            {member.disabled ? " · disabled" : null}
-          </span>
+        <span className={member.disabled ? "row-name quiet" : "row-name"}>
+          {member.name} <span className="quiet">{member.login}</span>
+          {member.disabled ? <span className="quiet"> Disabled</span> : null}
         </span>
       ),
     },
     {
       key: "role",
       header: "Role",
+      className: "secondary",
       render: (member) =>
         canManage ? (
           <Select
+            small
             aria-label={`Role of ${member.name}`}
             value={member.role}
             disabled={pending === member.person_id}
@@ -177,13 +175,13 @@ export function PeopleTab({ projectId }) {
           humanize(member.role)
         ),
     },
-    { key: "added", phone: "labelled", header: "Added", render: (member) => formatDay(member.added_at) },
+    { key: "added", phone: "labelled", header: "Added", className: "secondary", render: (member) => formatDay(member.added_at) },
   ];
   if (canManage) {
     columns.push({
       key: "remove",
       header: <span className="visually-hidden">Actions</span>,
-      className: "settings-block__action",
+      actions: true,
       render: (member) => (
         <Button
           small
@@ -202,7 +200,7 @@ export function PeopleTab({ projectId }) {
       id="project-people"
       title="People"
       count={data ? data.members.length : undefined}
-      actions={canManage ? <Button onClick={() => setAdding(true)}>Add a person</Button> : null}
+      actions={canManage ? <Button small icon="plus" onClick={() => setAdding(true)}>Add a person</Button> : null}
     >
       {list.error ? (
         <p className="notice notice--error" role="alert">

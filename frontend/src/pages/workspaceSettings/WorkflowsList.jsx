@@ -72,7 +72,7 @@ export function WorkflowsList() {
     <Section
       id="workspace-workflows"
       title="Workflows"
-      actions={canEdit ? <Button onClick={() => setStarting(true)}>New workflow</Button> : null}
+      actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
     >
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
       <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
@@ -91,7 +91,7 @@ export function WorkflowsList() {
               <>
                 {workflow.name} <span className="quiet">{workflow.id}</span>
                 {DEFAULT_ORIGIN[workflow.origin] ? (
-                  <span className="definition__origin"> {DEFAULT_ORIGIN[workflow.origin]}</span>
+                  <span className="quiet"> {DEFAULT_ORIGIN[workflow.origin]}</span>
                 ) : null}
               </>
             ),
@@ -116,21 +116,21 @@ export function WorkflowsList() {
           },
           {
             key: "used",
-            phone: "labelled",
+            phone: "rest",
             header: "Used by",
+            className: "secondary",
             render: (workflow) =>
-              workflow.used_by.length ? workflow.used_by.join(", ") : <span className="setting-row__none">No project</span>,
+              workflow.used_by.length ? workflow.used_by.join(", ") : <span className="quiet">No project</span>,
           },
           ...(canEdit
             ? [
                 {
                   key: "open",
                   header: <span className="visually-hidden">Actions</span>,
-                  className: "settings-block__action",
+                  actions: true,
                   render: (workflow) => (
                     <Button
                       small
-                      variant="ghost"
                       aria-label={`Edit workflow ${workflow.name}`}
                       onClick={() => setEditing({ id: workflow.id })}
                     >

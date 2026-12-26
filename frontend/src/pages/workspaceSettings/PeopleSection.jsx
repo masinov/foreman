@@ -7,6 +7,7 @@ import { useDelayedFlag, useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
+import { MoreMenu } from "../../ui/Menu";
 import { formatDay, formatDayTime } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
@@ -150,12 +151,12 @@ function LinkDialog({ issued, onClose }) {
 function stateOf(person) {
   if (person.disabled) {
     const day = formatDay(person.disabled_at);
-    return <span className="settings-block__revoked">{day ? `Disabled ${day}` : "Disabled"}</span>;
+    return <span className="quiet">{day ? `Disabled ${day}` : "Disabled"}</span>;
   }
   return (
     <>
       {person.is_administrator ? "Administrator" : "Active"}
-      {person.has_password ? null : <span className="settings-block__aside"> · No password yet</span>}
+      {person.has_password ? null : <span className="quiet">, no password yet</span>}
     </>
   );
 }
@@ -196,7 +197,7 @@ export function PeopleSection() {
     <Section
       id="people-title"
       title="Accounts"
-      actions={<Button onClick={() => setAdding(true)}>Add a person</Button>}
+      actions={<Button small icon="plus" onClick={() => setAdding(true)}>Add a person</Button>}
     >
       {people.error ? (
         <p className="notice notice--error" role="alert">
@@ -217,21 +218,17 @@ export function PeopleSection() {
             key: "person",
             header: "Person",
             render: (person) => (
-              <span className={person.disabled ? "settings-block__revoked" : undefined}>
-                {person.name}
-                <span className="settings-block__aside">
-                  {" "}
-                  · <span>{person.login}</span>
-                </span>
+              <span className={person.disabled ? "row-name quiet" : "row-name"}>
+                {person.name} <span className="quiet">{person.login}</span>
               </span>
             ),
           },
-          { key: "state", header: "State", render: stateOf },
-          { key: "added", phone: "labelled", header: "Added", render: (person) => formatDay(person.created_at) },
+          { key: "state", header: "State", className: "secondary", render: stateOf },
+          { key: "added", phone: "opened", header: "Added", className: "secondary", render: (person) => formatDay(person.created_at) },
           {
             key: "actions",
             header: <span className="visually-hidden">Actions</span>,
-            className: "settings-block__action",
+            actions: true,
             render: (person) => {
               const busy = pending === person.id;
               if (person.disabled) {
@@ -247,33 +244,30 @@ export function PeopleSection() {
                 );
               }
               return (
-                <>
+                <span className="row-buttons">
                   <Button
                     small
-                    variant="ghost"
                     disabled={busy}
                     aria-label={`New password link for ${person.name}`}
                     onClick={() => setResetting(person)}
                   >
                     New password link
                   </Button>
-                  <Button
+                  <MoreMenu
                     small
-                    variant="ghost"
+                    label={person.name}
+                    triggerLabel={`More for ${person.name}`}
                     disabled={busy}
-                    aria-label={
-                      person.is_administrator
-                        ? `Stop ${person.name} being an administrator`
-                        : `Make ${person.name} an administrator`
-                    }
-                    onClick={() => change(person, () => setAdministrator(client, person.id, !person.is_administrator))}
-                  >
-                    {person.is_administrator ? "Stop being administrator" : "Make administrator"}
-                  </Button>
-                  <Button small disabled={busy} aria-label={`Disable ${person.name}`} onClick={() => setDisabling(person)}>
-                    Disable
-                  </Button>
-                </>
+                    items={[
+                      {
+                        key: "administrator",
+                        label: person.is_administrator ? "Stop being administrator" : "Make administrator",
+                        onSelect: () => change(person, () => setAdministrator(client, person.id, !person.is_administrator)),
+                      },
+                      { key: "disable", label: "Disable", danger: true, divider: true, onSelect: () => setDisabling(person) },
+                    ]}
+                  />
+                </span>
               );
             },
           },

@@ -239,7 +239,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
   const { workflow, instance } = data;
   const at = workflow.steps.find((step) => step.id === data.step) ?? null;
   const running = at?.role === RUN_TASKS ? tasks.filter((task) => stageOf(task, engine).tone === "running").map(taskName) : [];
-  const runningWords = running.length > 2 ? ` · running ${running.length} tasks` : running.length ? ` · running ${running.join(", ")}` : "";
+  const runningWords = running.length > 2 ? `, running ${running.length} tasks` : running.length ? `, running ${running.join(", ")}` : "";
   const fixes = fixesOf(data.entries);
   const caps = workflow.steps.map((step) => [stepLabel(step.id), capWords(step).join(", ")]).filter(([, words]) => words);
   const chosen = instance ? CHOSEN_BY[instance.chosen_by] : "";
@@ -278,7 +278,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
           details={details}
           label={`The sprint's workflow ${workflow.id}${path ? ", with the way it has gone" : ""}`}
           pathWords="the way the sprint has gone"
-          nowWords={at ? `now · visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
+          nowWords={at ? `now, visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
           notes={caps.map(([step, words]) => `${step}: ${words}`).join("; ")}
         />
       </Section>
@@ -315,7 +315,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
         </Section>
       ) : null}
 
-      <Section id="sprint-steps" title="Its steps">
+      <Section id="sprint-steps" title="Steps">
         <StepsTable workflow={workflow} path={path} pathHeader="What the sprint did" />
       </Section>
     </Page>

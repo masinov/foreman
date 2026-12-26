@@ -10,22 +10,22 @@ import { ReadOnlyRow } from "../settings/SettingRow";
 export function MachineSection() {
   const machine = useResource(["machine"], getMachine);
   return (
-    <Section id="machine-title" title="This machine">
+    <Section beside id="machine-title" title="This machine" note="Where Foreman keeps its data, and what is running.">
       {machine.error ? (
         <p className="notice notice--error" role="alert">
           {machine.error}
         </p>
       ) : null}
       {machine.data ? (
-        <dl className="settings-section__rows machine">
+        <dl className="settings-section__rows">
           <ReadOnlyRow label="Database">
-            <Mono quiet>{machine.data.database_path}</Mono>
+            <Mono>{machine.data.database_path}</Mono>
           </ReadOnlyRow>
           <ReadOnlyRow label="Foreman version">
-            <span className="quiet">{machine.data.version}</span>
+            {machine.data.version}
           </ReadOnlyRow>
           <ReadOnlyRow label="Dashboard address">
-            <Mono quiet>{machine.data.address}</Mono>
+            <Mono>{machine.data.address}</Mono>
           </ReadOnlyRow>
         </dl>
       ) : null}

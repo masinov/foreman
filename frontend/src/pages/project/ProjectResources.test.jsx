@@ -27,9 +27,9 @@ describe("a project's Resources", () => {
   it("shows its own, the server's and the workers', with how many, who holds and who waits", async () => {
     renderApp(LIST, createFakeFetch(resourceRoutes()));
     const list = await table();
-    expect(cells(row(list, "Merge"))).toEqual(["Merge", "This project", "Foreman", "1", "Free", "Nobody", "8 min · 3 waits"]);
+    expect(cells(row(list, "Merge"))).toEqual(["Merge", "This project", "Foreman", "1", "Free", "Nobody", "8 min in 3 waits", ""]);
     expect(cells(row(list, "cluster"))).toEqual(
-      ["cluster", "Server", "A manager outside (slurm at hpc-1)", "not counted", "Not recorded", "Nobody", ""],
+      ["cluster", "Server", "A manager outside (slurm at hpc-1)", "not counted", "Not recorded", "Nobody", "", ""],
     ); // prettier-ignore
     expect(cells(row(list, "Claude Code steps")).slice(1, 4)).toEqual(["Server", "Foreman", "4"]);
     expect(cells(row(list, "gpu")).slice(1, 4)).toEqual(["Worker box", "Foreman", "2"]);
@@ -37,11 +37,11 @@ describe("a project's Resources", () => {
 
     const staging = row(list, "staging");
     const [, , , , held, waiting] = within(staging).getAllByRole("cell");
-    expect(held).toHaveTextContent(/^FOR-13 Test · since /);
+    expect(held).toHaveTextContent(/^FOR-13 Test, since /);
     expect(within(held).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
     expect(within(waiting).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Another project since /),
-      expect.stringMatching(/^FOR-14 Review · since /),
+      expect.stringMatching(/^Another project, since /),
+      expect.stringMatching(/^FOR-14 Review, since /),
     ]);
     await waitFor(() => expect(document.title).toBe("Resources · Foreman · Foreman"));
   });
@@ -49,7 +49,7 @@ describe("a project's Resources", () => {
   it("names nothing of a hold by another project, and links to nothing", async () => {
     renderApp(LIST, createFakeFetch(resourceRoutes()));
     const held = within(row(await table(), "Claude Code steps")).getAllByRole("cell")[4];
-    expect(held).toHaveTextContent(/^Another project since \S+$/);
+    expect(held).toHaveTextContent(/^Another project, since \S+$/);
     expect(within(held).queryByRole("link")).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe("a project's Resources", () => {
     const gone = { ...STAGING, held_by: [by("FOR-13", { task_key: null, task_title: null, step: null })] };
     renderApp(LIST, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [gone] }) })));
     const held = within(row(await table(), "staging")).getAllByRole("cell")[4];
-    expect(held).toHaveTextContent(/^A task no longer there since /);
+    expect(held).toHaveTextContent(/^A task no longer there, since /);
     expect(within(held).queryByRole("link")).toBeNull();
   });
 
@@ -65,8 +65,8 @@ describe("a project's Resources", () => {
     renderApp(LIST, createFakeFetch(resourceRoutes()));
     const list = await table();
     expect(within(list).getByRole("columnheader", { name: "Waited this sprint" })).toBeInTheDocument();
-    expect(cells(row(list, "staging")).at(-1)).toBe("42 min · 6 waits");
-    expect(within(row(list, "gpu")).getAllByRole("cell").at(-1)).toBeEmptyDOMElement();
+    expect(cells(row(list, "staging")).at(-2)).toBe("42 min in 6 waits");
+    expect(within(row(list, "gpu")).getAllByRole("cell").at(-2)).toBeEmptyDOMElement();
 
     fireEvent.click(screen.getByRole("link", { name: "Waits" }));
     const waits = await table("How long each resource kept steps waiting this sprint");
@@ -192,7 +192,7 @@ describe("a resource's page", () => {
     renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes({ notes })));
     expect(await screen.findByRole("heading", { level: 1, name: "staging" })).toBeInTheDocument();
     expect(screen.getByText(/Recorded at the server; Foreman decides its use\./)).toBeInTheDocument();
-    expect(fact("Waited this sprint")).toHaveTextContent(/^42 min · 6 waits$/);
+    expect(fact("Waited this sprint")).toHaveTextContent(/^42 min in 6 waits$/);
     expect(screen.getByRole("table", { name: "Who holds staging and who waits, in order" })).toBeInTheDocument();
     const section = screen.getByRole("region", { name: "Notes about this resource" });
     await within(section).findByText("“Text of FOR-N1”");
@@ -331,6 +331,6 @@ describe("a hold that is not a task's step", () => {
     renderApp(LIST, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [], caps: [{ ...CAP, held_by: held }] }) })));
     const cell = within(row(await table(), "Claude Code steps")).getAllByRole("cell")[4];
     expect(within(cell).getByRole("link", { name: "Sprint 56" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
-    expect(cell).toHaveTextContent(/FOR-13 Develop, one command · since/);
+    expect(cell).toHaveTextContent(/FOR-13 Develop, one command, since/);
   });
 });

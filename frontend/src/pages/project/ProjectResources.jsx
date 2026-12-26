@@ -13,9 +13,10 @@ import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
 import { TitleBlock } from "../../ui/TitleBlock";
+import { WithDetails } from "../../ui/WithDetails";
 import { Notes } from "../shared/Notes";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
-import { OrderTable, ResourceFacts, ResourceOrigin, ResourceSub, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
+import { OrderTable, ResourceDetails, ResourceSub, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
 
 import "../../styles/resources.css";
 
@@ -79,7 +80,7 @@ export function ProjectResources({ projectId }) {
     <Page>
       <TitleBlock
         title="Resources"
-        sub="What the project’s steps use that is not unlimited, who decides its use, who holds it now and who waits for it."
+        sub="What the project’s steps use that is not unlimited, who holds it now and who waits for it."
       />
       <Tabs
         label="Resources"
@@ -212,26 +213,28 @@ export function ProjectResource({ projectId, name }) {
   const writable = resource.place !== PLACES.worker && !resource.caps_backend;
   return (
     <Page>
-      <TitleBlock title={title} mark={<Unconfirmed resource={resource} />}>
-        <ResourceSub resource={resource} projectName={project?.name} />
-        <ResourceFacts resource={resource} />
-        <ResourceOrigin resource={resource} />
-      </TitleBlock>
-      {resource.held_by.length + resource.waiting.length ? (
-        <Section id="order-title" title="Holds and waits">
-          <OrderTable resource={resource} />
-        </Section>
-      ) : null}
-      <Notes
-        about={{ kind: ABOUT.resource, id: resource.id }}
-        title="Notes about this resource"
-        note="given to every step that holds it, where the project has notes on"
-        empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
-        projects={[{ id: projectId, name: project?.name ?? projectId }]}
-        projectNames={{ [projectId]: project?.name ?? projectId }}
-        writeAbout={writable ? `resource:${resource.name}` : null}
-        mayKeepForAll={Boolean(session.data?.is_administrator) && resource.place === PLACES.server}
+      <TitleBlock
+        title={title}
+        mark={<Unconfirmed resource={resource} />}
+        sub={<ResourceSub resource={resource} projectName={project?.name} />}
       />
+      <WithDetails details={<ResourceDetails resource={resource} />}>
+        {resource.held_by.length + resource.waiting.length ? (
+          <Section id="order-title" title="Holds and waits">
+            <OrderTable resource={resource} />
+          </Section>
+        ) : null}
+        <Notes
+          about={{ kind: ABOUT.resource, id: resource.id }}
+          title="Notes about this resource"
+          note="Given to every step that holds it, where the project has notes on"
+          empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
+          projects={[{ id: projectId, name: project?.name ?? projectId }]}
+          projectNames={{ [projectId]: project?.name ?? projectId }}
+          writeAbout={writable ? `resource:${resource.name}` : null}
+          mayKeepForAll={Boolean(session.data?.is_administrator) && resource.place === PLACES.server}
+        />
+      </WithDetails>
     </Page>
   );
 }

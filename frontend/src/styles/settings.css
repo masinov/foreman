@@ -6,10 +6,10 @@
 
 .setting-row {
   display: grid;
-  grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
+  grid-template-columns: var(--setting-name-width) minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   align-items: start;
-  padding-block: var(--space-2);
+  padding-block: var(--setting-row-padding);
   border-bottom: var(--line-width) solid var(--color-line-row);
 }
 
@@ -35,20 +35,46 @@
   min-height: var(--control-height);
 }
 
+/* The hint stands beside its control while it has room to be read, else under it. */
 .setting-row__control {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-4);
   min-width: 0;
 }
 
-.setting-row__input--narrow {
-  width: var(--column-min-width);
+.setting-row__control > .select {
+  min-width: var(--setting-number-width);
+  max-width: 100%;
 }
 
-.setting-row__hint,
-.setting-row__none {
+.setting-row__control > .setting-row__hint {
+  flex: 1 1 var(--setting-hint-width);
+  min-width: 0;
+}
+
+/* On the line of the name at the left, and of the control before it. */
+.setting-row__control > .setting-row__hint,
+.setting-row__text {
+  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
+}
+
+.setting-row__input--narrow {
+  width: var(--setting-number-width);
+}
+
+.setting-row__input--name {
+  width: var(--setting-text-width);
+}
+
+/* A path or a command: wide enough to read one without scrolling inside the field. */
+.setting-row__input--wide {
+  width: var(--setting-wide-width);
+  max-width: 100%;
+}
+
+.setting-row__hint {
   color: var(--color-text-quiet);
 }
 
@@ -56,11 +82,18 @@
   color: var(--color-danger);
 }
 
+/* "None" and the button that adds one on a line; a list has lines of its own over it. */
 .rules {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-height);
+}
+
+.rules__list,
+.rules > .rules {
+  flex: 1 1 100%;
 }
 
 .rules__none {
@@ -83,6 +116,12 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* The last group of the form is not the last thing on the page. */
+.settings .settings__fields > .section:last-child,
+.settings > form > .section:last-child {
+  padding-bottom: var(--section-space-first);
+}
+
 /* The form's controls are one group, so a member's are all off at once. */
 .settings__fields {
   min-width: 0;
@@ -98,10 +137,6 @@
   gap: var(--space-2) var(--space-3);
 }
 
-.workflow__line {
-  margin: 0;
-}
-
 .change-workflow {
   display: flex;
   flex-direction: column;
@@ -113,28 +148,23 @@
   .setting-row {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-.workflow__source {
-  color: var(--color-text-quiet);
-  overflow-wrap: anywhere;
+  .setting-row__label,
+  .setting-row__text,
+  .setting-row__control > .setting-row__hint {
+    padding-block: 0;
+  }
+
+  .setting-row__value {
+    min-height: 0;
+  }
 }
 
 .workflow .table:not(.table--stacked) {
   min-width: var(--table-min-width);
 }
 
-/* A path: wide enough to read one without scrolling inside the field. */
-.setting-row__input--wide {
-  width: var(--dialog-width);
-  max-width: 100%;
-}
-
 /* Role and workflow editors */
-.definition__origin {
-  color: var(--color-text-quiet);
-}
-
 .definition__left {
   display: flex;
   flex-wrap: wrap;
@@ -243,17 +273,17 @@
 .wf-graph__line line,
 .wf-graph__line path {
   fill: none;
-  stroke: var(--color-text-secondary);
+  stroke: var(--color-line-drawing);
   stroke-width: var(--graph-line-width);
 }
 
 .wf-graph__rail .wf-graph__arrow {
-  fill: var(--color-text-secondary);
+  fill: var(--color-line-drawing);
 }
 
 .wf-graph__line--back line,
 .wf-graph__line--back path {
-  stroke: var(--color-text-quiet);
+  stroke: var(--color-line-drawing);
   stroke-dasharray: var(--graph-dash);
 }
 
@@ -263,7 +293,7 @@
 }
 
 .wf-graph__line .wf-graph__arrow {
-  fill: var(--color-text-quiet);
+  fill: var(--color-line-drawing);
   stroke: none;
 }
 
@@ -354,11 +384,11 @@
 }
 
 .wf-graph__swatch--rail line {
-  stroke: var(--color-text-secondary);
+  stroke: var(--color-line-drawing);
 }
 
 .wf-graph__swatch--rail path {
-  fill: var(--color-text-secondary);
+  fill: var(--color-line-drawing);
 }
 
 .wf-graph__swatch--ahead line {
@@ -370,12 +400,12 @@
 }
 
 .wf-graph__swatch--back line {
-  stroke: var(--color-text-quiet);
+  stroke: var(--color-line-drawing);
   stroke-dasharray: var(--graph-dash);
 }
 
 .wf-graph__swatch--back path {
-  fill: var(--color-text-quiet);
+  fill: var(--color-line-drawing);
 }
 
 .wf-editor__meta {
@@ -404,10 +434,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-row);
-  background: var(--color-raised);
+  padding-block: var(--space-3);
+  border-top: var(--line-width) solid var(--color-line-popover);
 }
 
 .wf-rule__when {
@@ -493,8 +521,10 @@
   margin-left: calc(-1 * var(--space-2));
 }
 
-.definition__nowrap {
-  white-space: nowrap;
+@media (min-width: 641px) {
+  .definition__nowrap {
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 720px) {

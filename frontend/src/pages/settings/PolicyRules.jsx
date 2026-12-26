@@ -83,7 +83,7 @@ export function PolicyRules({ rules, onChange, describedBy }) {
           {entries.map((rule) => (
             <li key={`${rule.taskType}:${rule.decision}`} className="rules__item">
               <span>{rule.taskType}</span>
-              <span>
+              <span className="secondary">
                 {ruleDecisionLabel(rule.decision)}: {ruleValueWord(rule.decision, rule.value)}
               </span>
               <Button
@@ -108,7 +108,7 @@ export function PolicyRules({ rules, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button onClick={() => setAdding(true)}>Add rule</Button>
+          <Button small icon="plus" onClick={() => setAdding(true)}>Add rule</Button>
         </div>
       )}
     </div>

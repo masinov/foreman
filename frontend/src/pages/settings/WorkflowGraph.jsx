@@ -109,7 +109,7 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
         }, {}),
       ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↑" : "↓"} ${targetLabel(Number(to))}`),
       ...(row.stops.length ? [`${row.stops.join(", ")}: waits for a user`] : []),
-    ].join("  ·  ");
+    ].join("; ");
 
   const laneCount = lanes(lines);
   const portOffsets = rowPortOffsets(lines);
@@ -198,7 +198,7 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
                 }
               }}
             >
-              <rect className="wf-graph__hit" x={textX - 6} y={y(index) - 15} width={textWidth} height={ROW - 6} rx="3" />
+              <rect className="wf-graph__hit" x={textX - 6} y={y(index) - 15} width={textWidth} height={ROW - 6} rx="8" />
               <circle className="wf-graph__node" cx={rail} cy={y(index)} r={RADIUS} />
               <text className="wf-graph__title" x={textX} y={y(index) + 4}>
                 <tspan className="wf-graph__number">{index + 1}</tspan>

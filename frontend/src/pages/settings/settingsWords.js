@@ -29,6 +29,12 @@ export const RULE_DECISIONS = [
   { key: "merge_approval", label: "Approve merges" },
 ];
 
+/** The setting that says who answers a gate with this policy, by its name on the page. */
+export const SETTING_OF_GATE = {
+  ...Object.fromEntries(RULE_DECISIONS.map(({ key, label }) => [key, label])),
+  sprint_completion: "Finish sprints",
+};
+
 const NOTIFICATION_WORDS = {
   none: "Never",
   attention: "When something needs me",
@@ -68,9 +74,22 @@ const MACHINE_ROWS = {
   worker_labels: { label: "Labels a worker needs to take this project's steps", empty: "None" },
 };
 
+const PLACES_OF_STEPS = { engine: "On the server, started by the engine", worker: "On a worker" };
+
+const CODE_ROWS = new Set([
+  "worktree_root",
+  "worktree_setup_command",
+  "worktree_link_paths",
+  "context_dir",
+  "merge_push_remote",
+  "agent_env_passthrough",
+  "sandbox_allowed_hosts",
+  "sandbox_read_paths",
+]);
+
 /**
  * The rows of "This machine": every host-level setting the API names, as
- * `{ key, label, value }` where `value` is null when nothing is set. Unknown
+ * `{ key, label, value, code }` where `value` is null when nothing is set. Unknown
  * keys are shown by name.
  */
 export function machineRows(hostLevel, effective) {
@@ -86,7 +105,9 @@ export function machineRows(hostLevel, effective) {
     return {
       key,
       label: MACHINE_ROWS[key]?.label ?? humanize(key),
-      value: value ? String(value) : null,
+      value: value ? (PLACES_OF_STEPS[value] ?? String(value)) : null,
+      // A path, a command, a branch or a variable is code; a word or a number is not.
+      code: CODE_ROWS.has(key),
       empty: MACHINE_ROWS[key]?.empty ?? "Not set",
     };
   });

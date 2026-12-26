@@ -93,7 +93,7 @@ export function ProjectLabels({ labels, onChange, describedBy }) {
           {entries.map(([name, meaning]) => (
             <li key={name} className="rules__item">
               <span>{name}</span>
-              <span>{meaning}</span>
+              <span className="secondary">{meaning}</span>
               <Button variant="ghost" small aria-label={`Remove label ${name}`} onClick={() => remove(name)}>
                 Remove
               </Button>
@@ -111,7 +111,7 @@ export function ProjectLabels({ labels, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button onClick={() => setAdding(true)}>Add label</Button>
+          <Button small icon="plus" onClick={() => setAdding(true)}>Add label</Button>
         </div>
       )}
     </div>
@@ -226,7 +226,7 @@ export function PathGroups({ groups, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button onClick={() => setAdding(true)}>Add path group</Button>
+          <Button small icon="plus" onClick={() => setAdding(true)}>Add path group</Button>
         </div>
       )}
     </div>

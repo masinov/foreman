@@ -460,3 +460,12 @@ were then.
   passed, 42 skipped", as the Overview does since FOR-387, with the commit and the
   time in columns of their own, in place of dashboard-v7's sentence. Chosen by the
   developer; the owner may change it.
+- 2026-12-26, FOR-390: `docs/design/look/` drawings 07, 12 and 13 show less than
+  settings, workflows and resources hold, and `docs/design/dashboard-v7/README.md` and
+  the code keep the rest. The Workflow tab has the drawing and the steps first, as
+  drawn, and under them which workflow is used, what the merge requires, the roles
+  and the other workflows; "Use another workflow" is under "…". Resources keep the
+  filter by place, who decides, how many at once and the row that opens. A step
+  says every outcome ("denied or steered"), and a workflow's id stays beside its
+  name. On a phone a small choice is as high as the other fields, to be touched.
+  Chosen by the developer; the owner may change it.

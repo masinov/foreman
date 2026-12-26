@@ -3,38 +3,48 @@
 
 import { humanize, plural } from "../../ui/format";
 import { shortOutcome } from "../settings/definitionWords";
+import { SETTING_OF_GATE } from "../settings/settingsWords";
 import { stepLabel, whenWords } from "../settings/workflowWords";
 
 const BUILTIN = "_builtin:";
 export const RUN_TASKS = "_builtin:run_tasks";
 export const CREATE_TASKS = "_builtin:create_tasks";
-const MARK_DONE = "_builtin:mark_done";
+export const MARK_DONE = "_builtin:mark_done";
 const ROUTE = "_builtin:route";
 export const MERGE = "_builtin:merge";
 
 // The ways a step ends that take a task on, when all goes well.
 const ONWARD = new Set(["done", "success", "approve", "go"]);
 
-const KINDS = {
-  run_tests: () => ["command", "tests"],
-  command: (step) => ["command", step.command],
-  human_gate: (step) => ["gate", step.policy ?? "a person"],
-  merge: (step) => ["merge", step.requires?.length ? plural(step.requires.length, "requirement") : null],
-  route: () => ["route", "no agent"],
-  mark_done: () => ["end", null],
-  run_tasks: () => ["tasks", null],
-  create_tasks: (step) => ["creates tasks", step.max_tasks ? `at most ${step.max_tasks}` : null],
-  close_sprint: () => ["close", "tag, copies"],
-};
-
-/** What a step is, as `[kind, detail]`: an agent and its role, a command, a gate, a merge. `detail` may be null. */
-export function stepKind(step) {
-  if (!step.role.startsWith(BUILTIN)) return ["agent", humanize(step.role).toLowerCase()];
-  const name = step.role.slice(BUILTIN.length);
-  return KINDS[name]?.(step) ?? [humanize(name).toLowerCase(), null];
+/**
+ * Who answers a gate: `{ who, setting }`. `decidedBy` says it for each policy
+ * now; where that is not known (a workflow of no project) it may be either.
+ */
+export function gateDecider(step, decidedBy = {}) {
+  if (!step.policy) return { who: "A user", setting: null };
+  return { who: decidedBy[step.policy] ?? "A user or Foreman", setting: SETTING_OF_GATE[step.policy] ?? humanize(step.policy) };
 }
 
-/** The most characters of a step's kind the drawing holds; the table under it has the whole. */
+const DONE_BY = {
+  run_tests: () => "Tests",
+  command: (step) => step.command,
+  human_gate: (step, decidedBy) => `${gateDecider(step, decidedBy).who}${step.policy && !decidedBy?.[step.policy] ? "" : " decides"}`,
+  merge: () => "Foreman",
+  route: () => "Foreman, no agent",
+  mark_done: () => "",
+  run_tasks: () => "The sprint's tasks",
+  create_tasks: () => "Creates tasks",
+  close_sprint: () => "Foreman, tag and copies",
+};
+
+/** Who or what does a step: a role, a command, Foreman, who decides a gate. */
+export function stepBy(step, decidedBy = {}) {
+  if (!step.role.startsWith(BUILTIN)) return humanize(step.role);
+  const name = step.role.slice(BUILTIN.length);
+  return DONE_BY[name]?.(step, decidedBy) ?? humanize(name);
+}
+
+/** The most characters of who does a step the drawing holds; the table under it has the whole. */
 const KIND_CHARS = 26;
 const short = (text) => (text.length > KIND_CHARS ? `${text.slice(0, KIND_CHARS - 1)}…` : text);
 
@@ -121,21 +131,21 @@ export function pathOf(rows) {
 
 /**
  * The nodes and edges to lay out, for `workflow` with `path` (`pathOf`) over
- * it, or none. `details` replaces what a step's kind says after its first
- * word, by step id ("12 of 13 done"). A person's move between two steps no
+ * it, or none. `details` says something else than who does a step
+ * under its name, by step id ("12 of 13 done"); `decidedBy` is stepBy's. A person's move between two steps no
  * route joins is an edge of its own.
  */
-export function drawingOf(workflow, { path = null, details = {} } = {}) {
+export function drawingOf(workflow, { path = null, details = {}, decidedBy = {} } = {}) {
   const roles = Object.fromEntries(workflow.steps.map((step) => [step.id, step.role]));
   const nodes = workflow.steps.map((step) => {
-    const [kind, detail] = stepKind(step);
-    const said = details[step.id] ?? detail;
+    const at = path?.steps[step.id] ?? NOT_REACHED;
     return {
       id: step.id,
       title: stepLabel(step.id),
-      kind: short(said ? `${kind} · ${said}` : kind),
+      kind: short(details[step.id] ?? stepBy(step, decidedBy)),
       end: step.role === MARK_DONE,
-      ...(path?.steps[step.id] ?? NOT_REACHED),
+      over: Boolean(at.now || overWords(at)),
+      ...at,
     };
   });
   const edges = edgesOf(workflow);
@@ -181,7 +191,7 @@ export function capWords(step) {
   ].filter(Boolean);
 }
 
-/** Where a step leads, a line for each of its ends: `{ outcome, when, otherwise, to, carries }`. */
+/** Where a step leads, one for each of its ends: `{ outcome, when, otherwise, to, carries }`. */
 export function leavesOn(workflow, step) {
   const routes = routesFrom(workflow, step.id);
   return routes.map((route) => ({
@@ -191,6 +201,17 @@ export function leavesOn(workflow, step) {
     to: stepLabel(route.to),
     carries: Boolean(route.carry_output),
   }));
+}
+
+/** `leavesOn`, with the ends that lead the same way in one: "denied or steered". */
+export function leavesTogether(workflow, step) {
+  const together = [];
+  for (const { outcome, ...way } of leavesOn(workflow, step)) {
+    const same = together.find((other) => ["when", "otherwise", "to", "carries"].every((key) => other[key] === way[key]));
+    if (same) same.outcomes.push(outcome);
+    else together.push({ ...way, outcomes: outcome ? [outcome] : [] });
+  }
+  return together;
 }
 
 const times = (count) => (count > 1 ? ` ${count} times` : "");
@@ -204,7 +225,7 @@ export function overWords(node) {
   ].filter(Boolean);
   // Room for one of them over a step: of more, how many. The table says each.
   const said = byPerson.length > 1 ? `${node.putHere + node.takenOff + node.overrides} overrides` : byPerson[0];
-  return [node.passedOver ? `passed over${times(node.passedOver)}` : "", said].filter(Boolean).join(" · ");
+  return [node.passedOver ? `passed over${times(node.passedOver)}` : "", said].filter(Boolean).join(", ");
 }
 
 /** What a path did at one step, in words, for the table and for who does not see the drawing; [] for nothing. */

@@ -764,6 +764,211 @@ class TestBacklogFindingsAndNotes:
             context.close()
 
 
+_TOKENS = [
+    {"id": name, "name": name, "project_id": _PROJECT_ID, "project_name": "E2E Test Project", "scopes": ["intake"],
+     "created_at": "2026-10-25T08:00:00Z", "last_used_at": "2026-12-24T08:00:00Z", "active": active,
+     "revoked_at": None if active else "2026-12-24T09:00:00Z", "responsible": {"name": "Ana Example", "login": "ana"}}
+    for name, active in (("pagerduty", True), ("old-ci", False))
+]
+_WORKERS = [
+    {"id": f"w-{name}", "name": name, "labels": ["windows", "cad"], "project_ids": [_PROJECT_ID], "enrolled": True,
+     "created_at": "2026-12-01T08:00:00Z", "enrolled_at": "2026-12-01T08:00:00Z", "last_seen_at": "2026-12-24T08:00:00Z",
+     "revoked_at": None, "self_update": None, "resources": [{"name": "gpu", "decided_by": "foreman", "holders": 2}],
+     "step": {"id": "s", "project_id": _PROJECT_ID, "task_id": _TASK_IP_ID, "instance_id": None, "sprint_id": None,
+              "sprint_title": None, "step": "develop", "task_key": "E2E-2", "task_title": "Build", "backend": "codex",
+              "acquired_at": "2026-12-24T07:00:00Z"}}
+    for name in ("box", "a-worker-on-the-machine-by-the-window")
+]
+
+
+class TestSettingsWorkflowsAndMachines:
+    """Settings, workflows, roles, people, machines and resources (docs/design/look/07, 12 and 13)."""
+
+    _PROJECT = f"/dashboard/projects/{_PROJECT_ID}"
+    PAGES = {
+        "general": f"{_PROJECT}/settings",
+        "workflow": f"{_PROJECT}/settings/workflow",
+        "roles": f"{_PROJECT}/settings/roles",
+        "members": f"{_PROJECT}/settings/people",
+        "resources": f"{_PROJECT}/resources",
+        "definitions": "/dashboard/roles-and-workflows",
+        "people": "/dashboard/people",
+        "workspace": "/dashboard/settings",
+        "machines": "/dashboard/machines",
+        "a worker": "/dashboard/machines/workers/box",
+    }
+
+    @staticmethod
+    def _open(page: Page, url: str, where: str, width: int) -> None:
+        page.route("**/api/v1/tokens", lambda route: route.fulfill(json={"tokens": _TOKENS, "scopes": ["intake"]}))
+        page.route("**/api/v1/workers", lambda route: route.fulfill(json={"workers": _WORKERS}))
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(url + where)
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("main").locator(".section").first).to_be_visible()
+
+    @pytest.mark.parametrize("width", [1440, 1100, 390])
+    @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
+    def test_nothing_is_wider_than_the_page_or_cut_off(
+        self, page: Page, live_dashboard_url: str, where: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, where, width)
+        assert page.evaluate("""() => {
+            const main = document.querySelector("main"), out = [];
+            if (document.documentElement.scrollWidth > window.innerWidth || main.scrollWidth > main.clientWidth) out.push("page");
+            if (window.innerWidth !== 1100) for (const box of main.querySelectorAll(".table-scroll"))
+                if (box.scrollWidth > box.clientWidth) out.push("table " + box.querySelector("caption").textContent);
+            for (const each of main.querySelectorAll("button, select, input, a")) {
+                const at = each.getBoundingClientRect(), box = each.closest(".table-scroll");
+                if (box && box.scrollWidth > box.clientWidth) continue;
+                // An icon's button reaches into the gutter, so that its icon is on the text's edge.
+                const gutter = each.matches(".button--icon-only") ? 10 : 13;
+                if (at.width && (at.right > window.innerWidth - gutter || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
+            }
+            return out;
+        }""") == []
+
+    @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
+    def test_one_left_edge(self, page: Page, live_dashboard_url: str, where: str) -> None:
+        self._open(page, live_dashboard_url, where, 1440)
+        assert page.evaluate("""() => {
+            const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
+            const seen = [...main.querySelectorAll(".tabs")].map((tabs) => tabs.querySelector(".tabs__link"));
+            for (const each of main.querySelectorAll("h1, .section-heading__title")) seen.push(each);
+            for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines__tab table"))
+                seen.push(table.querySelector("th"), table.querySelector("tbody td"));
+            const textAt = (each) => {
+                const words = document.createRange();
+                words.selectNodeContents(document.createTreeWalker(each, NodeFilter.SHOW_TEXT).nextNode());
+                return Math.round(words.getBoundingClientRect().left - start);
+            };
+            return [...new Set(seen.filter(Boolean).map(textAt))];
+        }""") == [24]
+
+    def test_a_groups_fields_are_in_one_column_beside_its_name(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, self.PAGES["general"], 1440)
+        edges = page.evaluate("""() => {
+            const left = (each) => Math.round(each.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
+            const all = (which) => [...new Set([...document.querySelectorAll(which)].map(left))];
+            return { names: all(".setting-row__label"), fields: all(".setting-row__control > :is(select, input, .unit-input)") };
+        }""")
+        assert edges == {"names": [24 + 272], "fields": [24 + 272 + 216]}
+        # The unit stands in the field after what was typed, and is not a part of it.
+        limit = page.get_by_label("Time per task")
+        limit.fill("40")
+        expect(limit).to_have_value("40")
+        over = page.locator(".unit-input", has=limit).locator(".unit-input__over")
+        expect(over).to_have_text("40 minutes")
+        assert over.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+
+    def test_an_unsaved_change_is_asked_about_and_can_be_kept(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, self.PAGES["general"], 1440)
+        save = page.get_by_role("button", name="Save changes")
+        expect(save).to_be_disabled()
+        page.get_by_label("Attempts at one step").fill("7")
+        expect(save).to_be_enabled()
+        page.get_by_role("link", name="Workflow", exact=True).click()
+        asked = page.get_by_role("dialog", name="Discard unsaved settings?")
+        expect(asked).to_be_visible()
+        asked.get_by_role("button", name="Keep editing").click()
+        expect(page.get_by_label("Attempts at one step")).to_have_value("7")
+
+    @pytest.mark.parametrize("width", [390, 360])
+    def test_on_a_phone_an_opened_workflow_is_as_wide_as_the_screen(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        """FOR-F303: the opened row was wider than the screen, its drawing and steps out of view."""
+        self._open(page, live_dashboard_url, self.PAGES["definitions"], width)
+        opens = page.get_by_role("button", name=re.compile("steps of Standard Development$"))
+        opens.focus()
+        page.keyboard.press("Enter")
+        drawing = page.get_by_role("img", name=re.compile("^The workflow development"))
+        expect(drawing).to_be_visible()
+        assert page.evaluate("""() => {
+            const out = [], row = document.querySelector(".table__detail-row");
+            const frame = row.querySelector(".wf-drawing__frame");
+            const inside = (each) => { const at = each.getBoundingClientRect(); return at.left >= 15 && at.right <= innerWidth - 15; };
+            if (document.documentElement.scrollWidth > innerWidth) out.push("page");
+            if (!inside(frame)) out.push("drawing");
+            if (frame.scrollWidth <= frame.clientWidth) out.push("the drawing does not scroll in its frame");
+            for (const box of document.querySelectorAll(".table-scroll")) if (box.scrollWidth > box.clientWidth) out.push("table");
+            for (const cell of row.querySelectorAll(".wf-steps tbody td")) if (cell.getBoundingClientRect().width && !inside(cell)) out.push(cell.textContent);
+            return out;
+        }""") == []
+        # The keyboard brings the rest of the drawing into view.
+        page.get_by_role("region", name=re.compile("which scrolls sideways$")).focus()
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("document.querySelector('.wf-drawing__frame').scrollLeft > 0")
+
+    @pytest.mark.parametrize("width", [1440, 1280])
+    @pytest.mark.parametrize(
+        "name", ["Standard Development", "Planned Development", "Development with Security Review", "Tiered Development Review"]
+    )
+    def test_an_opened_workflow_does_not_widen_the_list(
+        self, page: Page, live_dashboard_url: str, name: str, width: int
+    ) -> None:
+        """A wide drawing scrolls in its own frame: Used by and Edit stay in view on a desktop."""
+        self._open(page, live_dashboard_url, self.PAGES["definitions"], width)
+        page.get_by_role("button", name=re.compile(f"steps of {name}$")).click()
+        expect(page.get_by_role("img", name=re.compile("^The workflow development"))).to_be_visible()
+        seen = page.evaluate("""() => {
+            const row = document.querySelector(".table__detail-row"), list = row.closest(".table-scroll");
+            const frame = row.querySelector(".wf-drawing__frame"), drawing = frame.querySelector("svg");
+            const end = document.querySelector("main").getBoundingClientRect().left + document.querySelector("main").clientWidth;
+            const out = (each) => each.getBoundingClientRect().right > end;
+            const used = [...list.querySelectorAll("th")].find((each) => each.textContent === "Used by");
+            const edits = [...list.querySelectorAll("button")].filter((each) => each.textContent.startsWith("Edit"));
+            return {
+                wider: [...row.querySelectorAll(".table-scroll"), list].filter((box) => box.scrollWidth > box.clientWidth).length,
+                out: [used, frame, ...edits].filter(out).length,
+                edits: edits.length > 0,
+                fits: drawing.getBoundingClientRect().width <= frame.clientWidth,
+                scrolls: frame.scrollWidth > frame.clientWidth,
+            };
+        }""")
+        assert (seen["wider"], seen["out"], seen["edits"]) == (0, 0, True)
+        assert seen["scrolls"] is not seen["fits"]
+        if name == "Planned Development":
+            assert seen["scrolls"]
+            page.get_by_role("region", name=re.compile("which scrolls sideways$")).focus()
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function("document.querySelector('.wf-drawing__frame').scrollLeft > 0")
+
+    def test_no_words_of_a_drawing_are_printed_over_a_line(self, page: Page, live_dashboard_url: str) -> None:
+        """FOR-F304, with the letters the browser draws: "failed" stood over the line beside it."""
+        self._open(page, live_dashboard_url, self.PAGES["definitions"], 1440)
+        page.get_by_role("button", name=re.compile("steps of A sprint: its tasks, the tests")).click()
+        expect(page.get_by_role("img", name=re.compile("^The workflow sprint_checked"))).to_be_visible()
+        assert page.evaluate("""() => {
+            const svg = document.querySelector(".wf-drawing__svg"), over = [];
+            const lines = [...svg.querySelectorAll(".wf-edge__line")];
+            for (const words of svg.querySelectorAll(".wf-edge__label")) {
+                const box = words.getBBox();
+                const hit = lines.filter((line) => {
+                    for (let at = 0; at <= line.getTotalLength(); at += 2) {
+                        const point = line.getPointAtLength(at);
+                        if (point.x > box.x && point.x < box.x + box.width && point.y > box.y && point.y < box.y + box.height) return true;
+                    }
+                    return false;
+                });
+                // Words in the middle of their own line cut it; no other line may be there.
+                if (hit.length > (words.getAttribute("text-anchor") === "middle" ? 1 : 0)) over.push(words.textContent);
+            }
+            return over;
+        }""") == []
+
+    def test_a_phones_row_opens_to_what_it_has_no_room_for(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, self.PAGES["definitions"], 390)
+        role = page.get_by_role("table", name="Roles").get_by_role("row").filter(has_text="Developer").first
+        assert role.bounding_box()["height"] <= 72
+        opens = page.get_by_role("button", name="More of Developer")
+        opens.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("Ends with", exact=True).last).to_be_visible()
+        expect(opens).to_be_focused()
+        assert opens.evaluate("el => getComputedStyle(el).boxShadow") != "none"
+
+
 class TestATasksChanges:
     """A task's Changes as drawn (docs/design/look/14 and 08): the list of files, and a long diff beside or under it."""
 

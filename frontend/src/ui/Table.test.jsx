@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { Link, RouterProvider } from "../app/router";
 
+import { stubWidth } from "../testing/phone";
 import { CellLine, Table } from "./Table";
 
 const columns = [
@@ -54,6 +55,30 @@ describe("Table", () => {
     expect(cols()[1]).toHaveClass("number");
     rerender(<Table caption="Things" columns={columns} rows={rows} />);
     expect(cols()).toHaveLength(0);
+  });
+
+  it("opens a phone's row to the columns two lines have no room for, and shows them as columns elsewhere", () => {
+    const wide = [...columns, { key: "note", header: "Note", phone: "opened", render: (row) => `About ${row.name}` }];
+    const { unmount } = render(<Table caption="Things" columns={wide} rows={rows} />);
+    expect(screen.getByRole("columnheader", { name: "Note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+
+    stubWidth(390);
+    try {
+      render(<Table caption="Things" columns={wide} rows={rows} />);
+      expect(screen.queryByText("About Alpha")).toBeNull();
+      const more = screen.getByRole("button", { name: "More of Alpha" });
+      expect(more).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(more);
+      expect(more).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("Note").nextElementSibling).toHaveTextContent("About Alpha");
+      expect(screen.queryByText("About Beta")).toBeNull();
+      fireEvent.click(more);
+      expect(screen.queryByText("About Alpha")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("says which column fills, which value stands beside a phone row's first, and cuts a line only in a CellLine", () => {

@@ -1,6 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 
+import { useNarrow } from "../app/frame";
 import { useOptionalNavigate } from "../app/router";
+import { Button } from "./Button";
+import { DetailsList } from "./WithDetails";
 
 /**
  * A table: one line of column labels, faint lines between rows and none after
@@ -35,7 +38,10 @@ import { useOptionalNavigate } from "../app/router";
  * it (the column's own, which picks every row, stands over the list as "Select
  * all"), "beside" at the right of the first (a date), "end" at the right of the
  * second (a status), "labelled" on the second after its header, for a figure
- * that says nothing alone. With `phoneRows="labels"` the first line is a short
+ * that says nothing alone, "rest" takes the width
+ * the others leave of the second line (an address, a path), "opened" under the row when it is opened there (a
+ * button at the right of its first line opens it, named by `rowName(row)`): what
+ * two lines have no room for. With `phoneRows="labels"` the first line is a short
  * name and, beside it, its "value", with "end" at its right; the rest stand
  * under the value (a task's steps, docs/design/look/08). With `stacked` every
  * value but the first has its header, and with `phoneRows={false}` a table that
@@ -90,6 +96,7 @@ export function Table({
   columns: given,
   rows = [],
   rowKey = (row) => row.id,
+  rowName = (row) => row.name,
   selected = null,
   onRowClick = null,
   rowHref = null,
@@ -107,7 +114,34 @@ export function Table({
   const navigate = useOptionalNavigate();
   const lines = Boolean(phoneRows) && !stacked;
   const labels = lines && phoneRows === "labels";
-  const columns = lines ? withMain(given) : given;
+  const narrow = useNarrow();
+  // The rows opened to what two lines have no room for, by key.
+  const [opened, setOpened] = useState(() => new Set());
+  const under = lines && narrow ? given.filter((column) => column.phone === "opened") : [];
+  const toggle = (key) =>
+    setOpened((all) => {
+      const next = new Set(all);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const more = {
+    key: "opens",
+    header: <span className="visually-hidden">More</span>,
+    phone: "opens",
+    render: (row) => (
+      <Button
+        small
+        iconOnly
+        variant="ghost"
+        icon={opened.has(rowKey(row)) ? "chevron-up" : "chevron-down"}
+        aria-expanded={opened.has(rowKey(row))}
+        aria-label={`More of ${rowName(row)}`}
+        onClick={() => toggle(rowKey(row))}
+      />
+    ),
+  };
+  const shown = under.length ? [...given.filter((column) => !under.includes(column)), more] : given;
+  const columns = lines ? withMain(shown) : shown;
   const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", labels ? "table--labels" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
@@ -159,6 +193,7 @@ export function Table({
             : rows.map((row) => {
                 const key = rowKey(row);
                 const open = Boolean(isExpanded?.(row) && renderExpanded);
+                const said = under.length && opened.has(key) ? under.map((column) => ({ key: column.key, term: column.header, value: column.render(row) })) : [];
                 return (
                   <React.Fragment key={key}>
                     <tr
@@ -180,6 +215,13 @@ export function Table({
                         </td>
                       ))}
                     </tr>
+                    {said.length ? (
+                      <tr className="table__detail-row">
+                        <td colSpan={columns.length}>
+                          <DetailsList rows={said.filter((item) => item.value !== null && item.value !== "")} />
+                        </td>
+                      </tr>
+                    ) : null}
                     {open ? (
                       <tr className="table__detail-row">
                         <td colSpan={columns.length}>{renderExpanded(row)}</td>

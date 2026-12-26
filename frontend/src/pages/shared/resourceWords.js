@@ -47,12 +47,12 @@ export function freeWords(resource) {
 }
 
 /**
- * "42 min · 6 waits": how long it kept the project's steps waiting in the
+ * "42 min in 6 waits": how long it kept the project's steps waiting in the
  * active sprint. Empty for none, and where the API does not say.
  */
 export function waitedWords(resource) {
   const waited = resource.waited_this_sprint;
-  return waited?.waits ? `${formatDuration(waited.seconds)} · ${plural(waited.waits, "wait")}` : "";
+  return waited?.waits ? `${formatDuration(waited.seconds)} in ${plural(waited.waits, "wait")}` : "";
 }
 
 /** "1st waiting", "2nd waiting", "11th waiting". */
@@ -72,7 +72,7 @@ export function stepWords(entry) {
 export function aboutWords(resource) {
   if (resource.built_in) return "One merge of the project at a time.";
   if (resource.caps_backend) return "How many of its steps run at once on this server, of every project.";
-  return [resource.description, resource.location].filter(Boolean).join(" · ");
+  return [resource.description, resource.location].filter(Boolean).join(", ");
 }
 
 const STEPS_OF = "steps.";

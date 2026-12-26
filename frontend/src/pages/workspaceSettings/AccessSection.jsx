@@ -212,7 +212,7 @@ function SignedInAs({ session }) {
     <>
       <p className="settings-block__line">
         You are signed in as {session.name} (<span>{session.login}</span>)
-        {session.is_administrator ? <span className="settings-block__aside"> · Administrator</span> : null}
+        {session.is_administrator ? <span className="quiet">, an administrator</span> : null}
       </p>
       <p className="settings-block__line">
         Accounts are Foreman's own. An administrator makes one and gives the person a link to set their password.
@@ -240,9 +240,11 @@ export function AccessSection() {
 
   return (
     <Section
+      beside
       id="access-title"
       title="Access"
-      actions={canCreate ? <Button onClick={() => setCreating(true)}>New token</Button> : null}
+      note="Who can open this dashboard, and what other systems file work with."
+      actions={canCreate ? <Button small icon="plus" onClick={() => setCreating(true)}>New token</Button> : null}
     >
       {readOnly.size > 0 ? (
         <p className="notice">
@@ -271,20 +273,20 @@ export function AccessSection() {
               key: "name",
               header: "Access token",
               render: (token) => (
-                <span className={token.active ? undefined : "settings-block__revoked"}>
-                  {token.name}
-                  <span className="settings-block__aside">
-                    {" "}
-                    · {token.project_name}
-                    {token.responsible ? ` · responsible: ${token.responsible.name || token.responsible.login}` : ""}
+                <span className={token.active ? "row-name" : "row-name quiet"}>
+                  <span>{token.name}</span>{" "}
+                  <span className="quiet">
+                    in {token.project_name}
+                    {token.responsible ? `, responsible: ${token.responsible.name || token.responsible.login}` : ""}
                   </span>
+                  {token.active ? null : <span className="quiet"> Revoked {formatDay(token.revoked_at)}</span>}
                 </span>
               ),
             },
             {
               key: "scopes",
-              phone: "labelled",
               header: "Scopes",
+              className: "secondary",
               render: (token) =>
                 token.scopes.map((scope, index) => (
                   <React.Fragment key={scope}>
@@ -293,22 +295,21 @@ export function AccessSection() {
                   </React.Fragment>
                 )),
             },
-            { key: "created", phone: "labelled", header: "Created", render: (token) => formatDay(token.created_at) },
+            { key: "created", phone: "opened", header: "Created", className: "secondary", render: (token) => formatDay(token.created_at) },
             {
               key: "used",
               phone: "labelled",
               header: "Last used",
+              className: "secondary",
               render: (token) => (token.last_used_at ? formatDay(token.last_used_at) : "Never"),
             },
             {
               key: "revoke",
               header: <span className="visually-hidden">Actions</span>,
-              className: "settings-block__action",
+              actions: true,
               render: (token) =>
-                !token.active ? (
-                  <span className="settings-block__revoked">Revoked {formatDay(token.revoked_at)}</span>
-                ) : readOnly.has(token.project_id) ? null : (
-                  <Button small aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
+                !token.active || readOnly.has(token.project_id) ? null : (
+                  <Button small variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
                     Revoke
                   </Button>
                 ),

@@ -40,5 +40,5 @@ export function servesWords(worker, projectNames) {
 export function updateWords(worker) {
   const update = worker.self_update;
   if (!update) return "";
-  return [String(update.outcome ?? "").replace(/_/g, " "), formatDayTime(update.at)].filter(Boolean).join(" · ");
+  return [String(update.outcome ?? "").replace(/_/g, " "), formatDayTime(update.at)].filter(Boolean).join(", ");
 }

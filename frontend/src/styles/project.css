@@ -191,12 +191,6 @@
   min-width: calc(var(--space-6) + var(--cell-gap));
 }
 
-.row-buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--icon-gap);
-}
-
 .table__detail-row td {
   padding: 0 var(--row-reach) var(--space-4);
 }

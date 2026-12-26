@@ -451,8 +451,8 @@ describe("Editing a workflow's steps", () => {
     choose(dialog, "Test");
     expect(within(dialog).getByLabelText("Name of step 2")).toHaveValue("Test");
     expect(within(dialog).getByLabelText("Who does Test")).toHaveValue("_builtin:run_tests");
-    expect(picked(dialog, "Test: when the tests pass")).toHaveTextContent("on to 3 · Review");
-    expect(picked(dialog, "Test: when the tests fail")).toHaveTextContent("back to 1 · Develop");
+    expect(picked(dialog, "Test: when the tests pass")).toHaveTextContent("on to 3, Review");
+    expect(picked(dialog, "Test: when the tests fail")).toHaveTextContent("back to 1, Develop");
     choose(dialog, "Merge");
     expect(picked(dialog, "Merge: when it merges")).toHaveTextContent("the task is done");
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
@@ -478,7 +478,7 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove Review" }));
     // With Review gone, the tests passing leads on to what is now below: the approval.
     choose(dialog, "Test");
-    expect(picked(dialog, "Test: when the tests pass")).toHaveTextContent("on to 3 · Merge approval");
+    expect(picked(dialog, "Test: when the tests pass")).toHaveTextContent("on to 3, Merge approval");
     choose(dialog, "Develop");
     fireEvent.change(within(dialog).getByLabelText("Name of step 1"), { target: { value: "Build" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -515,13 +515,13 @@ describe("Editing a workflow's steps", () => {
     // and otherwise back to the last step that did the work.
     fireEvent.change(within(dialog).getByLabelText("Who does Announce"), { target: { value: "code_reviewer" } });
     expect(picked(dialog, "Announce: when it approves")).toHaveTextContent("the task is done");
-    expect(picked(dialog, "Announce: when it denies")).toHaveTextContent("back to 1 · Develop");
+    expect(picked(dialog, "Announce: when it denies")).toHaveTextContent("back to 1, Develop");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Move Announce up" }));
     expect(within(dialog).getByLabelText("Name of step 5")).toHaveValue("Announce");
-    expect(picked(dialog, "Announce: when it approves")).toHaveTextContent("on to 6 · Merge");
+    expect(picked(dialog, "Announce: when it approves")).toHaveTextContent("on to 6, Merge");
     choose(dialog, "Merge approval");
-    expect(picked(dialog, "Merge approval: when the user approves")).toHaveTextContent("on to 5 · Announce");
+    expect(picked(dialog, "Merge approval: when the user approves")).toHaveTextContent("on to 5, Announce");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));

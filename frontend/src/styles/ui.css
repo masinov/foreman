@@ -360,8 +360,78 @@
   padding-top: var(--space-4);
 }
 
-.section--plain:has(> .table-scroll:first-child) {
+.section--plain:has(> .table-scroll:first-child),
+.section--plain:has(> .resources:first-child) {
   padding-top: var(--space-2);
+}
+
+/* What the section is at the left, what it holds at the right of it. */
+.section--beside {
+  display: grid;
+  grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
+  padding-block: var(--section-space-first);
+}
+
+.section__aside .section-heading {
+  display: block;
+  max-width: var(--settings-aside-measure);
+  margin-bottom: 0;
+}
+
+.section__aside .section-heading__title {
+  padding-top: var(--setting-row-padding);
+  line-height: var(--control-height);
+}
+
+.section__aside .section-heading__note {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.section__aside .section-heading__actions {
+  justify-content: flex-start;
+  margin: var(--space-3) 0 0;
+}
+
+.section__body {
+  min-width: 0;
+}
+
+/* What is no row of settings starts on the heading's line too. */
+.section__body > p:first-child {
+  margin: 0;
+  padding-block: calc(var(--setting-row-padding) + (var(--control-height) - var(--line-height-body)) / 2) 0;
+}
+
+.section__body > .table-scroll:first-child {
+  padding-top: var(--space-2);
+}
+
+.section > .table-scroll + p {
+  margin-top: var(--space-3);
+}
+
+@container page (max-width: 760px) {
+  .section--beside {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+
+  .section__aside .section-heading {
+    max-width: none;
+  }
+
+  .section__aside .section-heading__title {
+    padding-top: 0;
+  }
+
+  .section__aside:empty {
+    display: none;
+  }
+
+  .section__body > p:first-child {
+    padding-top: 0;
+  }
 }
 
 .page-stack > .section:first-child,
@@ -399,7 +469,8 @@
   --details: var(--details-width-narrow);
 }
 
-.section + .with-details {
+.section + .with-details,
+.title-block + .with-details {
   border-top: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -514,7 +585,7 @@
 .section-heading__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
   gap: var(--space-2);
   margin-left: auto;
 }
@@ -1045,6 +1116,19 @@
     text-align: right;
   }
 
+  /* It opens the row: its mark ends at the page's edge, and takes no height of the line. */
+  .table.table--lines > tbody > tr > .table__cell--opens {
+    order: 1;
+    align-self: center;
+    margin-block: calc(-1 * var(--space-1));
+    margin-right: calc(-1 * var(--icon-gap));
+  }
+
+  /* As wide as what the others leave of the second line, on as many lines as it needs. */
+  .table.table--lines > tbody > tr > .table__cell--rest {
+    flex: 1 1 0;
+  }
+
   .table.table--lines > tbody > tr > .table__cell--end,
   .table.table--lines > tbody > tr > .table__actions {
     order: 4;
@@ -1111,6 +1195,20 @@
 .table__row--selected td {
   background-color: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
+}
+
+/* A name and what is known of it beside it, parted by space. */
+.row-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+/* A row's button and its menu of what else may be done. */
+.row-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--icon-gap);
 }
 
 /* A finished row is quieter, its title with it. */
@@ -1589,6 +1687,43 @@ button.row-link:disabled {
   resize: vertical;
 }
 
+/* A path, a command or a branch, as code is written everywhere. */
+.field__input--code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono);
+}
+
+.field__input--code::placeholder {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body);
+}
+
+/* The unit follows what is typed; a hidden copy of that keeps its place. */
+.unit-input {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.unit-input__over {
+  position: absolute;
+  inset: 0;
+  padding: 0 calc(var(--control-padding-small) + var(--line-width));
+  overflow: hidden;
+  color: var(--color-text);
+  line-height: var(--control-height);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.unit-input__typed {
+  visibility: hidden;
+}
+
+.unit-input > .field__input:disabled + .unit-input__over {
+  opacity: var(--opacity-disabled);
+}
+
 .field__input::placeholder {
   color: var(--color-text-quiet);
   opacity: 1;
@@ -1632,6 +1767,37 @@ button.row-link:disabled {
   font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+/* Among small buttons: as tall as they are, and as wide as what it says. */
+.select--small {
+  field-sizing: content;
+  max-width: var(--menu-note-width);
+  height: var(--control-height-small);
+  padding-left: var(--control-padding-small);
+  border-radius: var(--radius-item);
+  font-size: var(--font-size-button-small);
+  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+}
+
+.select-with-icon {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.select-with-icon > .icon {
+  position: absolute;
+  top: 50%;
+  left: var(--control-padding-small);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.select-with-icon > .select {
+  max-width: min(100%, var(--menu-note-width));
+  padding-left: calc(var(--control-padding-small) + var(--icon-size) + var(--icon-gap));
 }
 
 .select:hover:not(:disabled) {
@@ -1824,6 +1990,12 @@ label > .checkbox {
 .button.expander:hover:not(:disabled) {
   background: transparent;
   color: var(--color-text);
+}
+
+/* In a row its words stand on the column's edge. */
+.table .button.expander {
+  padding: 0;
+  border: 0;
 }
 
 /* Caret: the small angle of what opens or folds, in the colour of its words. */
@@ -2176,6 +2348,10 @@ body:has(.manager-slot--over) .toast-region {
 
   .field__input:not(.field__input--multiline) {
     height: var(--control-height-touch);
+  }
+
+  .unit-input__over {
+    line-height: var(--control-height-touch);
   }
 
   /* First on a line of its own under the tabs, its words stand on the page's edge. */

@@ -160,7 +160,7 @@ describe("Workspace settings", () => {
       await openPage();
       const access = section("Access");
       expect(within(access).getByText(/You are signed in as Ada Lovelace/)).toHaveTextContent(
-        "You are signed in as Ada Lovelace (ada) · Administrator",
+        "You are signed in as Ada Lovelace (ada), an administrator",
       );
       expect(
         within(access).getByText(

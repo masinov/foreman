@@ -26,9 +26,9 @@ describe("a sprint's Checks and releases", () => {
   it("draws its workflow, the way it has gone and where it is now", async () => {
     const { svg } = await open();
     const tasks = svg.querySelector('[data-step="tasks"]');
-    expect(tasks).toHaveTextContent("tasks · 1 of 5 done");
-    expect(tasks).toHaveTextContent("now · visit 2");
-    expect(svg.querySelector('[data-step="fix"]')).toHaveTextContent("creates tasks · 1 created");
+    expect(tasks).toHaveTextContent("1 of 5 done");
+    expect(tasks).toHaveTextContent("now, visit 2");
+    expect(svg.querySelector('[data-step="fix"]')).toHaveTextContent("1 created");
     expect(svg.querySelector('[data-edge="check>fix"]')).toHaveClass("wf-edge--taken");
     expect(svg.querySelector('[data-edge="check>finish"]')).not.toHaveClass("wf-edge--taken");
     expect(screen.getByText("Tasks, visit 2, after Fix: created")).toBeInTheDocument();
@@ -66,9 +66,9 @@ describe("a sprint's Checks and releases", () => {
   it("says the same in a table, the current step marked", async () => {
     await open();
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
-    expect(table.querySelector('[aria-current="step"]')).toHaveTextContent("Tasks · now");
+    expect(table.querySelector('[aria-current="step"]')).toHaveTextContent("Tasks now");
     expect(within(table).getByRole("row", { name: /^Check/ })).toHaveTextContent("1 visit");
-    expect(within(table).getByRole("row", { name: /^Fix/ })).toHaveTextContent("at most 2 tasks");
+    expect(within(table).getByRole("row", { name: /^Fix/ })).toHaveTextContent("At most 2 tasks");
   });
 
   it("shows a planned sprint the workflow it would start with, and no visits", async () => {
