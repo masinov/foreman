@@ -147,14 +147,26 @@ describe("Table", () => {
     expect(window.location.pathname).toBe("/dashboard/things/a");
   });
 
-  it("names each cell's column for a stacked table, where the headers are not beside it", () => {
-    const { rerender } = render(<Table caption="Things" columns={columns} rows={rows} stacked />);
-    const [first] = within(screen.getByRole("table", { name: "Things" })).getAllByRole("row").slice(1);
-    expect(screen.getByRole("table", { name: "Things" })).toHaveClass("table--stacked");
-    expect(within(first).getAllByRole("cell").map((cell) => cell.dataset.header)).toEqual(["Name", "Count"]);
+  it("names a value's column beside it where the headers are not over it, and no other's", () => {
+    const own = [columns[0], { ...columns[1], phone: "labelled" }];
+    const { rerender } = render(<Table caption="Things" columns={own} rows={rows} />);
+    const named = () => within(screen.getAllByRole("row")[1]).getAllByRole("cell").map((cell) => cell.dataset.header);
+    expect(named()).toEqual([undefined, "Count"]);
 
-    rerender(<Table caption="Things" columns={columns} rows={rows} />);
-    expect(within(first).getAllByRole("cell")[0]).not.toHaveAttribute("data-header");
+    rerender(<Table caption="Things" columns={own} rows={rows} phoneRows={false} />);
+    expect(named()).toEqual([undefined, undefined]);
+  });
+
+  it("stays on the page when the room around a row's menu items is pressed", () => {
+    window.history.replaceState(null, "", "/dashboard");
+    const menu = { key: "menu", header: "Actions", render: () => <div role="menu" aria-label="Actions" /> };
+    render(
+      <RouterProvider browser={window}>
+        <Table caption="Things" columns={[...columns, menu]} rows={rows} rowHref={(row) => `/dashboard/things/${row.id}`} />
+      </RouterProvider>,
+    );
+    fireEvent.click(screen.getAllByRole("menu")[0]);
+    expect(window.location.pathname).toBe("/dashboard");
   });
 
   it("says where each value goes in a phone's two-line row: the first column leads unless another does", () => {

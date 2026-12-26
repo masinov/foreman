@@ -189,6 +189,11 @@
   font-size: var(--font-size-mono);
 }
 
+/* A smaller face on the same baseline would make its line, and the row, taller. */
+.table .mono:not(.cell-line__text) {
+  line-height: 1;
+}
+
 .mono .mono {
   font-size: inherit;
 }
@@ -291,7 +296,6 @@
 .section,
 .page-stack > .notice,
 .page-stack > .empty,
-.page-stack > .page-band,
 .page-stack > .list-pager {
   padding-inline: var(--page-gutter) var(--page-end);
 }
@@ -362,6 +366,10 @@
 
 .section--plain:has(> .table-scroll:first-child),
 .section--plain:has(> .resources:first-child) {
+  padding-top: var(--space-2);
+}
+
+.control-line + .section--plain:has(> .visually-hidden:first-child + .table-scroll) {
   padding-top: var(--space-2);
 }
 
@@ -512,7 +520,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .title-block {
     padding-bottom: var(--space-4);
   }
@@ -691,6 +699,11 @@
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
+/* A field in it stands as far from the line as it does under the tabs. */
+.control-line:has(> .control-line__filter) {
+  padding-bottom: var(--space-3);
+}
+
 /* Under the tabs it has room around it: it holds full-size controls. */
 .tabs + .control-line {
   gap: var(--space-2);
@@ -724,7 +737,7 @@
   margin-left: auto;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .control-line__label {
     display: none;
   }
@@ -885,7 +898,7 @@
 }
 
 /* Each row shares its own width out: a word in one of them takes no room in the others. */
-@media (min-width: 641px) {
+@media (min-width: 761px) {
   .table--compact,
   .table--compact > tbody {
     display: block;
@@ -919,7 +932,7 @@
   white-space: nowrap;
 }
 
-@media (hover: hover) and (min-width: 641px) {
+@media (hover: hover) and (min-width: 761px) {
   .table__actions > * {
     opacity: 0;
   }
@@ -932,83 +945,9 @@
   }
 }
 
-/* At phone width a stacked table's row is a block: its first cell on a line of
-   its own, then each value after its column's header. The header row stays for
-   assistive technology. */
-@media (max-width: 640px) {
-  .table.table--stacked,
-  .table--stacked > tbody {
-    display: block;
-    min-width: 0;
-  }
-
-  .table--stacked > thead {
-    position: absolute;
-    width: var(--line-width);
-    height: var(--line-width);
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-
-  .table--stacked > tbody > tr {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-4);
-    margin-inline: var(--row-reach);
-    padding-block: var(--row-padding);
-  }
-
-  .table--stacked > tbody > tr + tr {
-    border-top: var(--line-width) solid var(--color-line-row);
-  }
-
-  .table.table--stacked > tbody > tr > td {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: none;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .table.table--stacked > tbody > tr > td:first-child {
-    flex-basis: 100%;
-  }
-
-  /* No value, no header alone. */
-  .table.table--stacked > tbody > tr > td:empty {
-    display: none;
-  }
-
-  .table--stacked > tbody > tr > td .status {
-    min-width: 0;
-    white-space: normal;
-  }
-
-  .table--stacked > tbody > tr > td[data-header]:not(:first-child)::before {
-    content: attr(data-header);
-    flex: none;
-    color: var(--color-text-quiet);
-  }
-
-  .table.table--stacked > tbody > .table__detail-row {
-    border-top: 0;
-    padding: 0;
-  }
-
-  .table.table--stacked > tbody > .table__detail-row > td {
-    display: block;
-    padding: var(--space-2) 0;
-  }
-}
-
-/* At phone width every other table's row is two lines: its main cells, a break,
+/* At phone width a table's row is two lines: its main cells, a break,
    and the rest. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .table.table--lines.table--lines.table--lines,
   .table--lines > tbody {
     display: block;
@@ -1269,7 +1208,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .cell-line:not(.cell-line--cut) {
     white-space: normal;
   }
@@ -1460,7 +1399,7 @@ button.row-link:disabled {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: calc(2 * var(--space-5)) var(--page-gutter);
+  padding: var(--dialog-top) var(--page-gutter) calc(2 * var(--space-5));
   background: var(--color-backdrop);
   /* A dialog taller than the window scrolls with its backdrop, so its
      buttons can always be reached. */
@@ -1691,6 +1630,11 @@ button.row-link:disabled {
 .field__input--code {
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
+}
+
+/* A smaller face on the same baseline would make its line, and the row, taller. */
+.table .mono:not(.cell-line__text) {
+  line-height: 1;
 }
 
 .field__input--code::placeholder {
@@ -1935,6 +1879,11 @@ label > .checkbox {
   color: var(--color-text);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
+}
+
+/* A smaller face on the same baseline would make its line, and the row, taller. */
+.table .mono:not(.cell-line__text) {
+  line-height: 1;
 }
 
 .markdown strong,
@@ -2287,7 +2236,7 @@ body:has(.manager-slot--over) .toast-region {
 }
 
 /* Phone width: across the bottom, inside the gutter. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .toast-region {
     inset-inline: var(--page-gutter);
   }
@@ -2328,7 +2277,7 @@ body:has(.manager-slot--over) .toast-region {
 
 /* On a phone a control keeps its size but answers the finger over at least
    36px of height; what one types or picks from is as tall as that. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .button,
   .menu__trigger--ghost,
   .menu__trigger--button {

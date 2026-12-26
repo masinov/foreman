@@ -429,10 +429,10 @@ describe("the board", () => {
     await renderBoard();
     await screen.findByRole("region", { name: "Queued" });
     // The board sets its height limit from where it starts in the window.
-    expect(document.querySelector(".board-frame").style.getPropertyValue("--board-cards-height")).toMatch(/px$/);
+    expect(document.querySelector(".board-frame").style.getPropertyValue("--board-height")).toMatch(/px$/);
     const css = readFileSync(join(process.cwd(), "src", "styles", "sprint.css"), "utf8");
     const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.-]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
-    expect(rule(".board__cards")).toContain("max-height: var(--board-cards-height, none)");
+    expect(rule(".board__cards")).toContain("max-height: calc(var(--board-height) - var(--board-heading-height))");
     expect(rule(".board__cards")).toContain("overflow-y: auto");
     expect(rule(".board")).toContain("overflow-y: hidden");
   });
@@ -813,7 +813,7 @@ describe("activity", () => {
     expect(cells(rows[3]).slice(3)).toEqual(["Merged", "Foreman", "", ""]);
     expect(cells(rows[4]).slice(3)).toEqual(["Cancelled", "ana", "", ""]);
     // The whole title is on hover; the cell cuts it.
-    expect(within(rows[0]).getByRole("link")).toHaveAttribute("title", "FOR-14 · Title of FOR-14");
+    expect(within(rows[0]).getByRole("link")).toHaveAttribute("title", "FOR-14 Title of FOR-14");
     expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
   });
 
@@ -913,7 +913,7 @@ describe("the work menu in the strip", () => {
     routes["POST /api/v1/sprints/sprint-56/pause"] = { task_keys: ["FOR-13"] };
     routes["POST /api/v1/sprints/sprint-56/stop"] = { task_keys: ["FOR-13"] };
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
-    const trigger = await screen.findByRole("button", { name: /^Work: Working · FOR-13 Develop/ });
+    const trigger = await screen.findByRole("button", { name: /^Work: Working on FOR-13 Develop/ });
     fireEvent.click(trigger);
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause", "Stop"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Pause" }));
@@ -952,7 +952,7 @@ describe("the work menu in the strip", () => {
     const routes = routesWithWork("waiting", { unfinished: 2, no_worker: true });
     routes["POST /api/v1/projects/foreman/agent/start"] = reply(409, { error: "Another engine holds the lock.", code: "conflict" });
     await renderSprint("/dashboard/sprints/sprint-56", routes);
-    fireEvent.click(await screen.findByRole("button", { name: /^Work: Waiting · no worker/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Work: Waiting, no worker/ }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause", "Start worker"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Start worker" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Another engine holds the lock.");
@@ -976,7 +976,7 @@ describe("the sprint's own holds (ADR-0043)", () => {
     routes["POST /api/v1/sprints/sprint-56/pause"] = { task_keys: ["FOR-13"] };
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     const details = screen.getByRole("region", { name: "Details" });
-    expect(within(details).getByText("Working · FOR-13 Test")).toBeInTheDocument();
+    expect(within(details).getByText("Working on FOR-13 Test")).toBeInTheDocument();
     const actions = document.querySelector(".title-block__actions");
     expect([...actions.querySelectorAll(":scope > .hold-controls > button")].map((button) => button.textContent)).toEqual([
       "Pause",

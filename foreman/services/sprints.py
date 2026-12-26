@@ -289,7 +289,7 @@ class SprintService(Service):
                     "blocked_reason": task.blocked_reason,
                     "hold": holds.hold(task),
                     "step_running": task.id in running,
-                    # The unfinished tasks it waits for, by key ("Waiting · FOR-65").
+                    # The unfinished tasks it waits for, by key ("Waiting for FOR-65").
                     "waits_for": waits_for(self.store, task),
                     # The resources its step waits for, and who holds them.
                     "waits_for_resources": waiting.get(task.id),

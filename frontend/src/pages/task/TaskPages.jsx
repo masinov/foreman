@@ -2,7 +2,7 @@ import React from "react";
 
 import { FOUND, readKey } from "../../api/find";
 import { getTask } from "../../api/tasks";
-import { useResource } from "../../api/useResource";
+import { useDelayedFlag, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { useRoute } from "../../app/router";
 import { KeyPage } from "../find/KeyPage";
@@ -47,8 +47,9 @@ export function TaskPage({ params, routeName }) {
   const named = useResource(["task", params.taskId], (client, options) => getTask(client, params.taskId, options), {
     enabled: likeKey,
   });
+  const slow = useDelayedFlag(likeKey && !named.data && !named.error);
   if (likeKey && named.data?.id !== params.taskId) {
-    if (!named.data && !named.error) return null;
+    if (!named.data && !named.error) return slow ? <p className="notice">Looking for {params.taskId}…</p> : null;
     const search = String(query) ? `?${query}` : "";
     return <KeyPage params={{ key: params.taskId }} placeOf={(found) => `${(PLACES[routeName] ?? paths.task)(found.id)}${search}`} />;
   }

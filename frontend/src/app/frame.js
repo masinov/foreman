@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 // the page or a drawer over it, whether the person has hidden it, and whether
 // the side bar on the right sits beside the page or covers it.
 
-/** Up to this width the bar is a drawer (shell.css repeats it; tokens.css records it). */
+/** Up to this width the bar is a drawer and a list's row is two lines (the stylesheets repeat it; tokens.css records it). */
 export const PHONE_QUERY = "(max-width: 760px)";
 
 /** Where "the bar is hidden" is remembered, per browser (navigation question 6). */
@@ -30,13 +30,6 @@ export function useMedia(query) {
     return () => list.removeEventListener("change", update);
   }, [query]);
   return holds;
-}
-
-/** Up to this width a list's row is two lines (ui.css repeats it; tokens.css records it). */
-export const NARROW_QUERY = "(max-width: 640px)";
-
-export function useNarrow() {
-  return useMedia(NARROW_QUERY);
 }
 
 export function usePhone() {

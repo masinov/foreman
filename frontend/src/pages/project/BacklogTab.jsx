@@ -214,12 +214,14 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       onChange={() => toggle(task)}
     />
   );
-  const by = (task) => (
-    <span className="quiet">
-      {filedBy(task)}
-      {task.responsible ? `, responsible: ${task.responsible.name || task.responsible.login}` : ""}
-    </span>
-  );
+  const by = (task) => {
+    const words = `${filedBy(task)}${task.responsible ? `, responsible: ${task.responsible.name || task.responsible.login}` : ""}`;
+    return (
+      <span className="quiet" title={words}>
+        {words}
+      </span>
+    );
+  };
   const decline = (task) => (
     <Button
       small

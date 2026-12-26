@@ -42,8 +42,8 @@ function transcriptName(task, run) {
  */
 export function transcriptText(task, run, output, raw) {
   const lines = [
-    `${task.task_key || task.id} · ${humanize(run.step)} · ${run.id}`,
-    `Started ${run.started_at ?? "?"} · ${run.status}${run.outcome ? ` · ${run.outcome}` : ""}`,
+    `${task.task_key || task.id}, ${humanize(run.step)}, ${run.id}`,
+    `Started ${run.started_at ?? "?"}, ${run.status}${run.outcome ? `, ${run.outcome}` : ""}`,
     "",
     "== Prompt ==",
     output.prompt ?? "(none recorded)",

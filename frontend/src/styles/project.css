@@ -120,18 +120,10 @@
   color: var(--color-text);
 }
 
-.finished__filter {
-  width: var(--menu-min-width);
-}
-
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .finished {
     margin-top: 0;
     border-top: var(--line-width) solid var(--color-line-row);
-  }
-
-  .finished__filter {
-    flex: 1 1 var(--menu-min-width);
   }
 }
 
@@ -165,10 +157,20 @@
 }
 
 /* The requests and the backlog are two lists with their columns at the same
-   places, so these have a width of their own; longer words take more lines. */
+   places, so these have a width of their own; longer words are cut, and whole
+   on hover and on the task's page. */
 .backlog__by > span {
   display: block;
+  overflow: hidden;
   width: var(--filed-by-width);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container page (max-width: 1099px) {
+  .backlog__by > span {
+    width: var(--filed-by-width-narrow);
+  }
 }
 
 .findings__by {
@@ -227,7 +229,7 @@
   gap: var(--space-2);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   /* The choice and its button stand together on the line under it. */
   .backlog__plan-label {
     flex: 1 1 50%;
@@ -239,6 +241,7 @@
 
   .backlog__by > span {
     width: auto;
+    white-space: normal;
   }
 
   /* The opened finding says who reported it. */

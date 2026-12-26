@@ -3,15 +3,6 @@ import { queryString, segment } from "./client";
 /** Severities, states and escape check layers from ADR-0045. */
 export const FINDING_SEVERITIES = ["S1", "S2", "S3", "S4"];
 
-export const FINDING_STATES = [
-  "open",
-  "open_again",
-  "being_fixed",
-  "fixed",
-  "closed_by_hand",
-  "declined",
-];
-
 export const UNDECIDED_FINDING_STATES = new Set(["open", "open_again"]);
 
 export const MISSED_BY_OPTIONS = [

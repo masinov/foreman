@@ -9,7 +9,7 @@ import { Link, useOptionalNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { WithCommits } from "../../ui/WithCommits";
-import { formatDay, formatDuration, humanize } from "../../ui/format";
+import { formatDay, formatDuration, humanize, shortSha } from "../../ui/format";
 import { decisionSentence, taskName } from "../shared/decisionWords";
 import { MERGE_APPROVAL, versionToken, versionWords } from "../shared/gateVersion";
 import { ReasonDialog } from "../shared/ReasonDialog";
@@ -23,7 +23,7 @@ import {
   reviewWords,
   testsWords,
 } from "./taskWords";
-import { runBy, runResult, runSeconds } from "../shared/activityWords";
+import { runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
 
 /** The calls behind the two buttons, per kind of decision. */
 const CALLS = {
@@ -61,16 +61,23 @@ function Fact({ tone, word, children }) {
   );
 }
 
+/** How long the tests took and at which commit: "in 2 min 58 s at 6332732". */
+function runPlaceWords(tests) {
+  const took = formatDuration(tests.duration_seconds);
+  return [took ? `in ${took}` : "", tests.commit ? `at ${shortSha(tests.commit)}` : ""].filter(Boolean).join(" ");
+}
+
 function MergeFacts({ checks }) {
   if (!checks) return null;
   const tests = testsWords(checks.facts.tests);
+  const ran = ["passed", "failed"].includes(checks.facts.tests?.status) ? checks.facts.tests : null;
   const review = codeReview(checks);
   const branch = branchWords(checks.facts.branch);
   const reviewed = review ? reviewWords(review) : null;
   return (
     <>
-      <Fact tone={tests.tone} word={`Tests ${tests.word.toLowerCase()}`}>
-        <WithCommits text={tests.detail} commits={[checks.facts.tests?.commit]} />
+      <Fact tone={tests.tone} word={ran ? testRunSentence({ passed: tests.tone === "passed", exitCode: ran.exit_code, report: ran.counts }) : `Tests ${tests.word.toLowerCase()}`}>
+        <WithCommits text={ran ? runPlaceWords(ran) : tests.detail} commits={[checks.facts.tests?.commit]} />
       </Fact>
       {reviewed ? (
         <Fact tone={reviewed.tone} word={`Review ${reviewed.word.toLowerCase()}`}>

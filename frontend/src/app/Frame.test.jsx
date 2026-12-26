@@ -55,9 +55,9 @@ describe("the bar", () => {
     ]);
     expect(links(tree)).toEqual([
       ["Sprints", PROJECT],
-      [`${ACTIVE.title}, Working · FOR-13 Develop`, "/dashboard/sprints/sprint-56"],
+      [`${ACTIVE.title}, Working on FOR-13 Develop`, "/dashboard/sprints/sprint-56"],
       ["FOR-14 Title of FOR-14, Waiting for merge approval", "/dashboard/tasks/t-merge"],
-      ["FOR-13 Title of FOR-13, Waiting · Test", "/dashboard/tasks/t-run"],
+      ["FOR-13 Title of FOR-13, Waiting at Test", "/dashboard/tasks/t-run"],
       ["All 4 tasks", "/dashboard/sprints/sprint-56"],
       [planned.title, "/dashboard/sprints/sprint-57"],
       ["Finished sprints, 12", `${PROJECT}/finished-sprints`],
@@ -79,7 +79,7 @@ describe("the bar", () => {
     }
     expect(task.querySelector("svg")).toBeNull();
     expect(task.querySelector(".status__dot")).toHaveAttribute("aria-hidden", "true");
-    expect(within(task).getByText(/Waiting · Test/)).toHaveClass("visually-hidden");
+    expect(within(task).getByText(/Waiting at Test/)).toHaveClass("visually-hidden");
   });
 
   it.each([
@@ -318,7 +318,7 @@ describe("the project switcher", () => {
     const { trigger, list } = await open();
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(within(list).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-      ["Foreman, Working · FOR-13 Develop, 2 need you", PROJECT],
+      ["Foreman, Working on FOR-13 Develop, 2 need you", PROJECT],
       ["Other project, Not started", "/dashboard/projects/other"],
       ["All projects", "/dashboard"],
     ]);
@@ -450,7 +450,7 @@ describe("the bar on a phone", () => {
     renderApp("/dashboard/settings", createFakeFetch({ ...routes(), "GET /api/v1/workspace": { ...payload, can_hold_all: false } }));
     const work = await screen.findByRole("button", { name: /^Work: / });
     fireEvent.click(work);
-    expect(within(screen.getByRole("menu", { name: "Work" })).getByText("Working · 1 project · 1 task")).toBeInTheDocument();
+    expect(within(screen.getByRole("menu", { name: "Work" })).getByText("Working on 1 task in 1 project")).toBeInTheDocument();
     work.focus();
     fireEvent.keyDown(work, { key: "Escape" });
     expect(screen.queryByRole("menu", { name: "Work" })).toBeNull();
@@ -464,7 +464,7 @@ describe("the work in the strip", () => {
     all["POST /api/v1/workspace/stop"] = { task_keys: ["FOR-13"] };
     const fetchImpl = createFakeFetch(all);
     renderApp("/dashboard/settings", fetchImpl);
-    const work = await screen.findByRole("button", { name: "Work: Working · 1 project · 1 task. Pause all, Stop all" });
+    const work = await screen.findByRole("button", { name: "Work: Working on 1 task in 1 project. Pause all, Stop all" });
     fireEvent.click(work);
     fireEvent.click(screen.getByRole("menuitem", { name: "Pause all" }));
     expect(await screen.findByText("Paused FOR-13 and FOR-14.")).toBeInTheDocument();
@@ -491,7 +491,7 @@ describe("the work in the strip", () => {
     for (const address of [PROJECT, `${PROJECT}/activity`, "/dashboard/sprints/sprint-56", "/dashboard/tasks/t-run"]) {
       const { unmount } = renderApp(address, createFakeFetch(routes()));
       expect(
-        await within(screen.getByRole("banner")).findByRole("button", { name: /^Work: Working · FOR-13 Develop\./ }),
+        await within(screen.getByRole("banner")).findByRole("button", { name: /^Work: Working on FOR-13 Develop\./ }),
       ).toBeInTheDocument();
       unmount();
     }

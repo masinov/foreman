@@ -22,7 +22,7 @@ import { RequirementsTable, shortDigest, StepsTable, WorkflowFacts } from "../wo
 import { BrokenDefinitions } from "./BrokenDefinitions";
 import { ChangeWorkflowDialog } from "./ChangeWorkflowDialog";
 import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
-import { decider, SETTING_OF_GATE } from "./settingsWords";
+import { useGateDeciders } from "./useGateDeciders";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { WorkflowWarnings } from "./WorkflowWarnings";
@@ -233,14 +233,7 @@ export function WorkflowTab({ projectId }) {
   const { laid, error: pathError } = useTaskPath(projectId, taskId);
 
   const effective = settings.data?.effective;
-  // One object for as long as the settings are the same, so the drawing is not laid out again.
-  const decidedBy = useMemo(
-    () =>
-      effective
-        ? Object.fromEntries(Object.keys(SETTING_OF_GATE).map((policy) => [policy, effective[policy] ? decider(effective[policy]) : undefined]))
-        : {},
-    [effective],
-  );
+  const decidedBy = useGateDeciders(effective);
 
   const reloadAll = () => {
     workflow.reload();

@@ -219,7 +219,7 @@
   overflow-x: auto;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .table.table--lines > tbody > tr > .wf-steps__by:has(.mono) {
     order: 3;
     flex: 1 1 100%;
@@ -231,7 +231,15 @@
   color: var(--color-text);
 }
 
-@media (min-width: 641px) {
+/* After its label, a single limit stays on the label's line. */
+@media (max-width: 760px) {
+  .wf-lines {
+    display: inline-flex;
+    vertical-align: top;
+  }
+}
+
+@media (min-width: 761px) {
   .wf-steps__step {
     width: var(--wf-step-name-width);
   }

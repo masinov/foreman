@@ -91,7 +91,7 @@ export function FinishedList({ projectId }) {
           placeholder="Filter by number or title"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          className="finished__filter"
+          className="control-line__filter"
         />
         {list.items && list.total > 0 ? <p className="quiet">{shownLine(list.items.length, list.total, q)}</p> : null}
       </ControlLine>

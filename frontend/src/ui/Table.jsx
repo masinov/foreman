@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import { useNarrow } from "../app/frame";
+import { usePhone } from "../app/frame";
 import { useOptionalNavigate } from "../app/router";
 import { Button } from "./Button";
 import { DetailsList } from "./WithDetails";
@@ -43,9 +43,8 @@ import { DetailsList } from "./WithDetails";
  * button at the right of its first line opens it, named by `rowName(row)`): what
  * two lines have no room for. With `phoneRows="labels"` the first line is a short
  * name and, beside it, its "value", with "end" at its right; the rest stand
- * under the value (a task's steps, docs/design/look/08). With `stacked` every
- * value but the first has its header, and with `phoneRows={false}` a table that
- * fits a phone stays a table. The table scrolls inside its own container, so
+ * under the value (a task's steps, docs/design/look/08). With
+ * `phoneRows={false}` a table that fits a phone stays a table. The table scrolls inside its own container, so
  * the page never scrolls sideways.
  */
 const cellClass = (column) =>
@@ -74,6 +73,10 @@ export function CellLine({ className = "", whole = false, cutOnPhone = false, ch
     </span>
   );
 }
+
+// What a click in a row is meant for when it is not the row: a control, and all
+// of a menu opened in it, the room around its items too.
+const OF_ITS_OWN = "a, button, input, select, textarea, summary, [role=menu]";
 
 const withMain = (columns) =>
   columns.some((column) => column.phone === "main")
@@ -106,15 +109,14 @@ export function Table({
   renderExpanded = null,
   hideHeader = false,
   placeholderRows = null,
-  stacked = false,
   phoneRows = true,
   compact = false,
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const lines = Boolean(phoneRows) && !stacked;
+  const lines = Boolean(phoneRows);
   const labels = lines && phoneRows === "labels";
-  const narrow = useNarrow();
+  const narrow = usePhone();
   // The rows opened to what two lines have no room for, by key.
   const [opened, setOpened] = useState(() => new Set());
   const under = lines && narrow ? given.filter((column) => column.phone === "opened") : [];
@@ -142,9 +144,9 @@ export function Table({
   };
   const shown = under.length ? [...given.filter((column) => !under.includes(column)), more] : given;
   const columns = lines ? withMain(shown) : shown;
-  const classes = ["table", stacked ? "table--stacked" : "", lines ? "table--lines" : "", labels ? "table--labels" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", lines ? "table--lines" : "", labels ? "table--labels" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
-    if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
+    if (event.target.closest?.(OF_ITS_OWN)) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (event.view?.getSelection?.()?.toString()) return;
     onRowClick(row);
@@ -152,7 +154,7 @@ export function Table({
   const follow = (row) => (event) => {
     const href = rowHref(row);
     if (!href || !navigate) return;
-    if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
+    if (event.target.closest?.(OF_ITS_OWN)) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (event.view?.getSelection?.()?.toString()) return;
     navigate(href);
@@ -210,7 +212,7 @@ export function Table({
                       onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                     >
                       {cellsOf(columns, row).map(({ column, span }) => (
-                        <td key={column.key} colSpan={span > 1 ? span : undefined} className={cellClass(column)} data-header={stacked || (lines && column.phone === "labelled") ? column.header : undefined}>
+                        <td key={column.key} colSpan={span > 1 ? span : undefined} className={cellClass(column)} data-header={lines && column.phone === "labelled" ? column.header : undefined}>
                           {column.render(row)}
                         </td>
                       ))}

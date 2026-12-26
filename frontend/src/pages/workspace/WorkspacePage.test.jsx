@@ -109,7 +109,7 @@ describe("WorkspacePage", () => {
     expect(within(foremanRow).getByText("/srv/foreman")).toBeInTheDocument();
     expect(within(foremanRow).getByText("main")).toBeInTheDocument();
     // What its work is doing now: the active sprint's status line (ADR-0043).
-    expect(within(foremanRow).getByText("Working · FOR-13 Develop")).toBeInTheDocument();
+    expect(within(foremanRow).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
     expect(within(foremanRow).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toHaveAttribute(
       "href",
       "/dashboard/sprints/sprint-56",
@@ -489,7 +489,7 @@ describe("the projects on a phone", () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     const projects = await screen.findByRole("table", { name: "Projects" });
     const row = within(projects).getByRole("link", { name: "Foreman" }).closest("tr");
-    expect(within(row).getByText("Working · FOR-13 Develop")).toBeInTheDocument();
+    expect(within(row).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toBeInTheDocument();
     expect(within(projects).queryByText("/srv/foreman")).toBeNull();
 

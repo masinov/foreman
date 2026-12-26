@@ -8,7 +8,7 @@ describe("a fact row", () => {
     const { container } = render(
       <FactRow
         title="docs/a.md"
-        detail="Named at a4c45fa · changed"
+        detail="Named at a4c45fa, changed"
         actions={[
           <button key="see" type="button">
             See what changed
@@ -22,7 +22,7 @@ describe("a fact row", () => {
     const row = container.querySelector(".fact-row");
     expect(row.querySelector(".fact-row__title")).toHaveTextContent("docs/a.md");
     const line = row.querySelector(".fact-row__line");
-    expect(line.querySelector(".fact-row__detail")).toHaveTextContent("Named at a4c45fa · changed");
+    expect(line.querySelector(".fact-row__detail")).toHaveTextContent("Named at a4c45fa, changed");
     const actions = line.querySelector(".fact-row__actions");
     expect([...actions.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["See what changed", "Mark as read"]);
     // Distance parts them, not a character.

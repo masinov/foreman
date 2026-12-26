@@ -45,9 +45,8 @@ function Over({ node, nowWords }) {
 }
 
 function Step({ node, nowWords }) {
-  const flags = { taken: node.visits > 0, now: Boolean(node.now), over: node.passedOver > 0 && !node.visits };
   return (
-    <g className={names("wf-node", flags)} data-step={node.id}>
+    <g className={names("wf-node", { taken: node.visits > 0, now: Boolean(node.now), over: node.passedOver > 0 && !node.visits })} data-step={node.id}>
       <rect className="wf-node__box" x={node.x} y={node.y} width={node.width} height={node.height} rx="8" />
       <text className={node.end ? "wf-node__title wf-node__title--end" : "wf-node__title"} x={node.x + PADDING} y={node.y + (node.end ? 31 : 22)}>
         {node.title}

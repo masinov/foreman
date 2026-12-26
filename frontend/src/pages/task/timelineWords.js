@@ -196,6 +196,10 @@ export function moveWord(move, visit = null) {
   return { run_tests: "Passed", merge: "Merged", mark_done: "Closed", close_sprint: "Closed" }[builtin] ?? "Done";
 }
 
+/** What a person did by an override, as done: "Unblocked". */
+const OVERRIDES = { move: "Moved", block: "Blocked", unblock: "Unblocked", cancel: "Cancelled", reopen: "Reopened", complete: "Closed" };
+export const overrideWord = (outcome) => OVERRIDES[outcome] ?? humanize(outcome);
+
 /** Where a move went, after "then". */
 export function whereTo(move, { ended = false } = {}) {
   if (!move.to_step) return ended ? "the end" : "no step";

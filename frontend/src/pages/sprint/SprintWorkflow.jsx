@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 
 import { getSprintWorkflow, SPRINT_STATUSES } from "../../api/sprints";
+import { getProjectSettings } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
@@ -12,6 +13,7 @@ import { Status } from "../../ui/Status";
 import { formatDayTime, plural } from "../../ui/format";
 import { shortOutcome } from "../settings/definitionWords";
 import { stepLabel } from "../settings/workflowWords";
+import { useGateDeciders } from "../settings/useGateDeciders";
 import { TimelineRow } from "../task/TimelineRow";
 import { commitWord, exitWords, timelineRows } from "../task/timelineWords";
 import { capWords, CREATE_TASKS, pathOf, RUN_TASKS } from "../workflow/drawingWords";
@@ -226,6 +228,10 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
     return words;
   }, [data, tasks]);
 
+  // Who answers its gate now is a setting; without it the drawing says it may be either.
+  const settings = useResource(["project-settings", sprint.project_id], (client, options) => getProjectSettings(client, sprint.project_id, options));
+  const decidedBy = useGateDeciders(settings.data?.effective);
+
   if (!data) {
     return read.error ? (
       <p className="notice notice--error" role="alert">
@@ -276,6 +282,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
           workflow={workflow}
           path={path}
           details={details}
+          decidedBy={decidedBy}
           label={`The sprint's workflow ${workflow.id}${path ? ", with the way it has gone" : ""}`}
           pathWords="the way the sprint has gone"
           nowWords={at ? `now, visit ${data.visits[at.id] ?? 1}${runningWords}` : ""}
@@ -316,7 +323,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
       ) : null}
 
       <Section id="sprint-steps" title="Steps">
-        <StepsTable workflow={workflow} path={path} pathHeader="What the sprint did" />
+        <StepsTable workflow={workflow} path={path} pathHeader="What the sprint did" decidedBy={decidedBy} />
       </Section>
     </Page>
   );

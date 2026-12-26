@@ -8,9 +8,10 @@ import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
+import { LinesChanged } from "../../ui/LinesChanged";
 import { formatDay, formatDayTime, formatDuration, plural, shortSha } from "../../ui/format";
 import { ownWords } from "./runWords";
-import { branchWords, criterionWords, reviewWords, sizeWords, testsWords, whoDecides } from "./taskWords";
+import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from "./taskWords";
 
 // Both tables have the same columns, so what Foreman measured and what an
 // agent reported line up under each other. A row that is only a sentence takes
@@ -22,6 +23,8 @@ const columnsOf = (said) => [
     phone: "value",
     header: "Result",
     className: "task-checks__result",
+    // The size of a change has nothing beside it, and is one line.
+    span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
   { key: "detail", header: said, className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
@@ -81,7 +84,11 @@ function factRows(facts) {
       commit: branch.sha,
       detail: !branch.sha && ahead ? `${plural(ahead, "commit")} on the branch` : "",
     },
-    { key: "size", check: "Size of change", tone: "idle", result: sizeWords(facts.size), detail: "" },
+    { key: "size", check: "Size of change", tone: "idle", result: facts.size ? (
+      <>
+        {plural(facts.size.files ?? 0, "file")}, <LinesChanged added={facts.size.added} removed={facts.size.deleted} />
+      </>
+    ) : "", detail: "" },
   ];
 }
 

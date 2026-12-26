@@ -52,8 +52,14 @@
   flex-wrap: wrap;
 }
 
-.task-list:has(.task-list__decision) .task-list__stage {
-  min-width: var(--task-status-width-narrow);
+.table.task-list:has(.task-list__decision) .task-checks .mono {
+  line-height: var(--line-height-body);
+}
+
+@media (max-width: 760px) {
+  .task-list.task-list .task-list__stage.task-list__stage.task-list__stage {
+    min-width: 0;
+  }
 }
 
 .task-list__wait,
@@ -84,7 +90,7 @@
    which fall from the tabs' line to the end of the page. The open columns
    share the width, and a folded one is a strip with its name read downwards
    and its count; an empty column starts folded. A column with more cards than
-   the window has room for (TaskBoard sets --board-cards-height) scrolls them under
+   the window has room for (TaskBoard sets --board-height) scrolls them under
    its heading. Where the columns do not fit at their narrowest the board
    scrolls sideways, from edge to edge of the page. */
 .page-stack > .section.sprint__board.sprint__board {
@@ -177,7 +183,7 @@
   flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-2);
-  max-height: var(--board-cards-height, none);
+  max-height: calc(var(--board-height) - var(--board-heading-height));
   margin-right: calc(-1 * var(--scrollbar-size));
   padding-bottom: var(--space-4);
   overflow-y: auto;
@@ -311,7 +317,7 @@
   margin-top: var(--space-1);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .table.task-list {
     min-width: 0;
   }

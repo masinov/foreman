@@ -12,6 +12,7 @@ import {
 } from "../../api/findings";
 import { usePagedList } from "../../api/usePagedList";
 import { useDelayedFlag, useResource } from "../../api/useResource";
+import { usePhone } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
@@ -497,6 +498,14 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
     }
   }
 
+  // What else is known of it: beside its title, on a phone with its facts.
+  const phone = usePhone();
+  const known = (finding) => (
+    <>
+      {finding.escape?.is_escape ? <span className="quiet">Escape</span> : null}
+      {finding.sightings > 0 ? <Figures quiet>{plural(finding.sightings, "sighting")}</Figures> : null}
+    </>
+  );
   const columns = [
     canDecide
       ? {
@@ -550,12 +559,28 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
             >
               {finding.title}
             </button>
-            {finding.escape?.is_escape ? <span className="quiet">Escape</span> : null}
-            {finding.sightings > 0 ? <Figures quiet>{plural(finding.sightings, "sighting")}</Figures> : null}
+            {phone ? null : known(finding)}
           </CellLine>
         );
       },
     },
+    phone && items.some((finding) => finding.escape?.is_escape || finding.sightings > 0)
+      ? {
+          key: "known",
+          phone: "rest",
+          header: "Seen",
+          render: (finding) => {
+            const words = [finding.escape?.is_escape ? "Escape" : "", finding.sightings > 0 ? plural(finding.sightings, "sighting") : ""].filter(Boolean).join(", ");
+            return (
+              <CellLine cutOnPhone className="quiet">
+                <span className="cell-line__text" title={words}>
+                  {words}
+                </span>
+              </CellLine>
+            );
+          },
+        }
+      : null,
     {
       key: "state",
       phone: "end",

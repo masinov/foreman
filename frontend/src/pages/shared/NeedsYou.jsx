@@ -296,7 +296,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           header: "Project",
           className: "needs-you__project",
           render: (item) => (
-            <CellLine>
+            <CellLine cutOnPhone>
               <span className="cell-line__text" title={item.project_name}>
                 {item.project_name}
               </span>

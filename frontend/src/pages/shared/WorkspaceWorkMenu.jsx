@@ -13,7 +13,7 @@ import { changedSentence, workspaceWorkWords } from "./workWords";
 
 /**
  * The work of every project (ADR-0043) in the strip on the workspace's pages:
- * "Working · 2 projects · 4 tasks", as a menu of what applies to all of it.
+ * "Working on 4 tasks in 2 projects", as a menu of what applies to all of it.
  * The controls are an administrator's (ADR-0050); anyone else reads the line.
  * Block all takes a reason and is on the workspace's home.
  */

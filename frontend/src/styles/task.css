@@ -105,7 +105,7 @@
 }
 
 .task-steps__step {
-  width: var(--task-step-width);
+  min-width: var(--task-step-width);
   font-weight: var(--font-weight-medium);
 }
 
@@ -114,8 +114,6 @@
   white-space: nowrap;
 }
 
-/* A smaller face on the same baseline would make its line, and the row, taller. */
-.task-steps__result .mono,
 .decision__fact .mono {
   line-height: 1;
 }
@@ -323,7 +321,7 @@
 }
 
 /* The path is read whole, on a line of its own under the controls. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .task-diff__head {
     flex-wrap: wrap;
     padding-block: var(--space-2);
@@ -374,7 +372,7 @@
   color: var(--color-text-quiet);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .file-path {
     display: block;
     overflow-wrap: anywhere;
@@ -557,11 +555,6 @@
   }
 }
 
-/* A smaller face on the same baseline would make the row taller. */
-.task-checks__commit .mono {
-  line-height: 1;
-}
-
 .task-evidence,
 .task-checks__failed {
   margin: 0;
@@ -569,9 +562,6 @@
   list-style: none;
 }
 
-.task-runs__when {
-  white-space: nowrap;
-}
 
 /* A run's story: the time, then what happened. Rows are close together;
    what an agent said is the only text at full strength. */
@@ -772,6 +762,14 @@
   cursor: pointer;
 }
 
+/* A finger's height, without moving the path. */
+@media (max-width: 760px) {
+  .folder-crumbs__step {
+    margin-block: calc((var(--line-height-body) - var(--node-height-touch)) / 2);
+    padding-block: calc((var(--node-height-touch) - var(--line-height-body)) / 2);
+  }
+}
+
 .folder-crumbs__step:hover {
   color: var(--color-text);
 }
@@ -826,7 +824,7 @@
   margin-left: auto;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .folder-pick {
     height: var(--control-height-touch);
   }
@@ -1041,7 +1039,7 @@
   margin-top: var(--space-1);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .table .task-checks__check,
   .table .task-checks__result,
   .table .task-checks__commit,
@@ -1060,7 +1058,7 @@
 }
 
 /* On a phone the question has the whole width and the buttons stand under it. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .decision__body {
     flex-basis: 100%;
   }

@@ -624,8 +624,8 @@ class WorkflowExecutionTests(OrchestratorTestCase):
             self.assertEqual(
                 moves,
                 [
-                    "Develop moves up to ladder-B · the tests failed once",
-                    "Develop moves up to ladder-C · the tests failed once",
+                    "Develop moves up to ladder-B: the tests failed once",
+                    "Develop moves up to ladder-C: the tests failed once",
                 ],
             )
             self.assertEqual(

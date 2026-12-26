@@ -1,8 +1,9 @@
 import { formatDay, humanize } from "../../ui/format";
 
 // The status line of a sprint's work (ADR-0043 §6): one line, the same on
-// every page that shows it, with no name in it. Fixed words, task keys,
-// steps and times; who, why and the full time are in `detail`.
+// every page that shows it, with no name in it: "Working on FOR-392 Develop,
+// no worker". Fixed words, task keys, steps and times, parted by commas as a
+// sentence is; who, why and the full time are in `detail`.
 
 const clockFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
@@ -23,8 +24,14 @@ function step(name) {
 }
 
 function joined(...parts) {
-  return parts.filter(Boolean).join(" · ");
+  return parts.filter(Boolean).join(", ");
 }
+
+/** "Paused since 14:02". */
+const since = (word, at) => (at ? `${word} since ${at}` : word);
+
+/** "Blocked by ana: the test machine is down". */
+const because = (what, why) => (why ? `${what}: ${why}` : what);
 
 /**
  * `{ tone, text, detail }` for a sprint's `work` (the API's status line), or
@@ -40,30 +47,30 @@ export function workWords(work, now = new Date()) {
     case "blocked":
       result = {
         tone: "attention",
-        text: work.scope === "workspace" ? "Blocked · workspace" : joined("Blocked", work.ready_to_finish ? "ready to finish" : at),
-        detail: joined(`Blocked ${who}`.trim(), work.reason),
+        text: work.scope === "workspace" ? "Workspace blocked" : work.ready_to_finish ? "Blocked, ready to finish" : since("Blocked", at),
+        detail: because(`Blocked ${who}`.trim(), work.reason),
       };
       break;
     case "stopping":
-      result = { tone: "running", text: joined("Stopping", step(work.step)), detail: work.task_key || "" };
+      result = { tone: "running", text: `Stopping ${step(work.step)}`.trim(), detail: work.task_key || "" };
       break;
     case "pausing":
-      result = { tone: "running", text: joined("Pausing", `${step(work.step)} finishing`.trim()), detail: work.task_key || "" };
+      result = { tone: "running", text: joined("Pausing", work.step ? `${step(work.step)} finishing` : ""), detail: work.task_key || "" };
       break;
     case "stopped":
       result = {
         tone: "idle",
-        text: joined("Stopped", at),
-        detail: joined(`Stopped ${who}`.trim(), "the cut step runs again on Resume"),
+        text: since("Stopped", at),
+        detail: `Stopped ${who}`.trim() + "; the cut step runs again on Resume",
       };
       break;
     case "paused":
-      result = { tone: "idle", text: joined("Paused", at), detail: `Paused ${who}`.trim() };
+      result = { tone: "idle", text: since("Paused", at), detail: `Paused ${who}`.trim() };
       break;
     case "working":
       result = {
         tone: "running",
-        text: joined("Working", `${work.task_key || ""} ${step(work.step)}`.trim(), work.paused ? `${work.paused} paused` : ""),
+        text: joined(`Working${work.task_key || work.step ? " on" : ""} ${work.task_key || ""} ${step(work.step)}`.replace(/ +/g, " ").trim(), work.paused ? `${work.paused} paused` : ""),
         detail: "",
       };
       break;
@@ -78,7 +85,7 @@ export function workWords(work, now = new Date()) {
       const kinds = [...new Set((work.unusable?.definitions ?? []).map((entry) => entry.kind))];
       result = {
         tone: "attention",
-        text: joined("Held", `a ${kinds.join(" and a ") || "definition"} cannot be used`),
+        text: `Held: a ${kinds.join(" and a ") || "definition"} cannot be used`,
         detail: work.unusable?.message ?? "",
       };
       break;
@@ -90,7 +97,7 @@ export function workWords(work, now = new Date()) {
       result = { tone: "idle", text: "Not started", detail: "" };
   }
   if (work?.no_worker) {
-    result = { ...result, text: joined(result.text, "no worker"), detail: joined(result.detail, "No worker runs this project.") };
+    result = { ...result, text: joined(result.text, "no worker"), detail: [result.detail.replace(/\.$/, ""), "No worker runs this project."].filter(Boolean).join(". ") };
   }
   return result;
 }
@@ -99,11 +106,11 @@ const many = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /**
  * The status line of every project's work together, for the workspace's pages:
- * `{ tone, text }`. "Working · 2 projects · 4 tasks", or what holds for all of
+ * `{ tone, text }`. "Working on 4 tasks in 2 projects", or what holds for all of
  * them when nothing runs.
  */
 export function workspaceWorkWords(projects, block, now = new Date()) {
-  if (block) return { tone: "failed", text: joined("Blocked", whenSet(block.at, now)) };
+  if (block) return { tone: "failed", text: since("Blocked", whenSet(block.at, now)) };
   const works = (projects ?? []).map((project) => project.work).filter(Boolean);
   const running = works.filter((work) => work.step_running);
   const paused = works.reduce((sum, work) => sum + (work.paused ?? 0), 0);
@@ -111,7 +118,7 @@ export function workspaceWorkWords(projects, block, now = new Date()) {
     const tasks = running.reduce((sum, work) => sum + (work.running ?? 1), 0);
     return {
       tone: "running",
-      text: joined("Working", many(running.length, "project"), many(tasks, "task"), paused ? `${paused} paused` : ""),
+      text: joined(`Working on ${many(tasks, "task")} in ${many(running.length, "project")}`, paused ? `${paused} paused` : ""),
     };
   }
   if (paused) return { tone: "idle", text: `${paused} paused` };

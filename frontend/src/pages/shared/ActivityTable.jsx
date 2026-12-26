@@ -1,26 +1,24 @@
 import React from "react";
 
+import { usePhone } from "../../app/frame";
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
-import { Table } from "../../ui/Table";
+import { CellLine, Table } from "../../ui/Table";
 import { formatDayTime, formatTime } from "../../ui/format";
 import { byDay } from "./activityDays";
 
 import "../../styles/activity.css";
 
-/** A duration; its seconds after minutes are left out on a phone, where the row is two lines. */
-function Took({ words }) {
-  const [, minutes, seconds] = String(words).match(/^(\d+ min)( \d+ s)$/) ?? [];
-  if (!seconds) return words;
-  return (
-    <>
-      {minutes}
-      <span className="activity-table__seconds">{seconds}</span>
-    </>
-  );
+/**
+ * A duration. `short` is for a phone's row that also has a key: from ten minutes
+ * on its seconds are left out, so that the facts are one line. The row leads to
+ * the task's own Activity, which says them.
+ */
+function Took({ words, short }) {
+  return short ? String(words).replace(/^(\d{2,} min) \d+ s$/, "$1") : words;
 }
 
 /**
@@ -87,6 +85,9 @@ export function ActivityTable({
       </span>
     ),
   };
+  // On a phone it stands with the facts, on the second line.
+  const phone = usePhone();
+  const saidApart = phone && rows.some(({ row }) => row.subject.said);
   const columns = [
     {
       key: "when",
@@ -123,9 +124,23 @@ export function ActivityTable({
       header: subjectHeader,
       className: "activity-table__subject",
       render: ({ item, row }) => (
-        <Subject row={row} pick={onRowClick ? () => onRowClick(item) : null} pressed={selected ? selected(item) : false} />
+        <Subject row={row} saidApart={saidApart} pick={onRowClick ? () => onRowClick(item) : null} pressed={selected ? selected(item) : false} />
       ),
     },
+    saidApart
+      ? {
+          key: "said",
+          phone: "rest",
+          header: "More about it",
+          render: ({ row }) => (
+            <CellLine cutOnPhone className="quiet">
+              <span className="cell-line__text" title={row.event.why || undefined}>
+                {row.subject.said}
+              </span>
+            </CellLine>
+          ),
+        }
+      : null,
     eventFirst ? null : event,
     {
       key: "by",
@@ -138,7 +153,7 @@ export function ActivityTable({
       ? { key: "commit", header: "Commit", className: "activity-table__commit", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") }
       : null,
     numbers.includes("took")
-      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} /> : ""}</Figures> }
+      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} short={phone && Boolean(keyHeader)} /> : ""}</Figures> }
       : null,
     numbers.includes("spend")
       ? { key: "spend", header: "Spend", numeric: true, className: "activity-table__spend", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> }
@@ -188,9 +203,9 @@ export function ActivityDays({ items, caption, describe, ...table }) {
  * The subject in one line, all of it on hover. In a list whose rows pick (a
  * task's runs), it is the row's button.
  */
-function Subject({ row, pick, pressed }) {
+function Subject({ row, saidApart, pick, pressed }) {
   const { key, title, note, said } = row.subject;
-  const full = [key, title, note].filter(Boolean).join(" · ");
+  const full = [[key, title].filter(Boolean).join(" "), note].filter(Boolean).join(", ");
   // A note (a step's attempt) follows the title, quieter.
   const text = (
     <>
@@ -214,7 +229,7 @@ function Subject({ row, pick, pressed }) {
       {text}
     </span>
   );
-  if (!said) return subject;
+  if (!said || saidApart) return subject;
   return (
     <span className="activity-table__line">
       {subject}
