@@ -311,6 +311,13 @@ class WorktreeManagerTests(unittest.TestCase):
         self.assertEqual(recreated, path)
         self.assertTrue((recreated / "README.md").is_file())
 
+    def test_list_says_that_the_repository_is_gone(self) -> None:
+        gone = Path(self.workspace()) / "moved-away"
+
+        with self.assertRaises(WorktreeError) as caught:
+            WorktreeManager(self.project(gone)).list()
+        self.assertIn(str(gone), str(caught.exception))
+
     def test_list_reports_task_and_integration_worktrees(self) -> None:
         repo = self.workspace()
         manager = WorktreeManager(self.project(repo))
