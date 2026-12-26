@@ -187,7 +187,11 @@ only what ADR-0047 quotes them on.
   document (`redact_json`), never across the encoded text, so `--json` always
   parses; and a driver error that quotes the address
   (`invalid percent-encoded token`) is scrubbed where the connection is made and
-  where the CLI prints it (`scrub_secrets`). Nothing is made from an address as
+  where the CLI prints it (`scrub_secrets`). That hides every occurrence of the
+  password, on purpose also where it is a word of Foreman's own sentence (with
+  the password `foreman`, "Run `*** db migrate` first"): a driver may quote it
+  anywhere, and a word cannot be told from a leak. The remedy is a password that
+  is not a word. Nothing is made from an address as
   a path. A process we start gets the address by environment, never as an
   argument (`database_handoff`: a resident `foreman serve` reads
   `FOREMAN_DATABASE_URL`). A session that runs a model with a shell gets no

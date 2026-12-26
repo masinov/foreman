@@ -17,7 +17,9 @@ jobs:
       postgres:
         image: postgres:13
         env:
-          POSTGRES_PASSWORD: foreman
+          # Not a word Foreman prints: it hides the password wherever it stands
+          # in a message (tests/test_ci_workflow.py).
+          POSTGRES_PASSWORD: ci-pg-7Kq2Vx9T
         ports:
           - 5432:5432
         options: >-
@@ -26,7 +28,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:foreman@localhost:5432/postgres
+      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:ci-pg-7Kq2Vx9T@localhost:5432/postgres
       FOREMAN_REQUIRE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +82,9 @@ jobs:
       postgres:
         image: postgres:13
         env:
-          POSTGRES_PASSWORD: foreman
+          # Not a word Foreman prints: it hides the password wherever it stands
+          # in a message (tests/test_ci_workflow.py).
+          POSTGRES_PASSWORD: ci-pg-7Kq2Vx9T
         ports:
           - 5432:5432
         options: >-
@@ -89,7 +93,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:foreman@localhost:5432/postgres
+      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:ci-pg-7Kq2Vx9T@localhost:5432/postgres
       FOREMAN_REQUIRE_POSTGRES: "1"
       FOREMAN_REQUIRE_BROWSER_TESTS: "1"
     steps:
