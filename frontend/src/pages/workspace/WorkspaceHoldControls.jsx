@@ -2,6 +2,7 @@ import React, { useState } from "react";
 
 import { blockAll, pauseAll, resumeAll, stopAll, unblockAll } from "../../api/holds";
 import { Button } from "../../ui/Button";
+import { MoreMenu } from "../../ui/Menu";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { useHoldAction } from "../shared/useHoldAction";
 import { changedSentence } from "../shared/workWords";
@@ -46,14 +47,21 @@ export function StopAllDialog({ open, onClose, onStopped }) {
 /**
  * Pause all, Stop all, Resume all, and Block or Unblock the workspace
  * (ADR-0043). Pause, Stop and Resume act on each task of every planned or
- * active sprint; Block holds every project's work, with a reason.
+ * active sprint; Block holds every project's work, with a reason. Stop all and
+ * Block all are seldom wanted and are under More; `children` is the page's own
+ * button, which stands before it. Without `allowed` that button is all there is.
  */
-export function WorkspaceHoldControls({ projects, block, onChanged }) {
+export function WorkspaceHoldControls({ allowed, projects, block, onChanged, children }) {
   const { pending, busy, notice, setNotice, act, client, show } = useHoldAction({ onChanged });
   const [blocking, setBlocking] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const applies = workspaceControls(projects, block);
+  // The page's button keeps its place while the answer that says so comes, and with it the focus.
+  const applies = allowed ? workspaceControls(projects, block) : {};
   const keys = (result) => result?.task_keys ?? [];
+  const more = [
+    applies.block ? { key: "block", label: "Block all", onSelect: () => setBlocking(true) } : null,
+    applies.stop ? { key: "stop", label: "Stop all", danger: true, divider: applies.block, onSelect: () => setStopping(true) } : null,
+  ].filter(Boolean);
   return (
     <>
       {applies.unblock ? (
@@ -76,21 +84,8 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
           {pending === "pause" ? "Pausing…" : "Pause all"}
         </Button>
       ) : null}
-      {applies.stop ? (
-        <Button
-          icon="stop"
-          variant="danger"
-          disabled={busy}
-          onClick={() => setStopping(true)}
-        >
-          {pending === "stop" ? "Stopping…" : "Stop all"}
-        </Button>
-      ) : null}
-      {applies.block ? (
-        <Button variant="ghost" disabled={busy} onClick={() => setBlocking(true)}>
-          Block all
-        </Button>
-      ) : null}
+      {children}
+      {more.length ? <MoreMenu label="Every project" disabled={busy} items={more} /> : null}
       {notice ? (
         <p className="notice notice--error hold-controls__notice workspace__hold-notice" role="alert">
           {notice}

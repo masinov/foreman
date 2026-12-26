@@ -25,7 +25,7 @@ export const RECENT_MILESTONES = 10;
 
 /**
  * The workspace: the only page that spans projects
- * (docs/design/dashboard-v7/01-workspace.html).
+ * (docs/design/look/10-workspace.html).
  */
 export function WorkspacePage() {
   const { refresh } = useDataRefresh();
@@ -49,14 +49,11 @@ export function WorkspacePage() {
         title="Projects"
         sub="Everything Foreman works on, and what waits for you in it."
         actions={
-          <>
-            {holdsAll ? (
-              <WorkspaceHoldControls projects={workspace.data?.projects} block={block} onChanged={refresh} />
-            ) : null}
+          <WorkspaceHoldControls allowed={holdsAll} projects={workspace.data?.projects} block={block} onChanged={refresh}>
             <Button icon="plus" onClick={() => setAdding(true)}>
               Add project
             </Button>
-          </>
+          </WorkspaceHoldControls>
         }
       />
       <NeedsYou

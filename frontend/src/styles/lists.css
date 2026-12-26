@@ -1,4 +1,6 @@
 /* Lists shared by the workspace and project pages: Needs you, milestones. */
+
+/* Needs you: a row says what to do, about what, a few facts and the button. */
 .needs-you__project {
   color: var(--color-text-secondary);
   white-space: nowrap;
@@ -6,30 +8,61 @@
 
 .needs-you__kind {
   color: var(--color-attention);
-  white-space: nowrap;
   font-weight: var(--font-weight-medium);
+  white-space: nowrap;
 }
 
-.needs-you__key {
-  white-space: nowrap;
+.table td.needs-you__what {
+  min-width: var(--needs-you-what-width);
+}
+
+.needs-you__facts {
+  color: var(--color-text-quiet);
+}
+
+/* Where the page is narrow the facts take more lines, so that the button stays in it. */
+@container page (max-width: 1099px) {
+  .needs-you .table td.needs-you__facts {
+    min-width: var(--needs-you-facts-width);
+    white-space: normal;
+  }
+}
+
+@container page (max-width: 760px) {
+  .needs-you .table td.needs-you__what {
+    min-width: var(--needs-you-what-width-narrow);
+  }
+
+  .needs-you .table td.needs-you__facts {
+    min-width: var(--needs-you-facts-width-narrow);
+  }
 }
 
 .needs-you__action {
   text-align: right;
+  white-space: nowrap;
 }
 
 .needs-you__decide {
   display: inline-flex;
   gap: var(--space-2);
-  justify-content: flex-end;
 }
 
-.needs-you__more {
-  margin-top: var(--space-2);
-  padding-inline: 0;
+/* Why, under the title: a reason or an order in one line, a question in up to
+   three, since it is read to be answered. */
+.needs-you__why {
+  color: var(--color-text-secondary);
 }
 
-.list-more {
+.needs-you__asked {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.button.list-more {
+  align-self: flex-start;
   margin-top: var(--space-2);
   padding-inline: 0;
 }
@@ -46,55 +79,8 @@
   padding-inline: 0;
 }
 
-
-.needs-you__checked {
-  white-space: nowrap;
-}
-
-/* Why a task is blocked is a sentence someone wrote: it gets a share of the
-   row and is cut with an ellipsis, with the step it stopped at kept in view;
-   the whole of it is on the task. */
-.needs-you__blocked {
-  display: flex;
-  max-width: var(--needs-you-reason-width);
-}
-
-.needs-you__reason {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A question is read to be answered: it wraps over up to three lines, with its
-   facts on a line of their own under it, instead of being cut to a few words
-   beside them. The row is taller for it; the rest stay one height. */
-.needs-you__checked:has(.needs-you__question) {
-  white-space: normal;
-}
-
-.needs-you__question {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  max-width: var(--needs-you-question-width);
-  padding-block: var(--space-2);
-}
-
-.needs-you__asked {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-
-.needs-you__blocked .quiet {
-  flex: none;
-  white-space: pre;
-}
-
-/* At phone width a row is a small block: what to do and which task, the
-   title on its own line, then what was checked and the action. */
+/* At phone width what to do is over what it is about, with the button beside
+   both (docs/design/look/08-phone.html). */
 @media (max-width: 640px) {
   .needs-you .table.table,
   .needs-you .table tbody {
@@ -103,10 +89,10 @@
   }
 
   .needs-you .table tbody tr {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    column-gap: var(--space-3);
     margin-inline: var(--row-reach);
     padding-block: var(--row-padding);
   }
@@ -115,35 +101,34 @@
     border-top: var(--line-width) solid var(--color-line-row);
   }
 
-  .needs-you .table tbody tr td,
-  .needs-you .table tbody tr + tr td,
-  .needs-you .table tbody tr td:first-child,
-  .needs-you .table tbody tr td:last-child {
+  .needs-you .table tbody tr > td {
+    grid-column: 1 / 3;
+    width: auto;
+    min-width: 0;
+    max-width: none;
     height: auto;
     padding: 0;
     background: none;
-  }
-
-  .needs-you .table .needs-you__title {
-    flex-basis: 100%;
-    order: 2;
-  }
-
-  .needs-you .table .needs-you__checked {
-    flex: 1 1 auto;
-    order: 3;
-    min-width: 0;
+    text-align: left;
     white-space: normal;
   }
 
-  /* Stacked, the reason is read whole and the step follows it in the line. */
-  .needs-you__blocked {
-    display: block;
-    max-width: none;
+  .needs-you .table tbody tr > .needs-you__project {
+    grid-column: 1;
   }
 
-  .needs-you .table .needs-you__action {
-    order: 4;
+  .needs-you .table tbody tr > .needs-you__project + .needs-you__kind {
+    grid-column: 2;
+  }
+
+  .needs-you .table tbody tr > .needs-you__facts:empty {
+    display: none;
+  }
+
+  .needs-you .table tbody tr > .needs-you__action {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+    align-self: center;
   }
 }
 

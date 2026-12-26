@@ -1,4 +1,4 @@
-import { formatDay, formatDuration, formatMoney, formatTokens, humanize, plural, shortSha, splitTitle } from "./format";
+import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatTime, formatTokens, formatWhen, humanize, plural, shortSha } from "./format";
 
 describe("format", () => {
   it("formats amounts, tokens, identifiers and shas", () => {
@@ -23,10 +23,50 @@ describe("dates and titles", () => {
     expect(formatDay("not a date", now)).toBe("");
   });
 
-  it("splits a sprint title at its first colon", () => {
-    expect(splitTitle("Sprint 55: baseline and host safety")).toEqual(["Sprint 55", "baseline and host safety"]);
-    expect(splitTitle("Later")).toEqual(["Later", ""]);
-    expect(splitTitle(": odd")).toEqual([": odd", ""]);
+  it("names a day as a heading: today, yesterday, or its weekday, with the year only when it is another year", () => {
+    const now = new Date(2026, 11, 26, 9, 0);
+    expect(dayHeading(new Date(2026, 11, 26, 0, 1), now)).toBe("Today");
+    expect(dayHeading(new Date(2026, 11, 25, 23, 59), now)).toBe("Yesterday");
+    expect(dayHeading(new Date(2026, 11, 21, 12, 0), now)).toBe("Monday 21 December");
+    expect(dayHeading(new Date(2025, 11, 26, 12, 0), now)).toBe("Friday 26 December 2025");
+    expect(dayHeading(new Date(2025, 11, 31, 23, 0), new Date(2026, 0, 1, 1, 0))).toBe("Yesterday");
+    expect(dayHeading(null, now)).toBe("");
+  });
+
+  it("says when in a list of several days: the time today, the day before it otherwise", () => {
+    const now = new Date(2026, 11, 26, 9, 0);
+    expect(formatWhen(new Date(2026, 11, 26, 8, 5), now)).toBe("08:05");
+    expect(formatWhen(new Date(2026, 11, 25, 23, 59), now)).toBe("Yesterday, 23:59");
+    expect(formatWhen(new Date(2026, 11, 21, 12, 0), now)).toBe("21 Dec, 12:00");
+    expect(formatWhen("not a date", now)).toBe("");
+  });
+
+  it("has one key for each day where the reader is, and none without a date", () => {
+    expect(dayOf(new Date(2026, 0, 5, 0, 0))).toBe("2026-01-05");
+    expect(dayOf(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+    expect(dayOf(new Date(2026, 0, 6, 0, 0))).toBe("2026-01-06");
+    expect(dayOf(null)).toBe("");
+    expect(formatTime(null)).toBe("");
+  });
+
+  describe("where the clocks change", () => {
+    const zone = process.env.TZ;
+    afterEach(() => {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    });
+
+    it("yesterday is the day before, however many hours it had", async () => {
+      process.env.TZ = "Europe/Madrid";
+      // The formatters are made when the module is read, in the zone there is then.
+      vi.resetModules();
+      const { dayHeading } = await import("./format");
+      // 25 October 2026 has 25 hours there, 29 March 23.
+      expect(dayHeading("2026-10-24T22:30:00Z", new Date("2026-10-26T00:10:00+01:00"))).toBe("Yesterday");
+      expect(dayHeading("2026-10-24T21:30:00Z", new Date("2026-10-26T00:10:00+01:00"))).toBe("Saturday 24 October");
+      expect(dayHeading("2026-03-28T23:30:00Z", new Date("2026-03-30T00:10:00+02:00"))).toBe("Yesterday");
+      expect(dayHeading("2026-03-28T22:30:00Z", new Date("2026-03-30T00:10:00+02:00"))).toBe("Saturday 28 March");
+    });
   });
 });
 

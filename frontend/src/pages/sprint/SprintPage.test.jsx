@@ -45,7 +45,7 @@ describe("the sprint page head", () => {
     expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
     const summary = screen.getByText("State").closest("dl");
     expect(summary).toHaveTextContent(/State\s*Active since 11 Nov/);
-    expect(summary).toHaveTextContent("1 needs you · 1 in progress · 2 to do · 1 done");
+    expect(summary).toHaveTextContent("1 needs you, 1 in progress, 2 to do, 1 done");
     expect(summary).toHaveTextContent("$1.31, 28.5K tokens");
     expect(within(summary).getByText("$1.31, 28.5K tokens")).toHaveClass("figures");
     // Nothing about Foreman starting tasks where a user plans them all.

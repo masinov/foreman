@@ -32,6 +32,13 @@ export function useMedia(query) {
   return holds;
 }
 
+/** Up to this width a list's row is two lines (ui.css repeats it; tokens.css records it). */
+export const NARROW_QUERY = "(max-width: 640px)";
+
+export function useNarrow() {
+  return useMedia(NARROW_QUERY);
+}
+
 export function usePhone() {
   return useMedia(PHONE_QUERY);
 }

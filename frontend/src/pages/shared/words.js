@@ -21,5 +21,5 @@ export function describeTaskCounts(counts) {
   for (const [status, word] of COUNT_WORDS) {
     if ((counts?.[status] || 0) > 0) parts.push(`${counts[status]} ${word}`);
   }
-  return parts.length ? parts.join(" · ") : "no tasks";
+  return parts.length ? parts.join(", ") : "no tasks";
 }

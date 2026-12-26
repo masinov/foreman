@@ -3,33 +3,38 @@ import React from "react";
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
+import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
 import { Table } from "../../ui/Table";
-import { formatDayTime } from "../../ui/format";
+import { dayHeading, dayOf, formatDayTime, formatTime } from "../../ui/format";
 
 import "../../styles/activity.css";
 
 /**
  * Every activity list on the dashboard, one shape (owner, 2026-11-21):
  *
- *   When · (Project) · (Key) · Subject · What happened · By · (numbers)
+ *   When, (Project), (Key), Subject, What happened, By, (numbers)
  *
  * One line per row, the same column widths on every page. The subject is
- * what the level lists (a sprint or the engine on a project, a task on a
- * sprint, a step on a task). Where the level has keys (a task's, a sprint's
- * name) they have their own column, as in the task list, and the subject is
- * the title, cut with "…" at the column's width, all of it on hover. What happened is a short phrase in its
- * colour; why (a reviewer's reason, a failure, a person's reason) is on hover
- * and on the page the row leads to, never under the row. At phone width the
- * subject is a row's first line, and the rest its second.
+ * what the level lists (a sprint or the worker on a project, a task on a
+ * sprint, a step on a task). A task's key has its own column, as in the task
+ * list, and the subject is the title, cut with "…" at the column's width, all of
+ * it on hover. What happened is a short phrase in its colour; why (a reviewer's
+ * reason, a failure, a person's reason) is on hover and on the page the row
+ * leads to, never under the row. At phone width the subject is a row's first
+ * line, and the rest its second.
  *
- * `describe(item)` returns `{ at, project, subject: { key, title, note }, event:
- * { word, tone, why }, by, byTitle, commit, took, spend, href }`; By names
- * a role, and `byTitle` (the model) is on hover. `keyHeader`, when
- * given, puts the key in a column of its own (a task's key, as narrow as
- * the task list's; `wideKey` for a sprint's name); `subjectHeader` names
- * the subject column. `numbers` lists which of commit, took and spend
- * this level shows. A row leads to `href`, or `onRowClick` picks it, with
+ * `eventFirst` is the order of a project's and the workspace's
+ * (docs/design/look/11-activity.html): what happened stands before what it
+ * happened to, and By ends the row.
+ *
+ * `describe(item)` returns `{ at, project, subject: { key, title, note, said },
+ * event: { word, tone, why }, by, byTitle, commit, took, spend, href }`; `said`
+ * is what follows the title in the rest of its line, outside its link. By names
+ * a role, and `byTitle` (the model) is on hover. `keyHeader`, when given, puts
+ * the key in a column of its own; `subjectHeader` names the subject column.
+ * `numbers` lists which of commit, took and spend this level shows. `when`
+ * writes the time. A row leads to `href`, or `onRowClick` picks it, with
  * `selected` marking the picked one.
  */
 export function ActivityTable({
@@ -38,69 +43,67 @@ export function ActivityTable({
   describe,
   subjectHeader,
   keyHeader = null,
-  wideKey = false,
   showProject = false,
+  eventFirst = false,
+  when = formatDayTime,
   numbers = [],
   rowKey,
   onRowClick = null,
   selected = null,
   arrived = null,
   placeholderRows = null,
+  hideHeader = false,
+  className = "",
 }) {
   const rows = (items ?? []).map((item) => ({ item, row: describe(item) }));
+  const event = {
+    key: "event",
+    phone: "end",
+    header: "What happened",
+    className: "activity-table__event",
+    render: ({ row }) => (
+      <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || row.event.word || undefined}>
+        {row.event.word}
+      </span>
+    ),
+  };
   const columns = [
     {
       key: "when",
       header: "When",
       className: "activity-table__when",
-      render: ({ row }) => <Figures quiet>{formatDayTime(row.at)}</Figures>,
+      render: ({ row }) => <Figures quiet>{when(row.at)}</Figures>,
     },
     showProject
       ? { key: "project", header: "Project", className: "activity-table__project", render: ({ row }) => row.project }
       : null,
+    eventFirst ? event : null,
     keyHeader
       ? {
           key: "key",
-          // A sprint's name is what the row is about.
-          phone: wideKey ? "main" : undefined,
           header: keyHeader,
-          className: wideKey ? "activity-table__key activity-table__key--wide" : "activity-table__key",
-          render: ({ row }) =>
-            leadsByKey(row) ? null : (
-              <Figures quiet title={row.subject.key || undefined}>
-                {row.subject.key || ""}
-              </Figures>
-            ),
+          className: "activity-table__key",
+          render: ({ row }) => (
+            <Figures quiet title={row.subject.key || undefined}>
+              {row.subject.key || ""}
+            </Figures>
+          ),
         }
       : null,
     {
       key: "subject",
       phone: "main",
       header: subjectHeader,
-      className: keyHeader ? "activity-table__subject activity-table__subject--titled" : "activity-table__subject",
+      className: "activity-table__subject",
       render: ({ item, row }) => (
-        <Subject
-          row={keyHeader && leadsByKey(row) ? { ...row, subject: { title: row.subject.key } } : row}
-          withKey={!keyHeader}
-          pick={onRowClick ? () => onRowClick(item) : null}
-          pressed={selected ? selected(item) : false}
-        />
+        <Subject row={row} pick={onRowClick ? () => onRowClick(item) : null} pressed={selected ? selected(item) : false} />
       ),
     },
-    {
-      key: "event",
-      phone: "end",
-      header: "What happened",
-      className: "activity-table__event",
-      render: ({ row }) => (
-        <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || row.event.word || undefined}>
-          {row.event.word}
-        </span>
-      ),
-    },
+    eventFirst ? null : event,
     {
       key: "by",
       header: "By",
+      numeric: eventFirst,
       className: "activity-table__by",
       render: ({ row }) => (row.byTitle ? <span title={row.byTitle}>{row.by}</span> : row.by || ""),
     },
@@ -125,31 +128,55 @@ export function ActivityTable({
       selected={selected ? ({ item }) => selected(item) : null}
       arrived={arrived ? ({ item }) => arrived(item) : null}
       placeholderRows={placeholderRows}
-      className="activity-table"
+      hideHeader={hideHeader}
+      className={["activity-table", eventFirst ? "activity-table--event-first" : "", className].filter(Boolean).join(" ")}
     />
   );
 }
 
 /**
- * Whether a row that leads somewhere has only its key to say what it is about (a
- * sprint whose name has no number): then the key is its subject, read whole and
- * linked, and not cut in the key's column beside an empty one.
+ * The same items a day at a time, where the reader is: a section of the page for
+ * each day, named "Today", "Yesterday" or "Monday 21 December", its rows with the
+ * time alone at their left. The groups are made from every item there is, so a
+ * page of older ones goes on with the day the last one stopped in. Takes what
+ * ActivityTable takes; the sections are the page's, so it is a child of a Page.
  */
-const leadsByKey = ({ subject, href }) => Boolean(href && subject.key && !subject.title && !subject.note);
+export function ActivityDays({ items, caption, describe, ...table }) {
+  const days = new Map();
+  for (const item of items) {
+    const { at } = describe(item);
+    const day = dayOf(at);
+    if (!days.has(day)) days.set(day, { at, items: [] });
+    days.get(day).items.push(item);
+  }
+  return [...days].map(([day, { at, items: ofDay }]) => {
+    const heading = dayHeading(at) || "No date";
+    return (
+      <Section key={day} className="activity-day" title={heading}>
+        <ActivityTable
+          {...table}
+          caption={`${caption}, ${heading}`}
+          items={ofDay}
+          describe={describe}
+          when={formatTime}
+          hideHeader
+          className="activity-table--day"
+        />
+      </Section>
+    );
+  });
+}
 
 /**
- * The subject in one line: its key, then its title, all of it on hover. In a
- * list whose rows pick (a task's runs), it is the row's button.
+ * The subject in one line, all of it on hover. In a list whose rows pick (a
+ * task's runs), it is the row's button.
  */
-function Subject({ row, withKey, pick, pressed }) {
-  const { title, note } = row.subject;
-  const key = withKey ? row.subject.key : null;
-  const full = [row.subject.key, title, note].filter(Boolean).join(" · ");
+function Subject({ row, pick, pressed }) {
+  const { key, title, note, said } = row.subject;
+  const full = [key, title, note].filter(Boolean).join(" · ");
   // A note (a step's attempt) follows the title, quieter.
   const text = (
     <>
-      {key ? <Figures quiet>{key}</Figures> : null}
-      {key && title ? " · " : null}
       {title || null}
       {note ? <span className="activity-table__note">{note}</span> : null}
     </>
@@ -161,13 +188,22 @@ function Subject({ row, withKey, pick, pressed }) {
       </button>
     );
   }
-  return row.href ? (
+  const subject = row.href ? (
     <Link className="row-link activity-table__subject-text" href={row.href} title={full}>
       {text}
     </Link>
   ) : (
     <span className="activity-table__subject-text" title={full}>
       {text}
+    </span>
+  );
+  if (!said) return subject;
+  return (
+    <span className="activity-table__line">
+      {subject}
+      <span className="activity-table__said" title={row.event.why || undefined}>
+        {said}
+      </span>
     </span>
   );
 }
