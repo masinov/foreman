@@ -83,6 +83,25 @@
   color: var(--color-text-quiet);
 }
 
+/* A task's steps: a short name, and the room for what happened, read whole. */
+.activity-table--steps .activity-table__subject {
+  width: var(--activity-step-width);
+}
+
+.activity-table--steps .activity-table__event {
+  width: auto;
+}
+
+.activity-table--steps td.activity-table__event {
+  white-space: normal;
+}
+
+@container page (max-width: 1099px) {
+  .activity-table--steps .activity-table__subject {
+    width: var(--activity-step-width-narrow);
+  }
+}
+
 /* The time alone, its day being the heading. */
 .activity-table--day .activity-table__when {
   width: var(--activity-time-first-width);

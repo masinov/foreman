@@ -76,6 +76,16 @@ describe("contrast", () => {
     expect(on("--color-on-primary", solid(ground))).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(["--color-added-ground", "--color-removed-ground"])("a diff's lines and their numbers on %s are at least 4.5 to 1", (name) => {
+    const ground = over(colour(name), PAGE);
+    expect(on("--color-text", ground)).toBeGreaterThanOrEqual(4.5);
+    // The numbers are secondary there, because quiet is not enough.
+    expect(on("--color-text-secondary", ground)).toBeGreaterThanOrEqual(4.5);
+    expect(on("--color-text-quiet", ground)).toBeLessThan(4.5);
+    const kind = name === "--color-added-ground" ? "add" : "del";
+    expect(read("./task.css")).toMatch(new RegExp(`\\.diff__line--${kind} > \\.diff__number[^{]*\\{\\s*color: var\\(--color-text-secondary\\)`));
+  });
+
   it("quiet text turns secondary wherever a rule sets one of the lighter grounds", () => {
     const missing = [];
     let found = 0;

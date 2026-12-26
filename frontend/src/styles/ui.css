@@ -117,6 +117,18 @@
   padding-inline: 0;
 }
 
+/* A button that copies, and what it says when the browser would not. */
+.copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.copy__status {
+  color: var(--color-text-quiet);
+}
+
 /* A key to press, drawn as its cap. */
 .kbd {
   flex: none;
@@ -783,6 +795,48 @@
 .table__row--selected td:only-child,
 .table__row--pickable td:only-child {
   border-radius: var(--radius-row);
+}
+
+/* Things to pick from beside what they show (a task's files): rows as tall and
+   as round as the side bar's, with no line between them. */
+.table--compact > tbody > tr > td {
+  height: var(--node-height);
+  padding-block: calc((var(--node-height) - var(--line-height-body)) / 2);
+  background-image: none;
+}
+
+.table--compact > tbody > tr > td:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.table--compact > tbody > tr > td:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+/* Each row shares its own width out: a word in one of them takes no room in the others. */
+@media (min-width: 641px) {
+  .table--compact,
+  .table--compact > tbody {
+    display: block;
+  }
+
+  .table--compact > tbody > tr {
+    display: flex;
+  }
+
+  .table--compact > tbody > tr > td {
+    flex: none;
+  }
+
+  .table--compact > tbody > tr > td:empty {
+    display: none;
+  }
+
+  .table.table--compact > tbody > tr > .table__fill {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
 }
 
 /* What may be done with a row: it shows when the pointer or the keyboard is in

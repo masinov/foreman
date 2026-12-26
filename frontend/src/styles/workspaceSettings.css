@@ -57,17 +57,6 @@
   user-select: all;
 }
 
-.copy {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.copy__status {
-  color: var(--color-text-quiet);
-}
-
 /* Read-only values: a narrow label column, as the design draws it. */
 .machine .setting-row {
   grid-template-columns: minmax(0, var(--label-column-width)) minmax(0, 1fr);

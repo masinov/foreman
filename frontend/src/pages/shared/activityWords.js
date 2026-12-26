@@ -290,14 +290,14 @@ export function testRunSentence({ passed, exitCode, report, seconds, sha }) {
  * How a step of a task ended, as its Activity says it: a run's result, but
  * a step that made a commit says "Committed", and a gate the project's
  * setting decided says "Approved by setting" in no colour, since no one
- * looked. A test step adds how many tests ran ("Passed · 1,599 tests").
+ * looked. A test step says what it counted: "1,598 passed, 1 skipped".
  * `earlier` is the run before it, whose commit it is compared with.
  */
 export function stepOutcome(run, earlier = null, { commitShown = false } = {}) {
   const result = runResult(run);
   const role = roleOf(run);
-  const counted = role === TESTS ? testCountWords(run.tests) : "";
-  if (counted && result.word) return { ...result, word: `${result.word} · ${counted}` };
+  const counted = role === TESTS ? testResultWords(run.tests, result.tone === "passed") : "";
+  if (counted && result.word) return { ...result, word: counted };
   const outcome = String(run.outcome || "").toLowerCase();
   if (role === HUMAN_GATE && backendOf(run) !== "human" && outcome === "approve") {
     return { ...result, tone: "idle", word: "Approved by setting" };

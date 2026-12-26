@@ -259,57 +259,171 @@
   white-space: normal;
 }
 
-/* Changes: the files on the left, the picked file's diff beside them. The
-   list keeps to the height of the window and scrolls on its own, so picking
-   a file never means scrolling past the list to reach its diff. */
+/* Changes: the files hang from the tabs' line and the picked one's diff has the
+   rest of the page. The list keeps to the height of the window and scrolls on its
+   own, so picking a file never means scrolling past the list to reach its diff. */
 .task-changes {
   flex: 1 0 auto;
   display: grid;
-  grid-template-columns: minmax(var(--changes-files-width), var(--changes-files-max-width)) minmax(0, 1fr);
+  grid-template-columns: var(--changes-files-width) minmax(0, 1fr);
   align-items: start;
 }
 
-.task-changes .section {
+.section.task-changes__files {
   --page-end: var(--page-gutter);
-  border-top: 0;
-  padding-top: var(--section-space-first);
-}
-
-.task-changes__files {
   position: sticky;
-  top: var(--strip-height);
+  top: var(--strip-bottom);
+  max-height: calc(100vh - var(--strip-bottom));
+  padding-bottom: var(--space-5);
+  border-top: 0;
+  overflow-y: auto;
+  scroll-margin-top: var(--strip-bottom);
 }
 
 .task-changes__compared {
   margin-bottom: var(--space-2);
-}
-
-.task-changes__list {
-  max-height: calc(100vh - var(--changes-list-offset));
-  overflow-y: auto;
-  margin-inline: calc(-1 * var(--row-reach));
-  padding-inline: var(--row-reach);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
 }
 
 /* The line between the two falls to the end of the page. */
 .task-changes__diff {
   align-self: stretch;
   min-width: 0;
+  padding-bottom: var(--page-space-end);
   border-left: var(--line-width) solid var(--color-line-frame);
+  scroll-margin-top: var(--strip-bottom);
 }
 
-@media (max-width: 860px) {
+.task-changes__diff > .notice,
+.task-changes__diff > .empty,
+.task-diff__said {
+  padding: var(--space-3) var(--page-gutter);
+}
+
+.task-diff__said {
+  padding-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Which file this is: it stays in the window as its diff scrolls. */
+.task-diff__head {
+  position: sticky;
+  top: var(--strip-bottom);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--control-line-height);
+  padding-inline: var(--page-gutter) calc(var(--page-gutter) - var(--space-2));
+  border-bottom: var(--line-width) solid var(--color-line-frame);
+  background: var(--color-ground);
+}
+
+.task-diff__path {
+  min-width: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+  overflow-wrap: anywhere;
+}
+
+.task-diff__lines {
+  flex: none;
+}
+
+.task-diff__head > .copy {
+  margin-left: auto;
+}
+
+.button.task-diff__back {
+  display: none;
+}
+
+.task-changes__diff > .diff-scroll {
+  padding-top: var(--space-2);
+}
+
+/* No room for the two side by side: the list, then the diff, as tall as the
+   window at least, so that a file that was picked can stand at its top. */
+@container page (max-width: 760px) {
   .task-changes {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .task-changes__files {
+  .section.task-changes__files {
     position: static;
+    max-height: none;
   }
 
   .task-changes__diff {
+    min-height: calc(100vh - var(--strip-bottom));
     border-top: var(--line-width) solid var(--color-line-frame);
     border-left: 0;
+  }
+
+  .button.task-diff__back {
+    display: inline-flex;
+    margin-left: calc(-1 * var(--space-2));
+  }
+}
+
+/* The path is read whole, on a line of its own under the controls. */
+@media (max-width: 640px) {
+  .task-diff__head {
+    flex-wrap: wrap;
+    padding-block: var(--space-2);
+  }
+
+  .task-diff__path {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.table .task-files__pick {
+  display: block;
+  width: 100%;
+  color: var(--color-text-secondary);
+}
+
+.table__row--selected .task-files__pick,
+.task-files__pick:hover {
+  color: var(--color-text);
+}
+
+/* The folders give way, and the file's name only once they are gone. */
+.file-path {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.file-path > * {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-path > .file-path__name {
+  flex: none;
+  max-width: 100%;
+}
+
+.task-files__status,
+.task-files .task-files__lines {
+  font-size: var(--font-size-label);
+}
+
+.task-files__status {
+  color: var(--color-text-quiet);
+}
+
+@media (max-width: 640px) {
+  .file-path {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 }
 
@@ -330,37 +444,75 @@
   text-underline-offset: var(--underline-offset);
 }
 
-.task-files__lines {
-  white-space: nowrap;
-}
-
+/* A long line scrolls in here and never moves the page. The ring is drawn
+   inside, where the page's edge does not cut it. */
 .diff-scroll {
   overflow-x: auto;
 }
 
-.diff {
-  width: 100%;
-  border-collapse: collapse;
+.diff-scroll:focus-visible {
+  outline-offset: calc(-1 * var(--line-width));
+  box-shadow: inset var(--focus-ring);
+}
+
+/* As wide as its longest line (DiffLines sets --diff-longest), whichever of its
+   blocks are in sight; every line is one row of the same four columns. */
+.diff,
+.diff > tbody {
+  display: block;
+}
+
+.diff,
+.diff__ruler {
   font-family: var(--font-mono);
   font-size: var(--font-size-code-block);
   line-height: var(--line-height-body);
+  tab-size: 8;
 }
 
-.diff td {
-  padding: 0 var(--space-2);
-  vertical-align: top;
+/* Where DiffLines measures the lines whose characters are not all one width. */
+.diff__ruler {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
 }
 
-.diff__number {
-  width: 1%;
+.diff__ruler > span {
+  display: inline-block;
+}
+
+.diff {
+  width: max(100%, calc(2 * var(--diff-number-width) + var(--diff-sign-width) + var(--diff-longest, 0) * var(--diff-character) + var(--page-gutter)));
+}
+
+/* What is out of sight is not laid out; its height is what its lines will take. */
+.diff__block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--diff-block-lines) * var(--line-height-body));
+}
+
+.diff__line {
+  display: flex;
+  min-height: var(--line-height-body);
+}
+
+.diff__line > td {
+  flex: none;
+  padding: 0;
+}
+
+.diff__line > .diff__number {
+  width: var(--diff-number-width);
+  padding-right: var(--diff-number-padding);
   color: var(--color-text-quiet);
   text-align: right;
   white-space: nowrap;
   user-select: none;
 }
 
-.diff__sign {
-  width: 1%;
+.diff__line > .diff__sign {
+  width: var(--diff-sign-width);
+  padding-left: var(--control-padding-small);
   white-space: pre;
   user-select: none;
 }
@@ -369,31 +521,90 @@
   white-space: pre;
 }
 
-.diff__line--add .diff__sign,
-.diff__line--add .diff__text {
-  color: var(--color-added);
+/* What was added and removed is a ground, and a sign for who does not see it. */
+.diff__line--add {
+  background: var(--color-added-ground);
 }
 
-.diff__line--del .diff__sign,
-.diff__line--del .diff__text {
-  color: var(--color-danger);
+.diff__line--del {
+  background: var(--color-removed-ground);
 }
 
-.diff__line--hunk td,
-.diff__line--note td {
+/* Quiet is too dark on these two (contrast.test.js). Said for the numbers alone: a
+   property on every line of a long diff is work for the browser. */
+.diff__line--add > .diff__number,
+.diff__line--del > .diff__number {
+  color: var(--color-text-secondary);
+}
+
+.diff__line--hunk > td,
+.diff__line--note > td {
+  padding-block: var(--space-2);
   color: var(--color-text-quiet);
 }
 
 /* The two tables on Checks keep the same columns, so facts and claims line
-   up under each other. */
+   up under each other; what was found has the width they leave. */
 .task-checks__check {
   width: var(--checks-check-width);
+  min-width: var(--checks-check-width);
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
+}
+
+.task-checks__detail {
+  overflow-wrap: anywhere;
 }
 
 .task-checks__result {
   width: var(--checks-result-width);
-  white-space: nowrap;
+  min-width: var(--checks-result-width);
+}
+
+.task-checks__result .status {
+  white-space: normal;
+}
+
+.task-checks__commit {
+  width: var(--checks-commit-width);
+  min-width: var(--checks-commit-width);
+}
+
+.task-checks__took {
+  width: var(--checks-took-width);
+  min-width: var(--checks-took-width);
+}
+
+/* Where the page is narrower every column gives some of its room to what was found. */
+@container page (max-width: 1099px) {
+  .task-checks__check {
+    width: var(--checks-check-width-narrow);
+    min-width: var(--checks-check-width-narrow);
+  }
+
+  .task-checks__result {
+    width: var(--checks-result-width-narrow);
+    min-width: var(--checks-result-width-narrow);
+  }
+
+  .task-checks__commit {
+    width: var(--checks-commit-width-narrow);
+    min-width: var(--checks-commit-width-narrow);
+  }
+
+  .task-checks__took {
+    width: var(--checks-took-width-narrow);
+    min-width: var(--checks-took-width-narrow);
+  }
+
+  .table th.task-checks__detail {
+    white-space: normal;
+  }
+}
+
+/* A smaller face on the same baseline would make the row taller. */
+.task-checks__commit .mono {
+  line-height: 1;
 }
 
 .task-evidence,
@@ -454,6 +665,12 @@
   color: var(--color-text);
 }
 
+.run-output__note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
 .run-output__text {
   margin: 0;
   font-family: var(--font-mono);
@@ -508,6 +725,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Under the story, on a phone or a tablet, a finger cannot ask for the rest: it is read whole. */
+@container page (max-width: 1099px) {
+  .run-changes__subject {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .run-facts__download {
@@ -583,8 +808,7 @@
   color: var(--color-text-quiet);
 }
 
-.folder-crumbs__step,
-.folder-pick {
+.folder-crumbs__step {
   padding: 0;
   border: 0;
   background: none;
@@ -593,8 +817,7 @@
   cursor: pointer;
 }
 
-.folder-crumbs__step:hover,
-.folder-pick:hover {
+.folder-crumbs__step:hover {
   color: var(--color-text);
 }
 
@@ -605,18 +828,53 @@
   list-style: none;
 }
 
+/* A row like a file's: its ground reaches past its words. */
 .folder-pick {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-1) 0;
+  width: calc(100% + 2 * var(--row-reach));
+  height: var(--node-height);
+  margin-inline: calc(-1 * var(--row-reach));
+  padding: 0 var(--row-reach);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
   text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.folder-pick:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.folder-pick:focus-visible {
+  border-radius: var(--radius-control);
+}
+
+.folder-pick .quiet,
+.folder-pick__lines {
+  font-size: var(--font-size-label);
+}
+
+.folder-pick__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .folder-pick__lines {
   margin-left: auto;
-  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .folder-pick {
+    height: var(--control-height-touch);
+  }
 }
 
 /* How to remove a resource, as it was written: several lines stay several. */
@@ -829,10 +1087,20 @@
 }
 
 @media (max-width: 640px) {
-  .task-checks__check,
-  .task-checks__result {
-    width: auto;
-    white-space: normal;
+  .table .task-checks__check,
+  .table .task-checks__result,
+  .table .task-checks__commit,
+  .table .task-checks__took {
+    min-width: 0;
+  }
+
+  /* The commit follows what was found on one line, unless that is a text or a list. */
+  .table.table--lines > tbody > tr > .task-checks__detail:is([colspan], :has(p, ul, ol, pre)) {
+    flex-basis: 100%;
+  }
+
+  .table.table--lines > tbody > tr > .task-checks__detail:has(> .cell-stack:empty) {
+    display: none;
   }
 }
 
