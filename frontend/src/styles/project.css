@@ -234,8 +234,9 @@
 }
 
 @media (max-width: 640px) {
+  /* The choice and its button stand together on the line under it. */
   .backlog__plan-label {
-    flex: 1 1 auto;
+    flex: 1 1 50%;
   }
 
   .backlog__plan-into {

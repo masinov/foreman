@@ -748,9 +748,9 @@
 }
 
 .table > .visually-hidden + tbody > tr:first-child > td,
-.table__row--selected td,
+.table .table__row--selected > td,
 .table__row--selected + tr td,
-.table__detail-row td,
+.table .table__detail-row > td,
 .table__row--pickable:hover td,
 .table__row--pickable:hover + tr td {
   --row-line: transparent;
