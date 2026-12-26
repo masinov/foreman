@@ -432,3 +432,15 @@ were then.
   show only the keys of the tasks a task depends on; their titles stay under the
   keys, because the page showed them. Chosen by the developer; the owner may change
   it.
+- 2026-12-26, FOR-388: a task's Changes, Checks and Activity follow drawings 14, 15
+  and 04, except here. The Changes tab has no count: the drawings show one, but the
+  owner asked for the tab's name alone (2026-11-13). Checks keeps two tables with
+  their headings, "Measured by Foreman" and "Reported by an agent" (ADR-0018), where
+  the drawing has one; their columns line up. It has no "Earlier results", which the
+  API does not give and the Timeline shows. The paths in the list of files are in the
+  sans face, as drawn, though the look's README sets paths in mono; the diff's heading
+  is in mono. The list keeps its folders and breadcrumb, which the drawing leaves out.
+  A side with no lines is left out ("+30", not "+30 −0"). A test step says "5,675
+  passed, 42 skipped", as the Overview does since FOR-387, with the commit and the
+  time in columns of their own, in place of dashboard-v7's sentence. Chosen by the
+  developer; the owner may change it.

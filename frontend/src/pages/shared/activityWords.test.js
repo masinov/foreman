@@ -85,9 +85,9 @@ describe("how a step of a task ended, in its row", () => {
   it("says how many tests a test step ran, when the command reported them", () => {
     const tests = { role_id: "_builtin:run_tests", agent_backend: "builtin", model: null };
     const passed = run({ ...tests, outcome: "success", tests: { tests: 1599, passed: 1598, failed: 0, skipped: 1 } });
-    expect(stepOutcome(passed)).toMatchObject({ word: "Passed · 1,599 tests, 1 skipped", tone: "passed" });
+    expect(stepOutcome(passed)).toMatchObject({ word: "1,598 passed, 1 skipped", tone: "passed" });
     const failed = run({ ...tests, outcome: "failure", tests: { tests: 186, passed: 183, failed: 3, skipped: 0 } });
-    expect(stepOutcome(failed)).toMatchObject({ word: "Failed · 3 of 186 tests", tone: "failed" });
+    expect(stepOutcome(failed)).toMatchObject({ word: "3 of 186 failed", tone: "failed" });
     // No report: the word alone.
     expect(stepOutcome(run({ ...tests, outcome: "success", tests: null })).word).toBe("Passed");
     expect(testCountWords({ tests: 1, passed: 1, failed: 0, skipped: 0 })).toBe("1 test");

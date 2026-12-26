@@ -41,6 +41,9 @@ function Took({ words }) {
  * (docs/design/look/11-activity.html): what happened stands before what it
  * happened to, and By ends the row.
  *
+ * `steps` is a task's own: a step's name is short, so what happened has the room
+ * and is read whole, and on a phone it stands beside the step.
+ *
  * `describe(item)` returns `{ at, project, subject: { key, title, note, said },
  * event: { word, tone, why }, by, byTitle, commit, took, spend, href }`; `said`
  * is what follows the title in the rest of its line, outside its link. By names
@@ -60,6 +63,7 @@ export function ActivityTable({
   keyHeader = null,
   showProject = false,
   eventFirst = false,
+  steps = false,
   when = formatDayTime,
   numbers = [],
   rowKey,
@@ -74,7 +78,7 @@ export function ActivityTable({
   const rows = (items ?? []).map((item) => ({ item, row: describe(item) }));
   const event = {
     key: "event",
-    phone: "end",
+    phone: steps ? "beside" : "end",
     header: "What happened",
     className: "activity-table__event",
     render: ({ row }) => (
@@ -152,7 +156,7 @@ export function ActivityTable({
       arrived={arrived ? ({ item }) => arrived(item) : null}
       placeholderRows={placeholderRows}
       hideHeader={hideHeader}
-      className={["activity-table", eventFirst ? "activity-table--event-first" : "", className].filter(Boolean).join(" ")}
+      className={["activity-table", eventFirst ? "activity-table--event-first" : "", steps ? "activity-table--steps" : "", className].filter(Boolean).join(" ")}
     />
   );
 }

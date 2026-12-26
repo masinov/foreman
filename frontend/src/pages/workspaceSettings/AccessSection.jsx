@@ -16,7 +16,7 @@ import { Table } from "../../ui/Table";
 import { Select } from "../../ui/Select";
 import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 import { ProjectSelect } from "./ProjectSelect";
 
 function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {

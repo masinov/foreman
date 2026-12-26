@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 
 import { Button } from "../../ui/Button";
-import { Figures } from "../../ui/Figures";
+import { LinesChanged } from "../../ui/LinesChanged";
 import { Mono } from "../../ui/Mono";
 import { TitleBlock } from "../../ui/TitleBlock";
-import { formatCount, humanize, shortSha } from "../../ui/format";
+import { humanize, shortSha } from "../../ui/format";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
 
@@ -40,11 +40,7 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
           totals?.files
             ? {
                 key: "lines",
-                value: (
-                  <Figures>
-                    <span className="tone-added">+{formatCount(totals.added)}</span> <span className="tone-failed">−{formatCount(totals.deleted)}</span>
-                  </Figures>
-                ),
+                value: <LinesChanged added={totals.added} removed={totals.deleted} />,
               }
             : null,
         ]}

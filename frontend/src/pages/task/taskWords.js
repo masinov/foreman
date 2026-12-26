@@ -1,6 +1,6 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { holdStage } from "../sprint/taskStage";
-import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
+import { formatCount, formatDuration, humanize, plural, shortSha } from "../../ui/format";
 import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testResultWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
@@ -240,14 +240,17 @@ export function stepRows(task, workflow, engine = null) {
 // ── Checks: facts and claims ─────────────────────────────────────────────
 
 /** The tests fact as `{ tone, word, detail }`. */
-export function testsWords(tests) {
+export function testsWords(tests, { placed = false } = {}) {
   // The detail is the sentence the step's log ends with (owner, 2026-11-23).
-  const said = testRunSentence({
+  // A table with columns for how long and at which commit (`placed`) says them
+  // there, and here only what was counted; a failure keeps its exit code.
+  const counted = placed && tests?.exit_code === 0 ? testResultWords(tests.counts) : "";
+  const said = counted || testRunSentence({
     passed: tests?.exit_code === 0,
     exitCode: tests?.exit_code,
     report: tests?.counts,
-    seconds: tests?.duration_seconds,
-    sha: tests?.commit,
+    seconds: placed ? null : tests?.duration_seconds,
+    sha: placed ? null : tests?.commit,
   });
   switch (tests?.status) {
     case "passed":
@@ -279,7 +282,7 @@ export function branchWords(branch) {
 /** "3 files, +118 −7". */
 export function sizeWords(size) {
   if (!size) return "";
-  return `${plural(size.files ?? 0, "file")}, +${size.added ?? 0} −${size.deleted ?? 0}`;
+  return `${plural(size.files ?? 0, "file")}, +${formatCount(size.added)} −${formatCount(size.deleted)}`;
 }
 
 /** The latest code review among the claims, if any. */
@@ -288,13 +291,17 @@ export function codeReview(checks) {
   return reviews.find((review) => review.kind === "code") ?? reviews[0] ?? null;
 }
 
-/** A review claim as `{ tone, word, detail }`: by its role, as every list names who did a step. */
-export function reviewWords(review) {
+/**
+ * A review claim as `{ tone, word, detail }`: by its role, as every list names
+ * who did a step. `placed` leaves out how long and at which commit, where a
+ * table has columns for them.
+ */
+export function reviewWords(review, { placed = false } = {}) {
   const word = review.decision ? outcomeWord(review.decision) : "No decision";
   const by = review.role_id ? humanize(review.role_id) : review.model;
-  const parts = [by ? `by ${by}` : "", review.duration_seconds ? `in ${formatDuration(review.duration_seconds)}` : ""];
+  const parts = [by ? `by ${by}` : "", !placed && review.duration_seconds ? `in ${formatDuration(review.duration_seconds)}` : ""];
   const sha = shortSha(review.commit);
-  if (sha) parts.push(`at ${sha}`);
+  if (sha && !placed) parts.push(`at ${sha}`);
   if (review.current === false) parts.push("(the branch has moved since)");
   return {
     tone: outcomeTone(review.decision),

@@ -540,3 +540,113 @@ class TestSprintListAndBoard:
         assert folded.evaluate("el => getComputedStyle(el).boxShadow") != "none"
         page.keyboard.press("Enter")
         expect(page.get_by_role("button", name="Fold Queued")).to_be_visible()
+
+
+class TestATasksChanges:
+    """A task's Changes as drawn (docs/design/look/14 and 08): the list of files, and a long diff beside or under it."""
+
+    FILES = [f"frontend/src/pages/a-folder-with-a-rather-long-name/part{number}.jsx" for number in range(1, 9)]
+    LINES = 5000
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    def _open(self, page: Page, url: str, width: int) -> None:
+        sha = "b232eb1aa0c0ffee"
+        files = [
+            {"path": path, "status": "added", "added": self.LINES, "deleted": 0, "binary": False, "old_path": None}
+            for path in self.FILES
+        ]
+        text = "\n".join(["+" + "x" * 2000, *(f"+line {number}" for number in range(2, self.LINES + 1))])
+
+        def as_changed(route) -> None:
+            if route.request.url.split("?")[0].endswith("/changes"):
+                route.fulfill(json={
+                    "task_id": _TASK_BLOCKED_ID,
+                    "base": {"branch": "main", "sha": "a" * 40},
+                    "head": {"branch": "feat/x", "sha": sha},
+                    "merged_as": None,
+                    "files": files,
+                    "totals": {"files": len(files), "added": self.LINES * len(files), "deleted": 0},
+                    "empty_reason": None,
+                })
+                return
+            route.fulfill(json={
+                "path": "x", "old_path": None, "status": "added", "truncated": False,
+                "diff": f"@@ -0,0 +1,{self.LINES} @@\n{text}\n",
+            })
+
+        page.route(re.compile(rf"/api/v1/tasks/{_TASK_BLOCKED_ID}/(changes|diff)"), as_changed)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{url}/dashboard/tasks/{_TASK_BLOCKED_ID}/changes")
+        expect(page.get_by_role("group", name="Diff")).to_be_visible()
+
+    @pytest.mark.parametrize("width", [1440, 1100, 760, 390])
+    def test_a_long_line_scrolls_inside_the_diff_only(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, width)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        diff = page.get_by_role("group", name="Diff")
+        # As wide as its longest line, to the last character.
+        assert diff.evaluate("""(el) => {
+            const cell = el.querySelectorAll(".diff__text")[1];
+            const words = document.createRange();
+            words.selectNodeContents(cell);
+            el.scrollLeft = el.scrollWidth;
+            return [el.scrollLeft > 0, words.getBoundingClientRect().right <= el.getBoundingClientRect().right];
+        }""") == [True, True]
+        assert page.evaluate("window.scrollX") == 0
+        assert page.locator(".diff__line").count() == self.LINES + 1
+
+    def test_the_list_hangs_from_the_tabs_line_and_keeps_the_left_edge(
+        self, page: Page, live_dashboard_url: str
+    ) -> None:
+        self._open(page, live_dashboard_url, 1440)
+        drawn = page.evaluate("""() => {
+            const main = document.querySelector("main"), left = main.getBoundingClientRect().left;
+            const words = (selector) => {
+                const node = document.createTreeWalker(main.querySelector(selector), NodeFilter.SHOW_TEXT).nextNode();
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return Math.round(range.getBoundingClientRect().left - left);
+            };
+            const box = (selector) => main.querySelector(selector).getBoundingClientRect();
+            const files = box(".task-changes__files"), diff = box(".task-changes__diff");
+            return {
+                edges: ["h1", ".tabs__link", ".task-changes__compared", ".file-pick"].map(words),
+                under: [files, diff].map((part) => Math.round(part.top - box(".tabs").bottom)),
+                beside: Math.round(diff.left - files.right),
+            };
+        }""")
+        assert drawn == {"edges": [24, 24, 24, 24], "under": [0, 0], "beside": 0}
+
+    @pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+    def test_on_a_phone_a_file_is_reached_and_left_by_touch(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, 390)
+        file = page.get_by_role("button", name=self.FILES[4])
+        heading = page.get_by_role("heading", name=self.FILES[4])
+        assert file.bounding_box()["y"] < page.get_by_role("group", name="Diff").bounding_box()["y"]
+        file.tap()
+        expect(heading).to_be_focused()
+        expect(heading).to_be_in_viewport(ratio=1)
+        page.get_by_role("button", name="Files", exact=True).tap()
+        expect(file).to_be_focused()
+        expect(file).to_be_in_viewport(ratio=1)
+
+    def test_a_file_and_the_diff_show_the_focus(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, 1440)
+        page.get_by_role("button", name=self.FILES[1]).focus()
+        for reached in (page.get_by_role("button", name=self.FILES[2]), page.get_by_role("group", name="Diff")):
+            for _ in range(12):
+                page.keyboard.press("Tab")
+                if reached.evaluate("el => el === document.activeElement"):
+                    break
+            expect(reached).to_be_focused()
+            assert reached.evaluate("""(el) => {
+                const drawn = (node) => {
+                    const style = getComputedStyle(node);
+                    return (style.outlineStyle !== "none" && style.outlineWidth !== "0px") || style.boxShadow !== "none";
+                };
+                return drawn(el) || drawn(el.closest("tr") ?? el);
+            }""")
