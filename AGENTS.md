@@ -21,7 +21,8 @@ the source of truth.
 Before making non-trivial changes, read these in order:
 
 1. `docs/specs/engine-design-v3.md`
-2. `docs/design/dashboard-v7/README.md` and the screens beside it
+2. `docs/design/dashboard-v7/README.md` and the screens beside it, and for how
+   anything is drawn `docs/design/look/README.md`
 3. `docs/STATUS.md` and `docs/sprints/current.md` (Foreman writes both from
    its database; you never edit them)
 4. `docs/directions/` (the owner's directions and design decisions, one file

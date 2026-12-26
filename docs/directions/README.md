@@ -54,6 +54,7 @@ The dashboard and its views:
 - [Signing in over plain http, on a VPN or a private network](sign-in-over-plain-http.md) (2026-12-14)
 - [The sprint page, step by step](the-sprint-page-step-by-step.md)
 - [Activity, one stream at three depths](activity-one-stream-at-three-depths.md)
+- [The look of the dashboard](the-look.md) (2026-12-26)
 
 The repository and the agents' view of it:
 

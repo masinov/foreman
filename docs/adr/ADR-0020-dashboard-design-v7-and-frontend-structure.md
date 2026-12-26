@@ -156,3 +156,18 @@ Decided by Claude as Foreman's steward, for the owner to confirm or change
   buttons in the title row.
 - Addresses will follow the tree and use keys; those of decision 6 keep
   working.
+
+## Amendment, 2026-12-26 (the look)
+
+Decided by the owner (`docs/directions/the-look.md`). The rules and drawings are
+in `docs/design/look/`; this says what they change here.
+
+- `docs/design/look/` is the reference for how pages are drawn: type, colour,
+  distance, shape, components and layout. `docs/design/dashboard-v7/` stays the
+  reference for structure, wording and behaviour.
+- Decision 8's "single tinted surface" goes: nothing is tinted to group it.
+  Lines part groups, and a status is a word, not a dot and a word.
+- `styles/tokens.css` stays the only file that names a colour, a size, a radius
+  or a line weight.
+- The fonts are files of the frontend, served by Foreman. No page loads
+  anything from another host, and a test holds that.
