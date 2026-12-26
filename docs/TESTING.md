@@ -118,6 +118,11 @@ export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:<a password>@127.0.0.1:55
 docker rm -f foreman-test-pg     # when done
 ```
 
+Take a password that is not an ordinary word, and never `foreman`: an error's
+text has every occurrence of the password hidden, so with that one "Run
+`foreman db migrate` first" reads "Run `*** db migrate` first" and the tests
+that look for it fail. `tests/test_ci_workflow.py` checks CI's own.
+
 `FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
 database, with the right to create databases. Never point it at a server
 anything else uses, and never at Foreman's own database. Without it, every

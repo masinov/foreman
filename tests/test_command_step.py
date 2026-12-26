@@ -406,12 +406,17 @@ def test_a_stop_ends_the_command_and_what_it_started_and_nothing_else(tmp_path: 
     class Stopped(Exception):
         pass
 
+    pid_file = tmp_path / "child.pid"
+
     def stop() -> None:
-        raise Stopped()
+        # Once the command has started its child and said which: a tick may come
+        # before the shell has got that far. If it never does, the command's own
+        # time limit ends it and no Stopped is raised.
+        if pid_file.exists() and pid_file.read_text().endswith("\n"):
+            raise Stopped()
 
     # Another task's process: its own group, as every step's command has.
     bystander = subprocess.Popen(["sleep", "30"], start_new_session=True)
-    pid_file = tmp_path / "child.pid"
     try:
         with patch("foreman.engine.commands.TICK_SECONDS", 0.2):
             with pytest.raises(Stopped):
@@ -422,7 +427,8 @@ def test_a_stop_ends_the_command_and_what_it_started_and_nothing_else(tmp_path: 
                     step_id="lint",
                     carried_output=None,
                     working_dir=repo,
-                    command=f"sleep 30 & echo $! > {pid_file}; wait",
+                    # The first sleep outlasts the first tick, as a slow machine does.
+                    command=f"sleep 0.5; sleep 30 & echo $! > {pid_file}; wait",
                     timeout_seconds=60,
                     interrupt_poll=stop,
                 )
