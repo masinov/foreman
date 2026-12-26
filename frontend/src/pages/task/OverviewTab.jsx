@@ -153,7 +153,22 @@ function Details({ task, workflow, onChanged }) {
   // A person who finished it by hand: merged, or closed without a merge (`finished`).
   const hand = finishedByHand(task);
   const rows = [
-    { key: "stage", term: "Status", value: stage.title ? <span title={stage.title}><Status tone={stage.tone}>{stage.word}</Status></span> : <Status tone={stage.tone}>{stage.word}</Status> },
+    {
+      key: "stage",
+      term: "Status",
+      value: (
+        <>
+          <span title={stage.wait ? undefined : stage.title || undefined}>
+            <Status tone={stage.tone}>{stage.word}</Status>
+          </span>
+          {stage.wait ? (
+            <span className="task-details__wait" title={stage.wait.title}>
+              {stage.wait.text}
+            </span>
+          ) : null}
+        </>
+      ),
+    },
     restartWait(task) ? { key: "waits", term: "Waits", value: restartWait(task) } : null,
     hand
       ? {

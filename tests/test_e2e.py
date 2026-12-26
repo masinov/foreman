@@ -380,3 +380,109 @@ class TestResourcesOnAPhone:
         page.goto(f"{live_dashboard_url}/dashboard/tasks/{_TASK_TODO_ID}")
         text = page.get_by_role("main").get_by_text("dropdb staging")
         assert text.inner_text() == "dropdb staging\ndropuser staging"
+
+
+class TestSprintListAndBoard:
+    """A sprint's list and board as drawn (docs/design/look/02, 03 and 08), with a task that waits for a resource."""
+
+    WAIT = "Staging environment in use by FOR-258, since "
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        # A page reads its tasks again by itself: one still being answered is no failure.
+        page.unroute_all(behavior="ignoreErrors")
+
+    def _open(self, page: Page, url: str, path: str, width: int) -> None:
+        waiting = {
+            "workflow_current_step": "test",
+            "step_running": False,
+            "waits_for_resources": {
+                "step": "test", "asked_at": "2026-11-02T14:06:00Z", "needs": ["staging"], "words": "",
+                "waits_for": [{"name": "Staging environment", "place": "server", "held_by": ["FOR-258"], "cap": None}],
+            },
+        }
+        merge = {"workflow_current_step": "merge_approval", "awaiting_human_gate": True, "gate_policy": "merge_approval",
+                 "checks": {"tests": "passed", "review": "approve", "commit": "b232eb1aa0c0ffee"}}
+
+        def as_waiting(route) -> None:
+            answer = route.fetch()
+            body = answer.json()
+            for task in body["tasks"]:
+                task.update({_TASK_IP_ID: waiting, _TASK_BLOCKED_ID: merge}.get(task["id"], {}))
+            route.fulfill(response=answer, json=body)
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", as_waiting)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{url}/dashboard/sprints/{_SPRINT_ID}{path}")
+        expect(page.get_by_role("main").get_by_text(self.WAIT)).to_be_visible()
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    @pytest.mark.parametrize("path", ["", "/board"], ids=["list", "board"])
+    def test_no_page_scrolls_sideways_and_a_wait_is_read_whole(
+        self, page: Page, live_dashboard_url: str, path: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, path, width)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.get_by_role("main").get_by_text(self.WAIT).evaluate("el => el.scrollWidth <= el.parentElement.clientWidth")
+
+    @pytest.mark.parametrize("width", [1440, 1360, 1024, 390])
+    def test_approve_is_never_cut_off(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "", width)
+        assert page.get_by_role("button", name=re.compile("^Approve")).evaluate("""(el) => {
+            const box = el.getBoundingClientRect(), list = el.closest(".table-scroll").getBoundingClientRect();
+            return box.right <= list.right && box.right <= window.innerWidth;
+        }""")
+
+    def test_the_list_keeps_one_left_edge(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "", 1440)
+        edges = page.evaluate("""() => {
+            const left = (node) => {
+                // Where its first words are, not the box they are in.
+                const words = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+                const range = document.createRange();
+                range.selectNodeContents(words);
+                return Math.round(range.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
+            };
+            const main = document.querySelector("main");
+            return [main.querySelector("h1"), main.querySelector(".tabs__link"), main.querySelector("th"), main.querySelector("tbody td")].map(left);
+        }""")
+        assert edges == [24, 24, 24, 24]
+
+    def test_on_a_phone_a_row_is_two_lines_with_approve_beside_its_title(
+        self, page: Page, live_dashboard_url: str
+    ) -> None:
+        self._open(page, live_dashboard_url, "", 390)
+        row = page.get_by_role("row").filter(has=page.get_by_role("button", name=re.compile("^Approve")))
+        title, button, status = (
+            row.get_by_role("link").bounding_box(),
+            row.get_by_role("button").bounding_box(),
+            row.get_by_text("Waiting for merge approval").bounding_box(),
+        )
+        assert button["y"] < title["y"] + title["height"] and button["x"] >= title["x"] + title["width"]
+        assert status["y"] >= title["y"] + title["height"]
+        assert status["x"] + status["width"] <= 390 - 16 + 1
+
+    def test_the_board_is_drawn_and_remembers_what_a_person_folds(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "/board", 1440)
+        # A heading is 13.5px (FOR-F419), 500, and the lines fall from the tabs' to the end of the page.
+        heading = page.get_by_role("region", name="Queued").get_by_role("heading")
+        assert heading.evaluate("el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]") == ["13.5px", "500"]
+        assert page.evaluate("""() => {
+            const at = (selector) => document.querySelector(selector).getBoundingClientRect();
+            return [at(".board").top - at(".tabs").bottom, at(".page-stack").bottom - at(".board").bottom].map(Math.round);
+        }""") == [0, 0]
+        develop = page.get_by_role("button", name="Show Develop")
+        assert develop.evaluate("el => el.parentElement.getBoundingClientRect().width") == 40
+        # By the keyboard, with the ring to be seen, and as it was left on the next visit.
+        page.get_by_role("button", name="Fold Queued").focus()
+        page.keyboard.press("Enter")
+        folded = page.get_by_role("button", name="Show Queued")
+        expect(folded).to_be_visible()
+        page.reload()
+        expect(folded).to_be_visible()
+        page.keyboard.press("Tab")
+        folded.focus()
+        assert folded.evaluate("el => getComputedStyle(el).boxShadow") != "none"
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("button", name="Fold Queued")).to_be_visible()

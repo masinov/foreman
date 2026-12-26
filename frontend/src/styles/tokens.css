@@ -189,6 +189,7 @@
   --activity-table-min-width: 50rem;
   --activity-event-width: 10.5rem;
   --activity-when-width: 8rem;
+  --activity-time-width: 3.75rem;
   --activity-project-width: 7rem;
   --activity-key-width: 4.5rem;
   --activity-key-wide-width: 7rem;
@@ -285,9 +286,14 @@
   --timeline-digest-width: 130px;
 
   /* Widths of particular columns */
+  --task-status-width: 140px;
+  --task-status-width-narrow: 112px;
+  --task-title-min-width: 180px;
   --needs-you-reason-width: 320px;
   --needs-you-question-width: 520px;
-  --board-column-width: 272px;
+  --board-column-width: 240px;
+  --board-heading-height: 44px;
+  --board-card-line-height: 19px;
   --board-fade-width: 24px;
   --board-scrollbar: 0px;
   --scrollbar-size: 8px;
@@ -307,6 +313,7 @@
   :root {
     --page-gutter: 16px;
     --title-space: 18px;
+    --board-column-width: 280px;
     --tab-gap: 18px;
   }
 }

@@ -10,6 +10,7 @@ import { shortSha } from "../../ui/format";
 import { Section } from "../../ui/Section";
 import { Select } from "../../ui/Select";
 import { ActivityTable } from "../shared/ActivityTable";
+import { byDay } from "../shared/activityDays";
 import { runRole, runTook, stepEvent, whoWord } from "../shared/activityWords";
 
 // Design README: activity 25 at a time.
@@ -28,6 +29,8 @@ const EMPTY = {
   problems: "Nothing was sent back, failed or was blocked in this sprint.",
 };
 const EMPTY_BY = "Nothing in this sprint matches these filters.";
+
+const COLUMNS = { keyHeader: "Key", subjectHeader: "Task", numbers: ["took", "spend"] };
 
 /** A row of the sprint's activity: the task, what happened to it, who, how long, what it cost. */
 function describe(item) {
@@ -54,7 +57,8 @@ function byOptions(who, chosen) {
 }
 
 /**
- * The sprint's Activity tab: what happened to its tasks, newest first, the
+ * The sprint's Activity tab: what happened to its tasks, by day, newest first
+ * (docs/design/look/11-activity.html): the
  * work of an agent, tests, a review, a user's decision, a merge, a block,
  * and what a user did by hand. Steps that only keep a record are left out
  * (the API says which). By keeps what one role, Foreman or users did;
@@ -74,6 +78,17 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
   );
   const placeholder = useDelayedFlag(list.loading && !list.items);
   const filtered = Boolean(by) || filter.problems;
+  const days = byDay(list.items ?? [], (item) => item.at);
+  const pager = (
+    <ListPager
+      more="Earlier"
+      loading={list.loadingMore}
+      hasMore={list.hasMore}
+      expanded={list.expanded}
+      onMore={() => list.loadMore()}
+      onFewer={list.collapse}
+    />
+  );
 
   return (
     <>
@@ -107,46 +122,33 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
         </>,
       )}
       {withDetails(
-        <Section>
-          {list.error ? (
-            <p className="notice notice--error" role="alert">
-              {list.error}
-            </p>
+        <>
+          {list.error || placeholder || list.items?.length === 0 ? (
+            <Section>
+              {list.error ? (
+                <p className="notice notice--error" role="alert">
+                  {list.error}
+                </p>
+              ) : null}
+              {placeholder ? <ActivityTable caption="Activity" describe={describe} rowKey={() => ""} placeholderRows={3} {...COLUMNS} /> : null}
+              {list.items?.length === 0 ? <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p> : null}
+            </Section>
           ) : null}
-          {placeholder ? (
-            <ActivityTable
-              caption="Activity"
-              describe={describe}
-              keyHeader="Key"
-              subjectHeader="Task"
-              numbers={["took", "spend"]}
-              rowKey={() => ""}
-              placeholderRows={3}
-            />
-          ) : null}
-          {list.items && list.items.length === 0 ? (
-            <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p>
-          ) : null}
-          {list.items && list.items.length > 0 ? (
-            <ActivityTable
-              caption={filtered ? "Activity, filtered" : "Activity"}
-              items={list.items}
-              describe={describe}
-              keyHeader="Key"
-              subjectHeader="Task"
-              numbers={["took", "spend"]}
-              rowKey={(item) => `${item.source}:${item.id}`}
-            />
-          ) : null}
-          <ListPager
-            more="Earlier"
-            loading={list.loadingMore}
-            hasMore={list.hasMore}
-            expanded={list.expanded}
-            onMore={() => list.loadMore()}
-            onFewer={list.collapse}
-          />
-        </Section>,
+          {days.map((day, index) => (
+            <Section key={day.key} title={day.label}>
+              <ActivityTable
+                caption={filtered ? `Activity, filtered, ${day.label}` : `Activity, ${day.label}`}
+                items={day.items}
+                describe={describe}
+                rowKey={(item) => `${item.source}:${item.id}`}
+                ofOneDay
+                hideHeader={index > 0}
+                {...COLUMNS}
+              />
+              {index === days.length - 1 ? pager : null}
+            </Section>
+          ))}
+        </>,
       )}
     </>
   );

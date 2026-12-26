@@ -5,9 +5,21 @@ import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
 import { Table } from "../../ui/Table";
-import { formatDayTime } from "../../ui/format";
+import { formatDayTime, formatTime } from "../../ui/format";
 
 import "../../styles/activity.css";
+
+/** A duration; its seconds after minutes are left out on a phone, where the row is two lines. */
+function Took({ words }) {
+  const [, minutes, seconds] = String(words).match(/^(\d+ min)( \d+ s)$/) ?? [];
+  if (!seconds) return words;
+  return (
+    <>
+      {minutes}
+      <span className="activity-table__seconds">{seconds}</span>
+    </>
+  );
+}
 
 /**
  * Every activity list on the dashboard, one shape (owner, 2026-11-21):
@@ -30,7 +42,9 @@ import "../../styles/activity.css";
  * the task list's; `wideKey` for a sprint's name); `subjectHeader` names
  * the subject column. `numbers` lists which of commit, took and spend
  * this level shows. A row leads to `href`, or `onRowClick` picks it, with
- * `selected` marking the picked one.
+ * `selected` marking the picked one. `ofOneDay` is a day's rows under its
+ * name: When is the time alone, the day on hover; `hideHeader` keeps the
+ * column labels for assistive technology, where the day above has them.
  */
 export function ActivityTable({
   caption,
@@ -46,14 +60,23 @@ export function ActivityTable({
   selected = null,
   arrived = null,
   placeholderRows = null,
+  ofOneDay = false,
+  hideHeader = false,
 }) {
   const rows = (items ?? []).map((item) => ({ item, row: describe(item) }));
   const columns = [
     {
       key: "when",
       header: "When",
-      className: "activity-table__when",
-      render: ({ row }) => <Figures quiet>{formatDayTime(row.at)}</Figures>,
+      className: ofOneDay ? "activity-table__when activity-table__when--time" : "activity-table__when",
+      render: ({ row }) =>
+        ofOneDay ? (
+          <Figures quiet title={formatDayTime(row.at)}>
+            {formatTime(row.at)}
+          </Figures>
+        ) : (
+          <Figures quiet>{formatDayTime(row.at)}</Figures>
+        ),
     },
     showProject
       ? { key: "project", header: "Project", className: "activity-table__project", render: ({ row }) => row.project }
@@ -108,7 +131,7 @@ export function ActivityTable({
       ? { key: "commit", header: "Commit", className: "activity-table__commit", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") }
       : null,
     numbers.includes("took")
-      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took || ""}</Figures> }
+      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} /> : ""}</Figures> }
       : null,
     numbers.includes("spend")
       ? { key: "spend", header: "Spend", numeric: true, className: "activity-table__spend", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> }
@@ -125,6 +148,7 @@ export function ActivityTable({
       selected={selected ? ({ item }) => selected(item) : null}
       arrived={arrived ? ({ item }) => arrived(item) : null}
       placeholderRows={placeholderRows}
+      hideHeader={hideHeader}
       className="activity-table"
     />
   );

@@ -58,7 +58,7 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
   const summary =
     list.total === null
       ? null
-      : `${chosenCount ? `${chosenCount} selected · ` : ""}${q ? plural(list.total, "match", "matches") : plural(list.total, "task")}`;
+      : `${chosenCount ? `${chosenCount} selected, ` : ""}${q ? plural(list.total, "match", "matches") : plural(list.total, "task")}`;
 
   function toggle(task) {
     setSelected((previous) => {

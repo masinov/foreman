@@ -2,6 +2,7 @@ import { ENGINE_STATES } from "../../api/workspace";
 import { humanize } from "../../ui/format";
 import { finishedByHand } from "../shared/finishWords";
 import { shownCommit } from "../shared/gateVersion";
+import { resourceWait } from "../shared/resourceWords";
 import { whenSet } from "../shared/workWords";
 
 // How a task reads on the sprint page: its stage in words, where it sorts,
@@ -22,15 +23,6 @@ export function waitsForMerge(task) {
 /** True when a person has to act before the task moves. */
 export function needsPerson(task) {
   return task.status === "blocked" || task.status === "triage";
-}
-
-/**
- * A status and the step the task is at, named as Activity and the board name
- * it: "Running · Develop", "Blocked · Test". The status alone where the task
- * is at no step.
- */
-function atStep(status, task) {
-  return task.workflow_current_step ? `${status} · ${humanize(task.workflow_current_step)}` : status;
 }
 
 /**
@@ -78,57 +70,54 @@ export function restartWait(task) {
 }
 
 /**
- * `{ tone, word, group }` for a task: its status, and where it is under way
- * the step it is at (owner, 2026-11-24: the list's column is its Status).
- * A user's hold says so first (`holdStage`, ADR-0043). A task part-way
- * through its workflow is "Running" while a step of it runs; a task a person
- * asked to run next says "Runs next" until it starts; otherwise it is
- * "Waiting" for its turn (`title` says after which task, or that no worker
- * runs the project; `engine` is the project's worker from the workspace).
- * A task not started that waits for another reads "Waiting · FOR-65"; one
- * held only by the engine's restart onto newer code, "Waiting · engine restart".
+ * What a task is doing: `{ tone, status, step, wait, title, group }`, before
+ * it is put into one line (`stageOf`). `step` is true where the task is under
+ * way at one; `after` is what a task not started waits for, `how` how a
+ * person finished it.
  */
-export function stageOf(task, engine = null) {
+function readStage(task, engine) {
   const held = holdStage(task);
+  const holding = (group) => ({ tone: held.tone, status: held.word, title: held.title, step: true, group });
   if (task.status === "blocked") {
+    if (held && (task.awaiting_human_gate || task.blocked_kind === "question")) return holding(GROUPS.needsYou);
     if (task.awaiting_human_gate) {
-      if (held) return { ...held, word: atStep(held.word, task), group: GROUPS.needsYou };
-      const word =
+      const status =
         task.gate_policy === MERGE_APPROVAL
           ? "Waiting for merge approval"
           : task.gate_policy === PLAN_APPROVAL
             ? "Waiting for plan approval"
             : "Waiting for approval";
-      return { tone: "attention", word, group: GROUPS.needsYou };
+      return { tone: "attention", status, group: GROUPS.needsYou };
     }
-    if (task.blocked_kind === "question") {
-      if (held) return { ...held, word: atStep(held.word, task), group: GROUPS.needsYou };
-      return { tone: "attention", word: "Waiting for an answer", group: GROUPS.needsYou };
-    }
-    return { tone: "failed", word: atStep("Blocked", task), group: GROUPS.needsYou };
+    if (task.blocked_kind === "question") return { tone: "attention", status: "Waiting for an answer", group: GROUPS.needsYou };
+    return { tone: "failed", status: "Blocked", step: true, group: GROUPS.needsYou };
   }
   if (task.status === "triage") {
     // In the backlog a request waits for a person only where Foreman would
     // otherwise start it (ADR-0028); elsewhere it is backlog work like any other.
     if (task.in_backlog) {
       return task.foreman_starts_backlog_work
-        ? { tone: "attention", word: "A request, not accepted", group: GROUPS.needsYou }
-        : { tone: "idle", word: "In the backlog", group: GROUPS.queued };
+        ? { tone: "attention", status: "A request, not accepted", group: GROUPS.needsYou }
+        : { tone: "idle", status: "In the backlog", group: GROUPS.queued };
     }
-    return { tone: "attention", word: "Waiting to be accepted", group: GROUPS.needsYou };
+    return { tone: "attention", status: "Waiting to be accepted", group: GROUPS.needsYou };
   }
   if (task.status === "in_progress") {
-    if (held) return { ...held, word: atStep(held.word, task), group: GROUPS.running };
+    if (held) return holding(GROUPS.running);
+    // A step that waits for its resources has not begun, whatever the engine is on.
+    const wait = task.step_running ? null : resourceWait(task.waits_for_resources);
+    if (wait) return { tone: "idle", status: "Waiting", step: true, wait, title: wait.text, group: GROUPS.running };
     const onIt = engine?.task_id === task.id;
     if (task.step_running || (onIt && engine.state === ENGINE_STATES.running)) {
-      return { tone: "running", word: atStep("Running", task), group: GROUPS.running };
+      return { tone: "running", status: "Running", step: true, group: GROUPS.running };
     }
-    if (task.run_next) return { tone: "idle", word: atStep("Runs next", task), group: GROUPS.running };
+    if (task.run_next) return { tone: "idle", status: "Runs next", step: true, group: GROUPS.running };
     const after = engine?.task_key || engine?.task_id;
     const noWorker = engine && engine.state !== ENGINE_STATES.running;
     return {
       tone: "idle",
-      word: atStep("Waiting", task),
+      status: "Waiting",
+      step: true,
       title: noWorker ? "No worker runs this project." : after ? `Foreman runs it after ${after}` : "",
       group: GROUPS.running,
     };
@@ -136,29 +125,68 @@ export function stageOf(task, engine = null) {
   if (task.status === "done") {
     // A person who finished it by hand is named, and how, on hover.
     const hand = finishedByHand(task);
-    if (hand) {
-      const why = String(task.finished.reason || "").trim();
-      return { tone: "passed", word: `Done · ${hand.how}`, title: why ? `${hand.sentence} ${why}` : hand.sentence, group: GROUPS.finished };
-    }
-    return { tone: "passed", word: "Done", group: GROUPS.finished };
+    if (!hand) return { tone: "passed", status: "Done", group: GROUPS.finished };
+    const why = String(task.finished.reason || "").trim();
+    return { tone: "passed", status: "Done", how: hand.how, title: why ? `${hand.sentence} ${why}` : hand.sentence, group: GROUPS.finished };
   }
-  if (task.status === "cancelled") return { tone: "idle", word: "Cancelled", group: GROUPS.finished };
+  if (task.status === "cancelled") return { tone: "idle", status: "Cancelled", group: GROUPS.finished };
   // In the backlog nothing is queued: it runs once it is in a sprint.
-  if (task.in_backlog) return { tone: "idle", word: "In the backlog", group: GROUPS.queued };
-  if (held) return { ...held, group: GROUPS.queued };
-  if (task.run_next) return { tone: "idle", word: "Runs next", group: GROUPS.queued };
+  if (task.in_backlog) return { tone: "idle", status: "In the backlog", group: GROUPS.queued };
+  if (held) return { tone: held.tone, status: held.word, title: held.title, group: GROUPS.queued };
+  if (task.run_next) return { tone: "idle", status: "Runs next", group: GROUPS.queued };
   const waits = task.waits_for ?? [];
   if (waits.length) {
     return {
       tone: "idle",
-      word: `Waiting · ${waits[0]}`,
+      status: "Waiting",
+      after: waits[0],
       title: `Starts when ${waits.join(", ")} ${waits.length === 1 ? "is" : "are"} done.`,
       group: GROUPS.queued,
     };
   }
   const restart = restartWait(task);
-  if (restart) return { tone: "idle", word: "Waiting · engine restart", title: restart, group: GROUPS.queued };
-  return { tone: "idle", word: "Queued", group: GROUPS.queued };
+  if (restart) return { tone: "idle", status: "Waiting", after: "engine restart", title: restart, group: GROUPS.queued };
+  return { tone: "idle", status: "Queued", group: GROUPS.queued };
+}
+
+/** The step a task under way is at, as Activity and the board name it: "Merge approval". Empty for any other task. */
+function stepOf(task) {
+  const underWay = task.status === "in_progress" || task.status === "blocked";
+  return underWay && task.workflow_current_step ? humanize(task.workflow_current_step) : "";
+}
+
+/**
+ * How a task reads: `{ tone, word, status, step, wait, title, group }`.
+ *
+ * `word` says all of it in one line, where there is one place for it (a task's
+ * Overview, the side bar): "Running · Develop", "Waiting · FOR-65". Where the
+ * step has a place of its own (the sprint's list and board), `status` is the
+ * status without it ("Running", "Waiting for FOR-65") and `step` the step,
+ * empty where the status names it ("Waiting for merge approval").
+ *
+ * A user's hold says so first (`holdStage`, ADR-0043). A task part-way
+ * through its workflow is "Running" while a step of it runs; a task a person
+ * asked to run next says "Runs next" until it starts; otherwise it is
+ * "Waiting" for its turn (`title` says after which task, or that no worker
+ * runs the project; `engine` is the project's worker from the workspace).
+ * `wait` is the resource its step waits for (`resourceWait`), to be shown and
+ * not only on hover.
+ * A task not started that waits for another reads "Waiting · FOR-65"; one
+ * held only by the engine's restart onto newer code, "Waiting · engine restart".
+ */
+export function stageOf(task, engine = null) {
+  const { status, step: atStep = false, after = "", how = "", wait = null, ...rest } = readStage(task, engine);
+  const at = stepOf(task);
+  // "Waiting for merge approval" names its step already.
+  const step = status.toLowerCase().endsWith(` ${at.toLowerCase()}`) ? "" : at;
+  const more = after || how || (atStep ? step : "");
+  return {
+    ...rest,
+    word: more ? `${status} · ${more}` : status,
+    status: after ? `${status} for ${after}` : how ? `${status}, ${how}` : status,
+    step,
+    wait,
+  };
 }
 
 /** Waiting for a person, running, queued in run order, then finished. The API lists tasks in run order. */

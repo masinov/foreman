@@ -359,7 +359,8 @@ export function layoutWorkflow(nodes, edges) {
     }),
   );
   const right = Math.max(...[...boxes.values()].map((box) => box.x + box.width), ...texts.map(([, high]) => high)) + MARGIN;
-  const left = Math.min(0, ...texts.map(([low]) => low - MARGIN));
+  // The first step stands on the page's left edge (docs/design/look/13-workflow.html), its line whole.
+  const left = Math.min(MARGIN - 1, ...texts.map(([low]) => low - MARGIN));
   const bottom = has(1) ? rowTop[1] + NODE_HEIGHT : top + NODE_HEIGHT + below;
   return {
     left: Math.floor(left),

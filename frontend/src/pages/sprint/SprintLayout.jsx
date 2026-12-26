@@ -10,6 +10,7 @@ import { paths } from "../../app/paths";
 import { usePhone } from "../../app/frame";
 import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
+import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
@@ -34,25 +35,15 @@ import "../../styles/sprint.css";
 // What the page shows under its head: the tasks as a list or a board, the activity, or its workflow.
 export const VIEWS = { list: "list", board: "board", activity: "activity", checks: "checks" };
 
-/** List | Board: two links, so each view has an address. */
-function ViewToggle({ sprintId, view }) {
+/** List or Board: a menu of two links, so each view has an address. Its button says which one is shown. */
+function ViewMenu({ sprintId, view }) {
   const items = [
-    { key: VIEWS.list, label: "List", href: paths.sprint(sprintId) },
-    { key: VIEWS.board, label: "Board", href: paths.sprintBoard(sprintId) },
+    { key: VIEWS.list, label: "List", href: paths.sprint(sprintId), current: view === VIEWS.list },
+    { key: VIEWS.board, label: "Board", href: paths.sprintBoard(sprintId), current: view === VIEWS.board },
   ];
+  const shown = items.find((item) => item.current).label;
   return (
-    <div className="view-toggle" role="group" aria-label="View">
-      {items.map((item) => (
-        <Link
-          key={item.key}
-          href={item.href}
-          className={item.key === view ? "view-toggle__link view-toggle__link--current" : "view-toggle__link"}
-          aria-current={item.key === view ? "true" : undefined}
-        >
-          {item.label}
-        </Link>
-      ))}
-    </div>
+    <Menu label="View" trigger={shown} triggerLabel={`View: ${shown}`} triggerClassName="menu__trigger--ghost" items={items} />
   );
 }
 
@@ -173,6 +164,7 @@ export function SprintLayout({ sprintId, view }) {
         <>
           {tabLine(
             <>
+              <ViewMenu sprintId={sprintId} view={view} />
               {open ? (
                 <>
                   <Button onClick={() => setAdding(true)}>Add from backlog</Button>
@@ -181,7 +173,6 @@ export function SprintLayout({ sprintId, view }) {
                   </Button>
                 </>
               ) : null}
-              <ViewToggle sprintId={sprintId} view={view} />
             </>,
           )}
           {(view === VIEWS.list ? withDetails : (content) => content)(
@@ -211,7 +202,7 @@ export function SprintLayout({ sprintId, view }) {
                 <TaskList tasks={taskList} engine={engine} busy={approving} onApprove={approve} />
               ) : null}
               {tasks.data && taskList.length > 0 && view === VIEWS.board && workflow.data ? (
-                <TaskBoard projectId={projectId} tasks={taskList} workflow={workflow.data} busy={approving} onApprove={approve} />
+                <TaskBoard projectId={projectId} tasks={taskList} workflow={workflow.data} engine={engine} busy={approving} onApprove={approve} />
               ) : null}
             </Section>,
           )}
