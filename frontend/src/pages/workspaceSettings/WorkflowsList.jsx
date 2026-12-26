@@ -37,7 +37,12 @@ function Drawn({ id }) {
     <div className="wf-page">
       <WorkflowDrawing workflow={workflow} label={`The workflow ${workflow.id}`} />
       <StepsTable workflow={workflow} />
-      {mergeRequirements(workflow).length ? <RequirementsTable workflow={workflow} /> : null}
+      {mergeRequirements(workflow).length ? (
+        <div>
+          <h3 className="section-heading__title">What the merge requires</h3>
+          <RequirementsTable workflow={workflow} />
+        </div>
+      ) : null}
     </div>
   );
 }
