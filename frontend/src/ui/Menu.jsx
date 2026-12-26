@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { Link } from "../app/router";
+import { Caret } from "./Caret";
+import { Icon } from "./Icon";
 
 /**
  * A menu behind a button. It opens on click and on Enter, Space or the
@@ -11,9 +13,12 @@ import { Link } from "../app/router";
  * `label` names the menu; the button is named by `trigger` (its content) or
  * `triggerLabel`. Other props go to the button.
  *
- * `items` are `{ key, label, detail?, href?, onSelect?, current? }`. An item
- * with `href` is a link (it can open in a new tab); otherwise `onSelect`
- * runs. `current` marks the item the person is on.
+ * `items` are `{ key, label, detail?, icon?, shortcut?, href?, onSelect?,
+ * current?, danger?, divider? }`. An item with `href` is a link (it can open
+ * in a new tab); otherwise `onSelect` runs. `current` marks the item the
+ * person is on. What cannot be undone is `danger`, and comes last after a line
+ * (`divider`). `shortcut` is the key that does the same, shown at the right;
+ * the page listens for it.
  */
 export function Menu({ label, trigger, triggerLabel, items, className = "", triggerClassName = "", ...triggerProps }) {
   const [open, setOpen] = useState(false);
@@ -147,7 +152,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
         onKeyDown={handleTriggerKeyDown}
       >
         {trigger}
-        {triggerProps.disabled ? null : <span className="menu__caret" aria-hidden="true" />}
+        {triggerProps.disabled ? null : <Caret />}
       </button>
       {open ? (
         <ul className={towardsStart ? "menu__list menu__list--end" : "menu__list"} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
@@ -168,9 +173,15 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
             }
             const content = (
               <>
+                {item.icon ? <Icon name={item.icon} /> : null}
                 <span className="menu__label">{item.label}</span>
                 {item.detail !== undefined && item.detail !== null ? (
                   <span className="menu__detail">{item.detail}</span>
+                ) : null}
+                {item.shortcut ? (
+                  <kbd className="kbd" aria-hidden="true">
+                    {item.shortcut}
+                  </kbd>
                 ) : null}
               </>
             );
@@ -179,6 +190,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
                 itemRefs.current[index] = element;
               },
               role: "menuitem",
+              "aria-keyshortcuts": item.shortcut || undefined,
               tabIndex: index === focusIndex ? 0 : -1,
               className: [
                 "menu__item",

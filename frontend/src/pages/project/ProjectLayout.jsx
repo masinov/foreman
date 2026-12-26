@@ -27,17 +27,14 @@ function TitleRow({ project }) {
       <div className="project__title">
         <h1 className="page-title">{project?.name ?? "\u00a0"}</h1>
         {facts.length ? (
-          <Mono quiet className="facts">
-            {facts.map((fact, index) => (
-              <React.Fragment key={fact.text}>
-                {index > 0 ? " · " : null}
-                <span className="facts__item">
-                  {fact.icon ? <Icon name={fact.icon} /> : null}
-                  {fact.text}
-                </span>
-              </React.Fragment>
+          <p className="facts">
+            {facts.map((fact) => (
+              <span className="facts__item" key={fact.text}>
+                {fact.icon ? <Icon name={fact.icon} /> : null}
+                {fact.icon ? <Mono>{fact.text}</Mono> : fact.text}
+              </span>
             ))}
-          </Mono>
+          </p>
         ) : null}
       </div>
     </div>

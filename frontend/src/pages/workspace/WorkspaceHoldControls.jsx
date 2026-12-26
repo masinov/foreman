@@ -79,7 +79,7 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
       {applies.stop ? (
         <Button
           icon="stop"
-          variant="stop"
+          variant="danger"
           disabled={busy}
           onClick={() => setStopping(true)}
         >
@@ -87,7 +87,7 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
         </Button>
       ) : null}
       {applies.block ? (
-        <Button variant="quiet" disabled={busy} onClick={() => setBlocking(true)}>
+        <Button variant="ghost" disabled={busy} onClick={() => setBlocking(true)}>
           Block all
         </Button>
       ) : null}

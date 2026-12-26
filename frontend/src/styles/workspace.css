@@ -46,3 +46,15 @@
 .workspace__hold-notice {
   order: 99;
 }
+
+@media (max-width: 640px) {
+  /* Needs you is stacked here, not a table wider than the screen. */
+  .workspace .needs-you .table {
+    min-width: 0;
+  }
+
+  .workspace__section .section-heading__actions {
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}

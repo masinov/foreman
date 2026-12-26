@@ -356,3 +356,21 @@ were then.
   "42m". The choice of place stands on the tab line, as drawn, for both tabs.
   Drawing 14's tabs on a resource's page stay out: its holds and waits are a
   section there. Chosen by the developer; the owner may change it.
+- 2026-12-26, FOR-383: the new look (`docs/design/look/`, ADR-0020's amendment of
+  the same day, the owner) replaces what this page says above of the look: the
+  tinted panels and their items, gold for what opens more in place, on a hovered
+  link and on Sign in, and the dot beside a status. What a person can do is the
+  same. Amber now only means "needs you"; Blocked is red as a status, and amber
+  where it asks something of a person (Needs you, and the task's own question).
+- 2026-12-26, FOR-383: three places where the drawings and the rules of
+  `docs/design/look/README.md` differ, or a rule could not hold as written. Quiet
+  text has less than 4.5 to 1 on a popover and on a selected row, so there it is
+  the secondary grey. A path and a branch are in mono everywhere, as the README's
+  rule says; drawing 01 has them in the text's face. An amount and its tokens are
+  parted by a comma ("$0.09, 3.5K tokens"), since a middle dot does not join
+  facts; dashboard-v7 has the dot. Chosen by the developer; the owner may change
+  it.
+- 2026-12-26, FOR-383: in the workflow editor's list of steps, the way back to an
+  earlier step is an arrow up and the way past a step an arrow down. The bent
+  arrows it had are in none of the three fonts, and some systems draw them as
+  coloured pictures. Chosen by the developer; the owner may change it.

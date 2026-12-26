@@ -22,17 +22,22 @@ describe("Table", () => {
     expect(bodyRows).toHaveLength(2);
     expect(within(bodyRows[1]).getByText("2")).toHaveClass("number");
     expect(table).toHaveClass("table");
-    expect(table).not.toHaveClass("table--tinted");
     expect(table.parentElement).toHaveClass("table-scroll");
   });
 
-  it("has a tinted variant and can hide its header visually", () => {
-    render(<Table caption="Needs you" columns={columns} rows={rows} tinted hideHeader />);
+  it("can hide its header visually", () => {
+    render(<Table caption="Needs you" columns={columns} rows={rows} hideHeader />);
     const table = screen.getByRole("table", { name: "Needs you" });
-    expect(table).toHaveClass("table--tinted");
     // Still there for assistive technology.
     expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
     expect(table.querySelector("thead")).toHaveClass("visually-hidden");
+  });
+
+  it("marks the column of a row's buttons, which show on hover, on focus and on touch", () => {
+    render(<Table caption="Things" columns={[...columns, { key: "act", header: "Action", actions: true, render: () => <button type="button">Act</button> }]} rows={rows} />);
+    const button = screen.getAllByRole("button", { name: "Act" })[0];
+    expect(button.closest("td")).toHaveClass("table__actions");
+    expect(screen.getByText("1").closest("td")).not.toHaveClass("table__actions");
   });
 
   it("renders placeholder rows instead of data while asked to", () => {

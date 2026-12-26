@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
+import { Select } from "../../ui/Select";
 import { documentsFromText, documentsText } from "../shared/restsOn";
 import { WaitsFor } from "../shared/WaitsFor";
 
@@ -203,9 +204,8 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           <label className="field__label" htmlFor={typeId}>
             Type
           </label>
-          <select
+          <Select
             id={typeId}
-            className="field__input"
             value={taskType}
             onChange={(event) => {
               const val = event.target.value;
@@ -218,7 +218,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
                 {humanize(type)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Field
           label="Description"
@@ -281,10 +281,10 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
         </div>

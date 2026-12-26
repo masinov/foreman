@@ -73,8 +73,8 @@ describe("a workflow with routes chosen by facts", () => {
     expect(graph).toHaveTextContent("Foreman");
     // Concise labels on Route and Develop without verbose prose.
     expect(graph).toHaveTextContent("no criteria, labelled unclear & not planned ↓ 2");
-    expect(graph).toHaveTextContent("otherwise ↪ 3");
-    expect(graph).toHaveTextContent("frozen file changed ↩ 2");
+    expect(graph).toHaveTextContent("otherwise ↓ 3");
+    expect(graph).toHaveTextContent("frozen file changed ↑ 2");
     expect(graph.querySelectorAll(".wf-graph__line").length).toBeGreaterThan(0);
 
     // Two arrowheads arriving at Develop (skip-ahead + send-back) sit at distinct Y positions so neither hides the other.

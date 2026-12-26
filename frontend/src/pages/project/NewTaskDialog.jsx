@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
+import { Select } from "../../ui/Select";
 import { documentsFromText } from "../shared/restsOn";
 import { WaitsFor } from "../shared/WaitsFor";
 
@@ -106,9 +107,8 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
           <label className="field__label" htmlFor="new-task-type">
             Type
           </label>
-          <select
+          <Select
             id="new-task-type"
-            className="field__input"
             value={taskType}
             onChange={(event) => setTaskType(event.target.value)}
           >
@@ -117,7 +117,7 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
                 {humanize(type)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Field
           label="Description"
@@ -147,8 +147,8 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? (sprint ? "Adding…" : "Filing…") : sprint ? "Add task" : "File task"}
           </Button>
         </div>

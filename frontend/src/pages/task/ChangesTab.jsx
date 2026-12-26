@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { getFileDiff } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { Icon } from "../../ui/Icon";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
@@ -195,9 +196,9 @@ export function ChangesTab({ task, changes, sawDiff }) {
         file.binary ? (
           <span className="quiet">binary</span>
         ) : (
-          <Mono>
-            <span className="tone-passed">+{file.added}</span> <span className="tone-failed">−{file.deleted}</span>
-          </Mono>
+          <Figures>
+            <span className="tone-added">+{file.added}</span> <span className="tone-failed">−{file.deleted}</span>
+          </Figures>
         ),
     },
   ];
@@ -210,10 +211,10 @@ export function ChangesTab({ task, changes, sawDiff }) {
           title="Files"
           count={data.files.length}
           note={
-            <Mono>
-              <span className="tone-passed">+{data.totals?.added ?? 0}</span>{" "}
+            <Figures>
+              <span className="tone-added">+{data.totals?.added ?? 0}</span>{" "}
               <span className="tone-failed">−{data.totals?.deleted ?? 0}</span>
-            </Mono>
+            </Figures>
           }
         />
         {head && base ? (
@@ -239,9 +240,9 @@ export function ChangesTab({ task, changes, sawDiff }) {
                     <Icon name="folder" />
                     <Mono>{folder.name}</Mono>
                     <span className="quiet">{folder.files === 1 ? "1 file" : `${folder.files} files`}</span>
-                    <Mono className="folder-pick__lines">
-                      <span className="tone-passed">+{folder.added}</span> <span className="tone-failed">−{folder.deleted}</span>
-                    </Mono>
+                    <Figures className="folder-pick__lines">
+                      <span className="tone-added">+{folder.added}</span> <span className="tone-failed">−{folder.deleted}</span>
+                    </Figures>
                   </button>
                 </li>
               ))}

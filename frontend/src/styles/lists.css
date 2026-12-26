@@ -5,8 +5,9 @@
 }
 
 .needs-you__kind {
-  color: var(--color-gold);
+  color: var(--color-attention);
   white-space: nowrap;
+  font-weight: var(--font-weight-medium);
 }
 
 .needs-you__key {
@@ -25,7 +26,7 @@
 
 .needs-you__more {
   margin-top: var(--space-2);
-  padding-inline: var(--space-4);
+  padding-inline: 0;
 }
 
 .list-more {
@@ -45,21 +46,6 @@
   padding-inline: 0;
 }
 
-
-/* Needs you: the surface holds only the rows; the heading sits above it. */
-/* No padding above the first row or below the last: each row's own padding
-   is the frame, so every row is the same height. Written with the surface's
-   own class so it wins over the surface's default padding whatever order the
-   stylesheets load in. */
-.surface.needs-you__surface {
-  padding: 0;
-  /* A highlighted first or last row keeps the surface's rounded corners. */
-  overflow: hidden;
-}
-
-.surface.needs-you__surface--empty {
-  padding: var(--space-3) var(--space-4);
-}
 
 .needs-you__checked {
   white-space: nowrap;
@@ -107,30 +93,13 @@
   white-space: pre;
 }
 
-/* The room at the sides belongs to the first and last cell, not to the
-   surface, so the line between rows runs from one edge of the surface to the
-   other, as it does in every other list (owner, 2026-11-17; the design drew
-   it stopping short). */
-.needs-you .table td:first-child {
-  padding-left: var(--space-4);
-}
-
-.needs-you .table td:last-child {
-  padding-right: var(--space-4);
-}
-
-/* Every row is one height, with or without a button in it. */
-.needs-you .table td {
-  height: var(--needs-you-row-height);
-  vertical-align: middle;
-}
-
 /* At phone width a row is a small block: what to do and which task, the
    title on its own line, then what was checked and the action. */
 @media (max-width: 640px) {
-  .needs-you .table,
+  .needs-you .table.table,
   .needs-you .table tbody {
     display: block;
+    min-width: 0;
   }
 
   .needs-you .table tbody tr {
@@ -138,11 +107,12 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-1) var(--space-3);
-    padding: var(--space-2) var(--space-3);
+    margin-inline: var(--row-reach);
+    padding-block: var(--row-padding);
   }
 
   .needs-you .table tbody tr + tr {
-    border-top: var(--line-width) solid var(--color-line-row-tinted);
+    border-top: var(--line-width) solid var(--color-line-row);
   }
 
   .needs-you .table tbody tr td,
@@ -151,16 +121,7 @@
   .needs-you .table tbody tr td:last-child {
     height: auto;
     padding: 0;
-    border-top: 0;
-  }
-
-  /* The row is the block here, so the row is what lights up, edge to edge. */
-  .needs-you .table tbody tr:hover {
-    background-color: var(--color-row-hover-tinted);
-  }
-
-  .needs-you .table tbody tr:hover td {
-    background-color: transparent;
+    background: none;
   }
 
   .needs-you .table .needs-you__title {
@@ -183,10 +144,6 @@
 
   .needs-you .table .needs-you__action {
     order: 4;
-  }
-
-  .surface.needs-you__surface--empty {
-    padding-inline: var(--space-3);
   }
 }
 
@@ -212,6 +169,5 @@
 }
 
 .summary__item dt {
-  font-size: var(--font-size-control);
   color: var(--color-text-quiet);
 }

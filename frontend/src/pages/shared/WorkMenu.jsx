@@ -9,7 +9,7 @@ import { usePhone } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { useRoute } from "../../app/router";
 import { Menu } from "../../ui/Menu";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { useHoldAction } from "./useHoldAction";
 import { changedSentence, workControls, workWords } from "./workWords";
 
@@ -105,7 +105,7 @@ export function WorkMenu({ projectId, viewedSprintId = null }) {
         triggerClassName="work-menu__trigger"
         triggerLabel={`Work: ${text}. ${selectableLabels.length ? selectableLabels.join(", ") : "Nothing to do"}`}
         disabled={busy || items.length === 0}
-        trigger={<StatusDot tone={tone}>{text}</StatusDot>}
+        trigger={<Status tone={tone} dot>{text}</Status>}
         items={items}
       />
     </div>

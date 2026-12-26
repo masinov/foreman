@@ -160,7 +160,7 @@ describe("signing in", () => {
     // thing to do as the page's filled button.
     expect(screen.queryByRole("banner")).toBeNull();
     expect(document.querySelector(".signed-out__brand")).toHaveTextContent("Foreman");
-    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("button--gold", "sign-in__submit");
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("button--primary", "sign-in__submit");
     expect(screen.getByText(/^An administrator makes your account/)).toHaveClass("signed-out__foot");
     expect(screen.getByLabelText(/^Login/)).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "current-password");

@@ -42,7 +42,7 @@ export function usePhone() {
  * the side bar covers the page up to that much more (tokens.css records both).
  */
 export const OVERLAY_QUERY = "(max-width: 960px)";
-export const OVERLAY_WITH_BAR_QUERY = "(max-width: 1212px)";
+export const OVERLAY_WITH_BAR_QUERY = "(max-width: 1208px)";
 
 /** Whether the side bar covers the page, given whether the bar on the left is shown. */
 export function useSideOver(barShown) {

@@ -46,7 +46,7 @@ describe("the project's nodes", () => {
     });
     const active = sprintsOf(nodes)[0];
     expect(active.children.map((node) => [node.id, node.tone ?? null])).toEqual([
-      ["task:stuck", "attention"],
+      ["task:stuck", "failed"],
       ["task:a", "running"],
       ["task:waiting", "idle"],
       ["task:held", "idle"],

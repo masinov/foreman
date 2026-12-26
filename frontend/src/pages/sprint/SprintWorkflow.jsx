@@ -4,9 +4,10 @@ import { getSprintWorkflow, SPRINT_STATUSES } from "../../api/sprints";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { formatDayTime, plural } from "../../ui/format";
 import { shortOutcome } from "../settings/definitionWords";
 import { stepLabel } from "../settings/workflowWords";
@@ -56,9 +57,9 @@ function Unfinished({ sprintId, tasks, engine }) {
           {moving.map(({ task, stage }) => (
             <li key={task.id} className="wf-tasks__item">
               <Link className="wf-link" href={paths.task(task.id)}>
-                {task.task_key ? <Mono>{task.task_key}</Mono> : null} {task.title}
+                {task.task_key ? <Figures>{task.task_key}</Figures> : null} {task.title}
               </Link>
-              <StatusDot tone={stage.tone}>{stage.word}</StatusDot>
+              <Status tone={stage.tone}>{stage.word}</Status>
             </li>
           ))}
         </ul>
@@ -103,9 +104,9 @@ function Fix({ fix, tasks }) {
         return (
           <p key={made.id} className="wf-tasks__item">
             <Link className="wf-link" href={paths.task(made.id)}>
-              {made.key ? <Mono>{made.key}</Mono> : null} {made.title}
+              {made.key ? <Figures>{made.key}</Figures> : null} {made.title}
             </Link>
-            {stage ? <StatusDot tone={stage.tone}>{stage.word}</StatusDot> : null}
+            {stage ? <Status tone={stage.tone}>{stage.word}</Status> : null}
           </p>
         );
       })}

@@ -23,7 +23,7 @@
 }
 
 .page-sub {
-  max-width: var(--text-measure);
+  max-width: var(--text-measure-sub);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -78,11 +78,11 @@
   align-self: center;
   justify-content: center;
   width: var(--node-toggle-width);
-  height: var(--control-height-row);
+  height: var(--control-height-small);
   margin-block: calc(-1 * var(--space-1));
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--color-text-quiet);
   cursor: pointer;
@@ -104,14 +104,12 @@
   flex-direction: column;
   gap: var(--space-2);
   margin-left: var(--node-toggle-width);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--color-tinted);
+  padding: 0 0 var(--space-3);
 }
 
 /* The order is a table of its own: its cells do not take the opened row's look. */
 .resources__opened .table td {
-  padding-block: var(--cell-padding-block);
+  padding-block: var(--space-2);
   background: transparent;
 }
 
@@ -167,13 +165,14 @@
 .notes-tab:focus,
 .machines__tab:focus {
   outline: none;
+  box-shadow: none;
 }
 
 .resources:focus-visible,
 .notes-tab:focus-visible,
 .machines__tab:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-gold);
-  outline-offset: var(--focus-ring-width);
+  outline: var(--line-width) solid var(--color-focus);
+  box-shadow: var(--focus-ring);
 }
 
 /* Notes: about a machine or a resource, and the Backlog's tab of a project's
@@ -187,14 +186,6 @@
 .notes-tab .summary__item {
   flex-wrap: wrap;
   row-gap: 0;
-}
-
-.surface.notes-tab__waiting {
-  padding-block: 0;
-}
-
-.notes-tab__waiting .note + .note {
-  border-top-color: var(--color-line-row-tinted);
 }
 
 .notes__list {
@@ -219,6 +210,10 @@
 /* The one that was looked up by its key. */
 .note[aria-current] {
   background: var(--color-selected);
+  --color-text-quiet: var(--color-text-secondary);
+  margin-inline: calc(-1 * var(--row-reach));
+  padding-inline: var(--row-reach);
+  border-radius: var(--radius-row);
 }
 
 .note__words {
@@ -234,7 +229,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .note__state--reported,
@@ -263,7 +258,7 @@
 
 .note__meta {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .note__actions {

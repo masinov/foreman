@@ -5,6 +5,7 @@ import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Disclosure } from "../../ui/Disclosure";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Table } from "../../ui/Table";
 import { formatDayTime, humanize, plural } from "../../ui/format";
@@ -17,7 +18,7 @@ function Note({ projectId, id, givenAt }) {
   if (!note) {
     return (
       <span className="timeline__line">
-        Note <Mono>{id}</Mono>
+        Note <Figures>{id}</Figures>
         {error ? <span className="quiet"> · its words could not be read: {error}</span> : null}
       </span>
     );
@@ -49,7 +50,7 @@ function Records({ part, rows, task, givenAt }) {
     if (record.kind === "run") return <span key={record.id} className="timeline__line"><CarriedRun id={record.id} rows={rows} task={task} /></span>;
     return (
       <span key={record.id} className="timeline__line">
-        <Mono>{record.id}</Mono>
+        <Figures>{record.id}</Figures>
       </span>
     );
   });

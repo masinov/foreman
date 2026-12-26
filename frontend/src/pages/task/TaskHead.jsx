@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 
 import { Button } from "../../ui/Button";
+import { Figures } from "../../ui/Figures";
+import { Icon } from "../../ui/Icon";
 import { Mono } from "../../ui/Mono";
-import { shortSha } from "../../ui/format";
+import { humanize, shortSha } from "../../ui/format";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
 
@@ -11,34 +13,37 @@ export function headCommit(changes, checks) {
   return changes?.head?.sha || checks?.facts?.tests?.head_sha || null;
 }
 
-/** "+118 −7", or "" when nothing changed or the size is not known. */
-export function changeSize(changes) {
-  const totals = changes?.totals;
-  if (!totals || totals.files === 0) return "";
-  return `+${totals.added} −${totals.deleted}`;
-}
-
 /**
- * Title, the mono line (key, type, branch, commit, size of change), Edit and
+ * Title, its facts (key, type, branch, commit, size of change), Edit and
  * More. The same on all five tabs. `onChanged(sentence)` runs after an edit
  * or an action; `onDeleted()` after the task is gone.
  */
 export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
   const [editing, setEditing] = useState(false);
-  const facts = [task.task_key, task.task_type, task.branch_name, shortSha(headCommit(changes, checks)), changeSize(changes)].filter(
-    Boolean,
-  );
+  const commit = shortSha(headCommit(changes, checks));
+  const totals = changes?.totals;
   const unknown = new Set(task.unknown_labels || []);
   const labels = (task.labels || []).map((name) => (unknown.has(name) ? `${name} (unknown)` : name));
   return (
     <div className="task__title-row">
       <div className="task__title">
         <h1 className="page-title">{task.title}</h1>
-        {facts.length ? (
-          <Mono quiet className="task__facts">
-            {facts.join(" · ")}
-          </Mono>
-        ) : null}
+        <p className="facts task__facts">
+          {task.task_key ? <span>{task.task_key}</span> : null}
+          {task.task_type ? <span>{humanize(task.task_type)}</span> : null}
+          {task.branch_name ? (
+            <span className="facts__item">
+              <Icon name="branch" />
+              <Mono>{task.branch_name}</Mono>
+            </span>
+          ) : null}
+          {commit ? <Mono>{commit}</Mono> : null}
+          {totals?.files ? (
+            <Figures>
+              <span className="tone-added">+{totals.added}</span> <span className="tone-failed">−{totals.deleted}</span>
+            </Figures>
+          ) : null}
+        </p>
         {labels.length ? (
           <p className="task__labels" title="Labels the project names; one marked unknown is no longer named by it.">
             Labels: {labels.join(", ")}

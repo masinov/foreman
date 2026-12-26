@@ -6,8 +6,9 @@ import { sprintStep } from "../../app/Path";
 import { Link } from "../../app/router";
 import { Caret } from "../../ui/Caret";
 import { formatDuration } from "../../ui/format";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
@@ -26,7 +27,7 @@ function Who({ entry, titled = false, projectNames = null }) {
     return (
       <span>
         <Link className="row-link" href={paths.task(entry.task_id)} title={entry.task_title || undefined}>
-          <Mono>{entry.task_key}</Mono>
+          <Figures>{entry.task_key}</Figures>
           {titled && entry.task_title ? ` ${entry.task_title}` : null}
         </Link>
         {project}
@@ -57,7 +58,7 @@ export function WhoList({ entries, since, running = false, empty, projectNames =
         const who = <Who entry={entry} />;
         return (
           <li key={`${entry.task_id ?? entry.instance_id ?? "other"}-${index}`}>
-            {running ? <StatusDot tone="running">{who}</StatusDot> : who} <span className="secondary">{words}</span>
+            {running ? <Status tone="running">{who}</Status> : who} <span className="secondary">{words}</span>
           </li>
         );
       })}
@@ -88,7 +89,7 @@ export function OrderTable({ resource, projectNames = null }) {
         { key: "order", header: "In order", className: "resources__nowrap", render: (row) => <span className="secondary">{row.order}</span> },
         { key: "who", header: "Task", render: (row) => <Who entry={row.entry} titled projectNames={projectNames} /> },
         { key: "step", header: "Step", render: (row) => stepWords(row.entry) },
-        { key: "since", header: "Since", className: "resources__nowrap", render: (row) => <Mono quiet>{whenSet(row.at)}</Mono> },
+        { key: "since", header: "Since", className: "resources__nowrap", render: (row) => <Figures quiet>{whenSet(row.at)}</Figures> },
         { key: "until", header: "Until", className: "resources__nowrap", render: (row) => <span className="secondary">{row.until}</span> },
       ]}
     />
@@ -97,16 +98,16 @@ export function OrderTable({ resource, projectNames = null }) {
 
 function AtOnce({ resource }) {
   const { counted, text } = atOnce(resource);
-  return <Mono quiet={!counted}>{text}</Mono>;
+  return <Figures quiet={!counted}>{text}</Figures>;
 }
 
 /** That an agent reported a resource and no owner has confirmed it yet. */
 export function Unconfirmed({ resource }) {
   if (!resource.waits_confirmation) return null;
   return (
-    <StatusDot tone="attention">
+    <Status tone="attention">
       Not confirmed
-    </StatusDot>
+    </Status>
   );
 }
 
@@ -209,7 +210,7 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
             </button>
             <span className="resources__title">
               <Link className="row-link" href={href(resource)} data-place={resource.id}>
-                {isNamed(resource) ? <Mono>{title}</Mono> : title}
+                {isNamed(resource) ? <span>{title}</span> : title}
               </Link>
               <Unconfirmed resource={resource} />
             </span>
@@ -245,7 +246,7 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
           key: "waited",
           header: "Waited this sprint",
           numeric: true,
-          render: (resource) => (waitedWords(resource) ? <Mono className="secondary">{waitedWords(resource)}</Mono> : null),
+          render: (resource) => (waitedWords(resource) ? <Figures className="secondary">{waitedWords(resource)}</Figures> : null),
         }
       : null,
   ].filter(Boolean);
@@ -281,18 +282,18 @@ export function WaitsTable({ resources, href }) {
           header: "Resource",
           render: (resource) => (
             <Link className="row-link" href={href(resource)}>
-              {isNamed(resource) ? <Mono>{resourceTitle(resource)}</Mono> : resourceTitle(resource)}
+              {isNamed(resource) ? <span>{resourceTitle(resource)}</span> : resourceTitle(resource)}
             </Link>
           ),
         },
         { key: "where", header: "Where", render: (resource) => <span className="secondary">{whereWords(resource)}</span> },
         { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
-        { key: "waits", header: "Waits", numeric: true, render: (resource) => <Mono>{resource.waited_this_sprint.waits}</Mono> },
+        { key: "waits", header: "Waits", numeric: true, render: (resource) => <Figures>{resource.waited_this_sprint.waits}</Figures> },
         {
           key: "waited",
           header: "Waited this sprint",
           numeric: true,
-          render: (resource) => <Mono>{formatDuration(resource.waited_this_sprint.seconds)}</Mono>,
+          render: (resource) => <Figures>{formatDuration(resource.waited_this_sprint.seconds)}</Figures>,
         },
       ]}
     />
@@ -332,7 +333,7 @@ export function ResourceFacts({ resource, projectNames = null }) {
       {resource.waited_this_sprint && resource.decided_by === DECIDERS.foreman ? (
         <div className="summary__item">
           <dt>Waited this sprint</dt>
-          <dd>{waitedWords(resource) ? <Mono className="secondary">{waitedWords(resource)}</Mono> : <span className="quiet">No waits</span>}</dd>
+          <dd>{waitedWords(resource) ? <Figures className="secondary">{waitedWords(resource)}</Figures> : <span className="quiet">No waits</span>}</dd>
         </div>
       ) : null}
       {projectNames ? (

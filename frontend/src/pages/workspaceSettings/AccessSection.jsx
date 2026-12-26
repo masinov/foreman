@@ -13,6 +13,8 @@ import { formatDay } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { Select } from "../../ui/Select";
+import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyButton } from "./CopyButton";
 import { ProjectSelect } from "./ProjectSelect";
@@ -116,9 +118,8 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
             <label className="field__label" htmlFor={responsibleId}>
               Responsible person
             </label>
-            <select
+            <Select
               id={responsibleId}
-              className="field__input"
               value={responsible}
               onChange={(event) => setResponsible(event.target.value)}
             >
@@ -128,7 +129,7 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
                   {member.name || member.login}
                 </option>
               ))}
-            </select>
+            </Select>
             <span className="field__hint">Who the work this token files is the responsibility of.</span>
           </div>
         ) : null}
@@ -148,15 +149,13 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
           <legend className="field__label">Scopes</legend>
           {scopes.map((scope) => (
             <label key={scope} className="scopes__option">
-              <input
-                type="checkbox"
-                className="checkbox"
+              <Checkbox
                 checked={chosen.includes(scope)}
                 onChange={(event) =>
                   setChosen((current) => (event.target.checked ? [...current, scope] : current.filter((s) => s !== scope)))
                 }
               />
-              <Mono>{scope}</Mono>
+              <span>{scope}</span>
             </label>
           ))}
         </fieldset>
@@ -166,10 +165,10 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving || projects.length === 0}>
+          <Button variant="primary" type="submit" disabled={saving || projects.length === 0}>
             {saving ? "Creating…" : "Create token"}
           </Button>
         </div>
@@ -212,7 +211,7 @@ function SignedInAs({ session }) {
   return (
     <>
       <p className="settings-block__line">
-        You are signed in as {session.name} (<Mono>{session.login}</Mono>)
+        You are signed in as {session.name} (<span>{session.login}</span>)
         {session.is_administrator ? <span className="settings-block__aside"> · Administrator</span> : null}
       </p>
       <p className="settings-block__line">
@@ -290,7 +289,7 @@ export function AccessSection() {
                 token.scopes.map((scope, index) => (
                   <React.Fragment key={scope}>
                     {index > 0 ? ", " : null}
-                    <Mono>{scope}</Mono>
+                    <span>{scope}</span>
                   </React.Fragment>
                 )),
             },
@@ -308,7 +307,7 @@ export function AccessSection() {
                 !token.active ? (
                   <span className="settings-block__revoked">Revoked {formatDay(token.revoked_at)}</span>
                 ) : readOnly.has(token.project_id) ? null : (
-                  <Button inRow aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
+                  <Button small aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
                     Revoke
                   </Button>
                 ),

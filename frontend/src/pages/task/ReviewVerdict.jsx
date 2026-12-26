@@ -2,7 +2,7 @@ import React from "react";
 
 import { LongText } from "../../ui/LongText";
 import { InlineMarkdown, Markdown } from "../../ui/Markdown";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 
 /** The kind of record a reviewer's step returns (ADR-0042). */
 export const REVIEW_VERDICT = "review_verdict";
@@ -60,9 +60,9 @@ function Basis({ entry, confirmed }) {
                 <li key={index}>
                   <code className="mono">{command}</code>{" "}
                   {confirmed.includes(command) ? (
-                    <StatusDot tone="passed">Foreman saw it run</StatusDot>
+                    <Status tone="passed">Foreman saw it run</Status>
                   ) : (
-                    <StatusDot tone="idle">Not seen by Foreman</StatusDot>
+                    <Status tone="idle">Not seen by Foreman</Status>
                   )}
                 </li>
               ))}
@@ -117,7 +117,7 @@ export function ReviewVerdict({ record, confirmed = [] }) {
             return (
               <li key={index} className="run-report__criterion">
                 <p className="run-report__what">
-                  <InlineMarkdown text={entry.criterion} /> <StatusDot tone={status.tone}>{status.word}</StatusDot>
+                  <InlineMarkdown text={entry.criterion} /> <Status tone={status.tone}>{status.word}</Status>
                 </p>
                 {entry.evidence ? (
                   <LongText brief className="run-report__how">

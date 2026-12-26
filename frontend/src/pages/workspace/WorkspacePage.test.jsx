@@ -83,7 +83,7 @@ describe("WorkspacePage", () => {
     expect(within(unblock).getByText("Blocked")).toBeInTheDocument();
     // What a user weighs before unblocking: why it is blocked and where it stopped.
     expect(unblock).toHaveTextContent("Tests failed three times · at Test");
-    expect(within(unblock).getByRole("button", { name: "Unblock FOR-15" })).toHaveClass("button--gold-outline");
+    expect(within(unblock).getByRole("button", { name: "Unblock FOR-15" })).toHaveClass("button--ordinary");
 
     const projects = await waitFor(() => {
       const section = projectsSection();
@@ -92,7 +92,8 @@ describe("WorkspacePage", () => {
     });
     const foremanRow = within(projects).getByRole("link", { name: "Foreman" }).closest("tr");
     expect(within(projects).getByRole("link", { name: "Foreman" })).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(within(foremanRow).getByText("/srv/foreman · main")).toBeInTheDocument();
+    expect(within(foremanRow).getByText("/srv/foreman")).toBeInTheDocument();
+    expect(within(foremanRow).getByText("main")).toBeInTheDocument();
     // What its work is doing now: the active sprint's status line (ADR-0043).
     expect(within(foremanRow).getByText("Working · FOR-13 Develop")).toBeInTheDocument();
     expect(within(foremanRow).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toHaveAttribute(
@@ -101,7 +102,7 @@ describe("WorkspacePage", () => {
     );
     expect(foremanRow).toHaveTextContent("2 need you · 1 to do · 1 done");
     expect(within(foremanRow).getByText("2 need you")).toHaveClass("attention");
-    expect(within(foremanRow).getByText("$1.31")).toHaveClass("mono");
+    expect(within(foremanRow).getByText("$1.31")).toHaveClass("figures");
     expect(within(foremanRow).getByText("2")).toHaveClass("attention");
     expect(within(foremanRow).getByRole("link", { name: "Foreman backlog, 4" })).toHaveAttribute(
       "href",

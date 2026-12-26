@@ -112,10 +112,10 @@ function NewOwnTokenDialog({ open, onClose, onCreated }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Creating…" : "Create token"}
           </Button>
         </div>
@@ -162,7 +162,7 @@ function stateCell(token, onRevoke) {
   }
   if (state === "expired") return <span className="settings-block__revoked">Expired</span>;
   return (
-    <Button inRow aria-label={`Revoke ${token.name}`} onClick={() => onRevoke(token)}>
+    <Button small aria-label={`Revoke ${token.name}`} onClick={() => onRevoke(token)}>
       Revoke
     </Button>
   );

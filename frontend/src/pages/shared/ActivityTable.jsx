@@ -1,6 +1,7 @@
 import React from "react";
 
 import { Link } from "../../app/router";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
 import { Table } from "../../ui/Table";
@@ -52,7 +53,7 @@ export function ActivityTable({
       key: "when",
       header: "When",
       className: "activity-table__when",
-      render: ({ row }) => <Mono quiet>{formatDayTime(row.at)}</Mono>,
+      render: ({ row }) => <Figures quiet>{formatDayTime(row.at)}</Figures>,
     },
     showProject
       ? { key: "project", header: "Project", className: "activity-table__project", render: ({ row }) => row.project }
@@ -63,9 +64,9 @@ export function ActivityTable({
           header: keyHeader,
           className: wideKey ? "activity-table__key activity-table__key--wide" : "activity-table__key",
           render: ({ row }) => (
-            <Mono quiet title={row.subject.key || undefined}>
+            <Figures quiet title={row.subject.key || undefined}>
               {row.subject.key || ""}
-            </Mono>
+            </Figures>
           ),
         }
       : null,
@@ -102,7 +103,7 @@ export function ActivityTable({
       ? { key: "commit", header: "Commit", className: "activity-table__commit", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") }
       : null,
     numbers.includes("took")
-      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Mono quiet>{row.took || ""}</Mono> }
+      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took || ""}</Figures> }
       : null,
     numbers.includes("spend")
       ? { key: "spend", header: "Spend", numeric: true, className: "activity-table__spend", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> }
@@ -135,7 +136,7 @@ function Subject({ row, withKey, pick, pressed }) {
   // A note (a step's attempt) follows the title, quieter.
   const text = (
     <>
-      {key ? <Mono quiet>{key}</Mono> : null}
+      {key ? <Figures quiet>{key}</Figures> : null}
       {key && title ? " · " : null}
       {title || null}
       {note ? <span className="activity-table__note">{note}</span> : null}

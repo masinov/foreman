@@ -29,7 +29,12 @@ function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
     <div className="settings-page">
       <div className="settings-page__title">
         <h1 className="page-title">Project settings</h1>
-        {project ? <Mono quiet>{[project.name, project.repo_path].filter(Boolean).join(" · ")}</Mono> : null}
+        {project ? (
+          <p className="facts">
+            <span>{project.name}</span>
+            {project.repo_path ? <Mono>{project.repo_path}</Mono> : null}
+          </p>
+        ) : null}
       </div>
       {workspace.error ? (
         <p className="notice notice--error" role="alert">

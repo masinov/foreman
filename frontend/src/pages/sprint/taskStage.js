@@ -46,11 +46,11 @@ export function holdStage(task) {
   const when = whenSet(hold.at);
   const who = [hold.by ? `by ${hold.by}` : "", when ? `at ${when}` : ""].filter(Boolean).join(" ");
   if (hold.kind === "block") {
-    return { tone: "attention", word: "Blocked", title: `The ${hold.scope} is blocked: ${hold.reason}` };
+    return { tone: "failed", word: "Blocked", title: `The ${hold.scope} is blocked: ${hold.reason}` };
   }
   if (hold.kind === "blocking") {
     return {
-      tone: task.step_running ? "running" : "attention",
+      tone: task.step_running ? "running" : "failed",
       word: task.step_running ? "Blocking" : "Blocked",
       title: `Blocked when its step ends: ${hold.reason}`,
     };
@@ -105,7 +105,7 @@ export function stageOf(task, engine = null) {
       if (held) return { ...held, word: atStep(held.word, task), group: GROUPS.needsYou };
       return { tone: "attention", word: "Waiting for an answer", group: GROUPS.needsYou };
     }
-    return { tone: "attention", word: atStep("Blocked", task), group: GROUPS.needsYou };
+    return { tone: "failed", word: atStep("Blocked", task), group: GROUPS.needsYou };
   }
   if (task.status === "triage") {
     // In the backlog a request waits for a person only where Foreman would

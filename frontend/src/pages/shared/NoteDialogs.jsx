@@ -7,6 +7,8 @@ import { addNote, fixNote, NOTE_LIMIT } from "../../api/notes";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
+import { Select } from "../../ui/Select";
+import { Checkbox } from "../../ui/Checkbox";
 
 function useSending() {
   const [pending, setPending] = useState(false);
@@ -39,13 +41,13 @@ function Choice({ id, label, value, onChange, options }) {
       <label className="field__label" htmlFor={id}>
         {label}
       </label>
-      <select id={id} className="field__input" value={value} onChange={(event) => onChange(event.target.value)}>
+      <Select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }
@@ -129,16 +131,16 @@ export function WriteNoteDialog({ open, title, subjects, projects, mayKeepForAll
         ) : null}
         {mayShare ? (
           <label className="choice-list__label">
-            <input type="checkbox" className="checkbox" checked={forAll} onChange={(event) => setForAll(event.target.checked)} />
+            <Checkbox checked={forAll} onChange={(event) => setForAll(event.target.checked)} />
             For every project
           </label>
         ) : null}
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="gold" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             {pending ? "Writing…" : "Write the note"}
           </Button>
         </div>
@@ -192,10 +194,10 @@ export function FixNoteDialog({ note, onClose, onFixed }) {
         />
         <Refusal text={refusal} />
         <div className="dialog__footer">
-          <Button disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="gold" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             {pending ? "Filing…" : "File the finding"}
           </Button>
         </div>

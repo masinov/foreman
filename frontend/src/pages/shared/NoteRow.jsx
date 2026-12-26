@@ -5,7 +5,7 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { formatDay, humanize } from "../../ui/format";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { givenWords, lastDay, noteState, writerWords } from "./noteWords";
 
 /** What is known of a note, quiet, after its text: what it is about, who, where, how long and for whom. */
@@ -13,7 +13,7 @@ function Meta({ note, subject, reach }) {
   const by = note.written_by ?? {};
   const wrong = note.reported_wrong;
   const facts = [
-    <Mono key="key">{note.note_key}</Mono>,
+    <Figures key="key">{note.note_key}</Figures>,
     subject ? <React.Fragment key="about">about {subject}</React.Fragment> : null,
     <React.Fragment key="by">
       by {writerWords(note)}
@@ -22,10 +22,10 @@ function Meta({ note, subject, reach }) {
           {" in "}
           {by.task_id ? (
             <Link className="row-link" href={paths.task(by.task_id)}>
-              <Mono>{by.task_key}</Mono>
+              <Figures>{by.task_key}</Figures>
             </Link>
           ) : (
-            <Mono>{by.task_key}</Mono>
+            <Figures>{by.task_key}</Figures>
           )}
         </>
       ) : null}
@@ -47,7 +47,7 @@ function Meta({ note, subject, reach }) {
           href={paths.projectFindings(note.project_id, { q: note.finding.finding_key })}
           title={note.finding.title}
         >
-          <Mono>{note.finding.finding_key}</Mono>
+          <Figures>{note.finding.finding_key}</Figures>
         </Link>{" "}
         is closed
       </React.Fragment>
@@ -91,17 +91,17 @@ export function NoteRow({ note, subject = null, reach = "", decide = null, curre
       {decide ? (
         <div className="note__actions">
           {kept ? null : (
-            <Button inRow variant="gold-outline" aria-disabled={decide.busy} aria-label={`${wrong ? "Keep anyway" : "Keep"}, ${note.note_key}`} onClick={decide.onKeep}>
+            <Button small variant="ordinary" aria-disabled={decide.busy} aria-label={`${wrong ? "Keep anyway" : "Keep"}, ${note.note_key}`} onClick={decide.onKeep}>
               {wrong ? "Keep anyway" : "Keep"}
             </Button>
           )}
           {/* One that is tied to a finding has its fix already; one reported wrong is decided first. */}
           {kept || wrong || note.finding ? null : (
-            <Button inRow aria-label={`Make a fix, ${note.note_key}`} onClick={decide.onFix}>
+            <Button small aria-label={`Make a fix, ${note.note_key}`} onClick={decide.onFix}>
               Make a fix
             </Button>
           )}
-          <Button inRow aria-label={`Discard, ${note.note_key}`} onClick={decide.onDiscard}>
+          <Button small aria-label={`Discard, ${note.note_key}`} onClick={decide.onDiscard}>
             Discard
           </Button>
         </div>

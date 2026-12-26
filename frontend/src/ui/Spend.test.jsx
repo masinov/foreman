@@ -3,14 +3,14 @@ import { render, screen } from "@testing-library/react";
 import { Spend, spendWords } from "./Spend";
 
 describe("Spend", () => {
-  it("writes an amount alone in the mono font", () => {
+  it("writes an amount alone in figures of one width, in the text's face", () => {
     render(<Spend amount={0.09} />);
-    expect(screen.getByText("$0.09")).toHaveClass("mono");
+    expect(screen.getByText("$0.09")).toHaveClass("figures");
   });
 
   it("writes the amount first and the tokens after it", () => {
     render(<Spend amount={0.09} tokens={3500} />);
-    expect(screen.getByText("$0.09 · 3.5K tokens")).toHaveClass("mono");
+    expect(screen.getByText("$0.09, 3.5K tokens")).toHaveClass("figures");
   });
 
   it("writes a zero blank in a row and as $0.00 in details", () => {

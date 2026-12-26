@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from "react";
 
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Select } from "../../ui/Select";
 
 /** What a new definition is a copy of when it starts empty (the server's word). */
 export const BLANK = "_blank";
@@ -23,10 +24,10 @@ export function StartFrom({ open, kind, items, onClose, onChosen }) {
       onClose={onClose}
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => onChosen(chosen)}>Continue</Button>
+          <Button variant="primary" onClick={() => onChosen(chosen)}>Continue</Button>
         </>
       }
     >
@@ -34,14 +35,14 @@ export function StartFrom({ open, kind, items, onClose, onChosen }) {
         <label className="field__label" htmlFor={id}>
           Start from
         </label>
-        <select id={id} className="field__input" value={chosen} data-autofocus onChange={(event) => setChosen(event.target.value)}>
+        <Select id={id} value={chosen} data-autofocus onChange={(event) => setChosen(event.target.value)}>
           <option value={BLANK}>{kind === "role" ? "An empty role" : "An empty workflow"}</option>
           {items.map((item) => (
             <option key={item.id} value={item.id}>
               A copy of {item.name}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
     </Dialog>
   );

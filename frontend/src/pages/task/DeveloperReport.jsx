@@ -2,7 +2,7 @@ import React from "react";
 
 import { LongText } from "../../ui/LongText";
 import { InlineMarkdown, Markdown } from "../../ui/Markdown";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 
 /** The kind of record the developer's step returns (ADR-0042). */
 export const DEVELOPER_REPORT = "developer_report";
@@ -56,7 +56,7 @@ export function DeveloperReport({ record }) {
               <li key={index} className="run-report__criterion">
                 <p className="run-report__what">
                   <InlineMarkdown text={entry.criterion} />{" "}
-                  <StatusDot tone={entry.verified ? "passed" : "attention"}>{entry.verified ? "Verified" : "Not verified"}</StatusDot>
+                  <Status tone={entry.verified ? "passed" : "attention"}>{entry.verified ? "Verified" : "Not verified"}</Status>
                 </p>
                 {entry.how ? (
                   <LongText brief className="run-report__how">

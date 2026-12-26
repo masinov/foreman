@@ -7,8 +7,7 @@ import React from "react";
  * row's actions and not as part of the sentence. At phone width they move to
  * a line of their own.
  *
- * `actions` is a list of buttons (or links), shown in order with a dot
- * between them; empty when there is nothing to do.
+ * `actions` is a list of buttons (or links), shown in order; empty when there is nothing to do.
  */
 export function FactRow({ title, detail = null, actions = [], className = "" }) {
   const shown = actions.filter(Boolean);
@@ -22,14 +21,7 @@ export function FactRow({ title, detail = null, actions = [], className = "" }) 
           {shown.length ? (
             <span className="fact-row__actions">
               {shown.map((action, index) => (
-                <React.Fragment key={index}>
-                  {index ? (
-                    <span className="fact-row__dot" aria-hidden="true">
-                      ·
-                    </span>
-                  ) : null}
-                  {action}
-                </React.Fragment>
+                <React.Fragment key={index}>{action}</React.Fragment>
               ))}
             </span>
           ) : null}

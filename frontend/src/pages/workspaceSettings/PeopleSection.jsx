@@ -11,6 +11,7 @@ import { formatDay, formatDayTime } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyButton } from "./CopyButton";
 
@@ -86,9 +87,7 @@ function AddPersonDialog({ open, onClose, onAdded }) {
           required
         />
         <label className="scopes__option">
-          <input
-            type="checkbox"
-            className="checkbox"
+          <Checkbox
             checked={administrator}
             onChange={(event) => setAdministratorChecked(event.target.checked)}
           />
@@ -100,10 +99,10 @@ function AddPersonDialog({ open, onClose, onAdded }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" disabled={saving} onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? "Adding…" : "Add person"}
           </Button>
         </div>
@@ -223,7 +222,7 @@ export function PeopleSection() {
                 {person.name}
                 <span className="settings-block__aside">
                   {" "}
-                  · <Mono>{person.login}</Mono>
+                  · <span>{person.login}</span>
                 </span>
               </span>
             ),
@@ -239,7 +238,7 @@ export function PeopleSection() {
               if (person.disabled) {
                 return (
                   <Button
-                    inRow
+                    small
                     disabled={busy}
                     aria-label={`Enable ${person.name}`}
                     onClick={() => change(person, () => enablePerson(client, person.id))}
@@ -251,8 +250,8 @@ export function PeopleSection() {
               return (
                 <>
                   <Button
-                    inRow
-                    variant="quiet"
+                    small
+                    variant="ghost"
                     disabled={busy}
                     aria-label={`New password link for ${person.name}`}
                     onClick={() => setResetting(person)}
@@ -260,8 +259,8 @@ export function PeopleSection() {
                     New password link
                   </Button>
                   <Button
-                    inRow
-                    variant="quiet"
+                    small
+                    variant="ghost"
                     disabled={busy}
                     aria-label={
                       person.is_administrator
@@ -272,7 +271,7 @@ export function PeopleSection() {
                   >
                     {person.is_administrator ? "Stop being administrator" : "Make administrator"}
                   </Button>
-                  <Button inRow disabled={busy} aria-label={`Disable ${person.name}`} onClick={() => setDisabling(person)}>
+                  <Button small disabled={busy} aria-label={`Disable ${person.name}`} onClick={() => setDisabling(person)}>
                     Disable
                   </Button>
                 </>

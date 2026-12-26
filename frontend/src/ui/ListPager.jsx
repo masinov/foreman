@@ -25,14 +25,14 @@ export function ListPager({ more, fewer = "Show fewer", loading = false, hasMore
   return (
     <div className="list-pager" ref={root}>
       {hasMore ? (
-        <Button variant="quiet" className="expander" disabled={loading} onClick={onMore}>
+        <Button variant="ghost" className="expander" disabled={loading} onClick={onMore}>
           <Caret />
           {more}
         </Button>
       ) : null}
       {hasMore ? children : null}
       {expanded ? (
-        <Button variant="quiet" className="expander" disabled={loading} onClick={goBack}>
+        <Button variant="ghost" className="expander" disabled={loading} onClick={goBack}>
           <Caret direction="up" />
           {fewer}
         </Button>

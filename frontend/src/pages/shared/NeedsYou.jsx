@@ -13,9 +13,9 @@ import { paths } from "../../app/paths";
 import { Link, useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { Surface } from "../../ui/Surface";
 import { Table } from "../../ui/Table";
 import { humanize, plural, shortSha } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -154,8 +154,17 @@ function Detail({ item }) {
   return <span className="quiet">{item.sprint_title || ""}</span>;
 }
 
+/** The kinds whose row carries its decision; the others lead to where they are decided. */
+const DECIDED_HERE = new Set([
+  NEEDS_YOU_KINDS.approveMerge,
+  NEEDS_YOU_KINDS.answerQuestion,
+  NEEDS_YOU_KINDS.finishSprint,
+  NEEDS_YOU_KINDS.unblockSprint,
+  NEEDS_YOU_KINDS.unblock,
+]);
+
 /**
- * Needs you: the one tinted surface. Without `projectId` it spans every
+ * Needs you: what waits for a person, its first decision the primary button. Without `projectId` it spans every
  * project and names each item's project.
  *
  * A row carries the main button of its task's decision when the row can show
@@ -252,6 +261,9 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
   const total = list.total;
   const visible = items ? (expanded ? items : items.slice(0, NEEDS_YOU_CAP)) : [];
 
+  // One primary button in the list: the first thing that is decided here.
+  const first = visible.find((item) => item.gate || DECIDED_HERE.has(item.kind));
+
   const columns = [
     projectId
       ? null
@@ -261,7 +273,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
       key: "key",
       header: "Task",
       className: "needs-you__key",
-      render: (item) => (item.task_key ? <Mono>{item.task_key}</Mono> : null),
+      render: (item) => (item.task_key ? <Figures>{item.task_key}</Figures> : null),
     },
     {
       key: "title",
@@ -308,8 +320,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           return (
             <span className="needs-you__decide">
               <Button
-                variant="gold-outline"
-                inRow
+                variant={item === first ? "primary" : "ordinary"}
+                small
                 disabled={approvingId !== null}
                 aria-label="Accept the proposed sprint order"
                 onClick={() => settleOrder(item, GATE_RESOLUTIONS.accept)}
@@ -317,8 +329,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
                 {busy && approvingAction === GATE_RESOLUTIONS.accept ? "Saving…" : "Accept"}
               </Button>
               <Button
-                variant="quiet"
-                inRow
+                variant="ghost"
+                small
                 disabled={approvingId !== null}
                 aria-label="Reject the proposed sprint order"
                 onClick={() => settleOrder(item, GATE_RESOLUTIONS.reject)}
@@ -331,8 +343,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
         if (item.kind === NEEDS_YOU_KINDS.approveMerge) {
           return (
             <Button
-              variant="gold-outline"
-              inRow
+              variant={item === first ? "primary" : "ordinary"}
+              small
               disabled={approvingId !== null}
               aria-label={`Approve ${itemName(item)}`}
               onClick={() => approve(item)}
@@ -345,8 +357,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           // The options and a field for words are on the task page, first thing on it.
           return (
             <Button
-              variant="gold-outline"
-              inRow
+              variant={item === first ? "primary" : "ordinary"}
+              small
               aria-label={`Answer ${itemName(item)}`}
               onClick={() => navigate(paths.task(item.task_id))}
             >
@@ -357,8 +369,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
         if (item.kind === NEEDS_YOU_KINDS.finishSprint) {
           return (
             <Button
-              variant="gold-outline"
-              inRow
+              variant={item === first ? "primary" : "ordinary"}
+              small
               disabled={approvingId !== null}
               aria-label={`Finish ${item.sprint_title || "the sprint"}`}
               onClick={() => finishSprint(item)}
@@ -370,8 +382,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
         if (item.kind === NEEDS_YOU_KINDS.unblockSprint) {
           return (
             <Button
-              variant="gold-outline"
-              inRow
+              variant={item === first ? "primary" : "ordinary"}
+              small
               disabled={approvingId !== null}
               aria-label={`Unblock ${item.sprint_title || "the sprint"}`}
               onClick={() => unblockSprint(item)}
@@ -383,8 +395,8 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
         if (item.kind === NEEDS_YOU_KINDS.unblock) {
           return (
             <Button
-              variant="gold-outline"
-              inRow
+              variant={item === first ? "primary" : "ordinary"}
+              small
               disabled={approvingId !== null}
               aria-label={`Unblock ${itemName(item)}`}
               onClick={() => unblock(item)}
@@ -401,7 +413,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
   const headingId = projectId ? `needs-you-${projectId}` : "needs-you-title";
   return (
     <section className="needs-you" aria-labelledby={headingId}>
-      <SectionHeading id={headingId} title="Needs you" count={total} attention note={note} plain />
+      <SectionHeading id={headingId} title="Needs you" count={total} attention note={note} />
       {notice ? (
         <p className="notice notice--error" role="alert">
           {notice.text}
@@ -412,34 +424,21 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
           {list.error}
         </p>
       ) : null}
-      {/* The heading stays outside the tinted surface; the surface is always
-          there, so the section looks the same whether or not something is
-          waiting. Empty, it holds the sentence that says so. */}
-      {placeholder ? (
-        <Surface className="needs-you__surface">
-          <Table caption="Needs you" columns={columns} tinted hideHeader placeholderRows={3} />
-        </Surface>
-      ) : null}
-      {items && items.length === 0 ? (
-        <Surface className="needs-you__surface needs-you__surface--empty">
-          <p className="empty">{empty}</p>
-        </Surface>
-      ) : null}
+      {placeholder ? <Table caption="Needs you" columns={columns} hideHeader placeholderRows={3} /> : null}
+      {items && items.length === 0 ? <p className="empty">{empty}</p> : null}
       {items && items.length > 0 ? (
-        <Surface className="needs-you__surface">
-          <Table caption="Needs you" columns={columns} rows={visible} rowKey={itemId} tinted hideHeader />
-          {total > NEEDS_YOU_CAP ? (
-            <Button
-              variant="quiet"
-              className="needs-you__more expander"
-              disabled={list.loadingMore}
-              onClick={() => (expanded ? setExpanded(false) : showAll())}
-            >
-              <Caret direction={expanded ? "up" : "down"} />
-              {expanded ? "Show fewer" : `Show all ${total}`}
-            </Button>
-          ) : null}
-        </Surface>
+        <Table caption="Needs you" columns={columns} rows={visible} rowKey={itemId} hideHeader />
+      ) : null}
+      {items && total > NEEDS_YOU_CAP ? (
+        <Button
+          variant="ghost"
+          className="needs-you__more expander"
+          disabled={list.loadingMore}
+          onClick={() => (expanded ? setExpanded(false) : showAll())}
+        >
+          <Caret direction={expanded ? "up" : "down"} />
+          {expanded ? "Show fewer" : `Show all ${total}`}
+        </Button>
       ) : null}
     </section>
   );

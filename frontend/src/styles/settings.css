@@ -25,7 +25,7 @@
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-1);
 }
 
 .settings-section__rows {
@@ -49,8 +49,8 @@
 
 .setting-row__label {
   margin: 0;
-  padding-block: var(--space-1);
-  color: var(--color-text-secondary);
+  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
+  color: var(--color-text);
 }
 
 .setting-row__value {
@@ -61,6 +61,8 @@
   margin: 0;
   /* A path or a command has no spaces to break at. */
   overflow-wrap: anywhere;
+  justify-content: center;
+  min-height: var(--control-height);
 }
 
 .setting-row__control {
@@ -81,7 +83,7 @@
 }
 
 .setting-row__error {
-  color: var(--color-red);
+  color: var(--color-danger);
 }
 
 .rules {
@@ -229,7 +231,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding-left: var(--space-5);
-  border-left: var(--line-width) solid var(--color-line-structural);
+  border-left: var(--line-width) solid var(--color-line-frame);
 }
 
 .wf-editor__heading {
@@ -295,7 +297,7 @@
 
 .wf-graph__line--ahead line,
 .wf-graph__line--ahead path {
-  stroke: var(--color-green);
+  stroke: var(--color-text);
 }
 
 .wf-graph__line .wf-graph__arrow {
@@ -304,7 +306,7 @@
 }
 
 .wf-graph__line--ahead .wf-graph__arrow {
-  fill: var(--color-green);
+  fill: var(--color-text);
 }
 
 .wf-graph__node {
@@ -324,7 +326,7 @@
 
 .wf-graph__step:hover .wf-graph__hit,
 .wf-graph__step:focus-visible .wf-graph__hit {
-  fill: var(--color-tinted);
+  fill: var(--color-hover);
 }
 
 .wf-graph__step--selected .wf-graph__hit {
@@ -349,7 +351,7 @@
 
 .wf-graph__who,
 .wf-graph__words {
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
 }
 
 .wf-graph__end .wf-graph__title {
@@ -364,7 +366,7 @@
   padding-top: var(--space-2);
   border-top: var(--line-width) solid var(--color-line-row);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
 }
 
 .wf-graph__legend-item {
@@ -398,11 +400,11 @@
 }
 
 .wf-graph__swatch--ahead line {
-  stroke: var(--color-green);
+  stroke: var(--color-text);
 }
 
 .wf-graph__swatch--ahead path {
-  fill: var(--color-green);
+  fill: var(--color-text);
 }
 
 .wf-graph__swatch--back line {
@@ -417,7 +419,7 @@
 .wf-editor__meta {
   margin: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
 }
 
 .wf-editor__outcome {
@@ -440,10 +442,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: var(--line-width) solid var(--color-line-structural);
-  border-radius: var(--radius);
-  background: var(--color-tinted);
+  padding: var(--space-3);
+  border: var(--line-width) solid var(--color-line-frame);
+  border-radius: var(--radius-row);
+  background: var(--color-raised);
 }
 
 .wf-rule__when {
@@ -471,14 +473,14 @@
 
 .wf-rule__word {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
   flex: none;
 }
 
 .wf-rule__lead {
   width: var(--wf-rule-lead-width);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-table-header);
+  font-size: var(--font-size-label);
   flex: none;
 }
 
@@ -542,6 +544,6 @@
     padding-left: 0;
     padding-top: var(--space-4);
     border-left: 0;
-    border-top: var(--line-width) solid var(--color-line-structural);
+    border-top: var(--line-width) solid var(--color-line-frame);
   }
 }

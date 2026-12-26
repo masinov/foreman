@@ -7,8 +7,9 @@ import { usePagedList } from "../../api/usePagedList";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { humanize, plural } from "../../ui/format";
+import { Checkbox } from "../../ui/Checkbox";
 
 const PAGE = 100;
 
@@ -119,13 +120,11 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
             {items.map((task) => (
               <li key={task.id} className="choice-list__item">
                 <label className="choice-list__label">
-                  <input
-                    type="checkbox"
-                    className="checkbox"
+                  <Checkbox
                     checked={selected.has(task.id)}
                     onChange={() => toggle(task)}
                   />
-                  {task.task_key ? <Mono quiet>{task.task_key}</Mono> : null}
+                  {task.task_key ? <Figures quiet>{task.task_key}</Figures> : null}
                   <span className="choice-list__title">{task.title}</span>
                   <span className="choice-list__meta quiet">{humanize(task.task_type)}</span>
                 </label>
@@ -133,7 +132,7 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
             ))}
             {list.hasMore ? (
               <li className="choice-list__more">
-                <Button variant="quiet" disabled={list.loadingMore} onClick={() => list.loadMore()}>
+                <Button variant="ghost" disabled={list.loadingMore} onClick={() => list.loadMore()}>
                   {list.loadingMore ? "Loading…" : `Load more (${remaining} remaining)`}
                 </Button>
               </li>
@@ -147,8 +146,8 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
         ) : null}
         <div className="dialog__footer">
           {summary ? <span className="dialog__footer-note quiet">{summary}</span> : null}
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving || chosenCount === 0}>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving || chosenCount === 0}>
             {saving ? "Planning…" : chosenCount ? `Plan ${plural(chosenCount, "task")}` : "Plan"}
           </Button>
         </div>

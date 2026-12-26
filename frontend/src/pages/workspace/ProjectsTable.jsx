@@ -11,13 +11,15 @@ import { TaskCounts } from "../shared/TaskCounts";
 import { WorkStatus } from "../shared/WorkStatus";
 
 function ProjectCell({ project }) {
-  const location = [project.repo_path, project.default_branch].filter(Boolean).join(" · ");
   return (
     <div className="cell-stack">
       <Link className="row-link row-link--strong" href={paths.project(project.id)}>
         {project.name}
       </Link>
-      {location ? <Mono quiet>{location}</Mono> : null}
+      <span className="facts">
+        {project.repo_path ? <Mono quiet>{project.repo_path}</Mono> : null}
+        {project.default_branch ? <Mono quiet>{project.default_branch}</Mono> : null}
+      </span>
     </div>
   );
 }

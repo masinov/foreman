@@ -12,6 +12,7 @@ import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { humanize, plural } from "../../ui/format";
+import { Select } from "../../ui/Select";
 import { timelineRows } from "../task/timelineWords";
 import { mergeRequirements, pathOf } from "../workflow/drawingWords";
 import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
@@ -100,9 +101,8 @@ function TaskChoice({ projectId, taskId, laid }) {
       <label className="tabs__label" htmlFor={id}>
         Lay a task's path over it
       </label>
-      <select
-        id={id}
-        className="field__input tabs__select"
+      <Select
+        id={id} className="tabs__select"
         value={taskId ?? ""}
         onChange={(event) => navigate(paths.projectSettingsWorkflow(projectId, event.target.value || null), { keepPlace: true })}
       >
@@ -119,7 +119,7 @@ function TaskChoice({ projectId, taskId, laid }) {
             ))}
           </optgroup>
         ))}
-      </select>
+      </Select>
     </span>
   );
 }
@@ -194,7 +194,7 @@ function roleModels(role) {
   return list.map((model, index) => (
     <React.Fragment key={model}>
       {index > 0 ? " → " : null}
-      <Mono>{model}</Mono>
+      <span>{model}</span>
     </React.Fragment>
   ));
 }
@@ -207,7 +207,7 @@ function Roles({ roles }) {
       columns={[
         { key: "role", header: "Role", render: (row) => row.name },
         { key: "does", header: "What it does", render: (row) => row.description },
-        { key: "on", header: "Runs on", render: (row) => BACKEND_NAMES[row.backend] ?? <Mono>{row.backend}</Mono> },
+        { key: "on", header: "Runs on", render: (row) => BACKEND_NAMES[row.backend] ?? <span>{row.backend}</span> },
         { key: "model", header: "Model", render: (row) => roleModels(row) },
       ]}
     />
@@ -329,7 +329,7 @@ export function WorkflowTab({ projectId }) {
           id="workflow-drawn"
           title={
             <>
-              {shown.name} <Mono quiet>{shown.id}</Mono>
+              {shown.name} <span className="quiet">{shown.id}</span>
             </>
           }
           note={(isProjects && ORIGIN[own?.origin]) || undefined}
@@ -402,7 +402,7 @@ export function WorkflowTab({ projectId }) {
                 header: "Workflow",
                 render: (row) => (
                   <>
-                    {row.name} <Mono quiet>{row.id}</Mono>
+                    {row.name} <span className="quiet">{row.id}</span>
                   </>
                 ),
               },
@@ -413,7 +413,7 @@ export function WorkflowTab({ projectId }) {
                       key: "action",
                       header: "",
                       render: (row) => (
-                        <Button variant="quiet" inRow aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                        <Button variant="ghost" small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
                           Edit
                         </Button>
                       ),

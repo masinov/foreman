@@ -3,6 +3,7 @@ import React from "react";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { LongText } from "../../ui/LongText";
+import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
 import { formatDayTime, humanize } from "../../ui/format";
@@ -30,7 +31,7 @@ import {
   whoRan,
 } from "./timelineWords";
 
-const Outcome = ({ children }) => <Mono className={moveTone(children) ? `tone-${moveTone(children)}` : ""}>{children}</Mono>;
+const Outcome = ({ children }) => <span className={moveTone(children) ? `tone-${moveTone(children)}` : ""}>{children}</span>;
 
 /** The conditions a move's route was chosen by, after who made it. */
 function RouteWords({ conditions }) {
@@ -56,7 +57,7 @@ function Override({ move }) {
         <p className="timeline__detail">
           {led ? (
             <>
-              The outcome {led.outcome ? <Mono>{led.outcome}</Mono> : "(not on record)"} would have led to {stepWord(led.step)}
+              The outcome {led.outcome ? <span>{led.outcome}</span> : "(not on record)"} would have led to {stepWord(led.step)}
               {led.status === "blocked" ? ", blocked" : ""}.{" "}
             </>
           ) : (
@@ -100,11 +101,11 @@ function Move({ move, ended = false, stays = false, why = false }) {
         <span className="secondary">
           {override ? (
             <>
-              by an override (<Mono>{move.outcome}</Mono>): {personWord(move.actor)}, {formatDayTime(move.at)}
+              by an override (<span>{move.outcome}</span>): {personWord(move.actor)}, {formatDayTime(move.at)}
             </>
           ) : move.made_by === "policy" ? (
             <>
-              by a policy: <Mono>{move.actor}</Mono>, for commit <Mono>{commitWord(move.subject === "no-commit" ? null : move.subject)}</Mono>
+              by a policy: <span>{move.actor}</span>, for commit <Mono>{commitWord(move.subject === "no-commit" ? null : move.subject)}</Mono>
             </>
           ) : (
             <>
@@ -154,7 +155,7 @@ function RestedOn({ visit }) {
             </li>
           ) : (
             <li key={item.id} className="quiet">
-              <Mono>{item.id}</Mono>, not on record
+              <Figures>{item.id}</Figures>, not on record
             </li>
           ),
         )}
@@ -251,11 +252,11 @@ function VisitRow({ row, rows, task, ended, atNow }) {
             {visit.visit > 1 ? ` · visit ${visit.visit}` : ""}
             {visit.runs.length > 1 ? ` · ${visit.runs.length} runs` : ""}
           </span>
-          <Mono quiet>
+          <Figures quiet>
             {whenRan(visit)}
             {cost ? " · " : ""}
             {cost ? <Spend amount={cost} where="row" /> : null}
-          </Mono>
+          </Figures>
           {run && task ? (
             <Link className="timeline__link timeline__note-line" href={paths.taskRun(task.id, run.id)}>
               In Activity
@@ -329,7 +330,7 @@ function PassedOverRow({ row }) {
       notes={
         <>
           <span className="timeline__note-line">passed over · not run</span>
-          <Mono quiet>{formatDayTime(move.at)}</Mono>
+          <Figures quiet>{formatDayTime(move.at)}</Figures>
         </>
       }
     >
@@ -370,7 +371,7 @@ function BlockRow({ block }) {
             {humanize(block.block_kind).toLowerCase()}
             {started?.step ? ` · at ${humanize(started.step)}` : ""}
           </span>
-          <Mono quiet>{started ? formatDayTime(started.at) : "Start not on record"}</Mono>
+          <Figures quiet>{started ? formatDayTime(started.at) : "Start not on record"}</Figures>
         </>
       }
     >
@@ -397,7 +398,7 @@ function MoveRow({ move, ended }) {
       notes={
         <>
           <span className="timeline__note-line">{move.from_step ? `from ${humanize(move.from_step)}, outside a visit` : "from no step"}</span>
-          <Mono quiet>{formatDayTime(move.at)}</Mono>
+          <Figures quiet>{formatDayTime(move.at)}</Figures>
         </>
       }
     >
@@ -410,7 +411,7 @@ function FactRow({ fact }) {
   return (
     <Row
       title="On record outside a visit"
-      notes={<Mono quiet>{formatDayTime(fact.at)}</Mono>}
+      notes={<Figures quiet>{formatDayTime(fact.at)}</Figures>}
     >
       <ul className="timeline__facts">
         <FactLine facts={[fact]} />

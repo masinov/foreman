@@ -58,7 +58,7 @@ export function SprintHoldControls({ sprintId, sprintTitle, work, planned = fals
       {applies.stop ? (
         <Button
           icon="stop"
-          variant="stop"
+          variant="danger"
           disabled={busy}
           onClick={() =>
             act("stop", (client) => stopSprint(client, sprintId), (result) => changedSentence("Stopped", keys(result)))
@@ -68,7 +68,7 @@ export function SprintHoldControls({ sprintId, sprintTitle, work, planned = fals
         </Button>
       ) : null}
       {showBlock && applies.block ? (
-        <Button variant="quiet" disabled={busy} onClick={() => setBlocking(true)}>
+        <Button variant="ghost" disabled={busy} onClick={() => setBlocking(true)}>
           Block
         </Button>
       ) : null}

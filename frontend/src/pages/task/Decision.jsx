@@ -8,7 +8,6 @@ import { paths } from "../../app/paths";
 import { Link, useOptionalNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
-import { Surface } from "../../ui/Surface";
 import { formatDay, formatDuration, humanize } from "../../ui/format";
 import { decisionSentence, taskName } from "../shared/decisionWords";
 import { MERGE_APPROVAL, versionToken, versionWords } from "../shared/gateVersion";
@@ -181,7 +180,7 @@ function VersionFacts({ seen, onLook }) {
             </>
           ) : null}
           {". "}
-          <Button variant="quiet" inRow onClick={onLook}>
+          <Button variant="ghost" small onClick={onLook}>
             {merge ? `Look at ${now}` : "Look at the new plan"}
           </Button>
         </li>
@@ -191,9 +190,9 @@ function VersionFacts({ seen, onLook }) {
 }
 
 /**
- * The decision, on the tinted surface, only while the task waits for a
+ * The decision, between two lines under the title, only while the task waits for a
  * person: the question, the facts that bear on it, a way to send it back
- * (asking for the words that go with it) and the one filled gold button.
+ * (asking for the words that go with it) and the one primary button.
  * `onDecided(sentence)` runs once the API accepted the decision.
  *
  * At a gate the approval names the version the person is looking at
@@ -240,7 +239,7 @@ export function Decision({ task, checks, seen = null, onDecided }) {
   }
 
   return (
-    <Surface as="section" className="decision" aria-labelledby="task-decision">
+    <section className="decision" aria-labelledby="task-decision">
       <div className="decision__body">
         <h2 className="decision__question" id="task-decision">
           {decision.question}
@@ -260,7 +259,7 @@ export function Decision({ task, checks, seen = null, onDecided }) {
         <Button disabled={pending} onClick={() => setSendingBack(true)}>
           {decision.sendBack.label}
         </Button>
-        <Button variant="gold" disabled={pending} onClick={approve}>
+        <Button variant="primary" disabled={pending} onClick={approve}>
           {pending ? "Recording…" : decision.approve}
         </Button>
       </div>
@@ -280,6 +279,6 @@ export function Decision({ task, checks, seen = null, onDecided }) {
           onDecided(done?.sendBack ?? decisionSentence(taskName(task), result, { sentBack: true }));
         }}
       />
-    </Surface>
+    </section>
   );
 }

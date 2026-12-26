@@ -79,7 +79,7 @@ function SignInPage({ onSignedIn }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" variant="gold" className="sign-in__submit" disabled={checking}>
+        <Button type="submit" variant="primary" className="sign-in__submit" disabled={checking}>
           {checking ? "Signing in…" : "Sign in"}
         </Button>
       </form>

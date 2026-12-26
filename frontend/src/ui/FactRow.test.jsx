@@ -25,7 +25,8 @@ describe("a fact row", () => {
     expect(line.querySelector(".fact-row__detail")).toHaveTextContent("Named at a4c45fa · changed");
     const actions = line.querySelector(".fact-row__actions");
     expect([...actions.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["See what changed", "Mark as read"]);
-    expect(actions).toHaveTextContent("See what changed·Mark as read");
+    // Distance parts them, not a character.
+    expect(actions).not.toHaveTextContent("·");
   });
 
   it("has no second line when nothing is known and nothing can be done", () => {

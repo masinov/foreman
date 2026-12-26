@@ -3,7 +3,7 @@ import React, { useId, useState } from "react";
 import { Caret } from "../../ui/Caret";
 import { LongText } from "../../ui/LongText";
 import { Markdown } from "../../ui/Markdown";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { formatClock, formatDay } from "../../ui/format";
 import { Spend, spendWords } from "../../ui/Spend";
 
@@ -76,9 +76,9 @@ export function RunLine({ line }) {
   }
   return (
     <li className="run-line">
-      <Mono quiet className="run-line__at">
+      <Figures quiet className="run-line__at">
         {formatClock(line.at)}
-      </Mono>
+      </Figures>
       <div className="run-line__what">
         {line.says ? (
           <p className="run-line__head">

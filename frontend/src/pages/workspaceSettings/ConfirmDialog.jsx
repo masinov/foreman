@@ -48,10 +48,10 @@ export function ConfirmDialog({
       busy={busy}
       footer={
         <>
-          <Button variant="quiet" disabled={busy} onClick={onClose} data-autofocus>
+          <Button variant="ghost" disabled={busy} onClick={onClose} data-autofocus>
             {cancelLabel}
           </Button>
-          <Button variant={danger ? "danger" : "default"} disabled={busy} onClick={confirm}>
+          <Button variant={danger ? "confirm-danger" : "primary"} disabled={busy} onClick={confirm}>
             {busy ? busyLabel : confirmLabel}
           </Button>
         </>

@@ -4,7 +4,7 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { plural } from "../../ui/format";
 import { finishedByHand } from "../shared/finishWords";
 import { TaskChecks } from "./TaskChecks";
@@ -106,7 +106,7 @@ function Card({ task, busy, onApprove }) {
   return (
     <article className={task.status === "done" ? "board-card board-card--done" : "board-card"}>
       <div className="board-card__head">
-        <Mono quiet>{task.task_key || "—"}</Mono>
+        <Figures quiet>{task.task_key || "—"}</Figures>
         <span className="board-card__checks">
           <TaskChecks task={task} />
         </span>
@@ -121,8 +121,8 @@ function Card({ task, busy, onApprove }) {
       ) : null}
       {waitsForMerge(task) ? (
         <Button
-          variant="gold-outline"
-          inRow
+          variant="ordinary"
+          small
           className="board-card__approve"
           disabled={busy}
           aria-label={`Approve ${task.task_key || task.title}`}

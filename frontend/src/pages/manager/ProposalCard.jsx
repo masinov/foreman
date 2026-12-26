@@ -5,7 +5,7 @@ import { errorSentence } from "../../api/client";
 import { confirmProposal, declineProposal, getProposal } from "../../api/proposals";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
+import { Figures } from "../../ui/Figures";
 import { proposalHeading, proposalOutcome, proposalRows } from "./proposalWords";
 
 function RowText({ row }) {
@@ -13,7 +13,7 @@ function RowText({ row }) {
     <>
       {row.task ? (
         <>
-          {row.task.key ? <Mono>{row.task.key}</Mono> : null}
+          {row.task.key ? <Figures>{row.task.key}</Figures> : null}
           {row.task.title ? `${row.task.key ? " " : ""}${row.task.title}` : null}
         </>
       ) : null}
@@ -87,10 +87,10 @@ export function ProposalCard({ proposalId }) {
       ) : null}
       {waiting ? (
         <div className="proposal__actions">
-          <Button inRow disabled={Boolean(pending)} onClick={() => decide("decline")}>
+          <Button small disabled={Boolean(pending)} onClick={() => decide("decline")}>
             {pending === "decline" ? "Declining" : "Not now"}
           </Button>
-          <Button inRow variant="gold-outline" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
+          <Button small variant="ordinary" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
             {pending === "confirm" ? "Applying" : "Confirm"}
           </Button>
         </div>

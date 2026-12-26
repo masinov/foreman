@@ -80,8 +80,7 @@
 }
 
 /* Board (chosen in the board lab with the owner, 2026-11-18) */
-/* Each column is a panel, as Trello's lists are: tinted, with its cards one
-   step lighter, so a column cut at an edge reads as cut. An open column has
+/* Columns are parted by the frame's lines, not by grounds. An open column has
    one width; a folded one is a strip with its name read downwards and its
    count, and an empty column starts folded. The board is a little taller
    than the room left in the window (TaskBoard sets --board-height); a
@@ -93,8 +92,8 @@
 
 .board {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
+  align-items: stretch;
+  gap: 0;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -130,18 +129,23 @@
   gap: var(--space-2);
   min-width: 0;
   max-height: var(--board-height, none);
-  padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-tinted);
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--line-width) solid var(--color-line-frame);
 }
 
-.board__column--folded {
+.board__column:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.board__column--folded,
+.board__column--folded:first-child {
   flex: 0 0 var(--board-column-folded-width);
   min-width: var(--board-column-folded-width);
   padding-inline: 0;
 }
 
-/* A column's scrollbar sits in the panel's margin to the right of its cards,
+/* A column's scrollbar sits in the column's margin to the right of its cards,
    not against them; room for it is always kept, so the cards line up with
    the heading whether or not the column scrolls. */
 .board__cards {
@@ -171,7 +175,7 @@
   align-self: center;
   margin-left: auto;
   padding: var(--space-1);
-  color: var(--color-expander);
+  color: var(--color-text-quiet);
 }
 
 .board__fold:hover {
@@ -185,21 +189,17 @@
   gap: var(--space-2);
   width: 100%;
   padding: 0;
-  color: var(--color-expander);
-  font-size: var(--font-size-control);
-  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
 }
 
-/* The caret, ruled where the open columns' headings are. */
+/* The caret, where the open columns' headings are. */
 .board__folded-head {
   display: flex;
   justify-content: center;
   gap: var(--space-1);
   width: 100%;
-  padding-bottom: var(--space-1);
-  border-bottom: var(--line-width) solid var(--color-line-header);
   /* As tall as a heading's line of words, though it holds only the caret. */
-  min-height: calc(var(--font-size-control) * var(--line-height-body) + var(--space-1) + var(--line-width));
+  min-height: var(--section-heading-height);
   align-items: center;
   white-space: nowrap;
 }
@@ -223,37 +223,35 @@
 
 .board__heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
   white-space: nowrap;
-  padding-bottom: var(--space-1);
-  border-bottom: var(--line-width) solid var(--color-line-header);
-  font-size: var(--font-size-control);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-strong);
+  color: var(--color-text);
+  min-height: var(--section-heading-height);
 }
 
 .board__count {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-table-header);
   color: var(--color-text-quiet);
+  font-weight: var(--font-weight-regular);
 }
 
 .board__count--attention {
-  color: var(--color-gold);
+  color: var(--color-attention);
 }
 
 .board-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--cell-padding-block) var(--cell-padding-inline);
-  border-radius: var(--radius);
-  background: var(--color-panel-item);
+  padding: var(--row-padding) var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--color-raised);
+  border: var(--line-width) solid var(--color-line-frame);
 }
 
 .board-card--done {
-  color: var(--color-text-quiet);
+  color: var(--color-text-secondary);
 }
 
 .board-card__head {
@@ -266,11 +264,11 @@
 }
 
 .board-card__checks {
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
 }
 
 .board-card__finished {
-  font-size: var(--font-size-control);
+  font-size: var(--font-size-label);
   color: var(--color-text-quiet);
 }
 

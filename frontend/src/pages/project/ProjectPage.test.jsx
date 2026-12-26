@@ -58,7 +58,7 @@ const main = () => within(screen.getByRole("main"));
 describe("the project page head", () => {
   it("has the project's facts, its work and what needs the person, and no way to other pages", async () => {
     await renderProject();
-    expect(document.querySelector(".facts")).toHaveTextContent("/srv/foreman · main · development workflow");
+    expect(document.querySelector(".facts")).toHaveTextContent(/\/srv\/foreman\s*main\s*development workflow/);
 
     // The active sprint's status line: no name in it (ADR-0043).
     expect(within(workSection()).getByText("Working · FOR-13 Develop")).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe("the work row", () => {
     // Nothing is paused: no Resume, and no Start worker while one runs.
     expect(within(row).queryByRole("button", { name: "Resume" })).toBeNull();
     expect(within(row).queryByRole("button", { name: "Start worker" })).toBeNull();
-    expect(within(row).getByRole("button", { name: "Stop" })).toHaveClass("button--stop");
+    expect(within(row).getByRole("button", { name: "Stop" })).toHaveClass("button--danger");
 
     fireEvent.click(within(row).getByRole("button", { name: "Pause" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Paused FOR-13 and FOR-14.");
@@ -379,7 +379,7 @@ describe("Needs you on the project page", () => {
     );
 
     const approve = within(needsYou).getByRole("button", { name: "Approve FOR-14" });
-    expect(approve).toHaveClass("button--gold-outline");
+    expect(approve).toHaveClass("button--primary");
     fireEvent.click(approve);
     await waitFor(() => expect(within(needsYou).queryByText("FOR-14")).toBeNull());
     expect(calls(fetchImpl, "POST", "/api/v1/tasks/task-merge/approve")).toHaveLength(1);
@@ -437,10 +437,10 @@ describe("the sprint queue", () => {
     // The goal is on the sprint's own page, not under the title in the list.
     expect(within(rows[0]).queryByText(ACTIVE.goal)).toBeNull();
     expect(rows[0]).toHaveTextContent("3 need you · 1 done");
-    // What waits for a user is gold wherever the counts appear.
+    // What waits for a user is amber wherever the counts appear.
     expect(within(rows[0]).getByText("3 need you")).toHaveClass("attention");
     expect(within(rows[0]).getByText("since 11 Nov")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("$1.31")).toHaveClass("mono");
+    expect(within(rows[0]).getByText("$1.31")).toHaveClass("figures");
     expect(within(rows[1]).getByText("Planned")).toBeInTheDocument();
     expect(within(rows[1]).getByRole("link", { name: PLANNED.title })).toBeInTheDocument();
     expect(within(queue).queryByText(FINISHED[0].title)).toBeNull();
@@ -479,7 +479,7 @@ describe("the sprint queue", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(11);
     expect(within(table).getByRole("link", { name: FINISHED[0].title })).toHaveAttribute("href", "/dashboard/sprints/sprint-55");
     expect(within(table).getAllByRole("row")[1]).toHaveTextContent("1 done28 Oct$0.55");
-    expect(within(within(table).getAllByRole("row")[1]).getByText("$0.55")).toHaveClass("mono");
+    expect(within(within(table).getAllByRole("row")[1]).getByText("$0.55")).toHaveClass("figures");
     expect(screen.getByText("Showing 10 of 12, newest first")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
@@ -857,11 +857,11 @@ describe("findings in project Needs you", () => {
   });
 });
 
-describe("the Needs you surface", () => {
-  it("runs the line between rows from edge to edge: the room at the sides is the cells'", () => {
-    const css = readFileSync(join(process.cwd(), "src", "styles", "lists.css"), "utf8");
-    expect(css).toMatch(/\.surface\.needs-you__surface\s*\{\s*padding: 0;[^}]*overflow: hidden;/);
-    expect(css).toMatch(/\.needs-you \.table td:first-child\s*\{\s*padding-left: var\(--space-4\);/);
-    expect(css).toMatch(/\.needs-you \.table td:last-child\s*\{\s*padding-right: var\(--space-4\);/);
+describe("the Needs you list", () => {
+  it("has its lines from the page's left edge to its right one, the row's ground reaching past the words", () => {
+    const css = readFileSync(join(process.cwd(), "src", "styles", "ui.css"), "utf8");
+    expect(css).toMatch(/\.table-scroll\s*\{[^}]*margin-inline: calc\(-1 \* var\(--row-reach\)\);/);
+    expect(css).toMatch(/\.table td:first-child[^{]*\{[^}]*padding-left: var\(--row-reach\);/);
+    expect(css).toMatch(/\.table td:last-child[^{]*\{[^}]*padding-right: var\(--row-reach\);/);
   });
 });

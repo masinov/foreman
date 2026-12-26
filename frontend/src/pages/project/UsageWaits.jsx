@@ -2,7 +2,7 @@ import React from "react";
 
 import { retryBackend } from "../../api/engine";
 import { Button } from "../../ui/Button";
-import { StatusDot } from "../../ui/StatusDot";
+import { Status } from "../../ui/Status";
 import { useHoldAction } from "../shared/useHoldAction";
 import { usageWaitWords } from "./usageWaitWords";
 
@@ -30,7 +30,7 @@ function UsageWait({ projectId, wait, onChanged }) {
   return (
     <li className="usage-waits__wait">
       <span className="usage-waits__text" title={detail || undefined}>
-        <StatusDot tone="attention">{text}</StatusDot>
+        <Status tone="attention">{text}</Status>
       </span>
       <span className="usage-waits__steps">{steps}</span>
       <Button
