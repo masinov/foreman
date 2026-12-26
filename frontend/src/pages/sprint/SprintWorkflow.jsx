@@ -284,7 +284,10 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
       </Section>
 
       {instance ? (
-        <Section id="sprint-visits" title="Its visits">
+        <>
+          <Section id="sprint-visits" title="Its visits">
+            {rows.length ? null : <p className="empty">No visit is on record.</p>}
+          </Section>
           {rows.length ? (
             <ol className="timeline__rows" aria-label="Its visits">
               {rows.map((row) => (
@@ -297,10 +300,8 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
                 />
               ))}
             </ol>
-          ) : (
-            <p className="empty">No visit is on record.</p>
-          )}
-        </Section>
+          ) : null}
+        </>
       ) : null}
 
       {fixes.length ? (

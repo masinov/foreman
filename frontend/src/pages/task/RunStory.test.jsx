@@ -17,7 +17,12 @@ describe("a line of a run's story", () => {
     story({ says: "Finished in 3 s", spend: { amount: 0.09, tokens: 3500 } });
     const spend = screen.getByText("$0.09, 3.5K tokens");
     expect(spend).toHaveClass("figures");
-    expect(spend.parentElement).toHaveTextContent("Finished in 3 s · $0.09, 3.5K tokens");
+    expect(spend.parentElement).toHaveTextContent("Finished in 3 s, $0.09, 3.5K tokens");
+  });
+
+  it("sets a commit it names in the mono face", () => {
+    story({ says: "Committed b232eb1 on its branch", commits: ["b232eb1"] });
+    expect(screen.getByText("b232eb1")).toHaveClass("mono");
   });
 
   it("shows what an agent or a user wrote whole and formatted, with nothing to press", () => {

@@ -1,54 +1,127 @@
-/* A task's timeline (pages/task/TimelineTab.jsx; docs/design/navigation-draft/09):
-   a row per visit, what and when at the left, what happened beside it. */
-.timeline {
+/* A task's timeline (pages/task/TimelineTab.jsx; docs/design/look/05): a row
+   per visit, the step, who and when at the left, and what happened beside it,
+   each fact after who established it. The lines between the rows run from edge
+   to edge, and the one between the two columns falls to the end of the page.
+   A sprint's workflow lists its visits in the same rows. */
+.timeline__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline__row {
+  display: grid;
+  grid-template-columns: var(--timeline-at-width) minmax(0, 1fr);
+}
+
+.timeline__row + .timeline__row,
+.timeline__rows + .timeline__row,
+.section + .timeline__rows {
+  border-top: var(--line-width) solid var(--color-line-frame);
+}
+
+/* What explains the timeline comes after it and takes the rest of the page. */
+.timeline__row--about {
+  flex: 1 0 auto;
+}
+
+.timeline__at,
+.timeline__what {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-
-.timeline p {
-  margin: 0;
-}
-
-.timeline__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-5);
-  margin: 0;
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-}
-
-.timeline__legend-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.timeline__legend-item dd {
-  margin: 0;
-}
-
-/* Who established a fact: a word before it. The engine's are a step
-   stronger than what was said; the word carries it, not the grey. */
-.timeline-level {
-  flex: none;
-  color: var(--color-text-quiet);
-}
-
-.timeline-level--engine_ran,
-.timeline-level--engine_saw {
-  color: var(--color-text-secondary);
-}
-
-.timeline__about,
-.timeline__detail {
-  color: var(--color-text-secondary);
+  min-width: 0;
+  padding-block: var(--section-space-first) var(--section-space-end);
   overflow-wrap: anywhere;
 }
 
+.timeline__at {
+  align-items: flex-start;
+  padding-inline: var(--page-gutter);
+}
+
+.timeline__what {
+  /* The page's width, less the column beside this one. */
+  --page-end: max(var(--page-gutter), calc(100% - 2 * var(--page-gutter) - var(--page-max-width) + var(--timeline-at-width)));
+  gap: var(--details-row-padding);
+  padding-inline: var(--page-gutter) var(--page-end);
+  border-left: var(--line-width) solid var(--color-line-frame);
+}
+
+.timeline__step {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}
+
+.timeline__now {
+  font-weight: var(--font-weight-regular);
+}
+
+.timeline__now::before {
+  content: " ";
+}
+
+/* How a step ended: the first words of its row. */
+.timeline__to,
+.timeline__stress {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.timeline__to.tone-failed {
+  color: var(--color-danger);
+}
+
+.timeline__move {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A step passed over did not run. */
+.timeline__row--over .timeline__step {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
+}
+
+.timeline__facts,
+.timeline__requirements,
+.timeline__later {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Who established a fact, a word in a column of its own. */
+.timeline__fact {
+  display: grid;
+  grid-template-columns: var(--timeline-level-width) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--timeline-fact-padding);
+}
+
+.timeline-level {
+  color: var(--color-text-quiet);
+}
+
+.timeline__fact-value {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.timeline__quote,
+.timeline__detail,
+.timeline__about {
+  max-width: var(--text-measure);
+}
+
 .timeline__detail {
   color: var(--color-text-quiet);
+}
+
+.timeline__about {
+  padding-bottom: var(--space-1);
+  color: var(--color-text-secondary);
 }
 
 .timeline__link {
@@ -57,9 +130,91 @@
   text-underline-offset: var(--underline-offset);
 }
 
+/* What came of a command stands under it, with what opens more beside it. */
+.timeline__command {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.timeline__commands {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.timeline__result,
+.timeline__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+}
+
+.timeline__more .disclosure__summary {
+  padding: 0;
+  text-align: left;
+}
+
+/* Opened, it has the row's width under what it stands beside. */
+.timeline__more.disclosure--open {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.timeline__more .disclosure__content:not([hidden]) {
+  padding-block: var(--space-2);
+}
+
+.timeline__foot {
+  gap: var(--space-1) var(--space-5);
+  padding-top: var(--timeline-fact-padding);
+}
+
+.timeline__open {
+  color: var(--color-text-secondary);
+}
+
+.timeline__open:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: var(--underline-offset);
+}
+
+.timeline__conditions {
+  margin: 0;
+}
+
+.timeline__condition {
+  display: grid;
+  grid-template-columns: var(--timeline-term-width) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--timeline-fact-padding);
+}
+
+.timeline__condition dt {
+  color: var(--color-text-quiet);
+}
+
+.timeline__condition dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* What stands before the first row: the runs of no visit, and the way to the earlier rows. */
+.timeline__before {
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+}
+
+.timeline__before > .empty {
+  padding: 0;
+}
+
 .timeline__earlier {
   align-self: flex-start;
-  padding: var(--space-1) 0;
+  padding: 0;
   border: 0;
   background: transparent;
   font-family: inherit;
@@ -71,192 +226,22 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding-block: var(--space-3);
+  padding: var(--space-5) var(--page-gutter);
 }
 
-.timeline__rows {
+.timeline__given {
   display: flex;
   flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.timeline__row {
-  display: grid;
-  grid-template-columns: var(--timeline-at-width) minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
-  padding-block: var(--space-4);
-}
-
-.timeline__row + .timeline__row {
-  border-top: var(--line-width) solid var(--color-line-frame);
-}
-
-.timeline__at {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.timeline__step {
-  margin: 0;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-strong);
-}
-
-.timeline__note-line {
-  color: var(--color-text-quiet);
-}
-
-.timeline__what {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.timeline__to {
-  font-weight: var(--font-weight-medium);
-}
-
-.timeline__move {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.timeline__move--override {
-  padding: 0;
-}
-
-/* A step passed over did not run: a quieter name, and a dashed frame. */
-.timeline__row--over .timeline__step {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-medium);
-}
-
-.timeline__row--over .timeline__what {
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: var(--line-width) dashed var(--color-border-control);
-  border-radius: var(--radius-row);
-}
-
-.timeline__conditions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-}
-
-.timeline__condition {
-  display: grid;
-  grid-template-columns: var(--timeline-term-width) minmax(0, 1fr);
-  gap: var(--space-3);
-}
-
-.timeline__condition dt {
-  color: var(--color-text-quiet);
-}
-
-.timeline__condition dd {
-  min-width: 0;
-  margin: 0;
-}
-
-/* The two groups: side by side, and one above the other on a phone. */
-.timeline__groups {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-5);
-}
-
-.timeline__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: 0;
-}
-
-.timeline__group-title {
-  margin: 0;
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  font-weight: var(--font-weight-medium);
-}
-
-.timeline__facts,
-.timeline__later {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.timeline__later {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-label);
-}
-
-.timeline__fact {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-
-.timeline__fact .timeline-level {
-  min-width: var(--timeline-level-width);
-}
-
-.timeline__fact-value {
-  min-width: 0;
 }
 
 .timeline__line {
   display: block;
 }
 
-/* A short command and what came of it are one line; a long one has the width
-   to itself, and what came of it goes under it. */
-.timeline__command {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-2);
-}
-
-.timeline__command > * {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.timeline__given {
-  padding: 0;
-}
-
-.timeline__given .disclosure__content:not([hidden]) {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-block: var(--space-1) var(--space-2);
-}
-
-.timeline__given .disclosure__summary {
-  text-align: left;
-}
-
-/* A name keeps its words whole; the table scrolls in its own box if it must. */
+/* A name keeps its words whole. */
 .timeline__parts td {
   overflow-wrap: break-word;
-  padding-block: var(--space-1);
 }
 
 .timeline__part {
@@ -266,6 +251,10 @@
 .timeline__digest {
   width: var(--timeline-digest-width);
   white-space: nowrap;
+}
+
+.timeline__later {
+  color: var(--color-text-secondary);
 }
 
 /* A kept note and one only reported differ by their word. */
@@ -278,19 +267,31 @@
 }
 
 @media (max-width: 760px) {
-  .timeline__row,
-  .timeline__groups {
+  .timeline__row {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .timeline__at {
-    flex-flow: row wrap;
-    align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    padding-bottom: 0;
+  }
+
+  .timeline__what {
+    --page-end: var(--page-gutter);
+    padding-top: var(--space-2);
+    border-left: 0;
   }
 
   .timeline__part,
   .timeline__digest {
     width: auto;
+  }
+}
+
+/* On a phone who established a fact stands over it, so the fact has the line. */
+@media (max-width: 640px) {
+  .timeline__fact,
+  .timeline__condition {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 }

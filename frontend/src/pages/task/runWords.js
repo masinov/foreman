@@ -112,7 +112,7 @@ function documentHeadings(d) {
   return `, ${headings.length > 1 ? `${headings.slice(0, -1).join(", ")} and ${headings[headings.length - 1]}` : headings[0]}`;
 }
 
-function join(parts, separator = " · ") {
+function join(parts, separator = ", ") {
   return parts.filter(Boolean).join(separator);
 }
 
@@ -422,6 +422,12 @@ function addRefused(line, said) {
   line.body = [...line.reasons, ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
 }
 
+/** The commits an event records, wherever it holds them: what its line may name. */
+function commitsOf(value) {
+  if (typeof value === "string") return /^[0-9a-f]{7,40}$/.test(value) ? [value] : [];
+  return value && typeof value === "object" ? Object.values(value).flatMap(commitsOf) : [];
+}
+
 /**
  * A run's story, oldest first: one line per event worth reading, consecutive
  * lines of test output gathered into one block, the closing message
@@ -455,7 +461,10 @@ export function narrate(transcript) {
       lines.push({ at: entry.at, kind: entry.kind, ...said, reasons: [said.body] });
       continue;
     }
-    lines.push({ at: entry.at, kind: entry.kind, ...said });
+    const line = { at: entry.at, kind: entry.kind, ...said };
+    const commits = commitsOf(entry.data).filter((sha) => said.says?.includes(shortSha(sha)));
+    if (commits.length) line.commits = commits;
+    lines.push(line);
   }
   return lines;
 }

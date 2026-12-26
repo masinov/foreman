@@ -8,9 +8,9 @@ import { Disclosure } from "../../ui/Disclosure";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Table } from "../../ui/Table";
-import { formatDayTime, humanize, plural } from "../../ui/format";
+import { formatDayTime, plural } from "../../ui/format";
 import { Level } from "./TimelineFacts";
-import { changeWords, digestWords, noteWords, partWords } from "./timelineWords";
+import { changeWords, digestWords, noteWords, partWords, visitName } from "./timelineWords";
 
 /** A note a step was shown: its key, whether it was kept or only reported then, and its words. */
 function Note({ projectId, id, givenAt }) {
@@ -19,7 +19,7 @@ function Note({ projectId, id, givenAt }) {
     return (
       <span className="timeline__line">
         Note <Figures>{id}</Figures>
-        {error ? <span className="quiet"> · its words could not be read: {error}</span> : null}
+        {error ? <span className="quiet">, its words could not be read: {error}</span> : null}
       </span>
     );
   }
@@ -38,7 +38,7 @@ function CarriedRun({ id, rows, task }) {
   const row = rows.find((item) => item.kind === "visit" && item.visit.runs.some((run) => run.id === id));
   return (
     <Link className="timeline__link" href={paths.taskRun(task.id, id)}>
-      {row ? `from ${row.number} · ${humanize(row.visit.step)}` : `from the run ${id}`}
+      {row ? `From ${visitName(row.visit)}` : `From the run ${id}`}
     </Link>
   );
 }
@@ -172,15 +172,17 @@ export function Given({ visit, rows, task }) {
   const count = visit.given.parts.filter((part) => part.size).length;
   return (
     <Disclosure
-      className="timeline__given"
+      className="timeline__more"
       summary={
         <span>
-          What it was given · {plural(count, "part")}
-          <span className="visually-hidden"> to {humanize(visit.step)}, visit {visit.visit}</span>
+          What it was given, {plural(count, "part")}
+          <span className="visually-hidden"> to {visitName(visit)}</span>
         </span>
       }
     >
-      <Opened visit={visit} rows={rows} task={task} />
+      <div className="timeline__given">
+        <Opened visit={visit} rows={rows} task={task} />
+      </div>
     </Disclosure>
   );
 }

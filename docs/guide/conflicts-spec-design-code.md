@@ -420,3 +420,15 @@ were then.
   step began. "since 14:06" beside a resource is when the step began to wait, which
   is what the API records, not when the holder took it. Chosen by the developer; the
   owner may change it.
+- 2026-12-26, FOR-387: a task's Overview and Timeline follow drawings 04, 05, 08
+  and 16 where dashboard-v7 or the code differed. The branch's name is in the
+  details, not under the title, where its commit is (the name shows on hover, and
+  in the open while there is no commit). Status and step are apart ("Running",
+  "Develop"), as on a sprint. Steps have Took and Spend, of the last attempt, and
+  Attempts only when a step was attempted again. A visit is "Test, second time" in
+  place of "4 · Test, visit 2". What a move rested on and the commands a review ran
+  are folded, with their counts; what the engine's record contradicts stays in
+  sight. The legend and the pinned workflow are the timeline's last row. The drawings
+  show only the keys of the tasks a task depends on; their titles stay under the
+  keys, because the page showed them. Chosen by the developer; the owner may change
+  it.

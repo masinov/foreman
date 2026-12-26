@@ -1,7 +1,7 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { holdStage } from "../sprint/taskStage";
 import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
-import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testCountWords, testRunSentence } from "../shared/activityWords";
+import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testResultWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
 // 14). Pure functions, so each sentence is tested on its own.
@@ -146,7 +146,11 @@ function attemptsOf(step, mine) {
 /**
  * The steps table on Overview: one row per step of the workflow (the step
  * that only marks a task done is left out), from the task's runs.
- * `[{ id, label, result: { tone, word }, by, runs }]`.
+ * `[{ id, label, stage, result: { tone, word, sha }, by, runs, took, cost, spent }]`.
+ *
+ * `stage` is where the task is with it: "here", "ended" or "ahead". `sha` is
+ * the commit the words end with. `took` and `cost` are the last attempt's, as
+ * the result and By are; `spent` is what all its attempts cost.
  */
 export function stepRows(task, workflow, engine = null) {
   const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)));
@@ -164,6 +168,9 @@ export function stepRows(task, workflow, engine = null) {
     const last = mine[mine.length - 1] ?? null;
     const here = task.workflow_current_step === step.id;
     let result;
+    let took = "";
+    let cost = null;
+    const stage = here && (task.status === "blocked" || task.status === "in_progress") ? "here" : last ? "ended" : "ahead";
     if (here && task.status === "blocked" && (task.blocked_kind === "gate" || task.blocked_kind === "question" || step.role === HUMAN_GATE)) {
       result = { tone: "attention", word: "Waiting for you" };
     } else if (here && task.status === "blocked") {
@@ -182,7 +189,7 @@ export function stepRows(task, workflow, engine = null) {
         const after = engine?.task_key || engine?.task_id;
         const noWorker = engine && engine.state !== ENGINE_STATES.running;
         const title = task.run_next ? "" : noWorker ? "No worker runs this project." : after ? `Foreman runs it after ${after}` : "";
-        result = { tone: "idle", word: why ? `${word} · ${lowerFirst(why)}` : word, title };
+        result = { tone: "idle", word: why ? `${word}, ${lowerFirst(why)}` : word, title };
       }
     } else if (last && stepOutcome(last).word === "Approved by setting") {
       // No one looked: the project's setting decided, as its Activity row says.
@@ -191,10 +198,7 @@ export function stepRows(task, workflow, engine = null) {
       const ended = runResult(last);
       const { tone } = ended;
       // A test step says how many tests ran, as its Activity row does.
-      const counted = step.role === TESTS ? testCountWords(last.tests) : "";
-      const word = counted && ended.word ? `${ended.word} · ${counted}` : ended.word;
-      // Under a second is not worth saying ("Merged", not "Merged in 0.1 s").
-      const took = runTook(last);
+      const word = (step.role === TESTS && testResultWords(last.tests, tone === "passed")) || ended.word;
       // A run records the branch head it finished at. A step "committed" only
       // when it is a step that writes code (an agent's step that ended done)
       // and that head is not the one the run before it left, as the Activity
@@ -207,23 +211,29 @@ export function stepRows(task, workflow, engine = null) {
       // A step that sent the task back before it passed says so: the last
       // run alone would hide it.
       const sentBack = mine.filter((run) => run !== last && SENT_BACK.has(String(run.outcome || "").toLowerCase())).length;
-      const after = sentBack ? ` after ${plural(sentBack, "send-back")}` : "";
+      const after = sentBack ? `, ${plural(sentBack, "send-back")}` : "";
       // A merge a person made says the commit it landed as.
       const landed = mergedByHand(last) ? shortSha(handMergeCommit(last)) : "";
       result = committed
-        ? { tone, word: `Committed ${committed}` }
+        ? { tone, word: "Committed", sha: committed }
         : landed
-          ? { tone, word: `${word} as ${landed}` }
-          : { tone, word: after ? `${word}${after}` : took && word ? `${word} in ${took}` : word };
+          ? { tone, word: `${word} as`, sha: landed }
+          : { tone, word: `${word}${after}` };
     } else {
       result = { tone: "idle", word: "Not reached" };
     }
+    // What the last attempt took and cost, once it has ended. Under a second is not worth saying.
+    if (last && !(stage === "here" && task.status === "in_progress")) {
+      took = runTook(last);
+      cost = last.cost_usd ?? null;
+    }
+    const spent = mine.reduce((sum, run) => sum + (Number(run.cost_usd) || 0), 0);
     // By names the role, the model on hover, as every activity list does.
     const who = last ? runRole(last, task) : { text: "", title: "" };
     let by = who.text;
-    if (!by && step.role === HUMAN_GATE) by = "a user";
+    if (by === "a user" || (!by && step.role === HUMAN_GATE)) by = "A user";
     if (!by && step.role.startsWith(BUILTIN)) by = FOREMAN;
-    return { id: step.id, label: humanize(step.id), result, by, byTitle: who.title, runs: attemptsOf(step, attempts) };
+    return { id: step.id, label: humanize(step.id), stage, result, by, byTitle: who.title, runs: attemptsOf(step, attempts), took, cost, spent };
   });
 }
 

@@ -4,6 +4,7 @@ import { Caret } from "../../ui/Caret";
 import { LongText } from "../../ui/LongText";
 import { Markdown } from "../../ui/Markdown";
 import { Figures } from "../../ui/Figures";
+import { WithCommits } from "../../ui/WithCommits";
 import { formatClock, formatDay } from "../../ui/format";
 import { Spend, spendWords } from "../../ui/Spend";
 
@@ -82,10 +83,12 @@ export function RunLine({ line }) {
       <div className="run-line__what">
         {line.says ? (
           <p className="run-line__head">
-            <span className={`run-line__says${tone}`}>{line.says}</span>
+            <span className={`run-line__says${tone}`}>
+              <WithCommits text={line.says} commits={line.commits} />
+            </span>
             {line.spend && spendWords(line.spend.amount, line.spend.tokens, "row") ? (
               <>
-                {" · "}
+                {", "}
                 <Spend amount={line.spend.amount} tokens={line.spend.tokens} where="row" />
               </>
             ) : null}
