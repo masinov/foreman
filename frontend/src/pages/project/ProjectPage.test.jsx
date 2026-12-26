@@ -635,7 +635,8 @@ describe("the Activity page", () => {
       ["11 Nov", "Worker", "", "Stopped", "ana"],
       ["11 Nov", "Sprint 55", "baseline", "Finished", ""],
       ["11 Nov", "Sprint 57", "structure", "Plan confirmed", "masis"],
-      ["11 Nov", "Sprint 54", "", "Started", ""],
+      // Nothing follows its number: the name is the row's title and its link.
+      ["11 Nov", "", "Sprint 54", "Started", ""],
       ["11 Nov", "Worker", "", "Started", "a user"],
       ["11 Nov", "Workspace", "", "Blocked", "ana"],
     ]);
@@ -863,5 +864,16 @@ describe("the Needs you list", () => {
     expect(css).toMatch(/\.table-scroll\s*\{[^}]*margin-inline: calc\(-1 \* var\(--row-reach\)\);/);
     expect(css).toMatch(/\.table td:first-child[^{]*\{[^}]*padding-left: var\(--row-reach\);/);
     expect(css).toMatch(/\.table td:last-child[^{]*\{[^}]*padding-right: var\(--row-reach\);/);
+  });
+});
+
+describe("a milestone whose sprint has one name and nothing after it", () => {
+  it("has its link on the name, and no link without words", async () => {
+    const routes = projectRoutes();
+    routes[milestonesUrl({})] = { milestones: [milestone("sprint_finished", { sprint_id: "sprint-9", sprint_title: "The new look" })], total: 1 };
+    renderApp("/dashboard/projects/foreman/activity", createFakeFetch(routes));
+    const link = await within(await screen.findByRole("table", { name: "Activity" })).findByRole("link", { name: "The new look" });
+    expect(link).toHaveAttribute("href", expect.stringContaining("sprint-9"));
+    for (const each of within(screen.getByRole("main")).getAllByRole("link")) expect(each).toHaveTextContent(/\S/);
   });
 });

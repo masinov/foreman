@@ -819,6 +819,46 @@
     clip: rect(0 0 0 0);
   }
 
+  /* The control that picks every row stays in sight, over the list. */
+  .table--lines > thead:has(> tr > .table__cell--pick) {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+  }
+
+  .table--lines > thead > tr:has(> .table__cell--pick) {
+    display: flex;
+    margin-inline: var(--row-reach);
+  }
+
+  .table.table--lines > thead > tr:has(> .table__cell--pick) > th {
+    position: absolute;
+    width: var(--line-width);
+    height: var(--line-width);
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .table.table--lines > thead > tr > .table__cell--pick.table__cell--pick {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: auto;
+    height: auto;
+    padding-block: var(--row-padding);
+    overflow: visible;
+    clip: auto;
+  }
+
+  .table--lines > thead > tr > .table__cell--pick::after {
+    content: attr(data-header);
+  }
+
   .table--lines > tbody > tr {
     display: flex;
     flex-wrap: wrap;

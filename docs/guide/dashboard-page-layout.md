@@ -1,0 +1,62 @@
+# How a dashboard page is laid out
+
+`docs/design/look/README.md` says how a page looks. This is what to build one
+from, in `frontend/src/ui/`, so that its lines and its left edge come out right
+without a rule of its own.
+
+    <Page>
+      <TitleBlock title="Backlog" sub="…" facts={[…]} actions={<Button …/>} />
+      <Tabs label="Backlog" items={…} controls={<Button …/>} />
+      <WithDetails details={<DetailsGroup …/>}>
+        <Section title="Requests" count={3}>…</Section>
+      </WithDetails>
+    </Page>
+
+- **`Page`** stacks the blocks and is as tall as the window. It adds no distance:
+  each block has its own.
+- **`TitleBlock`** is the title, a word beside it (`mark`), a line of `facts` or
+  a sentence (`sub`), and `actions` at the right. It draws no line; what follows
+  it does. Where there is no room, the actions go under the words.
+- **`Tabs`** draws its line from edge to edge. A tab's `controls` stand at its
+  right, or in a row of their own under the line where they do not fit.
+- **`Section`** is a part of the page under a full-width line. `title` gives it a
+  heading, `hideTitle` one that is only read aloud, `label` a name without one.
+- **`WithDetails`** sets the details column beside the main one: 320px, or 288px
+  with `narrow`. Its line falls to the end of the page. It goes by the page's
+  width, not the window's (below 1100px it is under the main column), so an open
+  side bar counts. `DetailsGroup` is a section in it and `DetailsList` its rows.
+
+## Lines and edges
+
+The page itself has no padding. Each block pads itself: `--page-gutter` at the
+left, `--page-end` at the right, which is what keeps the content to 1440px from
+the left while the block's line still reaches the edge. So a block is a direct
+child of `Page`, of a tab's `Page` or of `WithDetails`; a `.notice` or an
+`.empty` may stand between blocks and is padded the same way.
+
+The browser's own scrollbar takes a strip of the window, and every line would
+stop before it. The page's is hidden (`base.css`) and `app/PageScrollbar.jsx`
+draws one over the page; on a touch screen there is none. What scrolls inside
+the page (code, a diff, the board) keeps the browser's.
+
+## A table on a phone
+
+Up to 640px every `Table` row is two lines. A column's `phone` says where its
+value goes:
+
+| `phone` | Where |
+|---|---|
+| `"main"` | the first line; the first column when none says so |
+| `"pick"` | the check box before it. The header's, which picks every row, stands over the list as "Select all" |
+| `"end"` | the right of the second line: a status |
+| `"labelled"` | the second line, after its header: a figure that says nothing alone |
+| none | the second line |
+
+A row's actions go to the right of the second line. `stacked` gives every value
+its header; `phoneRows={false}` keeps a table that fits a phone.
+
+## Checking it
+
+`scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at the
+widths between as well (760 and 1100px, where the frame and the details column
+change), with the side bar open and closed.

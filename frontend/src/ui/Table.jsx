@@ -25,7 +25,8 @@ import { useOptionalNavigate } from "../app/router";
  * At phone width a row is two lines: what it is about, then the rest beside
  * each other. A column's `phone` says where its value goes: "main" on the
  * first line (the first column, when none says so), "pick" the control before
- * it, "end" at the right of the second (a status), "labelled" on the second
+ * it (the column's own, which picks every row, stands over the list as "Select
+ * all"), "end" at the right of the second (a status), "labelled" on the second
  * after its header, for a figure that says nothing alone. With `stacked` every
  * value but the first has its header, and with `phoneRows={false}` a table that
  * fits a phone stays a table. The table scrolls inside its own container, so
@@ -89,7 +90,7 @@ export function Table({
         <thead className={hideHeader ? "visually-hidden" : undefined}>
           <tr>
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cellClass(column)}>
+              <th key={column.key} scope="col" className={cellClass(column)} data-header={lines && column.phone === "pick" ? "Select all" : undefined}>
                 {column.header}
               </th>
             ))}

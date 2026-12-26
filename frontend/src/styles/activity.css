@@ -84,8 +84,8 @@
     white-space: normal;
   }
 
-  /* A sprint with no second half to its name: its link takes no room. */
-  .table.activity-table > tbody > tr > td:has(> .activity-table__subject-text:empty) {
-    flex: none;
+  /* A sprint's name and the rest of its title follow each other. */
+  .table.activity-table > tbody > tr > .activity-table__key.activity-table__key--wide {
+    flex: 0 1 auto;
   }
 }

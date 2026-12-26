@@ -374,3 +374,21 @@ were then.
   earlier step is an arrow up and the way past a step an arrow down. The bent
   arrows it had are in none of the three fonts, and some systems draw them as
   coloured pictures. Chosen by the developer; the owner may change it.
+- 2026-12-26, FOR-384: where the look's drawings of the frame and the product
+  differ, the product's words and contents stay, as `docs/design/look/README.md`
+  says: the group label "Workspace" in the side bar, the find field's "Find by
+  key or title", and on a phone the path in a row of its own under the header.
+  A project's page keeps its Work row, which drawing 01 does not have. Chosen by
+  the developer; the owner may change it.
+- 2026-12-26, FOR-384: three things moved with the drawings. New sprint is beside
+  the project's title, not on the line that heads the queue; Pause all, Stop all,
+  Block all and Add project are beside the workspace's title, not on the Projects
+  heading. dashboard-v7 sets a sprint's goal beside its details above the tabs;
+  now the goal is under the title and the details are a column beside the list and
+  Activity. The board and Checks and releases have the page's whole width, so there
+  the details are one click away, on List; on a phone they are a tab, Details.
+  Chosen by the developer from the drawings; the owner may change it.
+- 2026-12-26, FOR-384: the browser's scrollbar of the page is hidden and one is
+  drawn over the page instead, because the browser's takes 8px from every line that
+  must reach the edge. It can be dragged; a click on its track does nothing.
+  Chosen by the developer; the owner may change it.

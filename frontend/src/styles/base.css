@@ -103,7 +103,7 @@ b {
 
 .page-scrollbar {
   position: fixed;
-  top: calc(var(--strip-height) + var(--line-width));
+  top: var(--strip-height);
   right: 0;
   bottom: 0;
   z-index: var(--layer-menu);

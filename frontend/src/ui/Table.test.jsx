@@ -100,7 +100,7 @@ describe("Table", () => {
     expect(placed(screen.getByRole("table"))).toEqual([["table__cell--main", undefined], ["number", undefined]]);
     unmount();
     const own = [
-      { key: "pick", header: "Pick", phone: "pick", render: () => null },
+      { key: "pick", header: <input type="checkbox" aria-label="Every thing" />, phone: "pick", render: () => null },
       { key: "name", header: "Name", phone: "main", render: (row) => row.name },
       { key: "count", header: "Count", phone: "labelled", render: (row) => row.count },
       { key: "state", header: "State", phone: "end", render: () => "Open" },
@@ -112,6 +112,10 @@ describe("Table", () => {
       ["table__cell--labelled", "Count"],
       ["table__cell--end", undefined],
     ]);
+    // What picks every row has its words on a phone, where the other headers are not seen.
+    const pickAll = screen.getByRole("checkbox", { name: "Every thing" }).closest("th");
+    expect(pickAll).toHaveClass("table__cell--pick");
+    expect(pickAll).toHaveAttribute("data-header", "Select all");
   });
 
   it("stays a table on a phone when it is told to", () => {
