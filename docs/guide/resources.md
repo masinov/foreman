@@ -213,7 +213,7 @@ Both pages read only; a resource is changed at the terminal, as above.
   sprint the task is in now. A wait still open counts up to when its engine
   last asked. A step that waits for two resources counts for both, so the
   times are not to be added up. With no active sprint nothing is shown.
-- **Machines and workers** (`/dashboard/machines`), an administrator's, lists
+- **Resources** in the workspace's left bar (`/dashboard/machines`), an administrator's, lists
   the workers, and in a tab the server's and the workers' resources with whose
   task holds each. A worker's page has the notes about its machine.
 

@@ -497,3 +497,10 @@ were then.
   it when they were not shown to fail; the settings page has "Command for chosen tests"
   under Tests. Chosen by the developer
   (`docs/adr/ADR-0065-the-plans-checks-fail-before-the-work.md`); the owner may change it.
+- 2026-12-28, FOR-401: the second round's frame and its drawings. The quiet text is
+  `#81848c`, not the drawings' `#7e8189`, which falls under 4.5 to 1 on a section's band.
+  Sprints in the left bar leads to the sprint under way, and to all of a project's sprints
+  (`/projects/<id>/sprints`) when none is; Sprints in a sprint's path always leads to all
+  of them. A project's page of resources is reached by its address alone until the pages task
+  moves what it holds; Settings is selected on it. "Start worker" is a button on Overview and is
+  under More on a sprint, whose top bar has no room for it. Chosen by the developer; the owner may change it.

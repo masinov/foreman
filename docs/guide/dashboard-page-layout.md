@@ -5,41 +5,91 @@ from, in `frontend/src/ui/`, so that its lines and its left edge come out right
 without a rule of its own.
 
     <Page>
-      <TitleBlock title="Backlog" sub="…" facts={[…]} actions={<Button …/>} />
+      <PageHead title="Backlog" state={…} actions={<Button …/>} />
       <Tabs label="Backlog" items={…} controls={<Button …/>} />
-      <WithDetails details={<DetailsGroup …/>}>
-        <Section title="Requests" count={3}>…</Section>
+      <WithDetails details={<DetailsGroup title="Sprint">…</DetailsGroup>}>
+        <Section title="Requests" count={3} actions={…}>…</Section>
       </WithDetails>
     </Page>
 
 - **`Page`** stacks the blocks and is as tall as the window. It adds no distance:
   each block has its own.
-- **`TitleBlock`** is the title, a word beside it (`mark`), a line of `facts` or
-  a sentence (`sub`), and `actions` at the right. It draws no line; what follows
-  it does. Where there is no room, the actions go under the words.
+- **`PageHead`** (`ui/PageHead.jsx`) gives the top bar the page's title, the word of
+  its `state` and its one or two main `actions`. The page has no second title under it.
+  On a phone the bar holds the title alone, and the state and the actions are the
+  page's first line. `children` is what a person wrote about the page (a sprint's
+  goal), in the page itself. An action's failure is said with `HeadNotice`.
+- **`TitleRow`** is for a task, whose title is too long for the bar: the bar has its
+  path and key, and the page's first row has the title, its `Facts` and its actions.
 - **`Tabs`** draws its line from edge to edge. A tab's `controls` stand at its
   right, or in a row of their own under the line where they do not fit.
-- **`Section`** is a part of the page under a full-width line. `title` gives it a
-  heading, `hideTitle` one that is only read aloud, `label` a name without one.
-  With `beside` its heading, `note` and `actions` stand at the left and what it holds
-  at the right (a group of settings); on a narrow page they are over it.
-- **`WithDetails`** sets the details column beside the main one: 320px, or 288px
-  with `narrow`. Its line falls to the end of the page. It goes by the page's
+- **`Section`** begins with a band: its `title`, `count` (`attention` when it counts
+  what waits for a person), `note` (a fact, not an explanation) and `actions`, on the
+  band's ground between two lines, from edge to edge of its column. `hideTitle` keeps
+  the title for a screen reader only and `label` names a section without one; both draw
+  no band: a table right under its tabs.
+- **`WithDetails`** sets the details column beside the main one: 300px, or 400px
+  in a wide window. Its line falls to the end of the page. It goes by the page's
   width, not the window's (below 1100px it is under the main column), so an open
-  side bar counts. `DetailsGroup` is a section in it and `DetailsList` its rows.
+  side bar counts. `DetailsGroup` is a section in it, with its band, and
+  `DetailsList` its rows.
 
-## Lines and edges
+No subtitle, note, hint or tooltip explains the page, a section or a field, unless
+leaving it out would lead to a mistake. A list with nothing in it keeps its one sentence.
+What Foreman does not know is left out.
 
-The page itself has no padding. Each block pads itself: `--page-gutter` at the
-left, `--page-end` at the right, which is what keeps the content to 1440px from
-the left while the block's line still reaches the edge. So a block is a direct
-child of `Page`, of a tab's `Page` or of `WithDetails`; a `.notice` or an
-`.empty` may stand between blocks and is padded the same way.
+## The frame: a new page's place in it
+
+The left bar shows one level: the workspace's pages, or "All projects", the project's
+switcher and the project's pages. Nothing hangs under an entry. `app/places.js` says
+which entries there are, and `placeOf` which one is selected on a route. For a new page:
+
+1. its address in `app/paths.js`, its route in `app/routes.js` and its component in
+   `app/pages.js`;
+2. its line in `ENTRY` in `app/places.js`: the entry it is, or the nearest one.
+   `places.test.js` goes through the whole route table and fails without it;
+3. if it is inside another page, its step in `app/Path.jsx`. The path is in the top bar
+   only on such a page.
+
+Search and the Manager (the Agent on a task) are at the right of the top bar. Where there is no
+room the search shrinks to its icon, then the path, the state and the title are cut; a
+button never is. On a phone the bar is a drawer as large as the screen, with the same
+entries, and search opens over the top bar.
+
+## Grounds, lines and edges
+
+There are three grounds: the frame (left bar and top bar), the page, and a section's band.
+They are tokens, and `styles/contrast.test.js` reads every text colour on each.
+
+There is no greatest width: a page, its tabs, its bands and its tables reach the window's
+edge. The page itself has no padding; each block pads itself with `--page-gutter`. So a
+block is a direct child of `Page`, of a tab's `Page` or of `WithDetails`; a `.notice` or an
+`.empty` may stand between blocks and is padded the same way. A sentence somebody wrote
+keeps a readable width.
 
 The page scrolls with the browser's own scrollbar, thin and grey (`base.css`). A page
 that scrolls has its lines end at it; one that does not keeps no room for it, and they
 reach the window's edge. What stops the page from scrolling (a dialog, the drawer) goes
 through `ui/holdPage.js`, which keeps the scrollbar's room meanwhile, so nothing moves.
+
+## The width of a table's columns
+
+`Table` is one grid that its rows share. A column is as wide as what it holds, and what
+is left over is shared between the columns, so that no value is far from the one it
+belongs to. Say what a column holds, not how wide it is:
+
+| Column | Width |
+|---|---|
+| nothing said | its text, and a share of what is left |
+| `fill` | the longest title, and the first to give way where there is no room |
+| `wraps` | a list or a sentence, long in some rows and short in others: it goes on on a second line |
+| `numeric` | its figures, at the right |
+| `actions` | the row's buttons |
+| `atEnd` | a button that shows always, at the row's end |
+| `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree |
+
+A row is as wide as its table and its text stands on the gutter. In a window of 1920px no
+gap between two values is wider than about 320px, except before what stands at the row's end.
 
 ## A table on a phone
 
@@ -84,7 +134,7 @@ line there too, and `whole` shows all of it while the row is open.
 
 ## What a list is filtered by, and what to do with a selection
 
-`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters under the page's title or its
+`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters under the page's
 tabs, over the same full-width line. Its `actions` stand at the right: how many rows are
 selected and what may be done with them. Give a `Field` in it the class
 `control-line__filter`. What makes something new (New task, Report finding) stays on the
@@ -121,8 +171,7 @@ read whole.
 A task's Changes (`task.css`, `.task-changes`) hangs its list from the tabs' line and
 gives the rest of the page to the picked file. Where the page is too narrow for both, the
 list comes first: picking goes to what was picked and moves the focus there, and a button
-at its head goes back to the picked row. What must stop under the top bar and the
-breadcrumb when it is scrolled to has `scroll-margin-top` or `top` of `--strip-bottom`.
+at its head goes back to the picked row. What must stop under the top bar when it is scrolled to has `scroll-margin-top` or `top` of `--strip-bottom`.
 
 A diff is drawn in blocks of 100 lines with `content-visibility: auto`, so the browser
 lays out only those in sight. A block out of sight does not say how wide it is; the
@@ -169,6 +218,6 @@ imports and an exported name nothing reads; `styles/rules.test.js` on a token no
 
 ## Checking it
 
-`scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at the
-widths between as well (760 and 1100px, where the frame and the details column
+`scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at 1920 and
+1024px and the widths between as well (760 and 1100px, where the frame and the details column
 change), with the side bar open and closed.

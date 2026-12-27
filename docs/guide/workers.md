@@ -730,8 +730,8 @@ worker protocol's own connection, under the step's credential.
   desktop:** CI makes the shortcut and reads its key back, and nothing more.
   Windows gives a shortcut's key to the foreground program first, so a
   program that uses Ctrl+Alt+F12 itself keeps it.
-- **The dashboard only shows workers.** Machines and workers
-  (`/dashboard/machines`, for an administrator; the same as
+- **The dashboard only shows workers.** Resources, in the
+  workspace's left bar (`/dashboard/machines`, for an administrator; the same as
   `GET /api/v1/workers`) says what each does, what it offers and when it was
   last heard from. Adding, changing and removing one stay at the server's
   terminal. A worker's restarts are not recorded, so none are shown.

@@ -2321,11 +2321,11 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 
 | Path | Holds |
 |---|---|
-| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the find field), `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
+| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the left bar or the drawer, the top bar, the side bar), `Bar.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the search), `Path.jsx`, `places.js` (the bar's entries and which one a route selects, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
-| `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `TitleBlock`, `Tabs`, `Section`, `ControlLine` and `WithDetails` (`docs/guide/dashboard-page-layout.md`) |
+| `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine` and `WithDetails` (`docs/guide/dashboard-page-layout.md`) |
 | `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
-| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Machines and workers, a worker, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Resources: the machines, their workers, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2338,7 +2338,7 @@ follows `GET /projects/{id}/stream` and calls the application-wide
 meanwhile), ignoring agent and test output and the replay a new listener is
 sent, once per burst and at most every two seconds, and hands every event to
 `app/projectEvents.js` for parts of a page that need the events themselves
-(a running step's output, the task page's reload); the workspace, Machines and workers and a project's Resources
+(a running step's output, the task page's reload); the workspace, its Resources and a project's resources
 read again every 20 seconds; any page reads again when its tab becomes visible. Forms
 restart their draft only when the values read differ, so a reload never wipes
 typing.
@@ -2364,24 +2364,22 @@ page on the server through `usePagedList`; the sprint queue is one unpaged read
 of the active and planned sprints.
 
 The frame is on every page. `app/useNavigation.js` is the only place that
-loads for it, a fixed number of reads however many nodes there are: `GET
-/workspace` (the projects, what each does, what waits for the person;
-`backlog_needs_you` is the part of that in the backlog), the session, the
-project's active and planned sprints, one finished sprint for its total, and
-the active sprint's tasks. On a sprint or a task it also reads that one, as
-the page does. Parts of a page that ask for the same key in the same pass share
-one request (`useResource`), so the bar and the page do not ask twice.
-`app/tree.js` turns the answers into nodes, says where a route is in them
-(`trailOf`) and which visible node is nearest to it (`nearest`); a new view adds
-its node and its trail there, its address in `paths.js` and `routes.js`, and
-its page in `pages.js`. Inside a project the bar follows the project's stream as
-the page does; every 20 seconds it reads again what no stream tells it. A
-workspace page shows the project last looked at. That, whether the bar is hidden
+loads for it: `GET /workspace` (the projects, what each does, what waits for the
+person; `backlog_needs_you` is the part of that in the backlog) and the session, and
+on a sprint or a task also that one, as the page does. Parts of a page that ask for
+the same key in the same pass share one request (`useResource`), so the bar and the
+page do not ask twice. The left bar shows one level at a time: the workspace's pages,
+or "All projects", the switcher and one project's pages (`app/places.js`), and
+`placeOf` says which entry a route selects; a test goes through the route table. A new
+view adds its entry there, its address in `paths.js` and `routes.js`, and its page in
+`pages.js`. The top bar holds what the page's `PageHead` gives it, through the slots
+of `HeadSlots` (React portals), so that a page still owns its title, state and
+actions; `Path.jsx` adds the path on a page inside another. Whether the bar is hidden
 and which side bar is open are kept in `localStorage`. Up to 760px the bar is a
 drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
 other way round.
 
-The find field (`app/Find.jsx`, FOR-344) asks nothing until something is typed.
+The search in the top bar (`app/Find.jsx`, FOR-344) asks nothing until something is typed.
 `api/find.js` looks up from the routes there are, so only what the person may
 see is found: a task's key from `GET /tasks/{key}`, a finding's or a note's from
 each of the person's projects, and words from each project's tasks, backlog and
