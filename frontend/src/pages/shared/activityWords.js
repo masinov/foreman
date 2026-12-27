@@ -1,4 +1,4 @@
-import { formatCount, formatDuration, humanize, shortSha } from "../../ui/format";
+import { formatCount, formatDuration, humanize, plural, shortSha } from "../../ui/format";
 
 // One vocabulary for what happened, used wherever activity is shown: the
 // task's Activity tab, its Agent side bar and Overview, the decision box and
@@ -242,6 +242,35 @@ export function testResultWords(counts, passed = true) {
   const passes = formatCount(Number(counts.passed ?? counts.tests - failed - skipped));
   const said = [failed ? `${formatCount(failed)} of ${tests} failed` : `${passes} passed`, skipped ? `${formatCount(skipped)} skipped` : ""].filter(Boolean).join(", ");
   return !passed && !failed ? `Failed, though ${said}` : said;
+}
+
+const ORDINALS = ["", "first", "second", "third", "fourth", "fifth"];
+
+/** A test as a sentence names it: its suite and its name. */
+export const testKey = (test) => `${test.suite ?? ""} ${test.name ?? ""}`.trim();
+
+/**
+ * That the tests passed on a commit where the same command had failed, as
+ * sentences (the fact `tests.passed_later`); [] for a plain pass. Only a test
+ * that failed then and passed now is called unstable: a run that timed out or
+ * could not start says nothing about a test.
+ */
+export function passedLaterSentences(later) {
+  if (!later) return [];
+  const { run_number: number, failures = [], changed_tests: changed = [] } = later;
+  const run = ORDINALS[number] ? `the ${ORDINALS[number]} run` : `run ${number}`;
+  const said = failures.map((failure) => {
+    if (failure.ended === "timed_out") return "An earlier run timed out, which says nothing about a test.";
+    if (failure.ended === "not_run") return "An earlier run could not be started or finished, which says nothing about a test.";
+    if (failure.ended === "no_test_named") return "An earlier run failed and no report named a test.";
+    if (!failure.not_shown) return "";
+    return `An earlier run failed, and the reports do not show that ${plural(failure.not_shown, "test")} that failed in it passed now.`;
+  });
+  return [
+    `Passed on ${run} on this commit, with no change in between.`,
+    changed.length ? `${plural(changed.length, "unstable test")}: failed then, passed now.` : "",
+    ...new Set(said),
+  ].filter(Boolean);
 }
 
 /**

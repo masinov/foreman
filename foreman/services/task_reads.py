@@ -31,6 +31,7 @@ from .task_models import (
     TaskDocument,
     TaskDocumentChange,
     MergeFacts,
+    PassedLater,
     ReviewClaim,
     RunItem,
     RunOutput,
@@ -62,6 +63,7 @@ from ..domain.activity import (
     WHO,
 )
 from ..domain.models import Event, HumanGateDecision, Project, Run, Task
+from ..domain.passed_later import PASSED_LATER
 from ..domain.step_reads import STEP_READS_EVENT
 from ..store import ForemanStore
 
@@ -306,7 +308,7 @@ class TaskReads:
         changes, _ = self._changes(task, project)
 
         facts = ChecksFacts(
-            tests=self._tests_fact(events, live_head),
+            tests=self._tests_fact(task, events, live_head),
             branch=BranchFact(
                 name=task.branch_name,
                 default_branch=project.default_branch,
@@ -351,13 +353,18 @@ class TaskReads:
             evidence_files=[],
         )
 
-    @staticmethod
-    def _tests_fact(events: list[Event], live_head: str | None) -> TestsFact:
+    def _tests_fact(self, task: Task, events: list[Event], live_head: str | None) -> TestsFact:
         test_events = [e for e in events if e.event_type == "engine.test_run"]
         if not test_events:
             return TestsFact(status="not_run", head_sha=live_head)
-        latest = sorted(test_events, key=lambda e: e.timestamp)[-1].payload
+        event = sorted(test_events, key=lambda e: e.timestamp)[-1]
+        latest = event.payload
         exit_code = latest.get("exit_code")
+        marks = (
+            self.store.facts(task.id, run_id=event.run_id, names=[PASSED_LATER])
+            if exit_code == 0 and event.run_id
+            else []
+        )
         tested = str(latest.get("head_sha") or "") or None
         if tested and live_head and tested != live_head:
             status = "stale"
@@ -375,6 +382,7 @@ class TaskReads:
             command=str(latest.get("command") or "") or None,
             result_line=lines[-1] if lines else None,
             counts=test_counts(latest.get("report")),
+            passed_later=PassedLater.model_validate(marks[-1].value) if marks else None,
             commit=tested,
             head_sha=live_head,
         )

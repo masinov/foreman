@@ -16,7 +16,7 @@ from dataclasses import asdict, replace
 from ..domain.blocks import Block
 from ..domain.errors import FencedWriteError
 from ..domain.findings import Finding
-from ..domain.models import TASK_TYPES, Event, Project, Run, Task
+from ..domain.models import TASK_TYPES, Project, Run, Task
 from ..domain.resources import ResourceError, ResourceReport, clean_report
 from ..domain.notes import ABOUT_BACKEND, ABOUT_PROJECT, ABOUT_WORKER, NoteError, split_about
 from ..mutations import Mutations, MutationError
@@ -27,6 +27,7 @@ from ..repo.git import GitError, head_sha
 from ..definitions.roles import BACKENDS, RoleDefinition
 from ..store import ForemanStore
 from .coerce import optional_string
+from .finding_lines import finding_line
 from .limits import resolve_project_settings
 from .leasing import TaskLeases
 from ..history.records import RunRecords
@@ -253,25 +254,6 @@ class SignalHandler:
         recorded as ``signal.rejected``; the step carries on either way.
         """
 
-        def activity(reported: ReportedFinding) -> Event | None:
-            finding = reported.finding
-            return self.records.run_event(
-                run,
-                "engine.finding_sighted" if reported.sighting else "engine.finding_reported",
-                {
-                    "finding_id": finding.id,
-                    "finding_key": finding.finding_key,
-                    "title": finding.title,
-                    "severity": finding.severity,
-                    "path": finding.path,
-                    **(
-                        {"came_back": reported.came_back.finding_key}
-                        if reported.came_back is not None
-                        else {}
-                    ),
-                },
-            )
-
         digest = _signal_digest(task, run, role_id, payload, _FINDING_FIELDS)
         try:
             reported = Mutations(
@@ -296,7 +278,7 @@ class SignalHandler:
                 filing_limit=self._filing_limit(project),
                 # Its Activity line is written in the finding's transaction
                 # (ADR-0045 section 2, rule 4): a kill keeps both or neither.
-                activity=activity,
+                activity=lambda reported: finding_line(self.records, run, reported),
             )
         except FilingRefused as exc:
             self._reject_filing(run, task, project, role_id, "finding", digest, str(exc))

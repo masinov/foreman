@@ -8,7 +8,7 @@ from typing import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
-from ...definitions.workflows import WorkflowDefinition, WorkflowStep
+from ...definitions.workflows import RUN_TESTS_ROLE, WorkflowDefinition, WorkflowStep
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
 from ...domain.transitions import commit_of
@@ -27,10 +27,11 @@ from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord, BuiltinResult
 from ..builtins.done import WORKTREE_REMOVE_FAILED_EVENT
 from ...domain.hand_merge import MERGE_EVENT, MERGE_ROLE
-from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event, facts_of_guard
+from ..step_facts import COMMAND_RESULT_FACTS, earlier_tests_of, facts_of_engine_event, facts_of_guard
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ..recovery import record_worktree_removal
+from ..unstable_tests import UnstableTests
 from ...history.logs import get_logger
 from ...runner import process
 from .base import WorkflowRunnerBase
@@ -250,6 +251,12 @@ class BuiltinSteps(WorkflowRunnerBase):
             self._closing[task.id] = (run.id, result)
         else:
             self._closing.pop(task.id, None)
+        if step_def.role == RUN_TESTS_ROLE and result.outcome == "success":
+            # The pass is real and the task goes on; the tests it shows to be
+            # unstable are reported apart.
+            UnstableTests(self.store, self.records).report(
+                project, run, owner_id=task.id, task=task
+            )
         if step_def.role == "_builtin:merge" and result.outcome == "success":
             self._note_document_changes(project, task)
             # The merge is done whatever happens here: a failure is recorded
@@ -534,7 +541,12 @@ class BuiltinSteps(WorkflowRunnerBase):
                 None
                 if task is None
                 else lambda event: facts_of_engine_event(
-                    task, run, event, step=run.workflow_step or "", visit=visit
+                    task,
+                    run,
+                    event,
+                    step=run.workflow_step or "",
+                    visit=visit,
+                    earlier_tests=earlier_tests_of(self.store, task),
                 )
             ),
         )

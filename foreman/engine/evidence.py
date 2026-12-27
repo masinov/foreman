@@ -17,6 +17,7 @@ from ..domain.childenv import run_clean
 from ..domain.judged_criteria import criteria_changed
 from ..domain.merge_requirements import uncommitted_tests_text
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
+from ..domain.passed_later import PASSED_LATER, passed_later_text
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
 from .step_facts import is_engine_run
@@ -45,6 +46,8 @@ class _TestFacts:
     tested_sha: str
     duration_seconds: float | None
     status: str
+    #: The run its result was recorded on.
+    run_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,10 +106,12 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
     passed = uncommitted = False
     exit_code: int | None = None
     duration_seconds: float | None = None
+    run_id: str | None = None
     test_events = [e for e in events if e.event_type in ("engine.test_run", "engine.test_output")]
     for event in sorted(test_events, key=lambda e: e.timestamp):
         payload = event.payload
         if event.event_type == "engine.test_run":
+            run_id = event.run_id
             command = payload.get("command", "")
             exit_code = payload.get("exit_code")
             passed = exit_code == 0
@@ -131,7 +136,7 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
         status = "uncommitted"
     else:
         status = "passed" if passed else "failed"
-    return _TestFacts(command, passed, detail, exit_code, tested_sha, duration_seconds, status)
+    return _TestFacts(command, passed, detail, exit_code, tested_sha, duration_seconds, status, run_id)
 
 
 def _criteria_checklist(criteria_text: str, *, covered: bool, reviewed_sha: str) -> list[dict[str, str]]:
@@ -250,6 +255,7 @@ class EvidenceBuilder:
             tests_status=tests.status,
             tested_sha=tests.tested_sha,
             test_duration_seconds=tests.duration_seconds,
+            tests_passed_later=self._passed_later(task, tests),
             review_outcome=review.outcome,
             reviewed_sha=review.sha,
             review_criteria_changed=criteria_differ,
@@ -260,6 +266,14 @@ class EvidenceBuilder:
             failure_reasons=tuple(failure_reasons),
             outstanding=tuple(outstanding),
         )
+
+    def _passed_later(self, task: Task, tests: _TestFacts) -> str:
+        """That the pass the evidence rests on came after a failure on the same commit, in words."""
+
+        if tests.status != "passed" or not tests.run_id:
+            return ""
+        marks = self.store.facts(task.id, run_id=tests.run_id, names=[PASSED_LATER])
+        return passed_later_text(marks[-1].value) if marks else ""
 
     def _review_facts(self, task: Task, runs: list[Run], events: list[Event]) -> _ReviewFacts:
         """The latest code and security decisions, and the commits they were of.

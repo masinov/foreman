@@ -1927,6 +1927,45 @@ describe("Checks", () => {
     expect(within(row).queryByRole("list", { name: "Failed tests" })).toBeNull();
   });
 
+  it("says that the tests passed on a later run, and names the unstable ones", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.passed_later = {
+      run_number: 2,
+      failures: [{ at: "2026-12-27T10:00:00Z", ended: "tests_failed", exit_code: 1, not_shown: 0 }],
+      changed_tests: [{ suite: "tests.test_shop", name: "test_checkout" }],
+    };
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = within(await screen.findByRole("table", { name: "Measured by Foreman" })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Passed on the second run on this commit, with no change in between. 1 unstable test: failed then, passed now.");
+    expect(within(row).getByRole("list", { name: "Unstable tests" })).toHaveTextContent("test_checkout tests.test_shop");
+  });
+
+  it("says it beside the merge's decision too", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.passed_later = {
+      run_number: 2,
+      failures: [{ at: "2026-12-27T10:00:00Z", ended: "no_test_named", exit_code: 1 }],
+      changed_tests: [],
+    };
+    await renderTask(BASE, taskRoutes({ checks }));
+    expect(await screen.findByText("Passed on the second run on this commit, with no change in between.")).toHaveClass("tone-attention");
+    expect(decision()).toHaveTextContent("An earlier run failed and no report named a test.");
+  });
+
+  it("calls no test unstable for a run that timed out", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.passed_later = {
+      run_number: 3,
+      failures: [{ at: "2026-12-27T10:00:00Z", ended: "timed_out" }, { at: "2026-12-27T10:10:00Z", ended: "not_run" }],
+      changed_tests: [],
+    };
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = within(await screen.findByRole("table", { name: "Measured by Foreman" })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Passed on the third run on this commit");
+    expect(row).toHaveTextContent("An earlier run timed out, which says nothing about a test. An earlier run could not be started or finished");
+    expect(row).not.toHaveTextContent(/unstable/i);
+  });
+
   it("names the tests that failed", async () => {
     const checks = checksPayload();
     checks.facts.tests = {

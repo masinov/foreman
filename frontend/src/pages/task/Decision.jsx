@@ -23,7 +23,7 @@ import {
   reviewWords,
   testsWords,
 } from "./taskWords";
-import { runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
+import { passedLaterSentences, runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
 
 /** The calls behind the two buttons, per kind of decision. */
 const CALLS = {
@@ -74,11 +74,17 @@ function MergeFacts({ checks }) {
   const review = codeReview(checks);
   const branch = branchWords(checks.facts.branch);
   const reviewed = review ? reviewWords(review) : null;
+  const [later, ...laterMore] = passedLaterSentences(checks.facts.tests?.passed_later);
   return (
     <>
       <Fact tone={tests.tone} word={ran ? testRunSentence({ passed: tests.tone === "passed", exitCode: ran.exit_code, report: ran.counts }) : `Tests ${tests.word.toLowerCase()}`}>
         <WithCommits text={ran ? runPlaceWords(ran) : tests.detail} commits={[checks.facts.tests?.commit]} />
       </Fact>
+      {later ? (
+        <Fact tone="attention" word={later}>
+          {laterMore.join(" ")}
+        </Fact>
+      ) : null}
       {reviewed ? (
         <Fact tone={reviewed.tone} word={`Review ${reviewed.word.toLowerCase()}`}>
           {[review.model ? `by ${review.model}` : "", review.current === true ? "same commit" : review.current === false ? "on an older commit" : ""]
