@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-11
 - Deciders: engine team
-- Amended: 2026-12-23 (the end of this file)
+- Amended: 2026-12-23 and 2026-12-27 (the end of this file)
 
 ## Context
 
@@ -89,3 +89,12 @@ with changes that were not committed names the head and is not a result of it
   person's pass-over of `proof` at that commit lets the merge past it; for
   that reason a move to the merge is refused by `proof` here, where it is not
   for stale tests.
+
+## Amendment, 2026-12-27: an approval is also of the criteria
+
+Decision 2 tied a review to its commit, so an approval outlived a change of
+the task's acceptance criteria. By
+[docs/adr/new-approval-of-criteria.md](new-approval-of-criteria.md) a verdict
+also records the criteria its review was given, and an approval of others does
+not cover the task's: `proof_status` is then `failed`, and the merge step sends
+the task back to be reviewed.

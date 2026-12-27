@@ -52,7 +52,7 @@ result is `engine_ran`, and can never be written as said by an agent.
 | `step.added` | `worker_said` | **When the run's agent ends**, one for each attempt of a step on a worker that the worker reported a part for (`agent.given_part`, accepted at the route: see "What a worker may report" below). The worker's word, by the worker (`worker:<name>`, the name the server gave when it handed it the step); never the engine's. | `attempt`, `added` (each message added after the text, with `name`, `place` (`message`), `digest` and `size`), and `digest` and `size` of the text the worker says the agent was sent. | The commit the step starts from and that text's digest (`artefact`). |
 | `step.changes` | `engine_saw` | With the `engine.step_changes` event, when an agent's run moved the task branch (ADR-0038). | `from_sha`, `to_sha`, `from_default_branch`, `files` (at most 200, each with lines added and removed), `files_total`, `added`, `removed`. | The commit it ended on. |
 | `report.claims` | `agent_said` | With the completed run of an agent's step that returns a developer's report. | The claims the engine reads (`engine/report_words.py`): `summary`, each criterion with `verified` and `verification`, and `not_verified`. | The run's commit. |
-| `review.verdict` | `agent_said` | With the `engine.review_recorded` event, when a decision role's run ends with a decision. | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none). | The branch head it decided on. |
+| `review.verdict` | `agent_said` | With the `engine.review_recorded` event, when a decision role's run ends with a decision. | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none), and `criteria`: the acceptance criteria the review was given when it started, as `digest` and `text` (null or absent in a verdict recorded before FOR-395). See "Which criteria a review judged" below. | The branch head it decided on. |
 | `review.criteria` | `agent_said` | With the verdict, when its record lists criteria. | Each criterion with the `status` the reviewer gave it (`verified`, `judgement`, ...). | As the verdict. |
 | `review.tests` | `agent_said` | With the verdict, when its record lists tests. | Each test command with the `result` the reviewer gives it (`passed`, `failed`, `could_not_run`) and its `detail`. | As the verdict. |
 | `review.command` | `engine_saw` | With the verdict: one per command its record cites (a criterion's `ran`, or `tests`) that the review check confirms the review ran (`engine/verdict.py`). | `command`, `cited_as` (`ran` or `tests`), `exit_code` and `failed` as the runner recorded them (null when it recorded none; a test's is the run that gives its result, `exit_of_test`), and `ran` when the line run differs. | As the verdict. |
@@ -99,6 +99,28 @@ the transaction that saves it, and only on a built-in step's own run.
 To count how often a command ran again on a commit it had already run on:
 facts named `tests.result` or `command.result` of one task with the same
 subject.
+
+## Which criteria a review judged
+
+An approval is of a commit and of acceptance criteria (ADR-0018, amended by
+[docs/adr/new-approval-of-criteria.md](../adr/new-approval-of-criteria.md)).
+
+- **What is recorded.** The criteria as the task had them when the review's
+  step started, which is what its prompt gives, not as they are when the
+  verdict comes back: a person can edit the task meanwhile. A review resumed
+  with the answer to a question is told the criteria as they are then, when
+  they changed since it asked, and its verdict is of those.
+- **What is compared.** `code_review` and `security_review` compare the
+  digest with the task's criteria at the merge, read from the database then.
+  Blank lines and trailing white space are no change
+  (`foreman/domain/judged_criteria.py`). When they differ the approval is not
+  met, by the check `criteria_changed`, and the `merge.guard` fact holds the
+  reason.
+- **What the text is for.** The next review of that kind is shown the lines
+  removed and added since the approval, as the prompt's part
+  `criteria_changed`.
+- **Older verdicts** name no criteria and count as they did: for the commit
+  alone.
 
 ## What a step was given
 
