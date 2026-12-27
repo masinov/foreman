@@ -296,6 +296,8 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
+        if source == "engine" and self.via != "engine":
+            raise MutationError("Only the engine reports a finding whose source is `engine`.")
         clean_path, path_note, own_folder = self._where(project, path)
         detail = (detail or "").strip() or None
         key_path = clean_path

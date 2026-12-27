@@ -10,6 +10,7 @@ import { Table } from "../../ui/Table";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { formatDay, formatDayTime, formatDuration, plural, shortSha } from "../../ui/format";
+import { passedLaterSentences } from "../shared/activityWords";
 import { ownWords } from "./runWords";
 import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from "./taskWords";
 
@@ -44,10 +45,26 @@ const criterionText = (text) => String(text ?? "").replace(/^\s*(?:[-*+]|\d+[.)]
 // criterion the approving review covers the Review row names the commit.
 const UNJUDGED_EVIDENCE = "Not checked by a judge model.";
 
+/** Tests by name, as a report named them. */
+function TestList({ label, tests, more = 0 }) {
+  return (
+    <ul className="task-checks__failed" aria-label={label}>
+      {tests.map((test, index) => (
+        <li key={index}>
+          <Mono>{test.name}</Mono> {test.suite ? <span className="quiet">{test.suite}</span> : null}
+        </li>
+      ))}
+      {more > 0 ? <li className="quiet">and {more} more</li> : null}
+    </ul>
+  );
+}
+
 function factRows(facts) {
   const tests = testsWords(facts.tests, { placed: true });
   const failedTests = facts.tests.counts?.failed_tests ?? [];
   const more = (facts.tests.counts?.failed ?? 0) - failedTests.length;
+  const later = passedLaterSentences(facts.tests.passed_later);
+  const unstable = facts.tests.passed_later?.changed_tests ?? [];
   const branch = branchWords(facts.branch);
   const ahead = facts.branch.ahead;
   return [
@@ -62,16 +79,10 @@ function factRows(facts) {
         <span className="cell-stack">
           {tests.detail ? <span>{tests.detail}</span> : null}
           {/* The tests that failed, by name, when the report named them; the output is in Activity. */}
-          {failedTests.length ? (
-            <ul className="task-checks__failed" aria-label="Failed tests">
-              {failedTests.map((test, index) => (
-                <li key={index}>
-                  <Mono>{test.name}</Mono> {test.suite ? <span className="quiet">{test.suite}</span> : null}
-                </li>
-              ))}
-              {more > 0 ? <li className="quiet">and {more} more</li> : null}
-            </ul>
-          ) : null}
+          {failedTests.length ? <TestList label="Failed tests" tests={failedTests} more={more} /> : null}
+          {/* The pass is real, and is not a plain pass: the same command had failed on this commit. */}
+          {later.length ? <span className="tone-attention">{later.join(" ")}</span> : null}
+          {unstable.length ? <TestList label="Unstable tests" tests={unstable} /> : null}
           {facts.tests.status === "not_run" ? <span className="quiet">Foreman has not run the tests on this branch.</span> : null}
         </span>
       ),

@@ -27,8 +27,8 @@ from .text import without_lone_surrogates
 #: Severities, with the reviewers' meanings (ADR-0045 section 1).
 SEVERITIES: tuple[str, ...] = ("S1", "S2", "S3", "S4")
 
-#: Where a finding came from.
-FINDING_SOURCES: tuple[str, ...] = ("agent", "review", "person")
+#: Where a finding came from. ``engine``: Foreman established it itself (an unstable test).
+FINDING_SOURCES: tuple[str, ...] = ("agent", "review", "person", "engine")
 
 #: The decisions a person can take; ``None`` is no decision yet.
 FINDING_DECISIONS: tuple[str, ...] = ("accepted", "duplicate", "declined")

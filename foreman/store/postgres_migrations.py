@@ -1660,4 +1660,15 @@ ALTER TABLE task_start_waits ADD CONSTRAINT task_start_waits_reason_check
 ALTER TABLE transitions ADD COLUMN rested_on_json JSONB;
 """,
     ),
+    (
+        87,
+        "a finding may be one the engine established itself: findings.source is engine "
+        "(ADR a-pass-after-a-failure-is-marked, FOR-396)",
+        """
+-- An engine of the version before writes no such row, and shows one as it is.
+ALTER TABLE findings DROP CONSTRAINT findings_source_check;
+ALTER TABLE findings ADD CONSTRAINT findings_source_check
+    CHECK (source IN ('agent', 'review', 'person', 'engine'));
+""",
+    ),
 ]

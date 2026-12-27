@@ -250,6 +250,20 @@ REGISTRY: dict[str, FactEntry] = {
             "when the test step ends; its subject is the commit tested",
         ),
         FactEntry(
+            "tests.passed_later",
+            "The tests passed on a commit where the same command had failed "
+            "(`domain/passed_later.py`): the command, which run of it on the commit passed "
+            "(`run_number`), each earlier run that did not pass with how it ended "
+            "(`tests_failed`, `no_test_named`, `timed_out` or `not_run`), and the tests that "
+            "changed their answer: named as failed then, and shown to pass now. Runs in a tree "
+            "that was not the commit alone are not compared.",
+            Shape(
+                fields={"command": _TEXT, "run_number": _INT, "failures": _LIST, "changed_tests": _LIST}
+            ),
+            (ENGINE_RAN,),
+            "with the passing `tests.result` it is about; its subject is the commit tested",
+        ),
+        FactEntry(
             "command.result",
             "What a command step ran and what came of it (ADR-0053 decision 4): the "
             "command, its exit code (null when it timed out or could not be run), "
