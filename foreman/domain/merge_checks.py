@@ -12,7 +12,8 @@ commit, and for a later one whose own diff against the default branch is the
 same (the default branch moved and was merged in, or rebased under it), until
 it is revoked (``foreman revoke-waiver``) or, for a waiver given before the
 ledger with an end, until then. A change to the branch's own content needs a
-new one. That is the rule merge waivers had.
+new one. That is the rule merge waivers had. A pass-over of
+``CRITERIA_CHANGED`` is also of the criteria the task had when it was given.
 
 ``MERGE_STEP`` is not a check of the guard: it is what a move records when it
 puts a task past the merge of its workflow (``WorkflowDefinition.merges_left_out``
@@ -61,12 +62,17 @@ MERGE_CHECKS: dict[str, str] = {
     "proof": (
         "the rest of the proof: tests that failed, or ran on an older commit than the "
         "branch's head or with uncommitted changes, a code review's approval of an older commit, acceptance criteria "
-        "no approving review covers yet; not missing criteria nor tests that never ran"
+        "no approving review covers yet; not missing criteria, criteria changed after an approval, "
+        "nor tests that never ran"
     ),
     "code_review": "a code review whose outcome is not an approval, or no code review",
     "security_review": (
         "a security review the task's workflow declares whose outcome is not an approval, "
         "or none"
+    ),
+    "criteria_changed": (
+        "a code or security review's approval of other acceptance criteria than the task has now; "
+        "only for the criteria as they are when it is passed over"
     ),
     "merge_approved": (
         "a merge approval the task's workflow requires that neither a person nor policy gave "
@@ -86,6 +92,10 @@ WAIVER_CHECKS: frozenset[str] = frozenset(
 
 #: What a move records when it ends a task past its workflow's merge.
 MERGE_STEP = "merge"
+
+#: The check that an approval judged the criteria the task has now. Passed
+#: over, it also records those criteria (``PassOver.criteria``).
+CRITERIA_CHANGED = "criteria_changed"
 
 
 class PassOverError(ValueError):
@@ -124,6 +134,9 @@ class PassOver:
     expires_at: str | None = None
     #: For ``MERGE_STEP``: the merge step's id.
     step: str | None = None
+    #: For ``CRITERIA_CHANGED``: the digest of the task's criteria it was given
+    #: for. A later change of them is not covered.
+    criteria: str | None = None
     transition_id: str | None = None
     actor: str | None = None
 
@@ -131,7 +144,7 @@ class PassOver:
         """What the transition records for it."""
 
         recorded: dict[str, Any] = {"check": self.check}
-        for key in ("branch", "commit", "base", "expires_at", "step"):
+        for key in ("branch", "commit", "base", "expires_at", "step", "criteria"):
             value = getattr(self, key)
             if value is not None:
                 recorded[key] = value
@@ -156,6 +169,7 @@ class PassOver:
             base=text("base"),
             expires_at=text("expires_at"),
             step=text("step"),
+            criteria=text("criteria"),
             transition_id=transition_id,
             actor=actor,
         )

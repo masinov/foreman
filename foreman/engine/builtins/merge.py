@@ -31,6 +31,7 @@ from ...domain.hand_merge import (
     merge_recorded_at,
     not_before,
 )
+from ...domain.merge_checks import CRITERIA_CHANGED
 from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
@@ -627,6 +628,7 @@ class MergeStep(BuiltinExecutorBase):
                 approved=merge_commit is not None,
                 requires=requires,
                 merge_gates=merge_gates,
+                step_id=step_id,
             )
             if refused is not None:
                 return refused
@@ -781,13 +783,15 @@ class MergeStep(BuiltinExecutorBase):
         approved: bool = False,
         requires: Sequence[MergeRequirement] | None = None,
         merge_gates: Collection[str] | None = None,
+        step_id: str = DEFAULT_MERGE_STEP,
     ) -> tuple[BuiltinResult | None, GuardEvaluation | None]:
         """Build the task's evidence and refuse the merge when declared requirements fall short.
 
         ``merge_commit`` is the commit the merge lands; ``approved`` says a
         gate approved it. A branch head read for the merge that is not the
         head the evidence was built from moved meanwhile: it is tested and
-        reviewed again, as a branch that moved after its tests is.
+        reviewed again, as a branch that moved after its tests is. So is a task
+        whose acceptance criteria changed after the review that approved it.
         Returns ``(refusal_result_or_None, guard_evaluation_or_None)``.
         """
 
@@ -854,6 +858,14 @@ class MergeStep(BuiltinExecutorBase):
             _out=captured,
         )
         evaluation = captured[0] if captured else None
+        criteria_reason = next(
+            (why for name, why in (evaluation.refusals if evaluation else ()) if name == CRITERIA_CHANGED), None
+        )
+        if criteria_reason is not None:
+            return (
+                self._review_again(project, task, store, evidence, evaluation, criteria_reason, step_id),
+                evaluation,
+            )
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason
@@ -875,6 +887,59 @@ class MergeStep(BuiltinExecutorBase):
                 evaluation,
             )
         return None, evaluation
+
+    def _review_again(
+        self,
+        project: Project,
+        task: Task,
+        store: ForemanStore | None,
+        evidence: CompletionEvidence,
+        evaluation: GuardEvaluation | None,
+        reason: str,
+        step_id: str,
+    ) -> BuiltinResult:
+        """Send a task whose criteria changed after its approval back to be reviewed (ADR approval-of-criteria).
+
+        By the route a branch brought up to date takes (``updated``, ADR-0026):
+        in the shipped workflows, the test step and then the review. What
+        else refuses the merge is read again when the task is back at it. A
+        workflow without that route keeps the task at its merge, and the
+        reason says what a person does.
+        """
+
+        payload = {**_completion_guard_payload(evidence), "criteria_changed": True}
+        payload["reasons"] = list(dict.fromkeys([reason, *payload["reasons"]]))
+        review_steps = self._steps_to_review_again(project, task, store, step_id)
+        if not review_steps:
+            return BuiltinResult(
+                outcome="updated",
+                detail=f"{reason} It is reviewed again before it is merged.",
+                events=(
+                    BuiltinEventRecord(
+                        event_type="engine.completion_guard", payload={**payload, "retest": True}
+                    ),
+                ),
+                guard_result=evaluation,
+            )
+        blocked = self._block_task(
+            task,
+            detail=(
+                f"Not merged: {reason} The task's workflow has no route for 'updated' out of its step "
+                f"{step_id!r}, so it was not sent back by itself. Move it to its review: foreman task move "
+                f"{task.task_key or task.id} --to {review_steps[0]} --reason \"The criteria changed\". "
+                f"For later tasks, add a transition from {step_id!r} on 'completion:updated' to the "
+                "workflow, to its test step."
+            ),
+            event_type="engine.merge_blocked",
+            payload={
+                **payload,
+                "branch": task.branch_name,
+                "target": project.default_branch,
+                "reason": "criteria_changed",
+            },
+        )
+        blocked.guard_result = evaluation
+        return blocked
 
     def _update_behind_branch(
         self,

@@ -621,6 +621,8 @@ class CompletionEvidence:
     # Review outcomes and the branch head each reviewer looked at.
     review_outcome: str = ""
     reviewed_sha: str = ""
+    # The approving code review judged other acceptance criteria than the task had.
+    review_criteria_changed: bool = False
     security_review_outcome: str = ""
     security_reviewed_sha: str = ""
     # Criteria checklist: list of {criterion, status, evidence}
@@ -693,14 +695,15 @@ class CompletionEvidence:
         if not self.review_outcome:
             return "Code review: none yet"
         at = f" at {self.reviewed_sha[:8]}" if self.reviewed_sha else ""
-        return f"Code review: {self.review_outcome}{at}"
+        of = ", of acceptance criteria that have changed since" if self.review_criteria_changed else ""
+        return f"Code review: {self.review_outcome}{at}{of}"
 
     @property
     def review_covers_criteria(self) -> bool:
         """Whether an approving code review of the branch head covers the criteria."""
 
         stale = bool(self.reviewed_sha and self.head_sha and self.reviewed_sha != self.head_sha)
-        return self.review_outcome == "approve" and not stale
+        return self.review_outcome == "approve" and not stale and not self.review_criteria_changed
 
     def criteria(self) -> tuple[dict[str, str], ...]:
         """The criteria checklist as it reads today.

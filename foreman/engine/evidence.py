@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from ..repo.git import GitError, head_sha
 from ..domain.childenv import run_clean
+from ..domain.judged_criteria import criteria_changed
 from ..domain.merge_requirements import uncommitted_tests_text
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..domain.passed_later import PASSED_LATER, passed_later_text
@@ -56,6 +57,8 @@ class _ReviewFacts:
     sha: str
     security_outcome: str
     security_sha: str
+    #: Whether the code review judged other criteria than the task has now.
+    criteria_changed: bool = False
 
 
 def _git_position(project: Project, task: Task) -> _GitPosition:
@@ -183,7 +186,7 @@ class EvidenceBuilder:
         engine_runs = {run.id for run in runs if is_engine_run(run)}
         tests = _test_facts([event for event in events if event.run_id in engine_runs], git.head)
         plan_checks = self._plan_checks(task, tests)
-        review = self._review_facts(runs, events)
+        review = self._review_facts(task, runs, events)
 
         failure_reasons: list[str] = []
         outstanding: list[str] = []
@@ -212,10 +215,16 @@ class EvidenceBuilder:
                 f"{git.head[:7]}."
             )
 
+        criteria_differ = review_approved and review.criteria_changed
+        if criteria_differ:
+            failure_reasons.append(
+                "The acceptance criteria changed after the code review that approved them started."
+            )
+
         # An approving code review of the branch head covers the acceptance
-        # criteria; until there is one they are not counted as met.
+        # criteria it judged; until there is one they are not counted as met.
         criteria_text = task.acceptance_criteria or ""
-        covered = review_approved and not review_is_stale
+        covered = review_approved and not review_is_stale and not criteria_differ
         criteria_checklist = _criteria_checklist(criteria_text, covered=covered, reviewed_sha=review.sha)
         if criteria_checklist and not review_approved:
             outstanding.append("Acceptance criteria are covered once code review approves.")
@@ -257,6 +266,7 @@ class EvidenceBuilder:
             tests_plan_checks=plan_checks,
             review_outcome=review.outcome,
             reviewed_sha=review.sha,
+            review_criteria_changed=criteria_differ,
             security_review_outcome=review.security_outcome,
             security_reviewed_sha=review.security_sha,
             criteria_checklist=tuple(criteria_checklist),
@@ -281,7 +291,7 @@ class EvidenceBuilder:
         found = self.store.facts(task.id, run_id=tests.run_id, names=[PLAN_CHECKS])
         return evidence_text(found[-1].value) if found else ""
 
-    def _review_facts(self, runs: list[Run], events: list[Event]) -> _ReviewFacts:
+    def _review_facts(self, task: Task, runs: list[Run], events: list[Event]) -> _ReviewFacts:
         """The latest code and security decisions, and the commits they were of.
 
         Roles declare whether their decision is a code review or a security
@@ -303,16 +313,21 @@ class EvidenceBuilder:
             r for r in runs
             if r.status == "completed" and r.role_id in review_kind_by_role
         ]
+        verdicts = {
+            fact.run_id: fact.value for fact in self.store.facts(task.id, names=("review.verdict",))
+        }
         outcome = sha = security_outcome = security_sha = ""
+        differ = False
         for run in sorted(reviewer_runs, key=lambda r: r.completed_at or "", reverse=True):
             kind = review_kind_by_role[run.role_id]
             if kind == "code" and not outcome:
                 outcome = run.outcome or ""
                 sha = reviewed_sha_by_run.get(run.id, "")
+                differ = criteria_changed(verdicts.get(run.id), task.acceptance_criteria)
             if kind == "security" and not security_outcome:
                 security_outcome = run.outcome or ""
                 security_sha = reviewed_sha_by_run.get(run.id, "")
-        return _ReviewFacts(outcome, sha, security_outcome, security_sha)
+        return _ReviewFacts(outcome, sha, security_outcome, security_sha, differ)
 
     def branch_head(self, project: Project, task: Task) -> str:
         """Return the task branch's head commit, or "" when it cannot be read."""

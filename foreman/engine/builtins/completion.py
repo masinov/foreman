@@ -26,7 +26,8 @@ from ...definitions.task_workflow import task_workflow
 from ...definitions.workflows import WorkflowDefinition, load_workflows
 from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
-from ...domain.merge_checks import PROOF_CHECKS, PassOver
+from ...domain.judged_criteria import criteria_digest
+from ...domain.merge_checks import CRITERIA_CHANGED, PROOF_CHECKS, PassOver
 from ...domain.merge_requirements import (
     BASE_REQUIREMENTS,
     IMPL_TASK_TYPES,
@@ -300,8 +301,20 @@ class CompletionGuard(BuiltinExecutorBase):
             else self._workflow_merge_requirements(project, task, store)
         )
 
+        # The criteria as they are now: a person may have edited them since
+        # the step read its task.
+        stored = store.get_task(task.id) if store is not None else None
+        criteria = (stored or task).acceptance_criteria
+
         def pass_over_for(check_name: str) -> PassOver | None:
-            return self._active_pass_over(store, task, evidence.head_sha, check_name, project=project)
+            return self._active_pass_over(
+                store,
+                task,
+                evidence.head_sha,
+                check_name,
+                project=project,
+                criteria=criteria_digest(criteria) if check_name == CRITERIA_CHANGED else None,
+            )
 
         def non_ledger_check(name: str, reason: str) -> None:
             passed = pass_over_for(name)
@@ -335,6 +348,7 @@ class CompletionGuard(BuiltinExecutorBase):
             transitions=transitions,
             evidence=evidence,
             pass_over_for=pass_over_for,
+            criteria=criteria,
             merge_gates=(
                 merge_gates if merge_gates is not None else self._workflow_merge_gates(project, task, store)
             ),
@@ -482,6 +496,23 @@ class CompletionGuard(BuiltinExecutorBase):
             return frozenset()
         return workflow.merge_gates() if workflow is not None else frozenset()
 
+    def _steps_to_review_again(
+        self, project: Project, task: Task, store: ForemanStore | None, step_id: str
+    ) -> tuple[str, ...]:
+        """The review steps of a workflow that has no route for ``updated`` out of ``step_id``; else none."""
+
+        try:
+            workflow, roles = self._task_workflow_and_roles(project, task, store)
+        except ForemanError:
+            return ()
+        if workflow is None or workflow.find_transition(step_id, "updated") is not None:
+            return ()
+        return tuple(
+            step.id
+            for step in workflow.steps
+            if (role := roles.get(step.role)) is not None and role.completion.output.extract_decision
+        )
+
     def _workflow_has_merge_step(
         self, project: Project, task: Task, store: ForemanStore | None
     ) -> bool:
@@ -536,8 +567,12 @@ class CompletionGuard(BuiltinExecutorBase):
         check: str,
         *,
         project: Project | None = None,
+        criteria: str | None = None,
     ) -> PassOver | None:
-        """The active pass-over clearing ``check`` for this branch at ``head_sha``, or ``None``."""
+        """The active pass-over clearing ``check`` for this branch at ``head_sha``, or ``None``.
+
+        ``criteria``, when given, is the digest of the criteria it must be of.
+        """
 
         if not store or not task.branch_name or not head_sha:
             return None
@@ -548,6 +583,7 @@ class CompletionGuard(BuiltinExecutorBase):
             if passed.branch == task.branch_name
             and passed.commit
             and not _ended(passed.expires_at, now)
+            and (criteria is None or passed.criteria == criteria)
         ]
         # Exact commit match first (most recent override wins).
         for passed in reversed(held):
@@ -631,6 +667,7 @@ def merge_refusals(store: ForemanStore, project: Project, task: Task) -> list[tu
     out of date refuses nothing: it is checked again. Tests that ran with
     uncommitted changes do refuse, so that a person can pass them over: testing
     again does not help when the test command itself changes tracked files.
+    So does an approval of other acceptance criteria than the task has now.
     With the completion guard switched off only the frozen files are read.
     Raises :class:`ForemanError` when the evidence cannot be built.
     """

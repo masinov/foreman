@@ -100,6 +100,30 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - A task of the backlog, of a planned sprint, or one that is blocked, holds
   nothing up with the workflow it names.
 
+## Criteria changed after an approval are reviewed (FOR-395, 2026-12-27)
+
+- A code or security approval counts only for the acceptance criteria its
+  review was given when it started. Edit them while the review runs, or after
+  it approved, and the task does not merge on that approval.
+- At its merge such a task goes back as a branch brought up to date does
+  (`completion:updated`): in the shipped workflows to its test step and then
+  its review, not to development. Its tests run once more, and tests that fail
+  then send it to development as they always do. The reviewer is shown the lines
+  removed and added. Where a person approves merges, they are asked again.
+- Nothing is to be done for a project with its own copy of a workflow: the
+  copies have had that route since ADR-0026. In a workflow without it the task
+  is blocked at its merge, and the reason gives the command that moves it to
+  its review (`foreman task move <task> --to <review step> --reason ...`).
+  Unblock alone tries the merge again. Add the transition from the merge step
+  on `completion:updated` to the test step for later tasks. A workflow that
+  sends `updated` elsewhere sends such a task there too.
+- To merge without another review (a typo put right), move the task to its
+  merge with `--pass-over criteria_changed`. It holds for the criteria as they
+  are then.
+- An approval given before this change counts as it did. A change of blank
+  lines or trailing spaces is no change; one of the title or the description
+  is not looked at. With `completion_guard_enabled` off nothing is compared.
+
 ## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
 
 - When a task enters its test step (`_builtin:run_tests`) in a workflow that
