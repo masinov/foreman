@@ -29,9 +29,6 @@ import { filedBy, stepRows, whoDecides } from "./taskWords";
 
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** Where a task is, its status and its step apart: "Running, Develop". */
-const stageWords = (stage) => [stage.status, stage.step].filter(Boolean).join(", ");
-
 /** How a step's result is drawn: colour only where the task is, or where it failed. What is over is secondary text. */
 function resultClass({ stage, result }) {
   if (stage === "here" && result.tone !== "idle") return `status status--${result.tone}`;
@@ -39,9 +36,9 @@ function resultClass({ stage, result }) {
   return "quiet";
 }
 
-function Steps({ task, workflow }) {
+function Steps({ task, workflow, checks }) {
   const engine = useProjectEngine(task.project_id);
-  const rows = workflow.data ? stepRows(task, workflow.data, engine) : [];
+  const rows = workflow.data ? stepRows(task, workflow.data, engine, checks) : [];
   const columns = [
     {
       key: "step",
@@ -123,7 +120,7 @@ function Dependencies({ items, engine }) {
               name: item.task_key || item.title,
               href: paths.task(item.id),
               label: item.task_key ? item.title : "",
-              state: item.status === "done" ? "done" : lowerFirst(stageWords(stageOf(item, engine))),
+              state: item.status === "done" ? "done" : lowerFirst(stageOf(item, engine).word),
               title: item.task_key ? item.title : "",
             }
           : { id: item.id, name: <span className="quiet">A task that no longer exists</span> },
@@ -354,7 +351,7 @@ function resourceRefs(projectId, items) {
  * steps, the description and criteria as filed); beside it the task's
  * facts and its own settings. Checks have their own tab (owner, 2026-11-22).
  */
-export function OverviewTab({ task, changed }) {
+export function OverviewTab({ task, checks, changed }) {
   const workflow = useResource(
     ["workflow", task.project_id],
     (client, options) => getProjectWorkflow(client, task.project_id, options),
@@ -372,7 +369,7 @@ export function OverviewTab({ task, changed }) {
         </>
       }
     >
-      <Steps task={task} workflow={workflow} />
+      <Steps task={task} workflow={workflow} checks={checks?.data} />
       <Filed task={task} onChanged={changed} />
       <RestsOn task={task} onChanged={changed} />
     </WithDetails>

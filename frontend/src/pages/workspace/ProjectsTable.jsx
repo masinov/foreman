@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import { useNarrow } from "../../app/frame";
+import { usePhone } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
@@ -212,7 +212,7 @@ function PhoneProjects({ projects }) {
  * sprint stands, what the last change was.
  */
 export function ProjectsTable({ projects, placeholder }) {
-  const narrow = useNarrow();
+  const narrow = usePhone();
   if (placeholder) {
     return <Table caption="Projects" columns={COLUMNS} placeholderRows={3} />;
   }

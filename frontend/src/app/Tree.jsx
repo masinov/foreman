@@ -32,7 +32,7 @@ function Node({ node, depth, opened, onToggle, selected }) {
           className="node__link"
           href={node.href}
           data-node={node.id}
-          title={[node.key, node.label, node.status].filter(Boolean).join(" · ")}
+          title={[[node.key, node.label].filter(Boolean).join(" "), node.status].filter(Boolean).join(", ")}
           // The page itself, or the nearest place in the bar to a page that is not in it.
           aria-current={current ? (selected.exact ? "page" : "true") : undefined}
         >

@@ -838,6 +838,8 @@ class WorktreeManager:
     def list(self) -> tuple[WorktreeEntry, ...]:
         """Return every Foreman-owned worktree git knows about, plus stray dirs."""
 
+        if not self.repo_path.is_dir():
+            raise WorktreeError(f"The project's repository is not at {self.repo_path}: the folder is not there.")
         entries: list[WorktreeEntry] = []
         seen: set[Path] = set()
         for path, branch in self._registered_worktrees():

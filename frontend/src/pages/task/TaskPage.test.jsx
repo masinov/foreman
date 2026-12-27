@@ -2009,7 +2009,7 @@ describe("Activity", () => {
     const facts = await screen.findByRole("complementary", { name: "About this step" });
     expect(facts).toHaveTextContent(/Result\s*1,220 passed, 1 skipped/);
     const story = screen.getByRole("list", { name: "What happened" });
-    expect(story).toHaveTextContent("1,221 tests passed (1 skipped) in 1 min 54 s at b232eb1");
+    expect(story).toHaveTextContent("1,220 tests passed (1 skipped) in 1 min 54 s at b232eb1");
   });
 
   it("shows the developer's report in the develop step's details, beside its story", async () => {
@@ -2596,7 +2596,7 @@ describe("details beyond the usual", () => {
     expect(details).toHaveTextContent("1.2K in, 34K out, 2.5M cached");
     // How often each step ran is the Steps table's Attempts column, not a detail.
     expect(details).not.toHaveTextContent("Times at each step");
-    expect(details).not.toHaveTextContent("Develop 2 · Test 1");
+    expect(details).not.toHaveTextContent("Develop 2, Test 1");
   });
 });
 

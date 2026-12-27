@@ -1,6 +1,6 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { holdStage } from "../sprint/taskStage";
-import { formatCount, formatDuration, humanize, plural, shortSha } from "../../ui/format";
+import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
 import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testResultWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
@@ -9,6 +9,7 @@ import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runRe
 const HUMAN_GATE = "_builtin:human_gate";
 const MARK_DONE = "_builtin:mark_done";
 const TESTS = "_builtin:run_tests";
+const MERGE = "_builtin:merge";
 const ORCHESTRATOR = "_builtin:orchestrator";
 const ROUTE = "_builtin:route";
 const BUILTIN = "_builtin:";
@@ -152,7 +153,7 @@ function attemptsOf(step, mine) {
  * the commit the words end with. `took` and `cost` are the last attempt's, as
  * the result and By are; `spent` is what all its attempts cost.
  */
-export function stepRows(task, workflow, engine = null) {
+export function stepRows(task, workflow, engine = null, checks = null) {
   const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)));
   const steps = (workflow?.steps ?? []).filter((step) => step.role !== MARK_DONE);
   return steps.map((step) => {
@@ -212,8 +213,13 @@ export function stepRows(task, workflow, engine = null) {
       // run alone would hide it.
       const sentBack = mine.filter((run) => run !== last && SENT_BACK.has(String(run.outcome || "").toLowerCase())).length;
       const after = sentBack ? `, ${plural(sentBack, "send-back")}` : "";
-      // A merge a person made says the commit it landed as.
-      const landed = mergedByHand(last) ? shortSha(handMergeCommit(last)) : "";
+      // A merge says the commit it landed as.
+      const branch = checks?.facts?.branch;
+      const landed = mergedByHand(last)
+        ? shortSha(handMergeCommit(last))
+        : step.role === MERGE && tone === "passed" && branch?.state === "merged"
+          ? shortSha(branch.merged_as)
+          : "";
       result = committed
         ? { tone, word: "Committed", sha: committed }
         : landed
@@ -279,12 +285,6 @@ export function branchWords(branch) {
   return { tone: "passed", word: `Up to date with ${target}` };
 }
 
-/** "3 files, +118 −7". */
-export function sizeWords(size) {
-  if (!size) return "";
-  return `${plural(size.files ?? 0, "file")}, +${formatCount(size.added)} −${formatCount(size.deleted)}`;
-}
-
 /** The latest code review among the claims, if any. */
 export function codeReview(checks) {
   const reviews = checks?.claims?.reviews ?? [];
@@ -323,17 +323,6 @@ const CRITERION_WORDS = {
 
 export function criterionWords(status) {
   return CRITERION_WORDS[status] ?? { tone: "idle", word: humanize(status) };
-}
-
-/** "3 acceptance criteria, covered by the approving review", or what is true instead. */
-export function criteriaSummary(claims) {
-  const criteria = claims?.criteria ?? [];
-  if (criteria.length === 0) return "No acceptance criteria were filed";
-  const counted = plural(criteria.length, "acceptance criterion", "acceptance criteria");
-  if (criteria.every((item) => item.status === "covered")) return `${counted}, covered by the approving review`;
-  if (criteria.every((item) => item.status === "unverified")) return `${counted}, covered once code review approves`;
-  const met = criteria.filter((item) => item.status === "passed" || item.status === "covered").length;
-  return `${met} of ${criteria.length} acceptance criteria met`;
 }
 
 // ── Details ──────────────────────────────────────────────────────────────

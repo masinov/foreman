@@ -229,21 +229,6 @@ export function runResult(run) {
 }
 
 /**
- * How many tests a run counted, from the test command's report: "1,599
- * tests, 1 skipped", or "3 of 186 tests" when some failed. Empty when
- * nothing was counted.
- */
-export function testCountWords(counts) {
-  if (!counts || !Number.isFinite(Number(counts.tests))) return "";
-  const tests = Number(counts.tests);
-  const noun = tests === 1 ? "test" : "tests";
-  const failed = Number(counts.failed) || 0;
-  const skipped = Number(counts.skipped) || 0;
-  const said = failed ? `${formatCount(failed)} of ${formatCount(tests)} ${noun}` : `${formatCount(tests)} ${noun}`;
-  return skipped ? `${said}, ${formatCount(skipped)} skipped` : said;
-}
-
-/**
  * What a test run counted and how it ended: "5,458 passed, 11 skipped",
  * "2 of 1,412 failed", where the step already says it is of tests. Empty when nothing was counted. A run that failed
  * though every test it counted passed says both.
@@ -267,7 +252,7 @@ export function testResultWords(counts, passed = true) {
  */
 export function testRunSentence({ passed, exitCode, report, seconds, sha }) {
   const exit = passed || exitCode === null || exitCode === undefined ? "" : ` (exit code ${exitCode})`;
-  const tests = Number(report?.tests);
+  const tests = Number(report?.tests ?? NaN);
   let said;
   if (!Number.isFinite(tests)) {
     said = passed ? "Tests passed" : `Tests failed${exit}`;
@@ -275,11 +260,13 @@ export function testRunSentence({ passed, exitCode, report, seconds, sha }) {
     const noun = tests === 1 ? "test" : "tests";
     const failed = Number(report.failed) || 0;
     const skipped = Number(report.skipped) || 0;
-    if (passed) said = `${formatCount(tests)} ${noun} passed`;
+    // The count of tests holds the skipped ones, which did not pass.
+    const passes = Number(report.passed ?? tests - failed - skipped);
+    if (passed) said = `${formatCount(passes)} ${passes === 1 ? "test" : "tests"} passed`;
     else if (failed) said = `${formatCount(failed)} of ${formatCount(tests)} ${noun} failed${exit}`;
     // The command failed though every test it reported passed: a build, or a
     // second suite that wrote no report.
-    else said = `Tests failed${exit}; the ${formatCount(tests)} reported passed`;
+    else said = `Tests failed${exit}; the ${formatCount(passes)} reported passed`;
     if (skipped) said += ` (${formatCount(skipped)} skipped)`;
   }
   const took = seconds === null || seconds === undefined ? "" : formatDuration(seconds);
@@ -361,7 +348,8 @@ const REVIEWER = /review/;
  * What happened, in a sprint's activity: a short phrase that names its step,
  * so a row needs no step column. "Developed", "Tests passed", "Approved",
  * "Sent back", "Merged", "Merge conflict", "Blocked", "Closed by hand".
- * `{ tone, word, why }`; `why` is the reason, shown on hover.
+ * `{ tone, word, why, short }`; `why` is the reason, shown on hover, and
+ * `short`, where there is one, the word beside the role on a phone.
  */
 export function stepEvent(item) {
   if (item.source === "event") {
@@ -375,12 +363,10 @@ export function stepEvent(item) {
   const why = result.note;
   const as = (word) => ({ tone: result.tone, word, why });
   if (role === TESTS) {
-    const counted = testCountWords(item.tests);
-    if (outcome === "success") return as(counted ? `Tests passed · ${counted}` : "Tests passed");
-    if (BAD.has(outcome)) return as(counted ? `Tests failed · ${counted}` : "Tests failed");
+    if (outcome === "success" || BAD.has(outcome)) return as(testRunSentence({ passed: outcome === "success", report: item.tests }));
   }
   if (REVIEWER.test(role) || REVIEWER.test(step)) {
-    if (BAD.has(outcome) || item.status === "failed") return as("Review failed");
+    if (BAD.has(outcome) || item.status === "failed") return { ...as("Review failed"), short: "Failed" };
     return as(result.word);
   }
   if (role === HUMAN_GATE && backendOf(item) !== "human" && outcome === "approve") {

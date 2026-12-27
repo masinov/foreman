@@ -65,7 +65,7 @@
   background: transparent;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .resources > .table-scroll > .table,
   .workers,
   .resource-order,
@@ -208,7 +208,7 @@
 
 /* What waits for a person has its buttons in sight; any other note shows them
    as every row does. */
-@media (hover: hover) and (min-width: 641px) {
+@media (hover: hover) and (min-width: 761px) {
   .note:not(.note--waits) > .note__actions {
     opacity: 0;
   }
@@ -220,7 +220,7 @@
 }
 
 /* At phone width what may be done with a note is under it, not beside it. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .note__words {
     flex-basis: 100%;
   }

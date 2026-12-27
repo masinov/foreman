@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { DECIDERS } from "../../api/resources";
 import { paths } from "../../app/paths";
 import { sprintStep } from "../../app/Path";
-import { useNarrow } from "../../app/frame";
+import { usePhone } from "../../app/frame";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { formatDuration } from "../../ui/format";
@@ -187,7 +187,7 @@ function Opened({ resource, projectNames, narrow }) {
  * `placed` false leaves out where each is, on the page of the one place.
  */
 export function ResourceTable({ caption, resources, href, projectNames = null, placed = true, placeholder = false }) {
-  const narrow = useNarrow();
+  const narrow = usePhone();
   const [opened, setOpened] = useState(() => new Set());
   const root = useFocusKept();
   function toggle(id) {

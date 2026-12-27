@@ -112,7 +112,11 @@
 .activity-table__line {
   display: flex;
   align-items: baseline;
-  gap: var(--cell-gap);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--cell-gap);
+  max-height: var(--line-height-body);
+  overflow: clip;
+  overflow-clip-margin: var(--space-1);
 }
 
 .activity-table__line > .activity-table__subject-text {
@@ -120,8 +124,9 @@
   min-width: 0;
 }
 
+/* Where the title leaves it too little to say anything, it goes under the line, out of sight. */
 .activity-table__said {
-  flex: 1 1 0;
+  flex: 1 1 var(--activity-said-width);
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-quiet);
@@ -134,7 +139,7 @@
 
 /* Above phone width, keep the subject column readable instead of collapsing
    it to zero on narrow tablets or while a side bar is open. */
-@media (min-width: 641px) {
+@media (min-width: 761px) {
   .table.activity-table {
     min-width: var(--activity-table-min-width);
   }
@@ -149,28 +154,31 @@
 }
 
 /* On a phone a row is two lines (ui.css): the subject is read whole. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .activity-table__subject-text,
   .activity-table td {
     overflow: visible;
     white-space: normal;
   }
 
-  .activity-table__line {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .activity-table__said {
-    flex-basis: 100%;
-  }
-
-  /* What a run took, to the minute, and closer together: the second line is one line. */
-  .activity-table__seconds {
-    display: none;
-  }
-
+  /* Closer together: the second line is one line. */
   .table.activity-table > tbody > tr {
     column-gap: var(--space-2);
+  }
+
+  /* With a key the facts are the most: where they are wider than the line, the
+     role gives way, cut with an ellipsis, and nothing goes to a third line. */
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__by {
+    flex: 1 1 0;
+    min-width: var(--activity-by-min-width);
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__key,
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__took {
+    white-space: nowrap;
   }
 }

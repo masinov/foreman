@@ -788,7 +788,7 @@ The current runtime supports:
   `Transitions._charge_failure` (`workflow_runner/transitions.py`) counts one
   after a step ends (run ended without a result, review deny or steer, tests
   failed), emits `workflow.step_failed`, and on a move up writes a system run
-  "Develop moves up to X · reason" with a `workflow.step_moves_up` event.
+  "Develop moves up to X: reason" with a `workflow.step_moves_up` event.
   `StepChecks._models_exhausted` blocks the task before the step when its last
   model has failed `escalate_after` times (`workflow.models_exhausted`).
 - `tasks.step_failures` (migration 32) holds the counts; an unblock or reopen

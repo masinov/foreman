@@ -28,8 +28,9 @@ def test_the_ordinary_run_skips_the_browser_tests() -> None:
     ran = _run_with_the_plugin_off(None)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     # pytest's own last line, whole: a test that ran or failed adds its count to it.
+    # A warning of a library is neither.
     # Not the rest of the output: on GitHub the suite prints a line there with the word "failed" (tests/conftest.py).
-    assert re.fullmatch(r"\d+ skipped in .+", ran.stdout.splitlines()[-1]), ran.stdout
+    assert re.fullmatch(r"\d+ skipped(, \d+ warnings?)? in .+", ran.stdout.splitlines()[-1]), ran.stdout
 
 
 def test_a_skipped_browser_test_fails_where_they_are_required() -> None:

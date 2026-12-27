@@ -56,7 +56,7 @@
 }
 
 /* On a phone the sprint and the button that opens the row share its second line. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .table.table--lines > tbody > tr > .projects__sprint-line {
     flex: 1 1 0;
   }

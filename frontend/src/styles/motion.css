@@ -21,7 +21,7 @@ a,
 }
 
 /* At phone width a row is a block, and its cells have no ground of their own. */
-@media (min-width: 641px) {
+@media (min-width: 761px) {
   .table tbody tr.table__row--pickable:hover td {
     background-color: var(--color-hover);
   }

@@ -67,6 +67,11 @@ a:not([class]):hover {
   text-underline-offset: var(--underline-offset);
 }
 
+/* The corner that drags a text field taller, on the field's own ground. */
+::-webkit-resizer {
+  background: linear-gradient(135deg, transparent 60%, var(--color-border-control) 60% 68%, transparent 68% 80%, var(--color-border-control) 80% 88%, transparent 88%);
+}
+
 /* A blue border and a soft ring, on everything that takes the keyboard. */
 :focus-visible {
   outline: var(--line-width) solid var(--color-focus);

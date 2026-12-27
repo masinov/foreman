@@ -16,7 +16,8 @@ import { ADMINISTRATORS_ONLY } from "../settings/useCanChangeProject";
 import { WorkflowEditor } from "../settings/WorkflowEditor";
 import { WorkflowWarnings } from "../settings/WorkflowWarnings";
 import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
-import { StepsTable } from "../workflow/WorkflowTables";
+import { mergeRequirements } from "../workflow/drawingWords";
+import { RequirementsTable, StepsTable } from "../workflow/WorkflowTables";
 
 /** One shared workflow, drawn as a project's Settings draw its own, with its steps in words. */
 function Drawn({ id }) {
@@ -36,6 +37,12 @@ function Drawn({ id }) {
     <div className="wf-page">
       <WorkflowDrawing workflow={workflow} label={`The workflow ${workflow.id}`} />
       <StepsTable workflow={workflow} />
+      {mergeRequirements(workflow).length ? (
+        <div>
+          <h3 className="section-heading__title">What the merge requires</h3>
+          <RequirementsTable workflow={workflow} />
+        </div>
+      ) : null}
     </div>
   );
 }

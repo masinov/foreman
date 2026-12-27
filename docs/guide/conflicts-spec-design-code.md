@@ -317,7 +317,7 @@ were then.
   over the page until the person leaves it, and it stays hidden after. Chosen by
   the developer; the owner may change it.
 - 2026-12-23, FOR-337: a role or workflow that cannot be used, which the
-  dashboard-v7 screens do not draw. The status line reads "Held · a role cannot
+  dashboard-v7 screens do not draw. The status line reads "Held: a role cannot
   be used", with the engine's message and a link to the settings below it, where
   a spent usage window is said. The settings list such definitions in a table of
   their own above the others, and open them as text only. Chosen by the
@@ -469,3 +469,14 @@ were then.
   says every outcome ("denied or steered"), and a workflow's id stays beside its
   name. On a phone a small choice is as high as the other fields, to be touched.
   Chosen by the developer; the owner may change it.
+- 2026-12-27, FOR-392: `docs/design/look/README.md` says a middle dot does not join
+  facts; dashboard-v7 and ADR-0043 wrote the Work line and a task's status with it
+  ("Working · FOR-65 Develop · 1 paused", "Running · Develop"), and the drawings write
+  "Working on 2 tasks". Both are now sentences, everywhere they are written: "Working on
+  FOR-65 Develop, 1 paused", "Paused since 14:02", "Running at Develop". dashboard-v7 is
+  changed to say so; ADR-0043's and the navigation draft's examples stay as they were
+  written. The browser tab's title keeps its dot ("Backlog · Foreman"): it is not on the
+  page. The look says a phone's row is two lines and that a title is never cut: a long
+  title takes the lines it needs, and the facts are one line under it. The width of a
+  phone is 760px everywhere, as dashboard-v7 has it; the lists changed at 640px. Chosen
+  by the developer; the owner may change it.

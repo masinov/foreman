@@ -1,5 +1,5 @@
 import { stepRows } from "../task/taskWords";
-import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testCountWords, testResultWords, whoWord } from "./activityWords";
+import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testResultWords, whoWord } from "./activityWords";
 
 // A run as the task's own record has it (`workflow_step`, `agent_backend`).
 const run = (fields) => ({ status: "completed", agent_backend: "claude_code", model: "sonnet-5-5", ...fields });
@@ -84,14 +84,19 @@ describe("how a step of a task ended, in its row", () => {
 
   it("says how many tests a test step ran, when the command reported them", () => {
     const tests = { role_id: "_builtin:run_tests", agent_backend: "builtin", model: null };
+    const ran = tests;
     const passed = run({ ...tests, outcome: "success", tests: { tests: 1599, passed: 1598, failed: 0, skipped: 1 } });
     expect(stepOutcome(passed)).toMatchObject({ word: "1,598 passed, 1 skipped", tone: "passed" });
     const failed = run({ ...tests, outcome: "failure", tests: { tests: 186, passed: 183, failed: 3, skipped: 0 } });
     expect(stepOutcome(failed)).toMatchObject({ word: "3 of 186 failed", tone: "failed" });
     // No report: the word alone.
     expect(stepOutcome(run({ ...tests, outcome: "success", tests: null })).word).toBe("Passed");
-    expect(testCountWords({ tests: 1, passed: 1, failed: 0, skipped: 0 })).toBe("1 test");
-    expect(testCountWords(undefined)).toBe("");
+    // A sprint's row, which has no step beside it, names what was counted.
+    const said = (outcome, tests) => stepEvent(run({ ...ran, outcome, tests })).word;
+    expect(said("success", { tests: 1599, passed: 1598, failed: 0, skipped: 1 })).toBe("1,598 tests passed (1 skipped)");
+    expect(said("success", { tests: 1, passed: 1, failed: 0, skipped: 0 })).toBe("1 test passed");
+    expect(said("failure", { tests: 186, passed: 183, failed: 3, skipped: 0 })).toBe("3 of 186 tests failed");
+    expect(said("failure", null)).toBe("Tests failed");
   });
 
   it("says how a test run ended with its counts, never a skipped test as passed", () => {
@@ -261,14 +266,14 @@ describe("a step moving up its role's models", () => {
     agent_backend: "orchestrator",
     status: "completed",
     outcome: "success",
-    outcome_detail: "Develop moves up to claude-opus-5-5 · the review sent it back twice",
+    outcome_detail: "Develop moves up to claude-opus-5-5: the review sent it back twice",
   };
 
   it("is one sober line with its reason", () => {
     expect(runResult(moved)).toEqual({
       tone: "idle",
       word: "Moved up",
-      note: "Develop moves up to claude-opus-5-5 · the review sent it back twice",
+      note: "Develop moves up to claude-opus-5-5: the review sent it back twice",
     });
   });
 
@@ -298,6 +303,6 @@ describe("sprint activity events", () => {
       outcome: "success",
       tests: { tests: 1599, passed: 1599, failed: 0, skipped: 0 },
     };
-    expect(stepEvent(passedTests)).toMatchObject({ tone: "passed", word: "Tests passed · 1,599 tests" });
+    expect(stepEvent(passedTests)).toMatchObject({ tone: "passed", word: "1,599 tests passed" });
   });
 });

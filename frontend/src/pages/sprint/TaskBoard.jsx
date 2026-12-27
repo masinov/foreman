@@ -61,7 +61,6 @@ function useFolding(projectId) {
 const BOARD_MIN_HEIGHT = 400;
 const BOARD_BOTTOM_GAP = 16;
 const BOARD_EXTRA_HEIGHT = 160;
-const BOARD_HEADING_HEIGHT = 44;
 
 /**
  * Keep the board within the window: its height limit, and whether columns
@@ -233,7 +232,7 @@ export function TaskBoard({ projectId, tasks, workflow, engine, busy, onApprove 
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    if (fit.height) frame.style.setProperty("--board-cards-height", `${fit.height - BOARD_HEADING_HEIGHT}px`);
+    if (fit.height) frame.style.setProperty("--board-height", `${fit.height}px`);
     frame.style.setProperty("--board-scrollbar", `${fit.bar}px`);
   }, [fit.height, fit.bar]);
   return (

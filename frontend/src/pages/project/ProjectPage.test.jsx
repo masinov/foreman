@@ -57,7 +57,7 @@ describe("the project page head", () => {
     expect(document.querySelector(".facts")).toHaveTextContent(/\/srv\/foreman\s*main\s*development workflow/);
 
     // The active sprint's status line: no name in it (ADR-0043).
-    expect(within(workSection()).getByText("Working · FOR-13 Develop")).toBeInTheDocument();
+    expect(within(workSection()).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
     expect(workSection().querySelector(".status--running")).not.toBeNull();
 
     const needsYou = screen.getByRole("region", { name: /Needs you/ });
@@ -109,8 +109,8 @@ describe("the work row", () => {
     routes["POST /api/v1/sprints/sprint-56/resume"] = { task_keys: ["FOR-13", "FOR-14", "FOR-15", "FOR-16"] };
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = workSection();
-    const line = within(row).getByRole("button", { name: /^Paused · / });
-    expect(line).toHaveTextContent("Paused · 2 Nov");
+    const line = within(row).getByRole("button", { name: /^Paused since / });
+    expect(line).toHaveTextContent("Paused since 2 Nov");
     expect(line).toHaveAttribute("title", "Paused by ana");
     fireEvent.click(line);
     expect(within(row).getByText("Paused by ana")).toBeInTheDocument();
@@ -129,12 +129,12 @@ describe("the work row", () => {
     routes["POST /api/v1/sprints/sprint-56/unblock"] = { unblocked: { reason: "waiting for the design" } };
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = workSection();
-    expect(within(row).getByRole("button", { name: /^Blocked · / })).toHaveAttribute(
+    expect(within(row).getByRole("button", { name: /^Blocked since / })).toHaveAttribute(
       "title",
-      "Blocked by ana · waiting for the design",
+      "Blocked by ana: waiting for the design",
     );
     expect(within(row).getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Blocked · 2 Nov",
+      "Blocked since 2 Nov",
       "Unblock",
     ]);
     fireEvent.click(within(row).getByRole("button", { name: "Unblock" }));
@@ -150,7 +150,7 @@ describe("the work row", () => {
     });
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = workSection();
-    expect(within(row).getByText("Waiting · no worker")).toBeInTheDocument();
+    expect(within(row).getByText("Waiting, no worker")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "Start worker" }));
     expect(await within(row).findByRole("alert")).toHaveTextContent("Could not start a resident engine for foreman: no space left.");
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/agent/start").map((call) => call.body)).toEqual([{}]);
@@ -197,7 +197,7 @@ describe("the work row", () => {
     });
     await renderProject("/dashboard/projects/foreman", routes);
     const row = workSection();
-    expect(within(row).getByText("Held · a role cannot be used")).toBeInTheDocument();
+    expect(within(row).getByText("Held: a role cannot be used")).toBeInTheDocument();
     expect(within(row).getByRole("status")).toHaveTextContent(message);
     expect(within(row).getByRole("link", { name: "Open the roles" })).toHaveAttribute(
       "href",

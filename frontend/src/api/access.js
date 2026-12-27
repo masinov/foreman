@@ -26,11 +26,6 @@ export function listRunners(client, options) {
   return client.get("/runners", options).then((payload) => payload?.runners ?? []);
 }
 
-/** Every role definition, with the file it is read from. */
-export function listRoles(client, options) {
-  return client.get("/roles", options).then((payload) => payload?.roles ?? []);
-}
-
 /** API tokens across projects, newest first, and the scopes a token may carry. */
 export function listTokens(client, options) {
   return client

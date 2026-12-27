@@ -102,7 +102,7 @@
 
 /* At phone width what to do is over what it is about, with the button beside
    both (docs/design/look/08-phone.html). */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .needs-you .table.table,
   .needs-you .table tbody {
     display: block;
@@ -111,7 +111,7 @@
 
   .needs-you .table tbody tr {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: fit-content(45%) minmax(0, 1fr) auto;
     align-items: baseline;
     column-gap: var(--space-3);
     margin-inline: var(--row-reach);

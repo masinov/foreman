@@ -129,7 +129,7 @@ describe("design rules", () => {
   it("records every width a page changes at, and no other", () => {
     const recorded = [...stylesheets["./tokens.css"].matchAll(/--breakpoint-[\w-]+:\s*(\d+)px/g)].map(([, width]) => Number(width));
     const queries = `${allCss()}\n${sources["../app/frame.js"]}`;
-    // From 641px is the other side of up to 640px.
+    // From 761px is the other side of up to 760px.
     const used = [...queries.matchAll(/\((max|min)-width:\s*(\d+)px\)/g)].map(([, side, width]) => Number(width) - (side === "min" ? 1 : 0));
     expect([...new Set(used)].sort()).toEqual([...recorded].sort());
   });

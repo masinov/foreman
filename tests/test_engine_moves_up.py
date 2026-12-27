@@ -91,7 +91,7 @@ class MovesUpTests(OrchestratorTestCase):
         self.assertEqual(self._models(store, task), ["model-A", "model-A", "model-B"])
         self.assertEqual(
             [line for line in self._lines(store, task) if "moves up" in line],
-            ["Develop moves up to model-B · the tests failed twice"],
+            ["Develop moves up to model-B: the tests failed twice"],
         )
 
     def test_the_task_blocks_for_a_person_past_the_last_model(self) -> None:
@@ -134,7 +134,7 @@ class MovesUpTests(OrchestratorTestCase):
         )
         self.assertEqual(self._models(store, task), ["model-A", "model-B"])
         self.assertIn(
-            "Develop moves up to model-B · its run ended without a result once",
+            "Develop moves up to model-B: its run ended without a result once",
             self._lines(store, task),
         )
 
@@ -219,7 +219,7 @@ class MovesUpTests(OrchestratorTestCase):
         )
         self.assertEqual(self._models(store, task), ["model-A", "model-B"])
         self.assertIn(
-            "Develop moves up to model-B · the review sent it back once",
+            "Develop moves up to model-B: the review sent it back once",
             self._lines(store, task),
         )
 

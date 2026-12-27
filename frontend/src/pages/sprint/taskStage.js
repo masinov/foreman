@@ -159,7 +159,7 @@ function stepOf(task) {
  * How a task reads: `{ tone, word, status, step, wait, title, group }`.
  *
  * `word` says all of it in one line, where there is one place for it (a task's
- * Overview, the side bar): "Running · Develop", "Waiting · FOR-65". Where the
+ * Overview, the side bar): "Running at Develop", "Waiting for FOR-65". Where the
  * step has a place of its own (the sprint's list and board), `status` is the
  * status without it ("Running", "Waiting for FOR-65") and `step` the step,
  * empty where the status names it ("Waiting for merge approval").
@@ -171,19 +171,19 @@ function stepOf(task) {
  * runs the project; `engine` is the project's worker from the workspace).
  * `wait` is the resource its step waits for (`resourceWait`), to be shown and
  * not only on hover.
- * A task not started that waits for another reads "Waiting · FOR-65"; one
- * held only by the engine's restart onto newer code, "Waiting · engine restart".
+ * A task not started that waits for another reads "Waiting for FOR-65"; one
+ * held only by the engine's restart onto newer code, "Waiting for engine restart".
  */
 export function stageOf(task, engine = null) {
   const { status, step: atStep = false, after = "", how = "", wait = null, ...rest } = readStage(task, engine);
   const at = stepOf(task);
   // "Waiting for merge approval" names its step already.
   const step = status.toLowerCase().endsWith(` ${at.toLowerCase()}`) ? "" : at;
-  const more = after || how || (atStep ? step : "");
+  const said = after ? `${status} for ${after}` : how ? `${status}, ${how}` : status;
   return {
     ...rest,
-    word: more ? `${status} · ${more}` : status,
-    status: after ? `${status} for ${after}` : how ? `${status}, ${how}` : status,
+    word: atStep && step ? `${said} at ${step}` : said,
+    status: said,
     step,
     wait,
   };

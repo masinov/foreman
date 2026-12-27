@@ -517,6 +517,50 @@ class TestSprintListAndBoard:
         assert status["y"] >= title["y"] + title["height"]
         assert status["x"] + status["width"] <= 390 - 16 + 1
 
+    def test_on_a_phone_the_facts_of_an_activity_row_are_one_line(self, page: Page, live_dashboard_url: str) -> None:
+        def run(number: int, role: str, outcome: str, seconds: int, cost: float) -> dict:
+            return {
+                "source": "run", "id": f"run-{role}-{seconds}", "task_id": _TASK_IP_ID, "task_key": "FOR-390",
+                "task_title": "The new look: a task's Changes, Checks and Activity, on a desktop and a phone",
+                "at": f"2026-12-26T2{number}:29:00Z", "role_id": role, "step": "develop" if role == "developer" else "code_review", "status": "completed",
+                "outcome": outcome, "duration_ms": seconds * 1000, "cost_usd": cost,
+            }
+
+        items = [
+            run(3, "code_reviewer", "approve", 383, 2.62),
+            run(2, "code_reviewer", "approve", 1544, 12.79),
+            run(1, "developer", "done", 3540, 24.18),
+            run(0, "code_reviewer", "approve", 42, 0.31),
+            run(0, "code_reviewer", "error", 1560, 10.88),
+            run(0, "security_reviewer", "approve", 1560, 12.88),
+        ]
+        page.route(
+            f"**/api/v1/sprints/{_SPRINT_ID}/activity**",
+            lambda route: route.fulfill(json={"items": items, "total": len(items), "who": ["code_reviewer", "developer"]}),
+        )
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}/activity")
+        rows = page.get_by_role("main").locator("tbody tr")
+        expect(rows).to_have_count(6)
+        # The seconds give their room; the whole duration is on hover, and on the page the row leads to.
+        for index, (took, whole, said) in enumerate([
+            ("6 min", "6 min 23 s", "Approved"), ("25 min", "25 min 44 s", "Approved"),
+            ("59 min", None, "Developed"), ("42 s", None, "Approved"),
+            ("26 min", None, "Failed"), ("26 min", None, "Approved"),
+        ]):
+            row = rows.nth(index)
+            duration = row.get_by_text(took, exact=True)
+            if whole:
+                expect(duration).to_have_attribute("title", whole)
+            key, first, last = (
+                row.get_by_text("FOR-390", exact=True).bounding_box(), duration.bounding_box(),
+                row.get_by_text(said, exact=True).bounding_box(),
+            )
+            assert abs(key["y"] - last["y"]) < 4 and abs(first["y"] - last["y"]) < 4, (took, key, first, last)
+            assert last["x"] + last["width"] <= 390 - 16 + 1
+        heights = rows.evaluate_all("rows => rows.map((row) => Math.round(row.getBoundingClientRect().height))")
+        assert max(heights) - min(heights) <= 1, heights
+
     def test_the_board_is_drawn_and_remembers_what_a_person_folds(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "/board", 1440)
         # A heading is 13.5px (FOR-F419), 500, and the lines fall from the tabs' to the end of the page.
@@ -656,13 +700,15 @@ class TestBacklogFindingsAndNotes:
         self, page: Page, live_dashboard_url: str, tab: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, tab, width)
+        apart = 0
         if tab == "backlog":
-            # What to plan into and its button are on one line, with nothing selected too.
-            assert page.evaluate("""() => {
+            # What to plan into and its button are on one line, with nothing selected too: said after
+            # the widths below, which tell more when both are wrong.
+            apart = page.evaluate("""() => {
                 const middle = (each) => { const at = each.getBoundingClientRect(); return Math.round(at.top + at.height / 2); };
                 const line = document.querySelector(".control-line__actions");
                 return Math.abs(middle(line.querySelector("select")) - middle(line.querySelector("button")));
-            }""") <= 2
+            }""")
         if tab != "notes":
             # With a selection its line is at its fullest.
             page.get_by_role("main").get_by_role("checkbox").nth(1).check()
@@ -676,6 +722,7 @@ class TestBacklogFindingsAndNotes:
             }
             return out;
         }""") == []
+        assert apart <= 2
 
     @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
     def test_one_left_edge(self, page: Page, live_dashboard_url: str, tab: str) -> None:

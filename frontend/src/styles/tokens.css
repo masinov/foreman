@@ -15,7 +15,7 @@
   --color-hover: rgba(255, 255, 255, 0.035);
   --color-selected: rgba(255, 255, 255, 0.07);
   --color-code: rgba(255, 255, 255, 0.06);
-  --color-backdrop: rgba(0, 0, 0, 0.6);
+  --color-backdrop: rgba(0, 0, 0, 0.3);
 
   /* Text. The quiet one is read on the page, a raised thing, a field and a
      row under the pointer. On a popover or a selected ground it falls under
@@ -189,6 +189,8 @@
   --menu-note-width: 320px;
   --menu-max-height: 60vh;
   --choice-list-picker-max-height: 50vh;
+  /* How far under the top of the window a dialog stands. */
+  --dialog-top: 96px;
   --dialog-width: 460px;
   --dialog-width-wide: 720px;
   --dialog-width-workflow: 960px;
@@ -208,7 +210,9 @@
   --activity-time-first-width: 96px;
   --activity-event-first-width: 146px;
   --activity-day-min-width: 560px;
+  --activity-said-width: 7.5rem;
   --activity-by-width: 8.5rem;
+  --activity-by-min-width: 56px;
   --activity-commit-width: 5rem;
   --activity-took-width: 6.5rem;
   --activity-spend-width: 4.5rem;
@@ -241,10 +245,9 @@
 
   /* The frame. A media query cannot read a custom property: each breakpoint
      is written there and in app/frame.js, and recorded here (rules.test.js).
-     Up to --breakpoint-bar the bar is a drawer; up to the overlay widths the
+     Up to --breakpoint-phone the bar is a drawer and a list's row is two lines; up to the overlay widths the
      side bar on the right covers the page. */
-  --breakpoint-narrow: 640px;
-  --breakpoint-bar: 760px;
+  --breakpoint-phone: 760px;
   --breakpoint-details: 1099px;
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
@@ -313,6 +316,7 @@
 
   /* Widths of particular columns */
   --filed-by-width: 200px;
+  --filed-by-width-narrow: 120px;
   --row-date-width: 52px;
   --row-actions-width: 104px;
   --task-step-width: 140px;
@@ -326,8 +330,7 @@
   --needs-you-facts-width: 300px;
   --needs-you-facts-width-medium: 184px;
   --needs-you-facts-width-narrow: 104px;
-  --task-status-width: 140px;
-  --task-status-width-narrow: 112px;
+  --task-status-width: 112px;
   --task-title-min-width: 180px;
   --board-column-width: 240px;
   --board-heading-height: 44px;
@@ -350,9 +353,9 @@
   --checks-commit-width: 104px;
   --checks-took-width: 96px;
   --checks-check-width-narrow: 124px;
-  --checks-result-width-narrow: 146px;
+  --checks-result-width-narrow: 124px;
   --checks-commit-width-narrow: 76px;
-  --checks-took-width-narrow: 90px;
+  --checks-took-width-narrow: 76px;
   --projects-table-width: 900px;
   --projects-project-share: 24%;
   --projects-work-width: 160px;
@@ -364,10 +367,10 @@
   --projects-work-width-narrow: 120px;
   --projects-last-width-narrow: 140px;
   --sprints-order-width: 88px;
-  --sprints-state-width: 130px;
-  --sprints-tasks-width: 236px;
-  --sprints-spend-width: 90px;
-  --sprints-date-width: 108px;
+  --sprints-state-width: 112px;
+  --sprints-tasks-width: 156px;
+  --sprints-spend-width: 80px;
+  --sprints-date-width: 80px;
   --resources-table-width: 820px;
   --resource-order-width: 560px;
   --workers-doing-width: 280px;
@@ -376,17 +379,12 @@
 @media (max-width: 760px) {
   :root {
     --strip-bottom: calc(var(--strip-height) + var(--line-height-body) + var(--space-3) + var(--line-width));
-  }
-}
-
-/* On a phone the page stands closer to the screen's edge. */
-@media (max-width: 640px) {
-  :root {
     --page-gutter: 16px;
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
     --title-space: 18px;
     --board-column-width: 280px;
     --tab-gap: 18px;
+    --dialog-top: 48px;
   }
 }

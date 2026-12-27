@@ -32,6 +32,7 @@ import {
   whenRan,
   whereTo,
   whoRan,
+  overrideWord,
 } from "./timelineWords";
 
 const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -99,7 +100,7 @@ function Move({ move, visit = null, ended = false, stays = false, why = false })
       <p className="quiet">
         {override ? (
           <>
-            <span className="timeline__to">{move.outcome === "move" ? "Moved" : humanize(move.outcome)}</span> {to}, by an override: {personWord(move.actor)}, {formatDayTime(move.at)}
+            <span className="timeline__to">{overrideWord(move.outcome)}</span> {to}, by an override: {personWord(move.actor)}, {formatDayTime(move.at)}
           </>
         ) : (
           <>

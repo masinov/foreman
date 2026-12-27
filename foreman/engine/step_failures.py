@@ -63,9 +63,9 @@ def step_name(step: str) -> str:
 
 
 def move_up_line(step: str, to_model: str, kinds: Iterable[str]) -> str:
-    """The Activity line for a move up: "Develop moves up to claude-opus-5-5 · the review sent it back twice"."""
+    """The Activity line for a move up: "Develop moves up to claude-opus-5-5: the review sent it back twice"."""
 
-    return f"{step_name(step)} moves up to {to_model} · {failure_sentence(kinds)}"
+    return f"{step_name(step)} moves up to {to_model}: {failure_sentence(kinds)}"
 
 
 def models_exhausted_reason(step: str, model: str, count: int) -> str:

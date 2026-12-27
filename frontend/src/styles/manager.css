@@ -134,6 +134,7 @@
 }
 
 /* Words only: they stand on the text's edge. */
+.manager__failure .button,
 .manager__older .button {
   margin-left: calc(-1 * var(--space-2));
 }

@@ -1,26 +1,26 @@
 import React from "react";
 
+import { usePhone } from "../../app/frame";
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
-import { Table } from "../../ui/Table";
+import { CellLine, Table } from "../../ui/Table";
 import { formatDayTime, formatTime } from "../../ui/format";
 import { byDay } from "./activityDays";
 
 import "../../styles/activity.css";
 
-/** A duration; its seconds after minutes are left out on a phone, where the row is two lines. */
-function Took({ words }) {
-  const [, minutes, seconds] = String(words).match(/^(\d+ min)( \d+ s)$/) ?? [];
-  if (!seconds) return words;
-  return (
-    <>
-      {minutes}
-      <span className="activity-table__seconds">{seconds}</span>
-    </>
-  );
+/**
+ * A duration. `short` is for a phone's row that also has a key: from one minute
+ * on its seconds are left out, so that the facts are one line ("6 min" beside
+ * "Code reviewer", "$2.62" and "Approved"). The whole of it is on hover, and on
+ * the task's own Activity, which the row leads to.
+ */
+function Took({ words, short }) {
+  const said = short ? String(words).replace(/^(\d+ min) \d+ s$/, "$1") : words;
+  return said === words ? words : <span title={words}>{said}</span>;
 }
 
 /**
@@ -45,7 +45,7 @@ function Took({ words }) {
  * and is read whole, and on a phone it stands beside the step.
  *
  * `describe(item)` returns `{ at, project, subject: { key, title, note, said },
- * event: { word, tone, why }, by, byTitle, commit, took, spend, href }`; `said`
+ * event: { word, tone, why, short }, by, byTitle, commit, took, spend, href }`; `said`
  * is what follows the title in the rest of its line, outside its link. By names
  * a role, and `byTitle` (the model) is on hover. `keyHeader`, when given, puts
  * the key in a column of its own; `subjectHeader` names the subject column.
@@ -76,6 +76,9 @@ export function ActivityTable({
   className = "",
 }) {
   const rows = (items ?? []).map((item) => ({ item, row: describe(item) }));
+  // On a phone the facts are a row's second line: with a key among them they are the most, and said short.
+  const phone = usePhone();
+  const short = phone && Boolean(keyHeader);
   const event = {
     key: "event",
     phone: steps ? "beside" : "end",
@@ -83,10 +86,12 @@ export function ActivityTable({
     className: "activity-table__event",
     render: ({ row }) => (
       <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || row.event.word || undefined}>
-        {row.event.word}
+        {(short && row.event.short) || row.event.word}
       </span>
     ),
   };
+  // On a phone it stands with the facts, on the second line.
+  const saidApart = phone && rows.some(({ row }) => row.subject.said);
   const columns = [
     {
       key: "when",
@@ -123,9 +128,23 @@ export function ActivityTable({
       header: subjectHeader,
       className: "activity-table__subject",
       render: ({ item, row }) => (
-        <Subject row={row} pick={onRowClick ? () => onRowClick(item) : null} pressed={selected ? selected(item) : false} />
+        <Subject row={row} saidApart={saidApart} pick={onRowClick ? () => onRowClick(item) : null} pressed={selected ? selected(item) : false} />
       ),
     },
+    saidApart
+      ? {
+          key: "said",
+          phone: "rest",
+          header: "More about it",
+          render: ({ row }) => (
+            <CellLine cutOnPhone className="quiet">
+              <span className="cell-line__text" title={row.event.why || undefined}>
+                {row.subject.said}
+              </span>
+            </CellLine>
+          ),
+        }
+      : null,
     eventFirst ? null : event,
     {
       key: "by",
@@ -138,7 +157,7 @@ export function ActivityTable({
       ? { key: "commit", header: "Commit", className: "activity-table__commit", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") }
       : null,
     numbers.includes("took")
-      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} /> : ""}</Figures> }
+      ? { key: "took", header: "Took", numeric: true, className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took ? <Took words={row.took} short={short} /> : ""}</Figures> }
       : null,
     numbers.includes("spend")
       ? { key: "spend", header: "Spend", numeric: true, className: "activity-table__spend", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> }
@@ -156,7 +175,7 @@ export function ActivityTable({
       arrived={arrived ? ({ item }) => arrived(item) : null}
       placeholderRows={placeholderRows}
       hideHeader={hideHeader}
-      className={["activity-table", eventFirst ? "activity-table--event-first" : "", steps ? "activity-table--steps" : "", className].filter(Boolean).join(" ")}
+      className={["activity-table", eventFirst ? "activity-table--event-first" : "", steps ? "activity-table--steps" : "", keyHeader ? "activity-table--keyed" : "", className].filter(Boolean).join(" ")}
     />
   );
 }
@@ -188,9 +207,9 @@ export function ActivityDays({ items, caption, describe, ...table }) {
  * The subject in one line, all of it on hover. In a list whose rows pick (a
  * task's runs), it is the row's button.
  */
-function Subject({ row, pick, pressed }) {
+function Subject({ row, saidApart, pick, pressed }) {
   const { key, title, note, said } = row.subject;
-  const full = [key, title, note].filter(Boolean).join(" · ");
+  const full = [[key, title].filter(Boolean).join(" "), note].filter(Boolean).join(", ");
   // A note (a step's attempt) follows the title, quieter.
   const text = (
     <>
@@ -214,7 +233,7 @@ function Subject({ row, pick, pressed }) {
       {text}
     </span>
   );
-  if (!said) return subject;
+  if (!said || saidApart) return subject;
   return (
     <span className="activity-table__line">
       {subject}
