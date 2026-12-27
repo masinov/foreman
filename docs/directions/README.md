@@ -55,6 +55,7 @@ The dashboard and its views:
 - [The sprint page, step by step](the-sprint-page-step-by-step.md)
 - [Activity, one stream at three depths](activity-one-stream-at-three-depths.md)
 - [The look of the dashboard](the-look.md) (2026-12-26)
+- [Resources are compute, the left bar, separation, no explaining](resources-navigation-and-text.md) (2026-12-27)
 
 The repository and the agents' view of it:
 
