@@ -17,7 +17,7 @@ given twice and never looks like a task key (`FOR-12`). It records:
 - `title`, `detail`, `severity` (`S1` worst to `S4`, the reviewers'
   meanings), `evidence` (what was run or read and what it showed) and an
   optional `path`;
-- its `source` (`agent`, `review` or `person`), who reported it, and the task,
+- its `source` (`agent`, `review`, `person` or `engine`), who reported it, and the task,
   run and commit it was found at (the run must be one of that task's);
 - a person's decision: none, accepted into a new task, a duplicate of another
   finding, or declined with a reason.
@@ -86,7 +86,8 @@ whatever the surface.
 
 Who may report: a person, from the command line, the API or (later) the
 dashboard; an agent, by its `finding` signal; and a review, whose S3 and S4
-findings are collected at the merge. The manager cannot
+findings are collected at the merge; and the engine itself, for an unstable
+test. The manager cannot
 (`finding add` is not a command a manager session may run, and a proposal has
 no finding operation), and neither can a project API token, which opens only
 the intake route.
@@ -306,6 +307,30 @@ of a deleted task is accepted when a row exists for it (the CLI also takes
 `--project`); a key no row names is not found. A retry that fails is answered
 with its reason (the API's `action_failed`, the command's message) and changes
 nothing.
+
+**The engine, for an unstable test** (FOR-396,
+`docs/adr/new-a-pass-after-a-failure-is-marked.md`). When the test step passes on
+a commit where the same command had failed, each test the reports show to have
+changed its answer (`tests.passed_later`, `docs/guide/the-ledger-of-facts.md`)
+is reported by `UnstableTests` (`foreman/engine/unstable_tests.py`), right
+after the step's run is recorded: source `engine`, reported by `foreman`, S3,
+titled "Unstable test: <suite> <name>".
+
+- *One finding per test.* It goes through `report_finding` as every report
+  does, so the same test seen again, on any task or commit, is a sighting on
+  the finding that is open or being fixed (or declined), and a new finding
+  that names the old one once that was fixed ("Repeats" above). A title too
+  long for its limit is cut, and the whole name is in the match key.
+- *Where it was seen.* The finding and each sighting name the task, the commit
+  and the run in their fields and in words; `finding show` and the Findings
+  tab list them. A sprint's check has no task, and says so.
+- *Once per change of answer.* The report carries a digest of the failed
+  result's fact and the test, as an agent's signal does: a third run that
+  passes too, or a step run again, adds nothing.
+- *Never the reason a task stops.* An error is logged and the task goes on. It
+  does not count towards a task's `max_filings_per_task`.
+- A timeout, a command that could not start and a failure that names no test
+  make no finding.
 
 *Text from an agent* is cleaned as it comes in, without recursion: the final
 message before it is read, each event of the stream before it is saved. A lone

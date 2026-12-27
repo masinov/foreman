@@ -232,6 +232,8 @@ def _detail_lines(finding: dict[str, Any]) -> list[str]:
     lines.append(f"Sightings: {len(sightings)}")
     for sighting in sightings:
         where = f" at task {sighting['found_task_key']}" if sighting["found_task_key"] else ""
+        if sighting.get("found_commit"):
+            where += f" at commit {sighting['found_commit']}"
         lines.append(
             f"  {sighting['timestamp']} | {sighting['source']} | {sighting['reported_by']} | "
             f"{sighting['severity']}{where}"

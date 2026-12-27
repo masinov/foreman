@@ -141,6 +141,28 @@ def test_counts(report: Any) -> TestCounts | None:
         return None
 
 
+class EarlierFailure(BaseModel):
+    """An earlier run of the same command on the same commit that did not pass."""
+
+    run_id: str | None = None
+    at: str
+    #: ``timed_out`` and ``not_run`` say nothing about a test.
+    ended: Literal["tests_failed", "no_test_named", "timed_out", "not_run"]
+    exit_code: int | None = None
+    #: How many of its failed tests the reports do not show to have passed since.
+    not_shown: int = 0
+
+
+class PassedLater(BaseModel):
+    """The tests passed on a commit where the same command had failed (``tests.passed_later``)."""
+
+    #: Which run of the command on the commit passed: 2 for the second.
+    run_number: int
+    failures: list[EarlierFailure]
+    #: The unstable tests: failed then, passed now.
+    changed_tests: list[FailedTest]
+
+
 class TestsFact(BaseModel):
     __test__ = False  # not a test class, whatever pytest thinks of the name
 
@@ -152,6 +174,8 @@ class TestsFact(BaseModel):
     result_line: str | None = None
     #: How many tests ran, when the test command wrote a report.
     counts: TestCounts | None = None
+    #: Set when the same command had failed on this commit before it passed.
+    passed_later: PassedLater | None = None
     #: The commit the tests ran on, and the branch head now.
     commit: str | None = None
     head_sha: str | None = None

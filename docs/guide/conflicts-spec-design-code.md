@@ -480,3 +480,9 @@ were then.
   title takes the lines it needs, and the facts are one line under it. The width of a
   phone is 760px everywhere, as dashboard-v7 has it; the lists changed at 640px. Chosen
   by the developer; the owner may change it.
+- 2026-12-27, FOR-396: the drawings show no pass that came after a failure on the
+  same commit. The Checks tab's Tests row says it under the count, in the attention
+  colour, with the unstable tests in the list the failed tests have; the merge's
+  decision says it as a fact after the tests'. The Findings tab's sightings give the
+  commit beside the task. Chosen by the developer
+  (`docs/adr/new-a-pass-after-a-failure-is-marked.md`); the owner may change it.

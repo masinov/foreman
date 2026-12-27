@@ -7,7 +7,7 @@ import { LongText } from "../../ui/LongText";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { formatCount, formatDayTime, humanize, plural, shortSha } from "../../ui/format";
-import { outcomeTone, outcomeWord } from "../shared/activityWords";
+import { outcomeTone, outcomeWord, passedLaterSentences, testKey } from "../shared/activityWords";
 import {
   againWords,
   checkedWords,
@@ -193,6 +193,8 @@ function FactValue({ fact, facts }) {
     case "tests.result":
     case "command.result":
       return <CommandResult fact={fact} facts={facts} />;
+    case "tests.passed_later":
+      return [...passedLaterSentences(value), (value.changed_tests ?? []).map(testKey).join(", ")].filter(Boolean).join(" ");
     case "step.changes":
       return (
         <>

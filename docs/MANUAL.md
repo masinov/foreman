@@ -800,8 +800,9 @@ foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--jso
 
 ### Findings
 
-What agents, reviews and people find wrong is a finding (ADR-0045), not a
-task, with a key of its own (`FOR-F12`). A person decides each one; its state
+What agents, reviews and people find wrong, and each unstable test the engine
+sees (one that failed and then passed on the same commit), is a finding
+(ADR-0045), not a task, with a key of its own (`FOR-F12`). A person decides each one; its state
 (open, being fixed, fixed, closed by hand, open again, declined) is worked out
 from that decision and the task it was accepted into. The same report again
 is a sighting, not a second finding. The states, the rules for repeats and

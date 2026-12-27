@@ -46,6 +46,7 @@ result is `engine_ran`, and can never be written as said by an agent.
 | Name | Levels | When it is written | Value | Subject |
 |---|---|---|---|---|
 | `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`): a task's, or a sprint's check of the default branch's head (a fact of the sprint's instance, FOR-280). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker, `output_digest` (sha256 of the whole output), `output_tail` (its last lines), `task_base` (the merge base handed in `FOREMAN_TASK_BASE`, absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone (see "A command's result" below). | The commit tested. |
+| `tests.passed_later` | `engine_ran` | With a passing `tests.result`, in the same write, when the same command had not passed on the same commit before, for the same task or sprint's check (see "A pass after a failure" below). | `command`; `run_number` (2 for the second run on the commit); `failures`, each earlier run that did not pass, with `fact_id` and `run_id`, `at`, `exit_code`, `ended` (`tests_failed`, `no_test_named`, `timed_out`, `not_run`) and, for `tests_failed`, `not_shown` (how many of its failed tests the reports do not show to have passed since); `changed_tests`, each with `suite`, `name` and `failure` (the fact of the last run it failed in). | The commit tested. |
 | `command.result` | `engine_ran` | With each `engine.command_run` event, on a command step's own run (`_builtin:command`, ADR-0053 decision 4): a task's, or a sprint's check of the default branch's head. | As `tests.result` without `counts`: `command`, `exit_code`, `timed_out`, `duration_seconds`, `on` and `worker`, `output_digest`, `output_tail`, `task_base` (absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone. | The commit it ran on. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included, and written again on worker claim when a worker's machine notes change what is handed to that worker. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
 | `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when the engine's own retry (`runner/base.py` `run_with_retry`, on the server) sent an attempt anything but the prompt as it was handed over: the message to go on in the session after a failure of its own, or the fallback when the backend refused the session. Written by the server from what its retry loop said in the run's stream (`engine/step_given.py` `SentLog`), never from an event read back; a worker may not post what it is read from (`agent.infra_error`). See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), and `digest` and `size` of the text the engine sent. | The commit the step starts from and the first attempt's digest (`artefact`). |
@@ -99,6 +100,34 @@ the transaction that saves it, and only on a built-in step's own run.
 To count how often a command ran again on a commit it had already run on:
 facts named `tests.result` or `command.result` of one task with the same
 subject.
+
+## A pass after a failure
+
+A pass on a commit where the same command had failed is real, and is not a
+plain pass: nothing changed between the two runs
+(`docs/adr/new-a-pass-after-a-failure-is-marked.md`, FOR-396).
+`foreman/domain/passed_later.py` compares the passing `tests.result` with the
+owner's earlier ones, of the same command and the same commit, and
+`engine/step_facts.py` writes `tests.passed_later` beside it. Three cases are
+told apart:
+
+- **Tests that changed their answer** (`changed_tests`): named as failed in an
+  earlier report, and shown to have passed now. Only these are called
+  unstable, and each becomes a finding (`docs/guide/findings.md`). A report
+  names only failed tests, so the counts are asked too: when the passing run
+  left no report, skipped more tests, or passed no more than the failing one,
+  no test is named and `not_shown` counts them.
+- **A run that says nothing about a test:** `timed_out`, whatever part of a
+  report it had written, and `not_run` (a lost worker, a command that could
+  not be started; a shell's exit 126 or 127 with no report is that too).
+- **A failure whose report names no test:** `no_test_named`.
+
+A result marked `uncommitted` is compared with nothing, on either side. The
+step's outcome, its route and the merge's requirements are the same with the
+fact as without it. The reviewer reads it in the completion evidence's Tests
+line; the task's page says it on Checks (`facts.tests.passed_later` of `GET
+/api/v1/tasks/<id>/checks`), beside the merge's decision and in the Timeline.
+A command step's result is not compared.
 
 ## What a step was given
 

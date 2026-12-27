@@ -42,8 +42,9 @@ from .builtins import BuiltinExecutor
 from .builtins.base import BuiltinEventRecord
 from .holds import sprint_block_over
 from .leasing import ResourceLeaseHeartbeat, TaskLeases
-from .step_facts import ENGINE_BACKEND, facts_of_engine_event
+from .step_facts import ENGINE_BACKEND, earlier_tests_of, facts_of_engine_event
 from .step_resources import StepResources, StepResourcesError
+from .unstable_tests import UnstableTests
 
 
 class _SprintHeldError(Exception):
@@ -167,7 +168,14 @@ class SprintCheckRunner:
                 run,
                 event_record.event_type,
                 payload,
-                facts=lambda event: facts_of_engine_event(place, run, event, step=step.id, visit=visit),
+                facts=lambda event: facts_of_engine_event(
+                    place,
+                    run,
+                    event,
+                    step=step.id,
+                    visit=visit,
+                    earlier_tests=earlier_tests_of(self.store, place),
+                ),
             )
 
         def poll() -> None:
@@ -216,6 +224,10 @@ class SprintCheckRunner:
             duration_ms=int((time.monotonic() - started) * 1000),
             commit_sha=commit,
         )
+        if step.role == RUN_TESTS_ROLE and outcome == "success":
+            UnstableTests(self.store, self.records).report(
+                project, run, owner_id=place.owner_id, owner_kind=place.owner_kind
+            )
         return CheckEnd(outcome=outcome, detail=detail, run_id=run.id, commit=commit)
 
     def _execute(

@@ -65,6 +65,7 @@ def _serialize_completion_evidence(evidence: "Any") -> dict[str, Any] | None:
         "tested_sha": evidence.tested_sha,
         "test_exit_code": evidence.test_exit_code,
         "test_duration_seconds": evidence.test_duration_seconds,
+        "tests_passed_later": evidence.tests_passed_later,
         "review_outcome": evidence.review_outcome,
         "reviewed_sha": evidence.reviewed_sha,
         "security_review_outcome": evidence.security_review_outcome,

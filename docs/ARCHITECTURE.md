@@ -990,7 +990,11 @@ The current runtime supports:
   `engine_ran`), and read by the steps after it: the developer is asked for
   the tests its change touches, and the reviewer does not run the whole test
   command again when the evidence says it passed at the branch head
-  (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
+  (`docs/adr/ADR-0054-a-test-result-is-established-once.md`). A pass on a commit
+  where the same command had failed is marked beside it (`tests.passed_later`,
+  `domain/passed_later.py`), and the tests that changed their answer are filed
+  as findings by the engine (`engine/unstable_tests.py`,
+  `docs/adr/new-a-pass-after-a-failure-is-marked.md`).
 - The `code_reviewer` runs on the project's default model and must run tests
   of its own (those the change adds or changes; the whole command only when
   no result is on record for the branch head) and list each under its

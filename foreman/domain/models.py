@@ -611,6 +611,10 @@ class CompletionEvidence:
     tests_status: str = "not_run"
     tested_sha: str = ""
     test_duration_seconds: float | None = None
+    # In plain words, that the same command had failed on this commit before it
+    # passed, and which tests changed their answer (``tests.passed_later``);
+    # empty for a plain pass.
+    tests_passed_later: str = ""
     # Review outcomes and the branch head each reviewer looked at.
     review_outcome: str = ""
     reviewed_sha: str = ""
@@ -672,7 +676,8 @@ class CompletionEvidence:
                 f"Tests: ran{at} (exit {self.test_exit_code}), but with uncommitted "
                 "changes: not a result of the commit"
             )
-        return f"Tests: {self.tests_status}{at} (exit {self.test_exit_code})"
+        line = f"Tests: {self.tests_status}{at} (exit {self.test_exit_code})"
+        return f"{line}. {self.tests_passed_later}" if self.tests_passed_later else line
 
     def review_line(self) -> str:
         """Say what is known about code review, in one line."""

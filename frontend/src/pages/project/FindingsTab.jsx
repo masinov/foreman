@@ -236,6 +236,12 @@ function FindingDetailRow({
                       <Figures quiet>{entry.found_task_key}</Figures>
                     </>
                   ) : null}
+                  {entry.found_commit ? (
+                    <>
+                      {" at "}
+                      <Mono quiet>{shortSha(entry.found_commit)}</Mono>
+                    </>
+                  ) : null}
                 </li>
               ))}
             </ul>

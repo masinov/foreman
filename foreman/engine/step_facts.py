@@ -21,13 +21,14 @@ Nothing here reads git or a model: only the step's own records.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from ..domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, Fact, make_fact
 from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
 from ..domain.merge_requirements import MERGE_GUARD_FACT, GuardEvaluation
 from ..domain.models import Event, Run, Task
+from ..domain.passed_later import PASSED_LATER, TESTS_RESULT, passed_later
 from ..domain.workflow_instances import SprintPlace
 from .report_words import DEVELOPER_REPORT
 from .verdict import (
@@ -128,9 +129,19 @@ class _StepFacts:
 
 
 def facts_of_engine_event(
-    task: "Task | SprintPlace", run: Run, event: Event, *, step: str, visit: int | None
+    task: "Task | SprintPlace",
+    run: Run,
+    event: Event,
+    *,
+    step: str,
+    visit: int | None,
+    earlier_tests: Callable[[], Sequence[Fact]] = tuple,
 ) -> list[Fact]:
     """What an event a built-in step recorded on its own run establishes: the tests' result, a merge.
+
+    ``earlier_tests`` reads the owner's ``tests.result`` facts so far
+    (:func:`earlier_tests_of`); a pass on a commit where the same command had
+    failed is also a ``tests.passed_later``.
 
     ``task`` is the owner: a task, or a sprint's place for a check its
     workflow ran on the default branch (FOR-280).
@@ -145,6 +156,18 @@ def facts_of_engine_event(
     payload = event.payload or {}
     if event.event_type in COMMAND_RESULT_FACTS and str(payload.get("command") or ""):
         _command_result(found, run, event.event_type, payload, event.timestamp)
+        result = found.facts[-1]
+        if result.name == TESTS_RESULT and result.value["exit_code"] == 0:
+            later = passed_later(result, earlier_tests())
+            if later is not None:
+                found.add(
+                    run,
+                    PASSED_LATER,
+                    later,
+                    level=ENGINE_RAN,
+                    subject=result.subject.commit,
+                    at=event.timestamp,
+                )
     elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
         found.add(
             run,
@@ -155,6 +178,12 @@ def facts_of_engine_event(
             at=event.timestamp,
         )
     return found.facts
+
+
+def earlier_tests_of(store: Any, owner: "Task | SprintPlace") -> Callable[[], Sequence[Fact]]:
+    """How :func:`facts_of_engine_event` reads the owner's test results on record, when it needs them."""
+
+    return lambda: store.facts(owner.owner_id, owner_kind=owner.owner_kind, names=[TESTS_RESULT])
 
 
 def facts_of_changes(task: Task, run: Run, event: Event, *, step: str, visit: int | None) -> list[Fact]:
@@ -426,6 +455,7 @@ def _text(value: Any) -> str | None:
 
 __all__ = [
     "confirmed_commands",
+    "earlier_tests_of",
     "facts_of_changes",
     "facts_of_engine_event",
     "facts_of_guard",
