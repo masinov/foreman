@@ -40,6 +40,9 @@ class FakeStore:
     def list_events(self, task_id: str | None = None, **_: Any) -> list[Event]:
         return list(self.events)
 
+    def facts(self, owner_id: str, **_: Any) -> list[Any]:
+        return []
+
 
 class _NoWrites:
     def save(self, task: Task) -> None:  # noqa: D401 - a write the scenario does not keep

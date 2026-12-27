@@ -445,7 +445,10 @@ Foreman now has:
   by `definitions/layers.py` `save_workflow`). `requires` always names
   `tests_passed`: refused on save and for a task that starts
   (`definitions/workflow_choice.py`), and at the merge of a task already pinned
-  to a workflow without it (the guard's `tests_not_required`). `CompletionGuard`
+  to a workflow without it (the guard's `tests_not_required`). A review's
+  approval is of the commit and of the acceptance criteria its step was given
+  (`domain/judged_criteria.py`; the check `criteria_changed`,
+  [docs/adr/ADR-0063-approval-of-criteria.md](adr/ADR-0063-approval-of-criteria.md)). `CompletionGuard`
   (`engine/builtins/completion.py`, naming no workflow, step, or review kind)
   evaluates declared requirements against the ledger (falling back to
   `CompletionEvidence` only for pre-ledger tasks) alongside the four

@@ -96,3 +96,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0060 | A Task's Merge Record Is Corrected By Its Own Act, And The Earlier One Is Kept | proposed |
 | ADR-0061 | An Agent Reports What It Made Outside The Repository, And An Owner Confirms It | accepted |
 | ADR-0062 | A Pass After A Failure On The Same Commit Is Marked | accepted |
+| ADR-0063 | An Approval Holds Only For The Acceptance Criteria It Judged | accepted |

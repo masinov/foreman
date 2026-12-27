@@ -331,6 +331,8 @@ def _review(
             "outcome": run.outcome or "",
             "decision": str(payload.get("outcome") or "") or None,
             "review_kind": str(payload.get("review_kind") or "") or None,
+            # The criteria the step was given when it started, not the task's now.
+            "criteria": payload.get("criteria"),
         },
         level=AGENT_SAID,
         subject=reviewed,

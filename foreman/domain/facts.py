@@ -342,8 +342,13 @@ REGISTRY: dict[str, FactEntry] = {
         FactEntry(
             "review.verdict",
             "A review's decision (approve, deny, steer, escalate) and the kind of "
-            "review its role declares (code, security, or none).",
-            Shape(fields={"outcome": _TEXT}, optional={"review_kind": _OPT_TEXT, "decision": _OPT_TEXT}),
+            "review its role declares (code, security, or none), and the acceptance "
+            "criteria it judged: the ones its step was given when it started, by digest "
+            "and text (`domain/judged_criteria.py`; none in a verdict recorded before that).",
+            Shape(
+                fields={"outcome": _TEXT},
+                optional={"review_kind": _OPT_TEXT, "decision": _OPT_TEXT, "criteria": _OPT_MAP},
+            ),
             (AGENT_SAID,),
             "when a decision role's step ends with a decision; its subject is the branch head it decided on",
         ),

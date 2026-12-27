@@ -252,7 +252,11 @@ A branch whose tests and review are only out of date refuses nothing: the
 merge step sends it to be tested and reviewed again, as before. The merge
 step does the same when the tests ran with uncommitted changes, but a move
 to the merge is then refused by `proof`: a test command that always changes
-tracked files is marked every time, and only a pass-over ends that. With the
+tracked files is marked every time, and only a pass-over ends that. An
+approval of other acceptance criteria than the task has now is the same: sent
+back to review at the merge, refused by `criteria_changed` in a move there.
+That pass-over also records the digest of the criteria it was given for
+(`criteria`), and holds for those alone. With the
 completion guard switched off, only `frozen_files_touched` is read.
 
 ### A merge waiver is such a move

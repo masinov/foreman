@@ -3368,7 +3368,14 @@ with `foreman waive-merge`, and any of the guard's checks, by its name, with
 An approving code review of the branch head covers a task's acceptance
 criteria. Nothing else checks them: until the review approves, each criterion
 is recorded as `unverified` and the proof is pending. An approval of an older
-commit does not cover them. The criteria judge, an optional model call that
+commit does not cover them, nor does one of other criteria: the verdict
+records the criteria its review was given when it started, and the merge
+compares them with the task's as they are then. When they differ (blank lines
+and trailing spaces aside), also when you edited them while the review ran,
+the task goes from its merge back through the test step to its review
+(`completion:updated`), not to development, and the reviewer is shown what
+changed. A workflow with no such route keeps the task at its merge, and its
+reason gives the command that moves it to the review. The criteria judge, an optional model call that
 marked each criterion, was removed on 2026-11-19 (ADR-0010 amendment);
 evidence it recorded still loads and shows as it was.
 
@@ -3763,14 +3770,21 @@ most pressing part that refuses first.
 | `docs_only_impl_task` | a feature, fix or refactor task whose change is only documentation or tests |
 | `missing_acceptance_criteria` | a feature, fix or refactor task with no acceptance criteria, and nothing else of its proof |
 | `tests_not_run` | a feature, fix or refactor task whose tests have not run at all; not tests that failed, nor tests that ran on an older commit or with uncommitted changes |
-| `proof` | the rest of the proof: tests that failed, or ran on an older commit than the branch's head or with uncommitted changes, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria nor tests that never ran |
+| `proof` | the rest of the proof: tests that failed, or ran on an older commit than the branch's head or with uncommitted changes, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria, criteria changed after an approval, nor tests that never ran |
 | `code_review` | a code review whose outcome is not an approval, or no code review |
 | `security_review` | a security review the task's workflow declares whose outcome is not an approval, or none |
+| `criteria_changed` | a code or security review's approval of other acceptance criteria than the task has now; only for the criteria as they are when it is passed over |
 | `merge_approved` | a merge approval the task's workflow requires that neither a person nor policy gave for the commit |
 
 A branch whose tests and review are only out of date is not refused: the
 merge step sends it to be tested and reviewed again. With the completion
 guard off, only `frozen_files_touched` applies.
+
+A task whose acceptance criteria changed after its approval goes back to
+review by itself when it reaches its merge. A move straight to the merge is
+refused by `criteria_changed`, which you may pass over by name (a typo put
+right, say); change the criteria once more and that pass-over no longer
+holds.
 
 Tests that ran in a tree with uncommitted changes (`uncommitted: true` on
 their result) are not the tests of the branch's head, whether they passed or

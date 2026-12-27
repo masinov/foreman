@@ -42,7 +42,9 @@ from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor
 from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
+from ..domain.judged_criteria import criteria_digest
 from ..domain.merge_checks import (
+    CRITERIA_CHANGED,
     MERGE_CHECKS,
     MERGE_STEP,
     WAIVER_CHECKS,
@@ -354,7 +356,16 @@ class MoveMutations(MutationBase):
             return [], None
         branch, commit, base = self._branch_commits(project, task)
         return (
-            [PassOver(check=name, branch=branch, commit=commit, base=base or None).as_dict() for name in names],
+            [
+                PassOver(
+                    check=name,
+                    branch=branch,
+                    commit=commit,
+                    base=base or None,
+                    criteria=criteria_digest(task.acceptance_criteria) if name == CRITERIA_CHANGED else None,
+                ).as_dict()
+                for name in names
+            ],
             commit,
         )
 
