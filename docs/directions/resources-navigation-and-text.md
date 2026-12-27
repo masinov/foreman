@@ -12,8 +12,8 @@ Claude as steward on 2026-12-23
 confirmed them. What a project's Resources page shows is what steps wait for
 (ADR-0051 decision 9), not machines and what they offer.
 
-Claude's proposal, drawn and shown to the owner on 2026-12-27, **not yet
-approved**:
+Claude's proposal, drawn and shown to the owner on 2026-12-27, approved the same
+day (below):
 
 - **The left bar shows one level at a time:** the workspace's pages, or one
   project's with the way back above them. Search is in the top bar.
@@ -26,3 +26,20 @@ approved**:
   instead of far apart.
 - **No sentence explains a page, a group or a field,** except where its absence
   would lead to a mistake.
+
+The owner, 2026-12-27, on the drawings of the backlog, after asking what its
+Findings and Notes tabs are:
+
+> "Findings is okay. I agree with moving the notes section out of the backlog. Doesn't seem like it fits there."
+
+**Claude:** Notes becomes a tab of the project's Settings; a machine's notes
+stay on the machine's page; a note that waits for a decision is in Needs you.
+
+Asked whether the drawings are the design and whether to start the layout sprint
+when the present one finishes, the owner, 2026-12-27:
+
+> "Go, buidl this."
+
+What it led to: "The second round" in `docs/design/look/README.md` and the
+amendment of 2026-12-27 in ADR-0020. It is built in three sprints: the layout,
+Resources, the manager.
