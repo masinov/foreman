@@ -1003,6 +1003,13 @@ The current runtime supports:
   `tests.plan_checks` says how each ended, and one that failed, was skipped or
   is absent fails the step and leaves the merge's `tests_passed` unmet
   (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`).
+- Before a plan is applied, `engine/workflow_runner/plan_checks_before.py` runs
+  its `test` checks on the planner's commit with the project's
+  `chosen_tests_command` (`domain/chosen_tests.py` fills it in and refuses an
+  unsafe name). `tests.plan_checks_before` says how each ended, and a plan with one
+  that did not fail goes back to the planner
+  (`docs/adr/new-the-plans-checks-fail-before-the-work.md`; the words are
+  `domain/plan_checks_before.py`).
 - The `code_reviewer` runs on the project's default model and must run tests
   of its own (those the change adds or changes; the whole command only when
   no result is on record for the branch head) and list each under its

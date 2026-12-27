@@ -325,6 +325,17 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   the names that are matched;
   `docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md` has the reasons.
 
+## A plan's checks are shown to fail before the work (FOR-399, 2026-12-27)
+
+- Set `chosen_tests_command` for a project that plans its tasks, and Foreman runs
+  the plan's checks before the developer starts. A plan with a check that does
+  not fail goes back to the planner, up to the plan step's `max_visits`, which
+  it shares with the rounds about changed frozen files.
+- Nothing changes in what runs until you set it. Until then a planned task's page and its
+  reviewer say that the checks were not shown to fail before the work.
+- How to write it for pytest, unittest and vitest, and what each result means:
+  `docs/guide/checks-that-fail-before-the-work.md`.
+
 ## A task's whole test command runs once (2026-12-09)
 
 - The test step's run is the one that counts: its result is recorded for the

@@ -3073,6 +3073,20 @@ version.
   added list, decide, not the latest plan); a criterion the plan has no check
   for shows none. A Plan section lists the expected files.
 
+**The plan's checks must fail first.** When the project has a
+`chosen_tests_command`, Foreman runs the plan's `test` checks on the planner's
+commit, before it applies the plan
+(`docs/adr/new-the-plans-checks-fail-before-the-work.md`). When one passed, was
+skipped or did not run, the plan is not applied (`engine.plan_sent_back`): the
+planner's step runs again, told which, as one more visit of the step. At its cap
+the task blocks, and the reason names the checks. How each check failed is kept
+with the fact `tests.plan_checks_before` and given to the reviewer, who judges
+whether it failed for want of the change. Without the setting, or when Foreman
+cannot tell, the task goes on and its page and the reviewer say that the checks
+were not shown to fail. A plan made again after the work began is applied
+without a run. Commands for pytest, unittest and vitest, and the names a test
+file may have: `docs/guide/checks-that-fail-before-the-work.md`.
+
 **The plan's checks must run.** After the test command, Foreman looks up each
 `test` check of the applied plan, by its name, in the JUnit reports of that run
 (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`). A check that failed,
@@ -3967,7 +3981,8 @@ not name, is refused.
 | `note_acceptance` | `reported` | which notes a step may be shown: `reported`, an agent's note at once; `kept`, only those a person kept |
 | `max_notes_per_step` | `8` | the most notes one agent step is given, kept ones first, then newest (0 to 100; 0 gives none) |
 | `test_command` | `""` | command run by `_builtin:run_tests`; while it is empty, the test step blocks the task for a person |
-| `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
+| `chosen_tests_command` | `""` | the project's own way to run some test files, with `{tests}` where they go (a word of its own, outside quotes), such as `./venv/bin/python -m pytest --continue-on-collection-errors --junitxml="$FOREMAN_TEST_REPORT_DIR/checks.xml" {tests}`: a planner's checks are shown to fail with it before the work starts; empty, they are not run and are said not to have been shown (`docs/guide/checks-that-fail-before-the-work.md`) |
+| `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests` and for `chosen_tests_command`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (each role's `timeout_minutes`) | an agent step's wall-clock cap, in minutes: above 0, for every step; 0, each role's own; `off`, no limit at all (see "A step that reaches its time limit") |
 | `time_limit_per_task_ms` | 0 (off) | per-task cumulative time cap |
 | `cost_limit_per_task_usd` | 0 (off) | per-task cost ceiling |
@@ -4717,7 +4732,8 @@ python -m xmlrunner discover -s tests -o "$FOREMAN_TEST_REPORT_DIR"
 
 The same reports show whether a planner's checks ran (see "The plan's checks
 must run" under [Planning a task first](#planning-a-task-first)): a project
-that uses `development_planned` needs them.
+that uses `development_planned` needs them. Its `chosen_tests_command` writes
+them to the same directory.
 
 ### What the task changed (`FOREMAN_TASK_BASE`)
 

@@ -25,6 +25,8 @@ developer starts, and nothing notices when one is skipped later.
 
 - **Before:** after the plan step the engine runs the plan's `test` checks on the planner's commit. Each must be in
   the test report, and must fail. One that passes or did not run goes back to the planner, named.
+  Built by FOR-399 (`docs/adr/new-the-plans-checks-fail-before-the-work.md`): the setting is `chosen_tests_command`, and
+  `{tests}` is the checks' files.
 - **After:** at the test step each must be in the report as passed. Absent or skipped is a failure, named (option A of
   the earlier proposal).
   Built by FOR-398 (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`).
