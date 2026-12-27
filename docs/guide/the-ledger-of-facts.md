@@ -48,6 +48,7 @@ result is `engine_ran`, and can never be written as said by an agent.
 | `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`): a task's, or a sprint's check of the default branch's head (a fact of the sprint's instance, FOR-280). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker, `output_digest` (sha256 of the whole output), `output_tail` (its last lines), `task_base` (the merge base handed in `FOREMAN_TASK_BASE`, absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone (see "A command's result" below). | The commit tested. |
 | `tests.passed_later` | `engine_ran` | With a passing `tests.result`, in the same write, when the same command had not passed on the same commit before, for the same task or sprint's check (see "A pass after a failure" below). | `command`; `run_number` (2 for the second run on the commit); `failures`, each earlier run that did not pass, with `fact_id` and `run_id`, `at`, `exit_code`, `ended` (`tests_failed`, `no_test_named`, `timed_out`, `not_run`) and, for `tests_failed`, `not_shown` (how many of its failed tests the reports do not show to have passed since); `changed_tests`, each with `suite`, `name` and `failure` (the fact of the last run it failed in). | The commit tested. |
 | `tests.plan_checks` | `engine_ran` | With the `tests.result` of a run that ended by itself, in the same write, for a task whose applied plan has a `test` check (see "The plan's checks" below). | `plan_run_id`; `outcome`: `failed` when a check failed, was skipped or is absent, else `not_matched` when one could not be told, else `passed`; `checks`, each with `criterion`, `how` (the test, as the plan names it; at most 300 characters), `outcome` (`passed`, `failed`, `skipped`, `absent`, `not_matched`) and `detail` (why); `uncommitted` as for the result. | The commit tested. |
+| `tests.plan_checks_before` | `engine_ran`, `engine_saw` | After a planner's step whose plan has a `test` check, before the plan is applied, with the `engine.plan_checks_run` event (see "The plan's checks before the work" below): `engine_ran` when the checks were run, `engine_saw` when they were not. | `plan_run_id`; `outcome`: `sent_back` when a check passed, was skipped or is absent, `shown` when each failed, else `not_shown`; `checks` as in `tests.plan_checks`, with the outcome `not_run` too, `failure` (the test runner's text, bounded) and `shown_at` (the earlier commit it failed at, for a check not run again); `why` when they were not run; `uncommitted`; and, when they ran, the fields of `command.result`. | The planner's commit. |
 | `command.result` | `engine_ran` | With each `engine.command_run` event, on a command step's own run (`_builtin:command`, ADR-0053 decision 4): a task's, or a sprint's check of the default branch's head. | As `tests.result` without `counts`: `command`, `exit_code`, `timed_out`, `duration_seconds`, `on` and `worker`, `output_digest`, `output_tail`, `task_base` (absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone. | The commit it ran on. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included, and written again on worker claim when a worker's machine notes change what is handed to that worker. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
 | `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when the engine's own retry (`runner/base.py` `run_with_retry`, on the server) sent an attempt anything but the prompt as it was handed over: the message to go on in the session after a failure of its own, or the fallback when the backend refused the session. Written by the server from what its retry loop said in the run's stream (`engine/step_given.py` `SentLog`), never from an event read back; a worker may not post what it is read from (`agent.infra_error`). See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), and `digest` and `size` of the text the engine sent. | The commit the step starts from and the first attempt's digest (`artefact`). |
@@ -173,6 +174,23 @@ applied plan in the reports of the test step's run:
 
 A run that timed out or could not run has no such fact. The merge reads the one
 written by the same run as the latest `tests.result`.
+
+## The plan's checks before the work
+
+A check that passes before the work proves nothing after it. With the project's
+`chosen_tests_command` the engine runs the plan's `test` checks on the planner's
+commit (`docs/adr/new-the-plans-checks-fail-before-the-work.md`, FOR-399;
+the setting: `docs/guide/checks-that-fail-before-the-work.md`):
+
+- **`shown`:** each check failed. `failure` says how; the reviewer is given it.
+- **`sent_back`:** one passed, was skipped or did not run. The plan is not
+  applied, and the move from the planner's step to itself rests on this fact.
+- **`not_shown`:** nothing says that they fail: there is no setting, the work
+  had begun, or Foreman could not tell. It is never said that they failed.
+
+The task's page reads the one of the applied plan
+(`facts.plan_checks_before` of `GET /api/v1/tasks/<id>/checks`). A plan applied
+before FOR-399 has none, and is said not to have been shown.
 
 ## What a step was given
 

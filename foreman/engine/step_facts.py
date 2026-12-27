@@ -30,6 +30,7 @@ from ..domain.merge_requirements import MERGE_GUARD_FACT, GuardEvaluation
 from ..domain.models import Event, Run, Task
 from ..domain.passed_later import PASSED_LATER, TESTS_RESULT, passed_later
 from ..domain.plan_checks import PLAN_CHECKS
+from ..domain.plan_checks_before import PLAN_CHECKS_BEFORE
 from ..domain.workflow_instances import SprintPlace
 from .report_words import DEVELOPER_REPORT
 from .verdict import (
@@ -45,6 +46,8 @@ from .verdict import (
 TEST_RUN_EVENT = "engine.test_run"
 #: What a command step records when it ends, as the test step's ``engine.test_run``.
 COMMAND_RUN_EVENT = "engine.command_run"
+#: What the run of a plan's checks before the work records, or why there was none.
+PLAN_CHECKS_RUN_EVENT = "engine.plan_checks_run"
 #: The events that say which commit a command ran on, and the fact each is the record of.
 COMMAND_RESULT_FACTS: dict[str, str] = {
     TEST_RUN_EVENT: "tests.result",
@@ -143,7 +146,8 @@ def facts_of_engine_event(
     ``earlier_tests`` reads the owner's ``tests.result`` facts so far
     (:func:`earlier_tests_of`); a pass on a commit where the same command had
     failed is also a ``tests.passed_later``. What the reports say of the checks
-    of the task's plan is a ``tests.plan_checks``.
+    of the task's plan is a ``tests.plan_checks``, and what a run of them before
+    the work says is a ``tests.plan_checks_before``.
 
     ``task`` is the owner: a task, or a sprint's place for a check its
     workflow ran on the default branch (FOR-280).
@@ -180,6 +184,16 @@ def facts_of_engine_event(
                     subject=result.subject.commit,
                     at=event.timestamp,
                 )
+    elif event.event_type == PLAN_CHECKS_RUN_EVENT and isinstance(payload.get("checks_before"), Mapping):
+        ran = bool(payload.get("command"))
+        found.add(
+            run,
+            PLAN_CHECKS_BEFORE,
+            {**payload["checks_before"], **(_command_value(payload) if ran else {})},
+            level=ENGINE_RAN if ran else ENGINE_SAW,
+            subject=str(payload.get("head_sha") or "") or None,
+            at=event.timestamp,
+        )
     elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
         found.add(
             run,
@@ -285,10 +299,8 @@ def _bounded_tail(text: str) -> str:
     return "\n".join(text.splitlines()[-FACT_TAIL_LINES:])[-FACT_TAIL_CHARS:]
 
 
-def _command_result(
-    found: _StepFacts, run: Run, event_type: str, payload: Mapping[str, Any], at: str | None
-) -> None:
-    """A command's result as a fact: the test step's with its counts, a command step's without."""
+def _command_value(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """What a command's event says of its run: the command, how it ended and where."""
 
     exit_code = payload.get("exit_code")
     duration = payload.get("duration_seconds")
@@ -298,9 +310,6 @@ def _command_result(
         "timed_out": bool(payload.get("timed_out")),
         "duration_seconds": float(duration) if isinstance(duration, (int, float)) else None,
     }
-    if event_type == TEST_RUN_EVENT:
-        report = payload.get("report")
-        value["counts"] = dict(report) if isinstance(report, Mapping) else None
     for name in ("on", "worker", "output_digest", "task_base"):
         if payload.get(name):
             value[name] = str(payload[name])
@@ -311,6 +320,18 @@ def _command_result(
         # It ran in a tree with changes that were not committed: a result of
         # that tree, not of the commit it names.
         value["uncommitted"] = True
+    return value
+
+
+def _command_result(
+    found: _StepFacts, run: Run, event_type: str, payload: Mapping[str, Any], at: str | None
+) -> None:
+    """A command's result as a fact: the test step's with its counts, a command step's without."""
+
+    value = _command_value(payload)
+    if event_type == TEST_RUN_EVENT:
+        report = payload.get("report")
+        value["counts"] = dict(report) if isinstance(report, Mapping) else None
     found.add(
         run,
         COMMAND_RESULT_FACTS[event_type],

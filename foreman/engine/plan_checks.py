@@ -20,6 +20,13 @@ certain: its file is there, the reports' cases can be traced to files of the
 repository, the whole name, its classes or describes too, is one the file has,
 and no case that ran could be it under another class or title. Where one of
 these does not hold Foreman cannot tell, and says so (``not_matched``).
+
+A file that could not be loaded (a missing import) is one failed case of the
+file's own name, whatever the tool: every check in it failed.
+
+The same names are looked for in the run made before the work
+(:meth:`PlanChecks.value_before`), where each must fail. There the planner can
+still correct a name, so one that is not the test's is not let through.
 """
 
 from __future__ import annotations
@@ -32,9 +39,13 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..domain.facts import Fact
 from ..domain.frozen import normal_path
+from ..domain.models import Event, Run
 from ..domain.plan_checks import ABSENT, FAILED, NOT_MATCHED, PASSED, SKIPPED, overall
-from .plan import named_test_file
+from ..domain.plan_checks_before import NOT_ON_RECORD, NOT_RUN, PLAN_CHECKS_BEFORE
+from ..domain.plan_checks_before import overall as overall_before
+from .plan import latest_plan, named_test_file
 
 #: How much of a check's own words the record keeps.
 MAX_HOW_CHARS = 300
@@ -60,6 +71,8 @@ class Case:
     outcome: str
     #: The type a ``<skipped>`` gives: an expected failure is written as one.
     skipped_as: str = ""
+    #: What the test runner says of a failed one, its end when it is long.
+    failure: str = ""
 
 
 # ── the names a check gives ──────────────────────────────────────────────
@@ -429,6 +442,22 @@ def _paths_of(case: Case) -> list[str]:
     return [normal_path(text) for text in (case.file, case.suite) if text]
 
 
+def _is_whole_file(case: Case, path: str, tree: _Tree) -> str | None:
+    """Whether a case says that the file ``path`` itself could not be loaded: as :func:`_is_of` answers.
+
+    pytest names the module in ``name`` with no class, unittest gives it the
+    class ``_FailedTest``, and vitest writes the file's path as both.
+    """
+
+    if case.outcome != FAILED:
+        return None
+    if path.endswith(_PYTHON):
+        if case.suite and not case.suite.endswith("._FailedTest"):
+            return None
+        return _is_of(Case(case.name, "", "", FAILED), path, tree)
+    return _is_of(case, path, tree) if case.name and case.name in (case.suite, case.file) else None
+
+
 def _is_of(case: Case, path: str, tree: _Tree) -> str | None:
     """Whether a case is of the file ``path``: ``yes``, ``maybe`` (another file fits as well), or None."""
 
@@ -472,8 +501,11 @@ class _Seen:
     skipped: int = 0
     #: Whether a skipped one is an expected failure.
     expected_failure: bool = False
+    #: What the first failed one says.
+    failure: str = ""
 
     def add(self, case: Case) -> None:
+        self.failure = self.failure or case.failure
         setattr(self, case.outcome, getattr(self, case.outcome) + 1)
         self.expected_failure |= "xfail" in case.skipped_as.casefold()
 
@@ -482,6 +514,7 @@ class _Seen:
         self.failed += other.failed
         self.skipped += other.skipped
         self.expected_failure |= other.expected_failure
+        self.failure = self.failure or other.failure
 
     @property
     def total(self) -> int:
@@ -533,6 +566,11 @@ class Lookup:
         for key, seen in other.seen.items():
             self.seen.setdefault(key, _Seen()).join(seen)
         self.traced |= other.traced
+
+
+#: What stands in a key of the counts for a file that could not be loaded.
+_WHOLE_FILE = "whole file"
+_NOT_LOADED = "its file could not be loaded"
 
 
 def _endings(path: str) -> tuple[str, ...]:
@@ -594,6 +632,13 @@ class PlanChecks:
     def look(self, case: Case, lookup: Lookup) -> None:
         """Count one case for the names and the files it is of."""
 
+        for path in self._names:
+            is_of = _is_whole_file(case, path, self._tree)
+            if is_of is not None:
+                lookup.traced.add(_endings(path))
+                lookup.count((is_of, path, _WHOLE_FILE), case)
+                if is_of == "yes":
+                    return
         for kind in self._kinds - lookup.traced:
             if self._tree.traces(case, kind):
                 lookup.traced.add(kind)
@@ -624,18 +669,143 @@ class PlanChecks:
             # The one that says most of the check: what did not pass, then what is not known.
             order = (FAILED, SKIPPED, ABSENT, NOT_MATCHED, PASSED)
             outcome, detail = min(found, key=lambda one: order.index(one[0]))
-            checks.append({
-                "criterion": check.criterion[:MAX_HOW_CHARS],
-                "how": check.how[:MAX_HOW_CHARS],
-                "outcome": outcome,
-                "detail": detail,
-            })
+            checks.append(self._entry(check, outcome, detail))
         return {"plan_run_id": self.plan_run_id, "outcome": overall(checks), "checks": checks}
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        """The files the checks are in, each once, in the plan's order."""
+
+        return tuple(self._names)
+
+    def _entry(self, check: _Check, outcome: str, detail: str = "", failure: str = "") -> dict[str, Any]:
+        entry = {
+            "criterion": check.criterion[:MAX_HOW_CHARS],
+            "how": check.how[:MAX_HOW_CHARS],
+            "outcome": outcome,
+            "detail": detail,
+        }
+        return {**entry, "failure": failure} if failure else entry
+
+    def value_before(
+        self, lookup: Lookup, *, tests: int | None, unread: Sequence[str], timed_out: bool, uncommitted: bool = False
+    ) -> dict[str, Any]:
+        """The value of the fact ``tests.plan_checks_before``, of a run made before the work.
+
+        Every test a check names must have failed, so the one that shows the
+        least is the check's outcome.
+        """
+
+        order = (PASSED, SKIPPED, ABSENT, NOT_MATCHED, FAILED)
+        checks = []
+        for check in self.checks:
+            found = [
+                self._judge_before(target, name, lookup, tests, unread, timed_out)
+                for target in check.targets
+                for name in target.names or (None,)
+            ]
+            checks.append(self._entry(check, *min(found, key=lambda one: order.index(one[0]))))
+        return {
+            "plan_run_id": self.plan_run_id,
+            "outcome": overall_before(checks, uncommitted=uncommitted),
+            "checks": checks,
+            **({"uncommitted": True} if uncommitted else {}),
+        }
+
+    def value_refused(self, refused: Mapping[str, str]) -> dict[str, Any]:
+        """The value when nothing was run because of the files' names: ``refused`` says why, by file."""
+
+        checks = [
+            self._entry(check, ABSENT, why)
+            if (why := next((refused[t.path] for t in check.targets if t.path in refused), ""))
+            else self._entry(check, NOT_RUN)
+            for check in self.checks
+        ]
+        return {"plan_run_id": self.plan_run_id, "outcome": overall_before(checks), "checks": checks}
+
+    def value_not_run(
+        self, why: str, earlier: Sequence[Fact] = (), same_file: Callable[[str, str], bool] = lambda path, commit: False
+    ) -> dict[str, Any]:
+        """The value when the checks were not run, and ``why``.
+
+        A check that an ``earlier`` run before the work showed to fail keeps
+        that, with the commit it was shown at (``shown_at``), while its files
+        are the same (``same_file``): a plan made again after the work began
+        does not lose what was shown.
+        """
+
+        checks = []
+        for check in self.checks:
+            entry = self._entry(check, NOT_RUN)
+            for fact in reversed(earlier):
+                shown = next(
+                    (one for one in _shown_in(fact) if one.get("how") == entry["how"]), None
+                )
+                commit = shown and (shown.get("shown_at") or fact.subject.commit)
+                if shown and commit and all(same_file(target.path, commit) for target in check.targets):
+                    entry = {**entry, **shown, "criterion": entry["criterion"], "shown_at": commit}
+                    break
+            checks.append(entry)
+        return {"plan_run_id": self.plan_run_id, "outcome": overall_before(checks), "checks": checks, "why": why}
+
+    def _judge_before(
+        self,
+        target: _Target,
+        name: _Name | None,
+        lookup: Lookup,
+        tests: int | None,
+        unread: Sequence[str],
+        timed_out: bool,
+    ) -> tuple[str, str, str]:
+        path = target.path
+        whole, maybe = lookup.of("yes", path, _WHOLE_FILE), lookup.of("maybe", path, _WHOLE_FILE)
+        alike = [other for other in self._names if lookup.of("maybe", other, _WHOLE_FILE).total]
+        if whole.total or (maybe.total and len(alike) == 1):
+            # Only these files were run, so one that fits a single one of them is its.
+            return FAILED, _NOT_LOADED, whole.failure or maybe.failure
+        of_file = lookup.of("yes", path)
+        seen = of_file if name is None else lookup.of("yes", path, name, "exact")
+        if seen.total:
+            return (*seen.outcome(), seen.failure)
+        if unread:
+            return NOT_MATCHED, f"not every report was read: {'; '.join(unread)[:MAX_HOW_CHARS]}", ""
+        if of_file.total and name is not None:
+            called = name.text()[:MAX_HOW_CHARS]
+            if lookup.of("yes", path, name, "other").total:
+                why = f"the reports have this test, and no case of it is written {getattr(name, 'parameters', '')}"
+            elif lookup.of("yes", path, name, "near").total:
+                why = f"the reports have a test of that name under another class or title than {called!r}"
+            else:
+                why = f"the reports have tests of the file, and none is called {called!r}"
+            return ABSENT, why, ""
+        if timed_out:
+            return ABSENT, "the run was ended at its time limit before the reports had it: a check must end by itself", ""
+        if tests is None:
+            return NOT_MATCHED, (
+                "the command wrote no report; have the project's chosen_tests_command write JUnit XML reports to "
+                "$FOREMAN_TEST_REPORT_DIR, as its test_command does"
+            ), ""
+        if lookup.of("maybe", path).total or maybe.total:
+            return NOT_MATCHED, "the reports have tests that may be of its file or of another whose path ends alike", ""
+        if tests == 0:
+            return ABSENT, "the reports hold no test at all", ""
+        if any(lookup.of(sure, other, _WHOLE_FILE).total for other in self._names for sure in ("yes", "maybe")):
+            return NOT_MATCHED, (
+                "another check's file could not be loaded, and the test runner stopped there; have the project's "
+                "chosen_tests_command go on (pytest: --continue-on-collection-errors)"
+            ), ""
+        if _endings(path) not in lookup.traced:
+            return NOT_MATCHED, (
+                f"no test of the reports can be traced to a {_endings(path)[0]} file of the repository"
+            ), ""
+        return ABSENT, f"the reports have no test of {path}", ""
 
     def _judge(
         self, target: _Target, name: _Name | None, lookup: Lookup, tests: int | None, unread: Sequence[str]
     ) -> tuple[str, str]:
         path = target.path
+        if lookup.of("yes", path, _WHOLE_FILE).total:
+            return FAILED, _NOT_LOADED
         of_file = lookup.of("yes", path)
         if name is None and of_file.total:
             return of_file.outcome()
@@ -719,4 +889,32 @@ def _files_named(how: str, frozen: Collection[str]) -> list[tuple[str, str]]:
     return [(path, how[after:end]) for (path, _, after), end in zip(named, ends)]
 
 
-__all__ = ["Case", "Lookup", "PlanChecks"]
+def _shown_in(fact: Fact) -> list[Mapping[str, Any]]:
+    """The checks a recorded ``tests.plan_checks_before`` shows to have failed, of its commit or an earlier one."""
+
+    if fact.value.get("uncommitted"):
+        return []
+    return [check for check in fact.value.get("checks") or [] if check.get("outcome") == FAILED]
+
+
+def recorded_before(
+    facts: Sequence[Fact], runs: Sequence[Run], events: Sequence[Event]
+) -> tuple[dict[str, Any], str | None] | None:
+    """Whether the applied plan's checks were shown to fail first, and the commit; None without such a check.
+
+    ``facts`` are the task's ``tests.plan_checks_before``. A plan with none of
+    its own on record was not shown to, and is said so.
+    """
+
+    found = latest_plan(runs, events)
+    if found is None:
+        return None
+    run, fields = found
+    for fact in reversed(facts):
+        if fact.name == PLAN_CHECKS_BEFORE and fact.value.get("plan_run_id") == run.id:
+            return fact.value, fact.subject.commit
+    checks = PlanChecks.of(run.id, fields, files=None, read=lambda path: None)
+    return (checks.value_not_run(NOT_ON_RECORD), None) if checks is not None else None
+
+
+__all__ = ["Case", "Lookup", "PlanChecks", "recorded_before"]

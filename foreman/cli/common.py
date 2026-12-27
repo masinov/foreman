@@ -14,7 +14,9 @@ from ..definitions.task_workflow import task_workflow
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
 from ..domain.plan_checks import check_text
+from ..domain.plan_checks_before import evidence_text
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
+from ..engine.step_facts import PLAN_CHECKS_RUN_EVENT
 from ..manager.proposals import manager_session
 from ..mutations import THE_FILER, MutationError, Mutations
 from ..repo.scaffold import inside_runtime_dir
@@ -387,7 +389,7 @@ def format_transcript_payload(event: Event) -> list[str]:
         stream = str(payload.get("stream", "")).strip() or "unknown"
         return [f"    stream={stream}", *indent_lines(str(payload.get("text", "")))]
 
-    if event.event_type in ("engine.test_run", "engine.command_run"):
+    if event.event_type in ("engine.test_run", "engine.command_run", PLAN_CHECKS_RUN_EVENT):
         lines = [
             f"    command={payload.get('command', '')}",
             f"    exit_code={payload.get('exit_code', '')}",
@@ -398,6 +400,10 @@ def format_transcript_payload(event: Event) -> list[str]:
                 "    tests="
                 + " ".join(f"{key}={report.get(key, 0)}" for key in ("tests", "passed", "failed", "skipped"))
             )
+        before = payload.get("checks_before")
+        if isinstance(before, dict):
+            lines.append(f"    checks_before={before.get('outcome', '')}")
+            lines.extend(indent_lines(evidence_text(before, payload.get("head_sha")), prefix="      "))
         plan_checks = payload.get("plan_checks")
         if isinstance(plan_checks, dict):
             lines.append(f"    plan_checks={plan_checks.get('outcome', '')}")

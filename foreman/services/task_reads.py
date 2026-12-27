@@ -32,6 +32,7 @@ from .task_models import (
     TaskDocumentChange,
     MergeFacts,
     PassedLater,
+    PlanChecksBeforeFact,
     PlanChecksFact,
     ReviewClaim,
     RunItem,
@@ -66,7 +67,9 @@ from ..domain.activity import (
 from ..domain.models import Event, HumanGateDecision, Project, Run, Task
 from ..domain.passed_later import PASSED_LATER
 from ..domain.plan_checks import checks_failed
+from ..domain.plan_checks_before import PLAN_CHECKS_BEFORE
 from ..domain.step_reads import STEP_READS_EVENT
+from ..engine.plan_checks import recorded_before
 from ..store import ForemanStore
 
 _SUMMARY_CAP = 2000
@@ -311,6 +314,7 @@ class TaskReads:
 
         facts = ChecksFacts(
             tests=self._tests_fact(task, events, live_head),
+            plan_checks_before=self._plan_checks_before(task, events),
             branch=BranchFact(
                 name=task.branch_name,
                 default_branch=project.default_branch,
@@ -354,6 +358,14 @@ class TaskReads:
             claims=claims,
             evidence_files=[],
         )
+
+    def _plan_checks_before(self, task: Task, events: list[Event]) -> PlanChecksBeforeFact | None:
+        """Whether the applied plan's checks were shown to fail before the work, as the reviewer is told it."""
+
+        found = recorded_before(
+            self.store.facts(task.id, names=[PLAN_CHECKS_BEFORE]), self.store.list_runs(task_id=task.id), events
+        )
+        return PlanChecksBeforeFact.model_validate({**found[0], "commit": found[1]}) if found else None
 
     def _tests_fact(self, task: Task, events: list[Event], live_head: str | None) -> TestsFact:
         test_events = [e for e in events if e.event_type == "engine.test_run"]

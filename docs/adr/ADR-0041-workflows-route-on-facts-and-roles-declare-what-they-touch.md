@@ -766,3 +766,12 @@ A frozen check file could be kept from running without being touched. The test
 step now looks each `test` check of the applied plan up in its reports, and one
 that failed, was skipped or is absent is a failure that goes back to the
 developer: `docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`.
+
+## Amendment (2026-12-27, FOR-399): the plan's test checks are shown to fail before the work starts
+
+The planner was told to write checks that fail, and nothing ran them. With the
+project's `chosen_tests_command`, Foreman now runs them on the planner's commit
+before the plan is applied. A plan with a check that passed, was skipped or did
+not run is not applied: it goes back to the planner, within the step's visits.
+A plan made again once the work has begun is not asked for this:
+`docs/adr/new-the-plans-checks-fail-before-the-work.md`.

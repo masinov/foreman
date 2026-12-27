@@ -618,6 +618,10 @@ class CompletionEvidence:
     # In plain words, whether the test checks of the task's plan are in the test
     # report as passed (``tests.plan_checks``); empty when the plan has none.
     tests_plan_checks: str = ""
+    # In plain words, whether those checks were shown to fail before the work
+    # started, each with its failure's text (``tests.plan_checks_before``);
+    # empty when the plan has none.
+    plan_checks_before: str = ""
     # Review outcomes and the branch head each reviewer looked at.
     review_outcome: str = ""
     reviewed_sha: str = ""
@@ -733,6 +737,7 @@ class CompletionEvidence:
         parts = [
             f"Branch head: {self.head_sha[:8]}" if self.head_sha else None,
             self.tests_line(),
+            self.plan_checks_before or None,
             self.review_line(),
             (
                 f"Security review: {self.security_review_outcome}"

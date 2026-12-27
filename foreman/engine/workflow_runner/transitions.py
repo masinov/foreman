@@ -10,6 +10,7 @@ from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowT
 from ...domain.models import Project, Run, Task
 from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT, MERGE_ROLE
 from ...domain.outcome_facts import MERGE_FACTS, MERGE_LANDED, merge_records, refused_guard, run_records
+from ...domain.plan_checks_before import PLAN_CHECKS_BEFORE
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER, SUCCESS
 from ...domain.settings import ProjectSettings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, STEP_LOST_EVENT, STEP_TIMED_OUT_EVENT
@@ -26,6 +27,7 @@ from ..step_failures import (
 from ...domain.transitions import STEP, fact_ref, move_ref, move_task
 from ...history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ...mutations import Mutations
+from ..plan import plan_fields
 from .base import WorkflowRunnerBase
 
 STEP_FAILED_EVENT = "workflow.step_failed"
@@ -336,6 +338,16 @@ class Transitions(WorkflowRunnerBase):
             return refused_guard(facts)
         if role == "_builtin:mark_done":
             return self._end_rested_on(workflow, task, run) if outcome == SUCCESS else refused_guard(facts)
+        if plan_fields(run.record) is not None:
+            # A plan goes on when its checks were run before the work, on the engine's own run.
+            facts = [
+                *facts,
+                *(
+                    fact
+                    for fact in self.store.facts(task.id, names=(PLAN_CHECKS_BEFORE,))
+                    if fact.value.get("plan_run_id") == run.id
+                ),
+            ]
         return run_records(facts, outcome)
 
     def _end_rested_on(
