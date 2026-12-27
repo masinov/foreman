@@ -108,8 +108,8 @@ An approval is of a commit and of acceptance criteria (ADR-0018, amended by
 - **What is recorded.** The criteria as the task had them when the review's
   step started, which is what its prompt gives, not as they are when the
   verdict comes back: a person can edit the task meanwhile. A review resumed
-  with the answer to a question is told the criteria as they are then, when
-  they changed since it asked, and its verdict is of those.
+  with the answer to a question is always given the criteria as they are
+  then, also when the task has none left, and its verdict is of those.
 - **What is compared.** `code_review` and `security_review` compare the
   digest with the task's criteria at the merge, read from the database then.
   Blank lines and trailing white space are no change

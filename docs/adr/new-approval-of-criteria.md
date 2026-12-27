@@ -19,7 +19,9 @@ and nothing showed it. See section 3 of
 
 1. **The verdict records the criteria it judged**: `review.verdict` carries
    `criteria`, a digest and the text. They are the ones the review's step had
-   when it started, not those of the task when the verdict comes back. The
+   when it started, not those of the task when the verdict comes back. A
+   review whose session is resumed with the answer to a question is always
+   given the criteria as they are then, and judges those. The
    text is kept beside the digest because the next reviewer is shown what
    changed, and events and prompts are pruned while facts are not.
 2. **The merge compares them** with the task's criteria read from the database

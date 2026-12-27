@@ -351,9 +351,9 @@ class AgentSteps(WorkflowRunnerBase):
         session receives the question and the answer as the next message, the
         session holding the rest, with what the task carried while it waited
         (a refreshed branch's notice); one that does not receives them as a
-        section of its prompt (ADR-0041 section 4). One that ``judges`` is told
-        the criteria as they are now when its session was given others: its
-        verdict is recorded as of them.
+        section of its prompt (ADR-0041 section 4). One that ``judges`` is also
+        told the criteria as they are now, none included: its verdict is
+        recorded as of them.
         """
 
         runs = self.store.list_runs(task_id=task.id)
@@ -370,13 +370,17 @@ class AgentSteps(WorkflowRunnerBase):
             # it asked is in the session already (sprint 70 final review).
             if carried and not _seen_when_asked(runs, answer_run, carried):
                 parts.append(PromptPart("carried_while_waiting", "### Carried while you waited\n" + carried))
-            criteria = (task.acceptance_criteria or "").strip()
-            if judges and criteria and not _seen_when_asked(runs, answer_run, criteria):
+            if judges:
+                # Always, changed or not: the verdict is recorded as of them, and
+                # whether the session was given these is not guessed from its text.
+                criteria = (task.acceptance_criteria or "").strip()
                 parts.append(
                     PromptPart(
                         "acceptance_criteria",
                         "### The acceptance criteria as they are now\n"
-                        "Judge the work against these, not against those you were given before:\n\n" + criteria,
+                        "A person may have changed them while you waited. Judge the work against these, "
+                        "not against those you were given before:\n\n"
+                        + (criteria or "(none: the task has no acceptance criteria now)"),
                     )
                 )
             # The session holds this step's own answers; the others it never saw.

@@ -204,8 +204,24 @@ class ThroughTheEngine(OrchestratorTestCase):
         self.assertEqual(self.executor.call_counts, {"developer": 1, "code_reviewer": 2})
 
     def test_a_review_resumed_with_an_answer_is_told_the_criteria_it_is_recorded_as_judging(self) -> None:
+        filed = "- Files are kept.\n- Files over 1 MB are refused, unless the user is an admin"
+        cases = {
+            "added to": f"{filed}\n- The old name still works.",
+            "cut at its end": "- Files are kept.\n- Files over 1 MB are refused",
+            "its last line removed": "- Files are kept.",
+            "its first line removed": "- Files over 1 MB are refused, unless the user is an admin",
+            "removed altogether": "",
+            "unchanged": filed,
+        }
+        for name, now in cases.items():
+            with self.subTest(name):
+                self._answer_after_an_edit(filed, now)
+
+    def _answer_after_an_edit(self, filed: str, now: str) -> None:
+        """A review asks, the criteria become ``now`` while it waits, and its session is resumed with the answer."""
+
         store, project, _ = self._start()
-        reviewer = self.executor.handlers
+        self._edit(store, filed)
 
         def ask(**_) -> AgentExecutionResult:
             fields = {"question": "Which?", "options": ["A", "B"], "recommendation": {"option": 1, "why": "A."}}
@@ -213,7 +229,7 @@ class ThroughTheEngine(OrchestratorTestCase):
                 outcome="ask", detail="Which?", session_id="s1", record={"kind": "question", "fields": fields}
             )
 
-        reviewer.update({("code_reviewer", 1): ask, ("code_reviewer", 2): self._approve})
+        self.executor.handlers.update({("code_reviewer", 1): ask, ("code_reviewer", 2): self._approve})
         role = self.roles["code_reviewer"]
         roles = {**self.roles, "code_reviewer": replace(role, agent=replace(role.agent, session_persistence=True))}
 
@@ -223,15 +239,17 @@ class ThroughTheEngine(OrchestratorTestCase):
             ).run_project(project.id)
 
         run()
-        self._edit(store)
+        if now != filed:
+            self._edit(store, now)
         Mutations(store, via="cli", actor="mario").answer_question(store.get_task("task-1"), option=1)
         run()
         resumed = self.executor.capture("code_reviewer", 2).prompt
         self.assertIn("You asked: Which?", resumed)
-        self.assertIn("### The acceptance criteria as they are now", resumed)
-        self.assertIn("The old name still works.", resumed)
-        self.assertEqual(self._verdicts(store), [EDITED])
-        self.assertEqual(store.get_task("task-1").status, "done")
+        # The session's next message, not the whole prompt again.
+        self.assertNotIn("### Acceptance Criteria", resumed)
+        told = resumed.split("not against those you were given before:\n\n", 1)[1].strip()
+        self.assertEqual(told, now or "(none: the task has no acceptance criteria now)")
+        self.assertEqual(self._verdicts(store), [now])
 
 
 # --- The guard alone ---------------------------------------------------------------------
