@@ -17,6 +17,22 @@ CHECK_FILE = "tests/test_titles.py"
 CHECK = f"{CHECK_FILE}::test_blank"
 #: Passes once the developer has written the module.
 CHECK_TEXT = "from pathlib import Path\n\ndef test_blank():\n    assert Path('src/titles.py').exists()\n"
+#: A class expanded as `parameterized_class` does it: the class itself is left without its tests.
+EXPANDED_TEXT = """import sys, unittest
+from pathlib import Path
+
+def expanded(cls):
+    module = sys.modules[cls.__module__]
+    for number in range(2):
+        setattr(module, f"{cls.__name__}_{number}", type(f"{cls.__name__}_{number}", (cls,), dict(cls.__dict__)))
+    del cls.test_blank
+    return cls
+
+@expanded
+class TitleTests(unittest.TestCase):
+    def test_blank(self):
+        self.assertTrue(Path("src/titles.py").exists())
+"""
 PYTEST = f'{sys.executable} -m pytest -q -p no:cacheprovider --junitxml="$FOREMAN_TEST_REPORT_DIR/r.xml"'
 
 SKIP = {
@@ -57,9 +73,9 @@ class PlanChecksStepTests(OrchestratorTestCase):
             (tree / name).unlink()
         self.commit_all(tree, "c")
 
-    def plans(self, check="test", how=CHECK):
+    def plans(self, check="test", how=CHECK, text=CHECK_TEXT):
         def planner(*, task, prompt, carried_output):
-            self.commit(task, {CHECK_FILE: CHECK_TEXT, "tests/test_other.py": "def test_other():\n    pass\n"})
+            self.commit(task, {CHECK_FILE: text, "tests/test_other.py": "def test_other():\n    pass\n"})
             return AgentExecutionResult(outcome="done", detail="Planned.", record={"kind": "plan", "fields": {
                 "summary": "s",
                 "criteria": [dict(criterion="A blank title is refused", added=True, check=check, how=how)],
@@ -157,6 +173,27 @@ class PlanChecksStepTests(OrchestratorTestCase):
         self.assertIn("run each of them before approving", prompt)
         [step] = [run for run in self.store.list_runs(task_id=self.task.id) if run.role_id == "_builtin:run_tests"]
         self.assertIn("FOREMAN_TEST_REPORT_DIR", step.outcome_detail)
+
+    def goes_on_with(self, name: str) -> tuple[dict, str]:
+        """The check's record and the reviewer's prompt, when a run where all passed was not sent back."""
+
+        self.seed(f"{PYTEST} tests")
+        executor = self.run_engine(
+            self.develops({"src/titles.py": "x = 1\n"}),
+            planner=self.plans(how=f"{CHECK_FILE}::{name}", text=EXPANDED_TEXT),
+        )
+        self.assertEqual((executor.call_counts["developer"], executor.call_counts["code_reviewer"]), (1, 1))
+        [fact] = self.facts()
+        return fact.value["checks"][0], executor.capture("code_reviewer", 1).prompt
+
+    def test_a_check_in_a_parametrised_class_passes(self) -> None:
+        check, _ = self.goes_on_with("TitleTests::test_blank")
+        self.assertEqual(check["outcome"], "passed")
+
+    def test_a_check_whose_class_is_written_wrong_goes_on_and_the_reviewer_is_told(self) -> None:
+        check, prompt = self.goes_on_with("TitlesTests::test_blank")
+        self.assertEqual(check["outcome"], "not_matched")
+        self.assertIn("under another class or title than 'TitlesTests::test_blank'", prompt)
 
     def test_a_plan_with_no_test_check_is_as_before(self) -> None:
         self.seed(f"{PYTEST} tests")

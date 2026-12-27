@@ -17,14 +17,17 @@ not run. Three things are known before a report is read, and bound what is
 kept of it: the names the plan gives, the text of the file each is in (as
 committed), and the repository's files. A check is ``absent`` only when it is
 certain: its file is there, the reports' cases can be traced to files of the
-repository, and the name is one the file has. Where one of these does not
-hold Foreman cannot tell, and says so (``not_matched``).
+repository, the whole name, its classes or describes too, is one the file has,
+and no case that ran could be it under another class or title. Where one of
+these does not hold Foreman cannot tell, and says so (``not_matched``).
 """
 
 from __future__ import annotations
 
+import ast
 import posixpath
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,41 +65,131 @@ class Case:
 # ── the names a check gives ──────────────────────────────────────────────
 
 
+def _made_from(name: str, written: str) -> bool:
+    """Whether ``name`` is one `parameterized` or `ddt` makes of ``written``: ``X_0``, ``X_1_suffix``."""
+
+    return re.fullmatch(re.escape(written) + r"_\d+(_.*)?", name) is not None
+
+
+class _PythonFile:
+    """The tests a Python file has, and in which classes, as its text says."""
+
+    def __init__(self, source: str, path: str) -> None:
+        self.module = posixpath.splitext(posixpath.basename(path))[0]
+        self.functions = frozenset(_PYTHON_DEF.findall(source))
+        self.classes = frozenset(_PYTHON_CLASS.findall(source))
+        #: The functions of each class, by its path (``("TestShop", "TestCart")``).
+        self._methods: dict[tuple[str, ...], set[str]] = {}
+        #: The names each class's bases are written with, by the class's own name.
+        self._bases: dict[str, set[str]] = {}
+        try:
+            self._read(ast.parse(source), ())
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            # Which class has which test is not known, so no name with a class is certain.
+            self._methods.clear()
+
+    def _read(self, node: ast.AST, inside: tuple[str, ...]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                path = (*inside, child.name)
+                self._methods.setdefault(path, set())
+                self._bases.setdefault(child.name, set()).update(
+                    part.id if isinstance(part, ast.Name) else part.attr
+                    for base in child.bases
+                    for part in ast.walk(base)
+                    if isinstance(part, (ast.Name, ast.Attribute))
+                )
+                self._read(child, path)
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if inside:
+                    self._methods[inside].add(child.name)
+            elif isinstance(child, (ast.stmt, ast.ExceptHandler)):
+                self._read(child, inside)
+
+    def _ancestors(self, name: str) -> set[str]:
+        found: set[str] = set()
+        left = [name]
+        while left:
+            new = self._bases.get(left.pop(), set()) - found
+            found |= new
+            left.extend(new)
+        return found
+
+    def has(self, classes: tuple[str, ...], function: str | None) -> bool:
+        """Whether the file has this class, and this test in it or in a class of the file it inherits from."""
+
+        if not classes:
+            return function in self.functions
+        paths = [path for path in self._methods if path[-len(classes) :] == classes]
+        if function is None or not paths:
+            return bool(paths)
+        inherited = self._ancestors(classes[-1])
+        return any(
+            function in methods for path, methods in self._methods.items() if path in paths or path[-1] in inherited
+        )
+
+    def is_class(self, reported: str, name: str) -> bool:
+        """Whether a report's class is ``name``, or one made from it with parameters."""
+
+        return reported == name or (reported not in self.classes and _made_from(reported, name))
+
+    def could_be(self, suite: tuple[str, ...], name: str) -> bool:
+        """Whether the class of a case may stand for the file's class ``name``.
+
+        One that inherits from it may, and one the file's text does not have
+        (made as it runs). Another class of the file is another class.
+        """
+
+        reported = suite[-1]
+        if reported == self.module:
+            return False
+        written = [own for own in self.classes if self.is_class(reported, own)]
+        return not written or any(name in self._ancestors(own) for own in written)
+
+
 @dataclass(frozen=True, slots=True)
 class _PythonName:
     classes: tuple[str, ...]
     #: None for a whole class.
     function: str | None
     parameters: str = ""
-    #: Whether the file has a test, or a class, of this name.
+    #: Whether the file has a test, or a class, of this whole name.
     in_file: bool = False
-    #: The file's functions, to tell ``test_x_0`` (a case made from ``test_x``) from a test called that.
-    functions: frozenset[str] = frozenset()
+    file: _PythonFile = field(default_factory=lambda: _PythonFile("", ""), compare=False, repr=False)
 
     def text(self) -> str:
         return "::".join([*self.classes, *([self.function] if self.function else [])]) + self.parameters
 
     def matches(self, case: Case) -> str | None:
-        """``exact``, ``other`` (another set of parameters than the one named) or None."""
+        """``exact``, ``other`` (another set of parameters than the one named), ``near`` or None.
+
+        ``near`` is the same test under a class that may be the one named.
+        """
 
         suite = tuple(case.suite.split("."))
-        size = len(self.classes)
         if self.function is None:
-            held = any(suite[at : at + size] == self.classes for at in range(len(suite)))
-            return "exact" if held else None
-        if size and suite[-size:] != self.classes:
-            return None
+            if any(self._classes_are(suite[at : at + len(self.classes)]) for at in range(len(suite))):
+                return "exact"
+            if self.in_file:
+                return "near" if self.file.could_be(suite, self.classes[-1]) else None
+            return "near" if any(self.file.is_class(part, self.classes[-1]) for part in suite) else None
         found = re.match(r"\w+", case.name)
         base = found.group() if found else ""
-        # `parameterized` and `ddt` write a case of `test_x` as `test_x_0` or `test_x_1_name`.
-        expanded = base not in self.functions and re.fullmatch(
-            re.escape(self.function) + r"_\d+(_.*)?", base
-        )
-        if base != self.function and not expanded:
+        if base != self.function and (base in self.file.functions or not _made_from(base, self.function)):
             return None
+        if self.classes and not self._classes_are(suite[-len(self.classes) :]):
+            return "near" if not self.in_file or self.file.could_be(suite, self.classes[-1]) else None
         if self.parameters and case.name[len(base) :].strip() != self.parameters:
             return "other"
         return "exact"
+
+    def _classes_are(self, reported: tuple[str, ...]) -> bool:
+        return len(reported) == len(self.classes) and all(map(self.file.is_class, reported, self.classes))
+
+    def is_absent(self, near: int) -> bool:
+        """Whether the test certainly did not run, when no case is it and ``near`` ones may be."""
+
+        return self.in_file and not near
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +199,8 @@ class _TitleName:
     group: bool = False
     #: Whether the file has this very title: one that only fits a parametrised title may be another's.
     in_file: bool = False
+    #: How many times the file has the last title; 0 when it does not have the titles before it.
+    written: int = 0
     #: The same without a remark in brackets at its end, which may be the planner's or the title's.
     or_titles: tuple[str, ...] = ()
 
@@ -113,11 +208,25 @@ class _TitleName:
         return " > ".join(self.titles)
 
     def matches(self, case: Case) -> str | None:
-        """Whether the case's titles end with the last one named, and have the others before it, in order."""
+        """``exact`` when the case's titles end with the last one named, and have the others before it, in order.
+
+        ``near`` when only the last one fits: it ran under other titles than those named.
+        """
 
         titles = _titles(case.name)
         forms = [form for form in (self.titles, self.or_titles) if form]
-        return "exact" if any(self._fits(form, titles) for form in forms) else None
+        if any(self._fits(form, titles) for form in forms):
+            return "exact"
+        return "near" if any(self._fits(form[-1:], titles) for form in forms) else None
+
+    def is_absent(self, near: int) -> bool:
+        """Whether the test certainly did not run, when no case is it and ``near`` ones may be.
+
+        The text does not say which ``describe`` a test is in. But when fewer
+        cases ran than the title is written times, one of them did not run.
+        """
+
+        return self.in_file and near < self.written
 
     def _fits(self, form: tuple[str, ...], titles: tuple[str, ...]) -> bool:
         wanted = list(form)
@@ -174,25 +283,25 @@ def _python_names(rest: str, source: str, path: str) -> tuple[_PythonName, ...]:
     test's or a test class's: the rest is prose.
     """
 
-    functions = frozenset(_PYTHON_DEF.findall(source))
-    classes = set(_PYTHON_CLASS.findall(source))
-    module = posixpath.splitext(posixpath.basename(path))[0]
+    file = _PythonFile(source, path)
     names: dict[_PythonName, None] = {}
     named_first = rest.lstrip(" `'\"").startswith("::")
     for number, token in enumerate(_PYTHON_TOKEN.finditer(rest)):
         parameters = token.group(1) or ""
         parts = re.split(r"::|\.", token.group()[: -len(parameters) or None])
-        if module in parts[:-1]:
-            parts = parts[parts.index(module) + 1 :]
+        if file.module in parts[:-1]:
+            parts = parts[parts.index(file.module) + 1 :]
         *before, last = parts
         first = number == 0 and named_first
-        if last in classes:
+        if last in file.classes:
             if first or (not names and "test" in last.casefold()):
-                names[_PythonName((*before, last), None, in_file=True)] = None
-        elif first or (last.startswith("test") if last in functions else not names and _READS_AS_TEST.match(last)):
-            names[
-                _PythonName(tuple(before), last, parameters, in_file=last in functions, functions=functions)
-            ] = None
+                named = (*before, last)
+                names[_PythonName(named, None, in_file=file.has(named, None), file=file)] = None
+        elif first or (
+            last.startswith("test") if last in file.functions else not names and _READS_AS_TEST.match(last)
+        ):
+            named = tuple(before)
+            names[_PythonName(named, last, parameters, in_file=file.has(named, last), file=file)] = None
     return tuple(names)
 
 
@@ -202,22 +311,35 @@ _SCRIPT_TITLE = re.compile(
 )
 
 
-def _script_titles(source: str) -> dict[str, bool]:
-    """The titles written in a test file, each with whether it is a ``describe``'s."""
+def _script_titles(source: str) -> tuple[dict[str, bool], Counter[tuple[str, bool]]]:
+    """The titles written in a test file, each with whether it is a ``describe``'s.
+
+    And how many times each last title is written, a test's and a ``describe``'s apart.
+    """
 
     found: dict[str, bool] = {}
+    written: Counter[tuple[str, bool]] = Counter()
     for match in _SCRIPT_TITLE.finditer(source):
         text = re.sub(r"\\(.)", r"\1", next(filter(None, match.groups()[1:]), ""))
         title = " ".join(text.split())
         if title:
-            found[title] = match.group(1) in ("describe", "suite") and found.get(title, True)
-    return found
+            group = match.group(1) in ("describe", "suite")
+            found[title] = group and found.get(title, True)
+            written["".join(_titles(title)[-1:]).casefold(), group] += 1
+    return found, written
 
 
 def _script_names(rest: str, source: str) -> tuple[_TitleName, ...]:
     """The tests ``rest`` names; none for the whole file."""
 
-    in_file = _script_titles(source)
+    in_file, times = _script_titles(source)
+    parts = {part for title in in_file for part in _titles(title)}
+
+    def name_of(titles: tuple[str, ...], group: bool) -> _TitleName:
+        known = all(any(_title_matches(part, before) for part in parts) for before in titles[:-1])
+        written = times[titles[-1].casefold(), group] if known else 0
+        return _TitleName(titles, group=group, in_file=True, written=written)
+
     rest = rest.strip().lstrip(" `'\"")
     written_as_a_name = rest.startswith(":")
     rest = rest.lstrip(":")
@@ -232,7 +354,7 @@ def _script_names(rest: str, source: str) -> tuple[_TitleName, ...]:
     bare = _titles(re.sub(r"\s*\([^()]*\)[\s.`'\"]*$", "", rest))
     for form in filter(None, (asked, bare)):
         if form[-1].casefold() in last:
-            return (_TitleName(form, group=last[form[-1].casefold()], in_file=True),)
+            return (name_of(form, last[form[-1].casefold()]),)
     # One case of a parametrised title. A title that is all placeholders is like any other, and says nothing.
     if any(
         _PLACEHOLDER.sub("", title).strip() and _title_matches(title, form[-1])
@@ -247,7 +369,7 @@ def _script_names(rest: str, source: str) -> tuple[_TitleName, ...]:
         if (group and names) or not written.search(text):
             continue
         text = written.sub("\0", text)
-        names.append(_TitleName(_titles(title), group=group, in_file=True))
+        names.append(name_of(_titles(title), group))
     if names:
         return tuple(names)
     return (_TitleName(asked),) if written_as_a_name else ()
@@ -553,8 +675,22 @@ class PlanChecks:
                 )
             return ABSENT, f"the reports have no test of {path}"
         others = f"the {of_file.total} test{'' if of_file.total == 1 else 's'} of {path} in the reports"
-        if name is not None and name.in_file:
-            return ABSENT, f"it is not among {others}"
+        if name is not None:
+            near = lookup.of("yes", path, name, "near")
+            if name.is_absent(near.total):
+                return ABSENT, f"it is not among {others}"
+            if near.total:
+                # The same test, under another class or title: what is known is how it ended there.
+                outcome, detail = near.outcome()
+                called = name.text()[:MAX_HOW_CHARS]
+                if outcome != PASSED:
+                    return outcome, f"the reports have it under another class or title than {called!r}" + (
+                        f"; {detail}" if detail else ""
+                    )
+                return NOT_MATCHED, (
+                    f"the reports have a test of that name in the file, and passed, under another class or title "
+                    f"than {called!r}. See whether it is the check"
+                )
         # The file has no test written like that: what is known is how the file's tests ended.
         outcome, detail = of_file.outcome()
         called = name.text()[:MAX_HOW_CHARS] if name is not None else ""

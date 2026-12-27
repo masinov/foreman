@@ -289,6 +289,142 @@ def test_a_check_is_found_in_what_xmlrunner_writes(tmp_path, module, name, outco
     assert outcomes([PATH + name], where, files={PATH: UNITTEST_FILE}) == [outcome]
 
 
+# ── a class or a describe written differently ────────────────────────────
+
+CLASSES_FILE = """
+import unittest
+from parameterized import parameterized_class
+
+@parameterized_class([{"title": ""}, {"title": " "}])
+class TitleTests(unittest.TestCase):
+    def test_blank(self): pass
+
+class Base:
+    def test_a(self): pass
+    class Deep:
+        def test_deep(self): pass
+
+class Child(Base, unittest.TestCase):
+    pass
+
+class GrandChild(
+    Child,
+):
+    pass
+
+class One(unittest.TestCase):
+    def test_both(self): pass
+    def test_one(self): pass
+
+class Two(unittest.TestCase):
+    def test_both(self): pass
+
+class Two_0(unittest.TestCase):
+    def test_zero(self): pass
+
+def test_one(): pass
+"""
+
+
+def _classes_ran(directory: Path, *ran: str, module: str = "tests.test_shop") -> Path:
+    """A report of these ``Class.test``, all passed; a ``-`` before one says that it was skipped."""
+
+    cases = ""
+    for one in ran:
+        suite, _, name = f"{module}.{one.lstrip('-')}".rpartition(".")
+        cases += f'<testcase classname="{suite}" name="{name}">{"<skipped/>" if one[0] == "-" else ""}</testcase>'
+    return report_of(directory, cases)
+
+
+@pytest.mark.parametrize("module", ["tests.test_shop", "test_shop"])
+@pytest.mark.parametrize(
+    ("name", "ran", "outcome"),
+    [
+        # A parametrised class, by its test or alone, with and without a suffix.
+        ("TitleTests::test_blank", ["TitleTests_0.test_blank", "TitleTests_1.test_blank"], "passed"),
+        ("TitleTests::test_blank", ["TitleTests_0.test_blank", "-TitleTests_1_x.test_blank"], "skipped"),
+        ("TitleTests", ["TitleTests_0.test_blank", "TitleTests_1_x.test_blank"], "passed"),
+        ("TitleTests::test_blank", ["One.test_one"], "absent"),
+        ("TitleTests", ["One.test_one"], "absent"),
+        # An inherited test, named by the class it is written in.
+        ("Base::test_a", ["Child.test_a"], "not_matched"),
+        ("Base::test_a", ["GrandChild.test_a"], "not_matched"),
+        ("Base", ["Child.test_a"], "not_matched"),
+        ("Base::test_a", ["-Child.test_a"], "skipped"),
+        ("Base::test_a", ["One.test_one"], "absent"),
+        ("Child::test_a", ["GrandChild.test_a"], "not_matched"),
+        ("GrandChild::test_a", ["Child.test_a"], "absent"),
+        # A class the file does not have, or that does not have the test.
+        ("TitlesTests::test_blank", ["TitleTests_0.test_blank", "-One.test_one"], "not_matched"),
+        ("TitlesTests::test_blank", ["-TitleTests_0.test_blank"], "skipped"),
+        ("TitlesTests::test_blank", ["One.test_one"], "not_matched"),
+        ("Two::test_blank", ["TitleTests_0.test_blank"], "not_matched"),
+        ("Base::test_deep", ["Base.Deep.test_deep"], "not_matched"),
+        ("Bass::Deep", ["Base.Deep.test_deep"], "not_matched"),
+        # A class made as the module runs.
+        ("Base::test_a", ["Made.test_a"], "not_matched"),
+        # Deselected from one of two places that both have it.
+        ("One::test_both", ["Two.test_both", "One.test_one"], "absent"),
+        ("One::test_one", ["test_one"], "absent"),
+        ("Two::test_both", ["One.test_both", "Two_0.test_zero"], "absent"),
+        ("Two", ["Two_0.test_zero"], "absent"),
+    ],
+)
+def test_a_python_check_is_absent_only_when_its_class_is_certain(tmp_path, module, name, ran, outcome) -> None:
+    where = _classes_ran(tmp_path / "r", *ran, module=module)
+    assert outcomes([f"{PATH}::{name}"], where, files={PATH: CLASSES_FILE}) == [outcome]
+
+
+def test_a_test_under_another_class_says_what_to_look_at(tmp_path) -> None:
+    where = _classes_ran(tmp_path / "r", "TitleTests_0.test_blank")
+    value = look_up([f"{PATH}::TitlesTests::test_blank"], where, files={PATH: CLASSES_FILE})
+    assert not_passed_text(value) == ""
+    assert "under another class or title than 'TitlesTests::test_blank'" in not_matched_text(value)
+
+
+def test_in_a_file_that_does_not_parse_no_class_is_certain(tmp_path) -> None:
+    files = {PATH: CLASSES_FILE + "\ndef broken(:\n"}
+    where = _classes_ran(tmp_path / "r", "Two.test_both")
+    assert outcomes([f"{PATH}::One::test_both", f"{PATH}::Two::test_both", f"{PATH}::test_zero"], where, files=files) == [
+        "not_matched", "passed", "absent",
+    ]
+
+
+DESCRIBES_FILE = """
+describe("Shop", () => { it("says so", () => {}); it("only here", () => {}); });
+describe("Cart", () => { it("says so", () => {}); });
+describe.each([1, 2])("with %i", () => { it("counts", () => {}); });
+"""
+
+
+@pytest.mark.parametrize(
+    ("name", "ran", "outcome"),
+    [
+        # A describe the file does not have, and one that does not have the test.
+        ("Shops > only here", ["Shop > only here"], "not_matched"),
+        ("Cart > only here", ["Shop > only here"], "not_matched"),
+        ("Shops > says so", ["Shop > says so"], "not_matched"),
+        ("Shops > says so", ["-Shop > says so"], "skipped"),
+        ("Shops > only here", ["Shop > says so"], "not_matched"),
+        ("with 3 > counts", ["with 1 > counts", "with 2 > counts"], "not_matched"),
+        ("with 1 > counts", ["with 1 > counts"], "passed"),
+        # Deselected: from one of the two that have it, or altogether.
+        ("Shop > says so", ["Cart > says so"], "absent"),
+        ("Shop > only here", ["Shop > says so"], "absent"),
+        ("with 1 > counts", ["Shop > says so"], "absent"),
+        ("Shop", ["Cart > says so"], "absent"),
+    ],
+)
+def test_a_script_check_is_absent_only_when_its_describe_is_certain(tmp_path, name, ran, outcome) -> None:
+    cases = "".join(
+        f'<testcase classname="src/a.test.js" name="{one.lstrip("-").replace(">", "&gt;")}">'
+        f'{"<skipped/>" if one[0] == "-" else ""}</testcase>'
+        for one in ran
+    )
+    files = {"src/a.test.js": DESCRIBES_FILE}
+    assert outcomes([f"src/a.test.js::{name}"], report_of(tmp_path / "r", cases), files=files) == [outcome]
+
+
 # ── vitest, as it writes ─────────────────────────────────────────────────
 
 VITEST_FILE = """

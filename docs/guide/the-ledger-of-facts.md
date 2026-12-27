@@ -162,7 +162,9 @@ applied plan in the reports of the test step's run:
 - **`passed`:** it is there, and none of its cases failed or was skipped.
 - **`failed`, `skipped`, `absent`:** the step ends as a `failure`, even when
   the command exited 0, and its detail names each check. The merge's
-  `tests_passed` is not met, and the completion evidence says `failed`.
+  `tests_passed` is not met, and the completion evidence says `failed`. A
+  check is `absent` only when the file has the whole name, its classes or
+  `describe`s too, and no case that ran could be it under another.
 - **`not_matched`:** Foreman could not tell, and `detail` says why and what to
   do. It does not fail the step and is never said to have passed: the reviewer
   is told to run it, and the task's page says it on Checks

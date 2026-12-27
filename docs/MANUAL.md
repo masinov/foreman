@@ -3084,7 +3084,7 @@ has no `test` check, is not affected.
 | Tool | The plan writes | What is matched |
 |---|---|---|
 | pytest | `tests/test_x.py::TestShop::test_a` | every set of parameters of it; `test_a[1-x]` only that one |
-| unittest with unittest-xml-reporting | `tests/test_x.py::ShopTests::test_a` (or `ShopTests.test_a`) | also when discovered with `-s tests`; its subtests; the cases `parameterized` makes |
+| unittest with unittest-xml-reporting | `tests/test_x.py::ShopTests::test_a` (or `ShopTests.test_a`) | also when discovered with `-s tests`; its subtests; the cases `parameterized` makes, and the classes of `parameterized_class` (`ShopTests_0`) |
 | vitest | `src/x.test.jsx::Shop > says so`, or the last title | also when it runs in a folder such as `frontend/`; `adds %i to %i` is each of its cases |
 
 A class, a `describe` title or a file alone stands for every test in it.
@@ -3102,7 +3102,11 @@ the check passed. What you can do:
 - *"not every report was read"*: a worker sends back at most 200 files and
   4 MB. Write fewer files, or run the tests on the server (`tests_run_on`);
 - *"no test of the file is called …"*: the plan's name is not the test's. See
-  whether one of the file's tests is the check.
+  whether one of the file's tests is the check;
+- *"… under another class or title than …"*: the test ran and passed, and the
+  class or `describe` the plan names is not certain to be its own: the name is
+  written differently, or it is a base class whose test ran in a class that
+  inherits it. See whether it is the check.
 
 When a check is absent for a reason nobody can change on the branch (the
 project's `test_command` does not run its file), the developer is told to ask.

@@ -37,7 +37,20 @@ send good work back again and again, for something no developer can change.
 3. **A check is absent only when that is certain** (*developer*). Three things
    must hold: every report was read; the reports' cases can be traced to files
    of the repository of that kind; and either no case is of the check's file,
-   or the file, as committed, has a test of that very name.
+   or the file, as committed, has a test of that whole name and no case that
+   ran could be it.
+   - *The whole name* includes the classes or `describe`s before the test. In
+     Python the named class must have the test, itself or from a class of the
+     file it inherits from.
+   - *Could be it:* the same test in a class that inherits from the one named,
+     or in a class the file's text does not have (made as the module runs). In
+     vitest the text is not read for what is inside what, so the titles are
+     counted: when at least as many cases ran under that title as the file
+     writes it, the test may have run under another `describe`.
+   - So a test deselected from one of two classes that both have it is absent,
+     and one whose class the plan writes wrong, or names by its base, is not.
+     How the test ended under the other class still counts: when a case there
+     failed or was skipped, the check did not pass.
 4. **Otherwise it is `not_matched`: the step does not fail for it, and nothing
    says that it passed** (*developer*). The step's detail, the reviewer (who is
    told to run it), the Checks tab, the merge's decision and the Timeline all
@@ -52,7 +65,9 @@ send good work back again and again, for something no developer can change.
    `engine/plan_checks.py`): pytest and unittest-xml-reporting by the module's
    dotted path, which may lack the first folders when the tool ran below the
    repository's root; vitest by the file's path from its own root and the
-   titles, a parametrised title standing for each of its cases. The text of
+   titles, a parametrised title standing for each of its cases. The functions
+   and classes `parameterized` makes (`test_x_0`, `ShopTests_1_name`) are the one
+   they are made from, unless the file has one of that very name. The text of
    the check's own file, which is frozen, says which words of `how` are names.
    A case that fits two files of the repository is not taken for either.
 6. **Memory stays bounded.** What is looked for is known before a report is
@@ -70,6 +85,9 @@ send good work back again and again, for something no developer can change.
     is `not_matched`: the reviewer sees it and the diff, and nothing stops it;
   - one case of a parametrised test deselected while others ran, unless the
     plan names that case;
+  - a vitest test deselected from one of several `describe`s that have its
+    title, when it is parametrised or is a `describe` itself, so that the
+    others give as many cases as the title is written: it is `not_matched`;
   - a report forged by the tests' own code (option D of the proposal).
 - A worker sends back at most 200 report files and 4 MB. A check not found
   when some were left out is `not_matched`, not absent.
