@@ -9,6 +9,11 @@ everything here is drawn. This file says what each page holds, does and calls
 things. Where a drawing in this directory looks different from that look, the
 drawing is history: see "Screens".
 
+**The left bar, Resources and Notes were revised on 2026-12-27** by the owner:
+"Second round, 2026-12-27" below wins over what the rest of this file says of
+the bar, the strip, the path, Resources, Machines and workers, Notes and the
+project's page.
+
 **The frame was revised on 2026-12-23** (FOR-338): the left bar, the strip and
 the tree below replace the breadcrumb as the structure, the project page's two
 tabs and the two buttons in its title row. Claude decided it as Foreman's
@@ -95,6 +100,46 @@ Docs and Statistics have only their place in the tree so far.
 Four levels: workspace, project, sprint, task. The **bar** on the left is a
 tree of them and is the navigation; the **path** in the strip says where the
 page is in that tree.
+
+### Second round, 2026-12-27
+
+Decided by the owner (`docs/directions/resources-navigation-and-text.md`), drawn
+in `docs/design/look/`.
+
+```
+Workspace                          Inside a project
+  Projects                           All projects      the way back
+  Resources                          [project's name]  the switcher
+  Roles and workflows                Overview
+  People                             Sprints
+  Settings                           Backlog           tabs: Tasks | Findings
+                                     Activity
+                                     Settings          tabs: General | Workflow | Roles | People | Notes
+```
+
+- **One level at a time.** The bar never shows the workspace's pages and a
+  project's together, and nothing in it hangs under another entry. A sprint
+  selects Sprints, a task the same, a finished sprint too.
+- **Overview** is the project's page: the active sprint's tasks under way (not the
+  queued and finished ones; "All tasks" leads to the sprint), the next sprints,
+  the last finished ones, and at the right Needs you, the machines working for
+  the project and whether `main` passes its tests.
+- **Sprints** leads to the active sprint, or to the list of sprints when none is
+  active. The list has the active, the planned and the finished ones.
+- **Resources is a workspace page of compute:** machines and clusters, with their
+  CPU, memory, GPUs and free disk, the workers on each and what each is doing, and
+  how much of each backend's limits is used. A machine has a page. A project's
+  Settings say which machines it may use. A project has no Resources page: what a
+  step waits for (a lock, a full test run, a limit) is said on the task that waits.
+- **Notes is a tab of the project's Settings,** and a machine's notes are on the
+  machine's page. A reported note that waits for a person is in Needs you.
+- **Findings** stays a tab of the backlog.
+- **The Manager** stays a side bar. It is put in charge of a goal from its
+  conversation (`docs/proposals/2026-12-27-the-manager-as-steward.md`).
+
+It is built in three sprints: the layout on every page, then Resources, then the
+manager. Until the second, Resources leads to what Machines and workers shows
+today, in the new layout.
 
 ### The frame
 

@@ -171,3 +171,20 @@ in `docs/design/look/`; this says what they change here.
   or a line weight.
 - The fonts are files of the frontend, served by Foreman. No page loads
   anything from another host, and a test holds that.
+
+## Amendment, 2026-12-27 (the second round)
+
+Decided by the owner (`docs/directions/resources-navigation-and-text.md`). The
+rules are in `docs/design/look/README.md` ("The second round") and
+`docs/design/dashboard-v7/README.md` ("Second round, 2026-12-27").
+
+- The amendment of 2026-12-23 (the left bar) is replaced: the bar shows one
+  level at a time and is a list, not a tree. The path is only on a page that is
+  inside another, and search is in the top bar.
+- A section begins with a tinted band. That is the one tint: nothing else is
+  tinted to group it.
+- The page uses the window's whole width; the 1440px limit goes.
+- Resources means compute and belongs to the workspace. Notes is in the
+  project's Settings.
+- Addresses that were linked before keep working: they lead to the page that
+  holds the same thing now.
