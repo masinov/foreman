@@ -453,6 +453,11 @@
   white-space: nowrap;
 }
 
+/* The bar is one line; what opens under it is read whole. */
+.strip :is(.find__list, .menu__list, .work-status__detail) {
+  white-space: normal;
+}
+
 .strip > .strip__menu {
   margin-left: calc(-1 * var(--space-2));
 }
@@ -754,9 +759,11 @@
     color: transparent;
   }
 
+  /* Over the whole bar, the side bar's button too: Close search stands where that does. */
   .find:focus-within {
     position: absolute;
     inset: 0;
+    z-index: var(--layer-menu);
     gap: var(--space-4);
     width: auto;
     padding-inline: var(--page-gutter);

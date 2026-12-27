@@ -56,6 +56,10 @@ room the search shrinks to its icon, then the path, the state and the title are 
 button never is. On a phone the bar is a drawer as large as the screen, with the same
 entries, and search opens over the top bar.
 
+The top bar keeps its words on one line. What opens under it from inside it (the search's
+list, a menu, the state's detail) inherits that, so it sets `white-space: normal`: the rule
+is by `.strip` in `styles/shell.css`, and a new one is added there.
+
 ## Grounds, lines and edges
 
 There are three grounds: the frame (left bar and top bar), the page, and a section's band.

@@ -274,6 +274,25 @@ class TestTheFrame:
         assert seen.pop("count") >= 5
         assert seen == {"over": [], "end": True, "sideways": False}
 
+    def test_what_opens_under_the_top_bar_is_read_whole(self, page: Page, live_dashboard_url: str) -> None:
+        reason = "The database is being moved to another server, so nothing may start until it answers there. " * 3
+
+        def blocked(route) -> None:
+            answer = route.fetch()
+            body = answer.json()
+            for project in body["projects"]:
+                project["work"] = {**(project.get("work") or {}), "state": "blocked", "scope": "sprint", "by": "ana",
+                                   "at": "2026-11-02T14:06:00Z", "reason": reason}
+            route.fulfill(response=answer, json=body)
+
+        page.route("**/api/v1/workspace", blocked)
+        page.set_viewport_size({"width": 1024, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
+        page.locator(".strip .work-status__toggle").click()
+        detail = page.locator(".strip .work-status__detail")
+        expect(detail).to_contain_text("The database is being moved")
+        assert detail.evaluate("(el) => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth")
+
     def test_a_band_runs_from_the_left_bar_to_the_window_s_edge(self, page: Page, live_dashboard_url: str) -> None:
         page.set_viewport_size({"width": 1920, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard")
@@ -303,6 +322,47 @@ class TestTheFrame:
         expect(search).to_be_focused()
         search.fill("Scaffold")
         expect(page.get_by_role("search").get_by_role("link", name=re.compile("Scaffold the database layer"))).to_be_visible()
+
+    @pytest.mark.parametrize("path", [f"projects/{_PROJECT_ID}", f"tasks/{_TASK_TODO_ID}"])
+    def test_on_a_phone_close_search_closes_the_search_and_opens_nothing(
+        self, page: Page, live_dashboard_url: str, path: str
+    ) -> None:
+        """The side bar's button stood over the search's close button and took the tap."""
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/{path}")
+        expect(page.locator(".strip__toggle")).to_be_visible()
+        search = page.locator(".strip").get_by_role("searchbox", name="Search")
+        search.click()
+        search.fill("Scaffold")
+        box = page.get_by_role("button", name="Close search").bounding_box()
+        # Where a finger goes, whatever is on top there.
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(search).to_have_value("")
+        expect(page.get_by_role("button", name="Close search")).not_to_be_visible()
+        expect(page.locator(".manager-slot[data-open=true]")).to_have_count(0)
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_a_long_title_found_is_read_on_two_lines(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        def long_titles(route) -> None:
+            answer = route.fetch()
+            body = answer.json()
+            for task in body["tasks"]:
+                task["title"] = f"Scaffold {self._LONG}, {self._LONG}"
+            route.fulfill(response=answer, json=body)
+
+        page.route(re.compile(r"/api/v1/projects/[^/]+/tasks"), long_titles)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
+        search = page.locator(".strip").get_by_role("searchbox", name="Search")
+        search.click()
+        search.fill("Scaffold")
+        title = page.locator(".found__title").first
+        expect(title).to_contain_text(self._LONG)
+        seen = title.evaluate("""(el) => ({
+            lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+            sideways: el.scrollWidth > el.clientWidth,
+        })""")
+        assert seen == {"lines": 2, "sideways": False}
 
 
 class TestProjectNavigation:
