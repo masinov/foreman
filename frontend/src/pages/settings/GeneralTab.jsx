@@ -300,6 +300,12 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
               "JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
               { size: "wide", code: true },
             )}
+            {textRow(
+              "chosen_tests_command",
+              "Command for chosen tests",
+              "Shows that a planner's checks fail before the work. {tests} stands for the test files, and it writes reports too",
+              { size: "wide", code: true, empty: "Not set: the checks are not run first" },
+            )}
             {textRow("test_timeout_seconds", "Give up after", null, { unit: "minutes", empty: "Never", inputMode: "decimal" })}
           </SettingsSection>
 

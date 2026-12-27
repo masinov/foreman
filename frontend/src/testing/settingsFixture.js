@@ -25,6 +25,7 @@ export const EFFECTIVE = {
   default_model: "",
   meta_agent_model: "claude-opus-5-5",
   test_command: "./venv/bin/python -m unittest",
+  chosen_tests_command: "",
   test_timeout_seconds: 1800,
   notification: "attention",
   event_retention_days: null,

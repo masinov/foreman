@@ -1996,6 +1996,46 @@ describe("Checks", () => {
     expect(within(row).queryByRole("list", { name: "The plan's checks" })).toBeNull();
   });
 
+  const before = (outcome, checks, more = {}) => ({
+    outcome,
+    checks: checks.map(([how, was, failure]) => ({ criterion: "c", how, outcome: was, detail: "", ...(failure ? { failure } : {}) })),
+    ...more,
+  });
+  const beforeRow = async () =>
+    (await screen.findByText("Plan's checks before the work")).closest("tr");
+
+  it("shows that the plan's checks failed before the work, and how each did", async () => {
+    const checks = checksPayload();
+    checks.facts.plan_checks_before = before("shown", [["tests/test_a.py::test_x", "failed", "ModuleNotFoundError: shop"]], { commit: "abcdef1234567" });
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = await beforeRow();
+    expect(row).toHaveTextContent("Failed first");
+    expect(row).toHaveTextContent("The plan's 1 test check failed before the work started, as a check must.");
+    expect(row).toHaveTextContent("abcdef1");
+    expect(row).not.toHaveTextContent("ModuleNotFoundError");
+    fireEvent.click(within(row).getByRole("button", { name: "How it failed" }));
+    expect(within(row).getByLabelText("How tests/test_a.py::test_x failed")).toHaveTextContent("ModuleNotFoundError: shop");
+  });
+
+  it("says that the plan's checks were not shown to fail first, on Checks and beside the decision", async () => {
+    const checks = checksPayload();
+    checks.facts.plan_checks_before = before("not_shown", [["tests/test_a.py::test_x", "not_run"]], { why: "the project has no `chosen_tests_command`" });
+    const { unmount } = await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = await beforeRow();
+    expect(row).toHaveTextContent("Not shown");
+    expect(row).toHaveTextContent("The plan's 1 test check was not shown to fail before the work started: the project has no chosen_tests_command.");
+    expect(row).not.toHaveTextContent("Failed first");
+    unmount();
+    await renderTask(BASE, taskRoutes({ checks }));
+    expect(await screen.findByText("The plan's checks were not shown to fail before the work")).toBeInTheDocument();
+  });
+
+  it("has no such row for a task whose plan has no test check", async () => {
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks: checksPayload() }));
+    await screen.findByRole("table", { name: "Measured by Foreman" });
+    expect(screen.queryByText("Plan's checks before the work")).toBeNull();
+  });
+
   it("calls no test unstable for a run that timed out", async () => {
     const checks = checksPayload();
     checks.facts.tests.passed_later = {

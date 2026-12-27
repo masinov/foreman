@@ -150,6 +150,18 @@ describe("General: host-level values are read-only", () => {
     expect(saves(fetchImpl)[0].body.settings).toEqual({ test_command: "make check" });
   });
 
+  it("edits the command for chosen tests, and says what it means when there is none", async () => {
+    const fetchImpl = await renderGeneral(settingsRoutes());
+    fetchImpl.routes[SAVE_URL] = settingsPayload();
+    const field = within(screen.getByRole("region", { name: "Tests" })).getByLabelText("Command for chosen tests");
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", "Not set: the checks are not run first");
+    fireEvent.change(field, { target: { value: "pytest {tests}" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
+    expect(saves(fetchImpl)[0].body.settings).toEqual({ chosen_tests_command: "pytest {tests}" });
+  });
+
   it("never sends a host-level setting", async () => {
     const fetchImpl = await renderGeneral(settingsRoutes());
     fetchImpl.routes[SAVE_URL] = settingsPayload();

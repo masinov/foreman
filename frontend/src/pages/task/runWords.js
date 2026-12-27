@@ -6,7 +6,7 @@
 // transcript a person can download keeps everything.
 
 import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
-import { modelSourceWords, outcomeTone, outcomeWord, planChecksWords, planCheckWords, testRunSentence, userName } from "../shared/activityWords";
+import { checkBeforeWords, checksBeforeWords, modelSourceWords, outcomeTone, outcomeWord, planChecksWords, planCheckWords, testRunSentence, userName } from "../shared/activityWords";
 
 /** Bookkeeping the engine records for itself; it tells a reader nothing. */
 const SILENT = new Set([
@@ -240,6 +240,21 @@ export function sayEntry(entry) {
           : {}),
       };
     }
+    case "engine.plan_checks_run": {
+      const before = checksBeforeWords(d.checks_before);
+      if (!before) return { says: d.reason || "Ran the plan's checks" };
+      return {
+        says: before.text,
+        mono: d.command,
+        body: before.checks
+          .map((check) => [`${check.how}: ${checkBeforeWords(check)}`, check.failure].filter(Boolean).join("\n"))
+          .join("\n\n"),
+        tone: before.tone === "passed" ? "passed" : before.word === "Sent back" ? "failed" : undefined,
+      };
+    }
+    case "engine.plan_sent_back":
+      // The line before it says which checks, and what happened to each.
+      return { says: "Sent the plan back to the planner", tone: "failed" };
     case "engine.review_recorded":
       return { says: join([`Review recorded: ${outcomeWord(d.outcome)}`, d.head_sha ? `at ${shortSha(d.head_sha)}` : ""], " "), tone: outcomeTone(d.outcome) };
     case "engine.merge":

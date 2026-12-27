@@ -7,7 +7,7 @@ import { LongText } from "../../ui/LongText";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { formatCount, formatDayTime, humanize, plural, shortSha } from "../../ui/format";
-import { outcomeTone, outcomeWord, passedLaterSentences, planChecksWords, planCheckWords, testKey } from "../shared/activityWords";
+import { checkBeforeWords, checksBeforeWords, outcomeTone, outcomeWord, passedLaterSentences, planChecksWords, planCheckWords, testKey } from "../shared/activityWords";
 import {
   againWords,
   checkedWords,
@@ -203,6 +203,19 @@ function FactValue({ fact, facts }) {
           {checks.map((check, index) => (
             <div key={index}>
               <Mono>{check.how}</Mono> {planCheckWords(check)}
+            </div>
+          ))}
+        </>
+      );
+    }
+    case "tests.plan_checks_before": {
+      const { text, checks } = checksBeforeWords(value) ?? { text: "The plan has no test check", checks: [] };
+      return (
+        <>
+          <span>{text}</span>
+          {checks.map((check, index) => (
+            <div key={index}>
+              <Mono>{check.how}</Mono> {checkBeforeWords(check)}
             </div>
           ))}
         </>

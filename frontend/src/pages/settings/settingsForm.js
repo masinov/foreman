@@ -96,6 +96,7 @@ export const CODECS = {
   default_model: text,
   meta_agent_model: text,
   test_command: { ...text, required: "Name the command that runs the tests; without one the test step fails." },
+  chosen_tests_command: text,
   test_timeout_seconds: minutes(60),
   notification: choice,
   event_retention_days: days,

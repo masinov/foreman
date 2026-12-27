@@ -222,6 +222,7 @@ const RECORD_WORDS = {
   "review.command": "a command the review ran",
   "tests.result": "the tests’ result",
   "tests.plan_checks": "whether the plan’s checks passed",
+  "tests.plan_checks_before": "whether the plan’s checks failed before the work",
   "command.result": "the command’s result",
   "report.claims": "the agent’s report",
   "tasks.created": "the tasks it created",

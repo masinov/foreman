@@ -163,6 +163,19 @@ describe("what a run recorded, in words", () => {
       tone: "failed",
       body: "1 of the plan's 1 test check did not pass.\ntests/test_a.py::test_x: not in the test report: the reports hold no test at all",
     });
+    // A plan's checks before the work: failing is what they must do.
+    const check = { how: "tests/test_a.py::test_x", outcome: "failed", detail: "", failure: "assert 0" };
+    expect(sayEntry(entry("engine.plan_checks_run", { command: "pytest a", exit_code: 1, checks_before: { outcome: "shown", checks: [check] } }))).toEqual({
+      says: "The plan's 1 test check failed before the work started, as a check must.",
+      mono: "pytest a",
+      body: "tests/test_a.py::test_x: failed\nassert 0",
+      tone: "passed",
+    });
+    const passed = { outcome: "sent_back", checks: [{ ...check, outcome: "passed", failure: undefined }] };
+    expect(sayEntry(entry("engine.plan_checks_run", { checks_before: passed }))).toMatchObject({
+      body: "tests/test_a.py::test_x: passed already",
+      tone: "failed",
+    });
     expect(sayEntry(entry("workflow.paused", { reason: "human_gate", policy: "merge_approval" })).says).toBe(
       "Waiting for a user: merge approval",
     );
