@@ -62,21 +62,24 @@ or a limit is nearly used, and otherwise after a set time.
 - Its cost is counted and shown.
 - If it cannot run, the project says "Manager stopped", and the person is told.
 
-## 4. The page
+## 4. The side panel
 
-Manager is one of a project's pages: the conversation, the mandate, and what was decided, with a way to undo it.
-Drawn for the owner on 2026-12-27.
+The manager stays the side panel it is, opened beside any page of the project (owner, 2026-12-27). While it is open it
+takes the place of the page's own details column. Its first line says whether the manager is in charge and until when.
+A mandate is agreed in the conversation, as a card, and what the manager decided is listed in its reports and in
+Activity. It has no page of its own.
 
 ## Order
 
 1. The mandate and decisions under the manager's name. Useful at once, also to a terminal session.
 2. Waking on events, with its limits.
-3. The page, with the second round of the design.
+3. The side panel, with the second round of the design.
+
+**Decided (owner, 2026-12-27):** one manager per project for now. One over several projects may come later, if it
+proves necessary.
 
 ## Questions for the owner
 
 1. **Is the suggested default list right?** Suggested: yes, as above.
-2. **One manager per project, or one over several?** Suggested: one per project, as decided on 2026-11-19. One over
-   several would see the load they share, and could come later.
-3. **May it accept its own proposals for new work into a sprint?** Suggested: only inside the goal. Anything else
+2. **May it accept its own proposals for new work into a sprint?** Suggested: only inside the goal. Anything else
    waits in the backlog.
