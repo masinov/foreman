@@ -1879,6 +1879,15 @@ def read_file_at(repo_path: str | Path, ref: str, path: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def files_at(repo_path: str | Path, ref: str) -> list[str]:
+    """The paths of every file at ``ref``. Raises ``GitError`` when git cannot say."""
+
+    code, output = git_bytes(repo_path, ["ls-tree", "-r", "-z", "--name-only", ref])
+    if code != 0:
+        raise GitError(f"git could not list the files at {ref[:12]} in {repo_path}")
+    return [name.decode("utf-8", "replace") for name in output.split(b"\0") if name]
+
+
 def tree_entry_at(repo_path: str | Path, ref: str, path: str) -> tuple[str, str] | None:
     """The mode and object name of a file as it is at ``ref``, or None when there is no such file there.
 

@@ -7,7 +7,7 @@ import { LongText } from "../../ui/LongText";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { formatCount, formatDayTime, humanize, plural, shortSha } from "../../ui/format";
-import { outcomeTone, outcomeWord, passedLaterSentences, testKey } from "../shared/activityWords";
+import { outcomeTone, outcomeWord, passedLaterSentences, planChecksWords, planCheckWords, testKey } from "../shared/activityWords";
 import {
   againWords,
   checkedWords,
@@ -195,6 +195,19 @@ function FactValue({ fact, facts }) {
       return <CommandResult fact={fact} facts={facts} />;
     case "tests.passed_later":
       return [...passedLaterSentences(value), (value.changed_tests ?? []).map(testKey).join(", ")].filter(Boolean).join(" ");
+    case "tests.plan_checks": {
+      const { tone, text, checks } = planChecksWords(value) ?? { text: "The plan has no test check", checks: [] };
+      return (
+        <>
+          <span className={tone === "failed" ? "tone-failed" : undefined}>{text}</span>
+          {checks.map((check, index) => (
+            <div key={index}>
+              <Mono>{check.how}</Mono> {planCheckWords(check)}
+            </div>
+          ))}
+        </>
+      );
+    }
     case "step.changes":
       return (
         <>

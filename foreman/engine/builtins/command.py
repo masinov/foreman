@@ -22,13 +22,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ...domain.models import Project, Task
+from ...domain.plan_checks import not_matched_text, not_passed_text
 from ...domain.settings import TEST_POSTGRES_URL_ENV, settings_of
 from ...repo.git import (
     GitError,
     branch_exists,
     commits_behind,
+    files_at,
     head_sha,
     is_worktree_clean,
+    read_file_at,
     sync_branch_with_base,
 )
 from ...store import ForemanStore
@@ -46,6 +49,8 @@ from ..commands import (
     run_to_end,
     task_base_of,
 )
+from ..plan import latest_plan, plan_fields
+from ..plan_checks import Lookup, PlanChecks
 from ..step_postgres import NoTestPostgres, postgres_environment, step_postgres
 from .adr_references import refuse_code_references
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
@@ -137,6 +142,42 @@ def _tail_lines(text: str, limit: int) -> str:
     return "\n".join(lines[-limit:])
 
 
+def _plan_checks(
+    project: Project, task: Task | None, store: ForemanStore | None
+) -> Callable[[str], PlanChecks | None]:
+    """What gives the test checks of the task's applied plan, for the commit tested; None when it has none.
+
+    The plan is read now, and the repository only for a plan with such a check.
+    """
+
+    found = None
+    if task is not None and store is not None:
+        runs = store.list_runs(task_id=task.id)
+        if any(plan_fields(run.record) for run in runs):
+            found = latest_plan(runs, store.list_events(task_id=task.id))
+    if found is None or task is None:
+        return lambda commit: None
+    run, fields = found
+    frozen = task.frozen.files
+
+    def at(commit: str) -> PlanChecks | None:
+        if not any(entry.get("check") == "test" for entry in fields.get("criteria") or []):
+            return None
+        try:
+            files = files_at(project.repo_path, commit)
+        except GitError:
+            files = None
+        return PlanChecks.of(
+            run.id,
+            fields,
+            files=files,
+            read=lambda path: read_file_at(project.repo_path, commit, path),
+            frozen=frozen,
+        )
+
+    return at
+
+
 def _digest(output: str) -> str:
     return "sha256:" + hashlib.sha256(output.encode("utf-8", errors="replace")).hexdigest()
 
@@ -170,7 +211,9 @@ class CommandStep(BuiltinExecutorBase):
         worktree first so the tests run on the merged commit (and a conflict
         returns to develop without running the tests). Code that names a new
         ADR by the file name the merge changes is a failure, said before the
-        tests run (ADR-0040). ``routes_conflict``
+        tests run (ADR-0040). A test check of the task's plan that is not in
+        the report as passed is a failure, whatever the command's exit
+        (ADR the-plans-checks-are-in-the-test-report). ``routes_conflict``
         false says the workflow sends a conflict nowhere from this step: it
         is recorded, and the tests run on the branch as it is.
         """
@@ -234,6 +277,7 @@ class CommandStep(BuiltinExecutorBase):
             event_recorder=event_recorder,
             interrupt_poll=interrupt_poll,
             pre_events=tuple(pre_events),
+            plan_checks=_plan_checks(project, task, store),
         )
 
     @staticmethod
@@ -446,6 +490,7 @@ class CommandStep(BuiltinExecutorBase):
         event_recorder: Callable[[BuiltinEventRecord], None] | None,
         interrupt_poll: Callable[[], None] | None,
         pre_events: tuple[BuiltinEventRecord, ...] = (),
+        plan_checks: Callable[[str], PlanChecks | None] = lambda commit: None,
     ) -> BuiltinResult:
         """Run ``command`` where it runs, stream its output, and record how it ended.
 
@@ -578,6 +623,7 @@ class CommandStep(BuiltinExecutorBase):
                     end,
                     request,
                     uncommitted=uncommitted,
+                    plan_checks=plan_checks,
                     emit=emit,
                     emitted_events=emitted_events,
                 )
@@ -603,6 +649,7 @@ class CommandStep(BuiltinExecutorBase):
         request: CommandRequest,
         *,
         uncommitted: bool = False,
+        plan_checks: Callable[[str], PlanChecks | None] = lambda commit: None,
         emit: Callable[[str, dict[str, Any]], None],
         emitted_events: list[BuiltinEventRecord],
     ) -> BuiltinResult:
@@ -640,9 +687,18 @@ class CommandStep(BuiltinExecutorBase):
 
         report = None
         report_problems: list[str] = []
+        of_the_plan: dict[str, Any] | None = None
         if kind.reads_report and request.report_dir is not None:
-            report, report_problems = read_reports(request.report_dir)
+            # A run cut by its time limit says nothing of a check it did not reach.
+            checks = plan_checks(end.head_sha) if end.head_sha and not end.timed_out else None
+            lookup = Lookup()
+            report, report_problems = read_reports(request.report_dir, checks, lookup)
             report_problems = [*report_problems, *end.report_problems]
+            if checks is not None:
+                of_the_plan = checks.value(
+                    lookup, tests=report.tests if report is not None else None, unread=report_problems
+                )
+        not_passed = not_passed_text(of_the_plan) if of_the_plan else ""
         counted = f" {report.words()}." if report is not None else ""
         where = ""
         if end.on:
@@ -653,6 +709,12 @@ class CommandStep(BuiltinExecutorBase):
                 f"{kind.timed_out} timed out after {request.timeout_seconds}s{where} and was killed."
                 + counted
             )
+        elif end.exit_code == 0 and not_passed:
+            outcome = "failure"
+            detail = (
+                f"{kind.ended} {kind.failed}: the command ended well in {end.duration_seconds:.1f}s{where} "
+                f"(exit 0), and a check of the plan did not pass." + counted
+            )
         else:
             outcome = "success" if end.exit_code == 0 else "failure"
             verdict = kind.passed if end.exit_code == 0 else kind.failed
@@ -660,10 +722,14 @@ class CommandStep(BuiltinExecutorBase):
                 f"{kind.ended} {verdict} in {end.duration_seconds:.1f}s{where} "
                 f"(exit {end.exit_code})." + counted
             )
+        if not_passed:
+            detail += f"\n\n{not_passed}"
+        elif of_the_plan and outcome == "success" and (unknown := not_matched_text(of_the_plan)):
+            detail += f"\n\n{unknown}"
         detail += f"\n\n{output_tail}" if output_tail else ""
         payload.update(
             exit_code=end.exit_code,
-            passed=end.exit_code == 0,
+            passed=outcome == "success",
             timed_out=end.timed_out,
             duration_seconds=end.duration_seconds,
             head_sha=end.head_sha,
@@ -679,5 +745,7 @@ class CommandStep(BuiltinExecutorBase):
                 report=report.as_payload() if report is not None else None,
                 report_problems=report_problems,
             )
+        if of_the_plan is not None:
+            payload["plan_checks"] = of_the_plan
         emit(kind.run, payload)
         return BuiltinResult(outcome=outcome, detail=detail, events=tuple(emitted_events))

@@ -1,6 +1,15 @@
 # Proposal: making sure the plan's checks ran and passed, not skipped
 
-- **Status:** open, for the owner to decide.
+- **Status:** option A is built (FOR-398, 2026-12-27;
+  `docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`), as section 1 of
+  [what a passing result is worth](2026-12-27-what-a-passing-result-is-worth.md)
+  took it in: at the test step a check of the plan that failed, was skipped or
+  is absent from the report sends the task back to Develop, named. pytest,
+  unittest-xml-reporting and vitest are matched. On question 1, a check Foreman
+  cannot match with the report is a note to the reviewer and on the task's
+  pages, not a failure; the ADR says why. Of option C, the reviewer is given
+  what A found; a citation of each check's run is not required. Options B and
+  D, and the setting for how a project's names map, are not built.
 - **Date:** 2026-11-30
 - **Task:** FOR-125 (spike). Found by the independent review of FOR-121.
 - **Written by:** Claude.

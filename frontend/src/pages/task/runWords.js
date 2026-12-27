@@ -6,7 +6,7 @@
 // transcript a person can download keeps everything.
 
 import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
-import { modelSourceWords, outcomeTone, outcomeWord, testRunSentence, userName } from "../shared/activityWords";
+import { modelSourceWords, outcomeTone, outcomeWord, planChecksWords, planCheckWords, testRunSentence, userName } from "../shared/activityWords";
 
 /** Bookkeeping the engine records for itself; it tells a reader nothing. */
 const SILENT = new Set([
@@ -229,10 +229,15 @@ export function sayEntry(entry) {
     case "engine.test_started":
       return { says: "Ran", mono: d.command };
     case "engine.test_run": {
-      const passed = d.exit_code === 0;
+      // The command may end well with a check of the plan that did not run or pass.
+      const passed = d.exit_code === 0 && d.plan_checks?.outcome !== "failed";
+      const planned = planChecksWords(d.plan_checks);
       return {
         says: testRunSentence({ passed, exitCode: d.exit_code, report: d.report, seconds: d.duration_seconds, sha: d.head_sha }),
         tone: passed ? "passed" : "failed",
+        ...(planned && planned.tone !== "passed"
+          ? { body: [planned.text, ...planned.checks.map((check) => `${check.how}: ${planCheckWords(check)}`)].join("\n") }
+          : {}),
       };
     }
     case "engine.review_recorded":

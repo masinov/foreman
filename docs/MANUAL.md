@@ -3073,6 +3073,47 @@ version.
   added list, decide, not the latest plan); a criterion the plan has no check
   for shows none. A Plan section lists the expected files.
 
+**The plan's checks must run.** After the test command, Foreman looks up each
+`test` check of the applied plan, by its name, in the JUnit reports of that run
+(`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`). A check that failed,
+was skipped (`xfail` and `todo` too) or is not in the report fails the test
+step, even when the command exited 0. The task goes back to `develop` with
+each such check and what happened to it. A task without a plan, or whose plan
+has no `test` check, is not affected.
+
+| Tool | The plan writes | What is matched |
+|---|---|---|
+| pytest | `tests/test_x.py::TestShop::test_a` | every set of parameters of it; `test_a[1-x]` only that one |
+| unittest with unittest-xml-reporting | `tests/test_x.py::ShopTests::test_a` (or `ShopTests.test_a`) | also when discovered with `-s tests`; its subtests; the cases `parameterized` makes, and the classes of `parameterized_class` (`ShopTests_0`) |
+| vitest | `src/x.test.jsx::Shop > says so`, or the last title | also when it runs in a folder such as `frontend/`; `adds %i to %i` is each of its cases |
+
+A class, a `describe` title or a file alone stands for every test in it.
+
+When Foreman cannot tell whether a check ran, it says so and why: in the step's
+result, to the reviewer (who is asked to run the check), on the task's Checks
+tab and beside the merge's decision. The task goes on, and nothing says that
+the check passed. What you can do:
+
+- *"the test command wrote no report"*: have `test_command` write one
+  ([How many tests ran](#how-many-tests-ran));
+- *"no test of the reports can be traced to a … file"*: the tool names its
+  tests in a way Foreman does not know. Have it write each test's file, as the
+  `file` or the `classname` of its case;
+- *"not every report was read"*: a worker sends back at most 200 files and
+  4 MB. Write fewer files, or run the tests on the server (`tests_run_on`);
+- *"no test of the file is called …"*: the plan's name is not the test's. See
+  whether one of the file's tests is the check;
+- *"… under another class or title than …"*: the test ran and passed, and the
+  class or `describe` the plan names is not certain to be its own: the name is
+  written differently, or it is a base class whose test ran in a class that
+  inherits it. See whether it is the check.
+
+When a check is absent for a reason nobody can change on the branch (the
+project's `test_command` does not run its file), the developer is told to ask.
+Correct the setting, or move the task on yourself with
+`foreman task move <task> --to <step> --reason ...`; at the merge step the
+check to pass over is `proof`.
+
 **Turning it on for a project.** The route names the label `unclear`, and a
 project may only run a workflow whose routes name labels it has, so name it
 first, then set the workflow:
@@ -3286,7 +3327,7 @@ requires = ["tests_passed", "code_review"]
 
 | Requirement | Ledger facts read | Lowest level | Policy allowed |
 |---|---|---|---|
-| `tests_passed` | `tests.result` | `engine_ran` | No |
+| `tests_passed` | `tests.result`, with the `tests.plan_checks` of its run | `engine_ran` | No |
 | `code_review` | `review.verdict` (`code`) | `agent_said` | No |
 | `security_review` | `review.verdict` (`security`) | `agent_said` | No |
 | `merge_approved` | `gate.decision` | `person_said` | Yes (at `person_said`, via a `policy` transition) |
@@ -4673,6 +4714,10 @@ npx vitest run --reporter=default --reporter=junit --outputFile.junit="$FOREMAN_
 # unittest, with unittest-xml-reporting installed
 python -m xmlrunner discover -s tests -o "$FOREMAN_TEST_REPORT_DIR"
 ```
+
+The same reports show whether a planner's checks ran (see "The plan's checks
+must run" under [Planning a task first](#planning-a-task-first)): a project
+that uses `development_planned` needs them.
 
 ### What the task changed (`FOREMAN_TASK_BASE`)
 

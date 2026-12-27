@@ -97,3 +97,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0061 | An Agent Reports What It Made Outside The Repository, And An Owner Confirms It | accepted |
 | ADR-0062 | A Pass After A Failure On The Same Commit Is Marked | accepted |
 | ADR-0063 | An Approval Holds Only For The Acceptance Criteria It Judged | accepted |
+| ADR-0064 | The Plan's Checks Are In The Test Report As Passed | accepted |

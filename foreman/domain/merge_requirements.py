@@ -38,6 +38,7 @@ from .findings import parse_time
 from .judged_criteria import criteria_changed
 from .merge_checks import CRITERIA_CHANGED, PROOF_CHECKS, PassOver
 from .models import CompletionEvidence
+from .plan_checks import PLAN_CHECKS, checks_failed, evidence_text
 from .transitions import POLICY, Transition, commit_of
 
 #: Strength order of establishment levels: higher rank meets a lower requirement,
@@ -296,9 +297,12 @@ def proof_refusal_text(
         details.append(uncommitted_tests_text(evidence.tested_sha))
     if tests_failed:
         code = evidence.test_exit_code
-        details.append(
-            f"The tests failed with exit code {code}." if code is not None else "The tests failed."
-        )
+        if code == 0 and evidence.tests_plan_checks:
+            details.append(evidence.tests_plan_checks)
+        else:
+            details.append(
+                f"The tests failed with exit code {code}." if code is not None else "The tests failed."
+            )
     if review_missing and not review_stale:
         details.append("No code review has approved the latest change.")
     if tests_not_run:
@@ -366,7 +370,18 @@ def _eval_tests_passed(ctx: EvaluationContext, required_level: str) -> Requireme
         stale = bool(tested_sha and head and tested_sha != head)
         # A run in a tree that was not the commit alone is no result of it (FOR-F203).
         uncommitted = bool(value.get("uncommitted"))
-        passed = value.get("exit_code") == 0 and not value.get("timed_out")
+        # The plan's checks are read with the result of their own run (FOR-398).
+        checks = next(
+            (
+                fact.value
+                for fact in reversed(ctx.facts)
+                if fact.name == PLAN_CHECKS and latest.run_id and fact.run_id == latest.run_id
+            ),
+            None,
+        )
+        passed = (
+            value.get("exit_code") == 0 and not value.get("timed_out") and not checks_failed(checks)
+        )
         if passed and not stale and not uncommitted and level_meets(latest.level, required_level):
             return RequirementOutcome(
                 name="tests_passed",
@@ -387,7 +402,10 @@ def _eval_tests_passed(ctx: EvaluationContext, required_level: str) -> Requireme
             reason = uncommitted_tests_text(tested_sha)
         elif not passed:
             code = value.get("exit_code")
-            reason = f"The tests failed with exit code {code}." if code is not None else "The tests failed."
+            if code == 0 and checks_failed(checks):
+                reason = evidence_text(checks)
+            else:
+                reason = f"The tests failed with exit code {code}." if code is not None else "The tests failed."
         else:
             reason = (
                 f"Tests were established at {latest.level}, below the required {required_level}."
@@ -849,8 +867,11 @@ REQUIREMENTS: dict[str, RequirementSpec] = {
     for spec in (
         RequirementSpec(
             name="tests_passed",
-            meaning="The tests passed on the commit being merged.",
-            facts=("tests.result",),
+            meaning=(
+                "The tests passed on the commit being merged, and no test check of the task's plan "
+                "failed, was skipped or is absent from the report."
+            ),
+            facts=("tests.result", PLAN_CHECKS),
             min_level=ENGINE_RAN,
             evaluator=_eval_tests_passed,
         ),

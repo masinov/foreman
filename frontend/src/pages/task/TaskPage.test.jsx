@@ -1952,6 +1952,50 @@ describe("Checks", () => {
     expect(decision()).toHaveTextContent("An earlier run failed and no report named a test.");
   });
 
+  const planned = (outcome, ...checks) => ({ outcome, checks: checks.map(([how, was, detail = ""]) => ({ criterion: "c", how, outcome: was, detail })) });
+
+  it("names the checks of the plan that did not run, though the command ended well", async () => {
+    const checks = checksPayload();
+    checks.facts.tests = {
+      ...checks.facts.tests,
+      status: "failed",
+      plan_checks: planned("failed", ["tests/test_a.py::test_x", "skipped"], ["tests/test_a.py::test_y", "passed"]),
+    };
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = within(await screen.findByRole("table", { name: "Measured by Foreman" })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Failed");
+    expect(within(row).getByText("1 of the plan's 2 test checks did not pass.")).toHaveClass("tone-failed");
+    const list = within(row).getByRole("list", { name: "The plan's checks" });
+    expect(list).toHaveTextContent("tests/test_a.py::test_x skipped");
+    expect(list).not.toHaveTextContent("test_y");
+  });
+
+  it("never says a check passed that Foreman could not match with the report", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.plan_checks = planned("not_matched", ["tests/test_a.py::test_x", "not_matched", "the test command wrote no report"]);
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = within(await screen.findByRole("table", { name: "Measured by Foreman" })).getAllByRole("row")[1];
+    expect(within(row).getByText("Foreman could not tell whether 1 of the plan's 1 test check ran and passed.")).toHaveClass("tone-attention");
+    expect(row).toHaveTextContent("could not be matched: the test command wrote no report");
+  });
+
+  it("says beside the merge's decision what is not known of the plan's checks", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.plan_checks = planned("not_matched", ["tests/test_a.py::test_x", "not_matched"]);
+    await renderTask(BASE, taskRoutes({ checks }));
+    expect(await screen.findByText("Foreman could not tell whether 1 of the plan's 1 test check ran and passed.")).toHaveClass("tone-attention");
+    expect(decision()).toHaveTextContent("tests/test_a.py::test_x");
+  });
+
+  it("says that the plan's checks all passed", async () => {
+    const checks = checksPayload();
+    checks.facts.tests.plan_checks = planned("passed", ["tests/test_a.py::test_x", "passed"], ["tests/test_a.py::test_y", "passed"]);
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const row = within(await screen.findByRole("table", { name: "Measured by Foreman" })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("The plan's 2 test checks all ran and passed.");
+    expect(within(row).queryByRole("list", { name: "The plan's checks" })).toBeNull();
+  });
+
   it("calls no test unstable for a run that timed out", async () => {
     const checks = checksPayload();
     checks.facts.tests.passed_later = {

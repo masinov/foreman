@@ -60,6 +60,11 @@ Two more facts shaped the decision:
      defined or used.
    - **A broken file:** one that breaks half-way adds nothing to the
      counts, and is named as not read.
+   **Amended 2026-12-27 (FOR-398,
+   `docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`):** when the task's applied
+   plan has `test` checks, the same reading looks for those tests by name and
+   keeps how each ended. The names are known before a report is opened, so
+   memory stays bounded.
 4. **`engine.test_run` carries `report`** (`tests`, `passed`, `failed`,
    `skipped`, `files`, or null) and **`report_problems`**. The checks
    (`facts.tests.counts`) and the task's runs (`runs[].tests`) serve the

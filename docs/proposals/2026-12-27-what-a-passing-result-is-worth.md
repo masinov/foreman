@@ -27,6 +27,7 @@ developer starts, and nothing notices when one is skipped later.
   the test report, and must fail. One that passes or did not run goes back to the planner, named.
 - **After:** at the test step each must be in the report as passed. Absent or skipped is a failure, named (option A of
   the earlier proposal).
+  Built by FOR-398 (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`).
 - Both are facts, `engine_ran`, about the commit.
 - **Running only some tests** needs a project setting with the project's own way to do it, such as
   `pytest {tests}`. Without it the record says "not shown to fail first"; it never says it did.

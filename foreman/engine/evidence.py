@@ -18,6 +18,7 @@ from ..domain.judged_criteria import criteria_changed
 from ..domain.merge_requirements import uncommitted_tests_text
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..domain.passed_later import PASSED_LATER, passed_later_text
+from ..domain.plan_checks import PLAN_CHECKS, checks_failed, evidence_text
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
 from .step_facts import is_engine_run
@@ -114,7 +115,8 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
             run_id = event.run_id
             command = payload.get("command", "")
             exit_code = payload.get("exit_code")
-            passed = exit_code == 0
+            # A check of the plan that did not pass failed the step, whatever the exit (FOR-398).
+            passed = exit_code == 0 and not checks_failed(payload.get("plan_checks"))
             tested_sha = str(payload.get("head_sha") or "")
             uncommitted = bool(payload.get("uncommitted"))
             duration = payload.get("duration_seconds")
@@ -183,12 +185,17 @@ class EvidenceBuilder:
         # ``engine.test_run`` on an agent's run is not the engine's (FOR-F121).
         engine_runs = {run.id for run in runs if is_engine_run(run)}
         tests = _test_facts([event for event in events if event.run_id in engine_runs], git.head)
+        plan_checks = self._plan_checks(task, tests)
         review = self._review_facts(task, runs, events)
 
         failure_reasons: list[str] = []
         outstanding: list[str] = []
         if tests.status == "failed":
-            failure_reasons.append(f"Tests failed (exit code {tests.exit_code}).")
+            failure_reasons.append(
+                f"Tests failed (exit code {tests.exit_code})."
+                if tests.exit_code != 0
+                else "The tests ran, and a check of the plan did not pass."
+            )
         elif tests.status == "stale":
             failure_reasons.append(
                 f"Tests ran on {tests.tested_sha[:7]}; the branch is now at {git.head[:7]}."
@@ -256,6 +263,7 @@ class EvidenceBuilder:
             tested_sha=tests.tested_sha,
             test_duration_seconds=tests.duration_seconds,
             tests_passed_later=self._passed_later(task, tests),
+            tests_plan_checks=plan_checks,
             review_outcome=review.outcome,
             reviewed_sha=review.sha,
             review_criteria_changed=criteria_differ,
@@ -274,6 +282,14 @@ class EvidenceBuilder:
             return ""
         marks = self.store.facts(task.id, run_id=tests.run_id, names=[PASSED_LATER])
         return passed_later_text(marks[-1].value) if marks else ""
+
+    def _plan_checks(self, task: Task, tests: _TestFacts) -> str:
+        """Whether the checks of the task's plan ran and passed in the run the evidence rests on, in words."""
+
+        if tests.status not in ("passed", "failed") or not tests.run_id:
+            return ""
+        found = self.store.facts(task.id, run_id=tests.run_id, names=[PLAN_CHECKS])
+        return evidence_text(found[-1].value) if found else ""
 
     def _review_facts(self, task: Task, runs: list[Run], events: list[Event]) -> _ReviewFacts:
         """The latest code and security decisions, and the commits they were of.

@@ -13,6 +13,7 @@ from ..definitions.roles import RoleLoadError
 from ..definitions.task_workflow import task_workflow
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
+from ..domain.plan_checks import check_text
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..manager.proposals import manager_session
 from ..mutations import THE_FILER, MutationError, Mutations
@@ -397,6 +398,10 @@ def format_transcript_payload(event: Event) -> list[str]:
                 "    tests="
                 + " ".join(f"{key}={report.get(key, 0)}" for key in ("tests", "passed", "failed", "skipped"))
             )
+        plan_checks = payload.get("plan_checks")
+        if isinstance(plan_checks, dict):
+            lines.append(f"    plan_checks={plan_checks.get('outcome', '')}")
+            lines.extend(f"      {check_text(check)}" for check in plan_checks.get("checks") or [])
         if "stdout" in payload:
             lines.append("    stdout:")
             lines.extend(indent_lines(str(payload.get("stdout", "")), prefix="      "))

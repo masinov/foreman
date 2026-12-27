@@ -29,6 +29,7 @@ from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
 from ..domain.merge_requirements import MERGE_GUARD_FACT, GuardEvaluation
 from ..domain.models import Event, Run, Task
 from ..domain.passed_later import PASSED_LATER, TESTS_RESULT, passed_later
+from ..domain.plan_checks import PLAN_CHECKS
 from ..domain.workflow_instances import SprintPlace
 from .report_words import DEVELOPER_REPORT
 from .verdict import (
@@ -141,7 +142,8 @@ def facts_of_engine_event(
 
     ``earlier_tests`` reads the owner's ``tests.result`` facts so far
     (:func:`earlier_tests_of`); a pass on a commit where the same command had
-    failed is also a ``tests.passed_later``.
+    failed is also a ``tests.passed_later``. What the reports say of the checks
+    of the task's plan is a ``tests.plan_checks``.
 
     ``task`` is the owner: a task, or a sprint's place for a check its
     workflow ran on the default branch (FOR-280).
@@ -157,6 +159,16 @@ def facts_of_engine_event(
     if event.event_type in COMMAND_RESULT_FACTS and str(payload.get("command") or ""):
         _command_result(found, run, event.event_type, payload, event.timestamp)
         result = found.facts[-1]
+        checks = payload.get("plan_checks")
+        if result.name == TESTS_RESULT and isinstance(checks, Mapping):
+            found.add(
+                run,
+                PLAN_CHECKS,
+                {**checks, **({"uncommitted": True} if payload.get("uncommitted") else {})},
+                level=ENGINE_RAN,
+                subject=result.subject.commit,
+                at=event.timestamp,
+            )
         if result.name == TESTS_RESULT and result.value["exit_code"] == 0:
             later = passed_later(result, earlier_tests())
             if later is not None:

@@ -615,6 +615,9 @@ class CompletionEvidence:
     # passed, and which tests changed their answer (``tests.passed_later``);
     # empty for a plain pass.
     tests_passed_later: str = ""
+    # In plain words, whether the test checks of the task's plan are in the test
+    # report as passed (``tests.plan_checks``); empty when the plan has none.
+    tests_plan_checks: str = ""
     # Review outcomes and the branch head each reviewer looked at.
     review_outcome: str = ""
     reviewed_sha: str = ""
@@ -679,7 +682,12 @@ class CompletionEvidence:
                 "changes: not a result of the commit"
             )
         line = f"Tests: {self.tests_status}{at} (exit {self.test_exit_code})"
-        return f"{line}. {self.tests_passed_later}" if self.tests_passed_later else line
+        return ". ".join([line, *([said] if (said := self._tests_said()) else [])])
+
+    def _tests_said(self) -> str:
+        """What is known of the test run beside its result: the plan's checks, a failure before it."""
+
+        return " ".join(text for text in (self.tests_plan_checks, self.tests_passed_later) if text)
 
     def review_line(self) -> str:
         """Say what is known about code review, in one line."""

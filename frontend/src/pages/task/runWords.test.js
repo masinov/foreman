@@ -157,6 +157,12 @@ describe("what a run recorded, in words", () => {
       tone: "passed",
     });
     expect(sayEntry(entry("engine.test_run", { exit_code: 2, duration_seconds: 3 })).says).toBe("Tests failed (exit code 2) in 3 s");
+    // It ended well without running a check of the plan.
+    const plan_checks = { outcome: "failed", checks: [{ how: "tests/test_a.py::test_x", outcome: "absent", detail: "the reports hold no test at all" }] };
+    expect(sayEntry(entry("engine.test_run", { exit_code: 0, duration_seconds: 3, plan_checks }))).toMatchObject({
+      tone: "failed",
+      body: "1 of the plan's 1 test check did not pass.\ntests/test_a.py::test_x: not in the test report: the reports hold no test at all",
+    });
     expect(sayEntry(entry("workflow.paused", { reason: "human_gate", policy: "merge_approval" })).says).toBe(
       "Waiting for a user: merge approval",
     );

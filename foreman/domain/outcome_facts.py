@@ -13,7 +13,8 @@ nothing, and an empty list says so.
 
 - An agent's step: the ``report.claims`` its ``done`` was read from.
 - A review: its ``review.verdict`` and every ``review.command`` of the run.
-- A test or command step: its ``tests.result`` or ``command.result``.
+- A test or command step: its ``tests.result`` (and the ``tests.plan_checks``
+  beside it) or ``command.result``.
 - A gate a person decided: the ``gate.decision`` (named by who writes both,
   ``mutations/gates.py``). One a setting answered: nothing; the move names
   the setting.
@@ -30,13 +31,14 @@ from typing import Any
 from .facts import ENGINE_RAN, Fact
 from .merge_requirements import MERGE_GUARD_FACT, approval_of
 from .outcomes import DONE
+from .plan_checks import PLAN_CHECKS
 from .transitions import Transition, fact_ref, move_ref
 
 MERGE_LANDED = "merge.landed"
 GATE_DECISION = "gate.decision"
 
 #: The facts of a run that its step's outcome is read from, whatever the outcome.
-_OF_ANY_OUTCOME = frozenset({"review.verdict", "review.command", "tests.result", "command.result"})
+_OF_ANY_OUTCOME = frozenset({"review.verdict", "review.command", "tests.result", PLAN_CHECKS, "command.result"})
 
 #: The facts :func:`merge_records` reads, by name: what a caller asks the store for.
 MERGE_FACTS: tuple[str, ...] = (MERGE_LANDED, MERGE_GUARD_FACT, GATE_DECISION)

@@ -486,3 +486,8 @@ were then.
   decision says it as a fact after the tests'. The Findings tab's sightings give the
   commit beside the task. Chosen by the developer
   (`docs/adr/ADR-0062-a-pass-after-a-failure-is-marked.md`); the owner may change it.
+- 2026-12-27, FOR-398: the drawings do not show whether the plan's checks ran. The
+  Checks tab's Tests row says it under the count, with the checks that did not pass or
+  could not be matched in the list the failed tests have; the merge's decision says it
+  as a fact after the tests' when they did not all pass. Chosen by the developer
+  (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`); the owner may change it.

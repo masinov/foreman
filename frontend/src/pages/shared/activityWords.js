@@ -273,6 +273,40 @@ export function passedLaterSentences(later) {
   ].filter(Boolean);
 }
 
+const CHECK_OUTCOMES = {
+  passed: "passed",
+  failed: "failed",
+  skipped: "skipped",
+  absent: "not in the test report",
+  not_matched: "could not be matched",
+};
+
+/** What happened to one check of the plan: "skipped", with why where the record says it. */
+export const planCheckWords = (check) => `${CHECK_OUTCOMES[check.outcome] ?? check.outcome}${check.detail ? `: ${check.detail}` : ""}`;
+
+/**
+ * Whether the plan's test checks are in the report as passed (the fact
+ * `tests.plan_checks`): `{ tone, text, checks }`, the checks being those that
+ * did not pass or could not be told; null when the plan has none. One Foreman
+ * could not match with the report is never said to have passed.
+ */
+export function planChecksWords(value) {
+  const all = value?.checks ?? [];
+  if (!all.length) return null;
+  const unknown = all.filter((check) => check.outcome === "not_matched");
+  const failed = all.filter((check) => !["passed", "not_matched"].includes(check.outcome));
+  const of = `of the plan's ${plural(all.length, "test check")}`;
+  const text = [
+    failed.length ? `${failed.length} ${of} did not pass.` : "",
+    unknown.length ? `Foreman could not tell whether ${unknown.length} ${of} ran and passed.` : "",
+  ].filter(Boolean);
+  return {
+    tone: failed.length ? "failed" : unknown.length ? "attention" : "passed",
+    text: text.join(" ") || (all.length === 1 ? "The plan's test check ran and passed." : `The plan's ${all.length} test checks all ran and passed.`),
+    checks: [...failed, ...unknown],
+  };
+}
+
 /**
  * How a test run ended, in one sentence, as its log line and the Checks tab
  * say it: "186 tests passed in 2 min 58 s at 6332732", "3 of 186 tests
