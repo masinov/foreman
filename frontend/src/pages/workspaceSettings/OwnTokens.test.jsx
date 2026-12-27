@@ -33,9 +33,6 @@ function fillNew(name, days) {
 describe("Your tokens in workspace settings", () => {
   it("lists the person's tokens with their kind, dates and state", async () => {
     const { table } = await openTokens();
-    expect(
-      within(section()).getByText("A token acts as you in every project you are in. A script's token cannot decide a gate."),
-    ).toBeInTheDocument();
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Token",
       "Kind",

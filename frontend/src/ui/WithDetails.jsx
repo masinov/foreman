@@ -4,16 +4,16 @@ import { Section } from "./Section";
 
 /**
  * A page's main column and, beside it, the details column
- * (docs/design/look/README.md, "Details column"): 320px, or 288px with
- * `narrow` (a sprint's). Its line falls from the line above (the tabs') to the
+ * (docs/design/look/README.md, "Details column"): 300px, or
+ * 400px on a wide page. Its line falls from the line above (the tabs') to the
  * end of the page. Below 1100px of page it goes under the main column.
  *
  * `children` are the main column's sections; `details` are DetailsGroups.
  * `label` names the column.
  */
-export function WithDetails({ details, label = "Details", narrow = false, className = "", children }) {
+export function WithDetails({ details, label = "Details", className = "", children }) {
   return (
-    <div className={["with-details", narrow ? "with-details--narrow" : "", className].filter(Boolean).join(" ")}>
+    <div className={["with-details", className].filter(Boolean).join(" ")}>
       <div className="with-details__main">{children}</div>
       <aside className="with-details__aside" aria-label={label}>
         {details}
@@ -22,7 +22,7 @@ export function WithDetails({ details, label = "Details", narrow = false, classN
   );
 }
 
-/** A group of the details column, parted from the one above by a line across it. Takes what Section takes. */
+/** A group of the details column, which begins with its band. Takes what Section takes. */
 export function DetailsGroup({ className = "", ...section }) {
   return <Section className={["details-group", className].filter(Boolean).join(" ")} {...section} />;
 }

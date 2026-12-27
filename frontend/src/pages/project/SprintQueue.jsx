@@ -25,6 +25,7 @@ const COLUMNS = [
   {
     key: "sprint",
     phone: "main",
+    fill: true,
     header: "Sprint",
     render: (sprint) => (
       <CellLine>
@@ -83,14 +84,14 @@ function EmptyQueue({ active, planned }) {
 }
 
 /**
- * The sprints on the project's page (docs/design/look/01-project.html): the
- * active one, then the planned ones in the order they will run, and under them
- * the latest finished ones.
- * `creating` opens the dialog of a new sprint, which the page's title offers.
+ * The sprints of a project (docs/design/look/01-project.html): the active one,
+ * then the planned ones in the order they will run, and in a section of their
+ * own the latest finished ones.
  */
-export function SprintQueue({ projectId, revision, queue, creating = false, onCreatingDone }) {
+export function SprintQueue({ projectId, revision, queue, title = "Sprints" }) {
   const placeholder = useDelayedFlag(queue.loading && !queue.data);
   const { show } = useToast();
+  const [creating, setCreating] = useState(false);
   const [allPlanned, setAllPlanned] = useState(false);
   // The bar lists the queue too, so a change to it reads everything again.
   const { refresh } = useDataRefresh();
@@ -121,7 +122,6 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
     planned.length > 1
       ? [
           COLUMNS[0],
-          // Beside the title, so that the figures stay over the finished sprints'.
           {
             key: "order",
             phone: "end",
@@ -163,7 +163,15 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
 
   return (
     <>
-      <Section id="queue-title" title="Sprints">
+      <Section
+        id="queue-title"
+        title={title}
+        actions={
+          <Button small icon="plus" onClick={() => setCreating(true)}>
+            New sprint
+          </Button>
+        }
+      >
         {queue.error ? (
           <p className="notice notice--error" role="alert">
             {queue.error}
@@ -185,14 +193,14 @@ export function SprintQueue({ projectId, revision, queue, creating = false, onCr
             {allPlanned ? "Show fewer" : `Show all ${planned.length} planned`}
           </Button>
         ) : null}
-        <FinishedSprints projectId={projectId} revision={revision} />
       </Section>
+      <FinishedSprints projectId={projectId} revision={revision} />
       <NewSprintDialog
         projectId={projectId}
         open={creating}
-        onClose={onCreatingDone}
+        onClose={() => setCreating(false)}
         onCreated={(sprint) => {
-          onCreatingDone();
+          setCreating(false);
           show(`${sprint?.title ?? "The sprint"} is planned, last in the queue.`);
           refresh();
         }}

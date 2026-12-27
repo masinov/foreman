@@ -2,7 +2,7 @@ import React, { useEffect } from "react";
 
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { createFinder } from "../../api/find";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
@@ -48,7 +48,7 @@ export function KeyPage({ params, placeOf = placeOfFound }) {
   const names = Object.fromEntries(projects.map((project) => [project.id, project.name]));
   return (
     <Page>
-      <TitleBlock title={`${params.key.toUpperCase()} is in several projects`} />
+      <PageHead title={`${params.key.toUpperCase()} is in several projects`} />
       <Section>
         {items.map((item) => (
           <div key={item.id}>

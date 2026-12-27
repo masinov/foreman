@@ -14,7 +14,7 @@ import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { WithDetails } from "../../ui/WithDetails";
 import { plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -101,7 +101,7 @@ export function SprintLayout({ sprintId, view }) {
   if (!sprint.data) {
     return sprint.error ? (
       <Page>
-        <TitleBlock title="This sprint could not be shown" />
+        <PageHead title="This sprint could not be shown" />
         <p className="notice" role="alert">
           {sprint.error}{" "}
           <Link className="status-page__link" href={paths.workspace()}>
@@ -140,7 +140,7 @@ export function SprintLayout({ sprintId, view }) {
     phone ? (
       content
     ) : (
-      <WithDetails narrow details={<SprintDetails sprint={current} />}>
+      <WithDetails details={<SprintDetails sprint={current} />}>
         {content}
       </WithDetails>
     );

@@ -34,12 +34,11 @@ function finished(projectId, options) {
   return { statuses: [SPRINT_STATUSES.completed], order: "recent", ...options };
 }
 
-// The widths are the sprint queue's (SprintQueue.jsx), so that one list's
-// columns stand under the other's.
-const columnsOf = (header) => [
+const COLUMNS = [
   {
     key: "sprint",
-    header,
+    header: "Sprint",
+    fill: true,
     render: (sprint) => (
       <CellLine>
         <Link className="row-link" href={paths.sprint(sprint.id)} title={sprint.title}>
@@ -59,8 +58,8 @@ const columnsOf = (header) => [
   { key: "finished", phone: "end", header: "Finished", numeric: true, className: "sprints__date", render: (sprint) => formatDay(sprint.completed_at) },
 ];
 
-function FinishedTable({ sprints, header = "Sprint" }) {
-  return <Table caption="Finished sprints" columns={columnsOf(header)} rows={sprints} className="sprints sprints--finished" />;
+function FinishedTable({ sprints }) {
+  return <Table caption="Finished sprints" columns={COLUMNS} rows={sprints} className="sprints sprints--finished" />;
 }
 
 /** Every finished sprint, newest first: filtered and paged on the server. */
@@ -131,8 +130,8 @@ export function FinishedList({ projectId }) {
 }
 
 /**
- * The finished sprints on the project's page: the latest few under the queue,
- * and the way to all of them, where they are filtered and paged.
+ * The finished sprints on the project's page: the latest few, and the
+ * way to all of them, where they are filtered and paged.
  */
 export function FinishedSprints({ projectId, revision }) {
   const latest = useResource(["finished-sprints-shown", projectId], (client, options) =>
@@ -143,23 +142,28 @@ export function FinishedSprints({ projectId, revision }) {
     if (revision) reload();
   }, [revision, reload]);
 
-  if (latest.error) {
-    return (
-      <p className="notice notice--error" role="alert">
-        {latest.error}
-      </p>
-    );
-  }
-  if (!latest.data) return null;
-  const { total, items } = latest.data;
-  if (total === 0) return <p className="empty">No sprint has finished yet.</p>;
+  const { total, items } = latest.data ?? { total: 0, items: [] };
+  if (!latest.data && !latest.error) return null;
   return (
-    <div className="finished">
-      <FinishedTable sprints={items} header="Finished sprints" />
-      <Link className="finished__all" href={paths.projectFinishedSprints(projectId)}>
-        {total === 1 ? "The finished sprint" : `All ${total} finished sprints`}
-        <Caret direction="right" />
-      </Link>
-    </div>
+    <Section
+      id="finished-title"
+      title="Finished sprints"
+      count={latest.data ? total : undefined}
+      actions={
+        total ? (
+          <Link href={paths.projectFinishedSprints(projectId)} aria-label="All finished sprints">
+            All
+          </Link>
+        ) : null
+      }
+    >
+      {latest.error ? (
+        <p className="notice notice--error" role="alert">
+          {latest.error}
+        </p>
+      ) : null}
+      {latest.data && total === 0 ? <p className="empty">No sprint has finished yet.</p> : null}
+      {total ? <FinishedTable sprints={items} /> : null}
+    </Section>
   );
 }

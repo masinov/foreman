@@ -1,7 +1,7 @@
 import React from "react";
 
 import { Page } from "../../ui/Page";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { getSession } from "../../api/access";
 import { useResource } from "../../api/useResource";
 import { PeopleSection } from "./PeopleSection";
@@ -18,7 +18,7 @@ export function PeoplePage() {
   const session = useResource(["session"], getSession);
   return (
     <Page className="workspace-settings">
-      <TitleBlock title="People" />
+      <PageHead title="People" />
       {session.data?.is_administrator ? <PeopleSection /> : null}
       {session.data && !session.data.is_administrator ? (
         <p className="empty">Only an administrator sees and manages the accounts. The people of a project are in its settings.</p>

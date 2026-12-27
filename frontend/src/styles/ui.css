@@ -171,18 +171,6 @@
   color: var(--color-text-secondary);
 }
 
-.hold-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-self: center;
-  gap: var(--space-2);
-}
-
-.hold-controls__notice {
-  flex-basis: 100%;
-  padding-block: 0;
-}
-
 /* Mono: commits, branches, paths, commands and code, and nothing else. */
 .mono {
   font-family: var(--font-mono);
@@ -272,10 +260,10 @@
   background: var(--color-attention);
 }
 
-/* The page's blocks (docs/design/look/README.md, "Page layout"; ui/Page.jsx).
-   A line runs from edge to edge, so nothing around the blocks has a padding:
-   each keeps its text on the page's left edge, and at most --page-max-width
-   of it from there. */
+/* The page's blocks (docs/design/look/README.md, "The second round";
+   ui/Page.jsx). They use the whole width: a line and a band run from edge to
+   edge, so nothing around the blocks has a padding, and each keeps its text on
+   the page's gutter. --bleed is how far a table goes past it, to the edges. */
 .page-stack {
   flex: 1 0 auto;
   display: flex;
@@ -283,21 +271,13 @@
   min-width: 0;
 }
 
-.page-stack,
-.with-details__aside {
-  --page-end: max(var(--page-gutter), calc(100% - var(--page-gutter) - var(--page-max-width)));
-}
-
-.page-stack > .page-stack {
-  flex: 1 0 auto;
-}
-
-.title-block,
 .section,
+.page-head,
+.title-row,
 .page-stack > .notice,
 .page-stack > .empty,
 .page-stack > .list-pager {
-  padding-inline: var(--page-gutter) var(--page-end);
+  padding-inline: var(--page-gutter);
 }
 
 .page-stack > .notice,
@@ -305,17 +285,48 @@
   padding-block: var(--space-3);
 }
 
-/* The title, what is said under it, and what may be done at its right. */
-.title-block {
+/* What a page says before its first section. */
+.page-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  padding-block: var(--title-space) var(--space-5);
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--details-space) var(--space-4);
 }
 
-.title-block__words {
+.page-head:empty {
+  display: none;
+}
+
+.page-head__acts,
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.page-state {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
+}
+
+.page-title--row {
+  overflow-wrap: anywhere;
+}
+
+/* A task's title, its facts under it, and what may be done at its right. */
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  min-height: var(--title-row-height);
+  padding-block: var(--space-3);
+}
+
+.title-row__words {
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
@@ -323,24 +334,7 @@
   min-width: min(100%, var(--title-min-width));
 }
 
-.title-block__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-}
-
-.title-block__name .page-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.title-block__sub {
-  max-width: var(--text-measure-sub);
-  color: var(--color-text-secondary);
-}
-
-.title-block__actions {
+.title-row__actions {
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -349,137 +343,63 @@
   max-width: 100%;
 }
 
-/* A section: a line from edge to edge, its heading and what is under it. The
-   first one needs no line: the tabs' is over it, or the title is. */
+/* A section: its band, and what is under it. */
 .section {
+  --bleed: var(--page-gutter);
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding-block: var(--section-space) var(--section-space-end);
-  border-top: var(--line-width) solid var(--color-line-frame);
+  padding-bottom: var(--section-space-end);
 }
 
-/* With no heading; column labels stand in for one, a little closer. */
-.section--plain {
-  padding-top: var(--space-4);
+/* A table's last row ends its section, as a band ends the one before it. */
+.section:has(> .table-scroll:last-child),
+.section:has(> .section-heading:last-child) {
+  padding-bottom: 0;
 }
 
-.section--plain:has(> .table-scroll:first-child),
-.section--plain:has(> .resources:first-child) {
-  padding-top: var(--space-2);
+.section > .section-heading + :not(.table-scroll) {
+  margin-top: var(--space-4);
 }
 
-.control-line + .section--plain:has(> .visually-hidden:first-child + .table-scroll) {
-  padding-top: var(--space-2);
+.section > .section-heading + :is(.notice, .empty) {
+  margin-top: var(--space-2);
 }
 
-/* What the section is at the left, what it holds at the right of it. */
-.section--beside {
-  display: grid;
-  grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
-  padding-block: var(--section-space-first);
+.section > .section-heading + .settings-section__rows {
+  margin-top: 0;
 }
 
-.section__aside .section-heading {
-  display: block;
-  max-width: var(--settings-aside-measure);
-  margin-bottom: 0;
-}
-
-.section__aside .section-heading__title {
-  padding-top: var(--setting-row-padding);
-  line-height: var(--control-height);
-}
-
-.section__aside .section-heading__note {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.section__aside .section-heading__actions {
-  justify-content: flex-start;
-  margin: var(--space-3) 0 0;
-}
-
-.section__body {
-  min-width: 0;
-}
-
-/* What is no row of settings starts on the heading's line too. */
-.section__body > p:first-child {
-  margin: 0;
-  padding-block: calc(var(--setting-row-padding) + (var(--control-height) - var(--line-height-body)) / 2) 0;
-}
-
-.section__body > .table-scroll:first-child {
-  padding-top: var(--space-2);
-}
-
-.section > .table-scroll + p {
+.section > .table-scroll + :not(.table-scroll) {
   margin-top: var(--space-3);
 }
 
-@container page (max-width: 760px) {
-  .section--beside {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-
-  .section__aside .section-heading {
-    max-width: none;
-  }
-
-  .section__aside .section-heading__title {
-    padding-top: 0;
-  }
-
-  .section__aside:empty {
-    display: none;
-  }
-
-  .section__body > p:first-child {
-    padding-top: 0;
-  }
+/* With no band: a line over it, unless what is before it has one. */
+.section--plain {
+  padding-top: var(--space-4);
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
-.page-stack > .section:first-child,
-.with-details__main > .section:first-child,
-.with-details__aside > .section:first-child,
-.tabs + .section,
-.control-line + .section,
-.tabs + .page-stack > .section:first-child {
+.section--plain:has(> .table-scroll:first-child),
+.section--plain:has(> .visually-hidden:first-child + .table-scroll) {
+  padding-top: 0;
+}
+
+.page-stack > .section--plain:first-child,
+.with-details__main > .section--plain:first-child,
+.with-details__aside > .section--plain:first-child,
+.tabs + .section--plain,
+.control-line + .section--plain,
+.tabs + .page-stack > .section--plain:first-child {
   border-top: 0;
-}
-
-.page-stack > .section:first-child:not(.section--plain),
-.with-details__main > .section:not(.section--plain),
-.tabs + .section:not(.section--plain) {
-  padding-top: var(--section-space-first);
-}
-
-.page-stack > .section:last-child,
-.with-details__main > .section:last-child {
-  padding-bottom: var(--page-space-end);
 }
 
 /* The main column and the details column beside it, whose line falls from the
    line over it to the end of the page. */
 .with-details {
-  --details: var(--details-width);
   flex: 1 0 auto;
   display: grid;
-  grid-template-columns:
-    minmax(0, calc(var(--page-max-width) + 2 * var(--page-gutter) - var(--details)))
-    minmax(var(--details), 1fr);
-}
-
-.with-details--narrow {
-  --details: var(--details-width-narrow);
-}
-
-.section + .with-details,
-.title-block + .with-details {
-  border-top: var(--line-width) solid var(--color-line-frame);
+  grid-template-columns: minmax(0, 1fr) var(--details-width);
 }
 
 .with-details__main {
@@ -487,21 +407,22 @@
 }
 
 .with-details__aside {
-  --page-max-width: calc(var(--details) - 2 * var(--page-gutter));
   min-width: 0;
   border-left: var(--line-width) solid var(--color-line-frame);
 }
 
-.with-details__aside > .section {
-  padding-block: var(--details-space);
+.with-details__aside > .section > .section-heading + :not(.table-scroll) {
+  margin-top: var(--space-3);
 }
 
-.with-details__aside > .section:first-child {
-  padding-top: var(--section-space-end);
+.with-details__aside > .section:not(:has(> .table-scroll:last-child)) {
+  padding-bottom: var(--space-4);
 }
 
-.with-details__aside > .section:last-child {
-  padding-bottom: var(--page-space-end);
+@container page (min-width: 1600px) {
+  .with-details {
+    grid-template-columns: minmax(0, 1fr) var(--details-width-wide);
+  }
 }
 
 @container page (max-width: 1099px) {
@@ -510,35 +431,71 @@
   }
 
   .with-details__aside {
-    --page-max-width: var(--table-min-width);
-    border-top: var(--line-width) solid var(--color-line-frame);
     border-left: 0;
   }
 
-  .with-details__main > .section:last-child {
-    padding-bottom: var(--section-space-end);
+  .with-details__aside > .section--plain:first-child {
+    border-top: var(--line-width) solid var(--color-line-frame);
   }
 }
 
 @media (max-width: 760px) {
-  .title-block {
-    padding-bottom: var(--space-4);
-  }
-
-  .title-block__words {
+  .title-row__words {
     flex-basis: 100%;
     min-width: 0;
   }
+
+  .page-title--row {
+    font-size: var(--font-size-title-phone);
+    line-height: var(--line-height-title-phone);
+  }
+
+  .page-head__acts .button:not(.button--icon-only),
+  .title-row__actions .button:not(.button--icon-only) {
+    height: var(--control-height-touch);
+    line-height: calc(var(--control-height-touch) - 2 * var(--line-width));
+  }
 }
 
-/* Section heading: the name, its count, and what may be done at the right. */
+/* The band a section begins with: the name, its count, and at the right what
+   may be done or what is known of it. */
 .section-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-height: var(--section-heading-height);
-  margin-bottom: var(--space-1);
+  gap: var(--space-1) var(--space-4);
+  min-height: var(--band-height);
+  padding-block: var(--space-1);
+  background: var(--color-band);
+  border-block: var(--line-width) solid var(--color-line-frame);
+}
+
+.section > .section-heading {
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
+}
+
+/* A line is there already: the top bar's, the tabs', or the band's before it. */
+.page-stack > .section:first-child > .section-heading:first-child,
+.with-details__main > .section:first-child > .section-heading:first-child,
+.with-details__aside > .section:first-child > .section-heading:first-child,
+.tabs + .section > .section-heading:first-child,
+.control-line + .section > .section-heading:first-child,
+.section:has(> .section-heading:last-child) + .section > .section-heading:first-child {
+  min-height: calc(var(--band-height) - var(--line-width));
+  border-top: 0;
+}
+
+@container page (max-width: 1099px) {
+  .with-details__aside > .section:first-child > .section-heading:first-child {
+    border-top: var(--line-width) solid var(--color-line-frame);
+  }
+}
+
+/* A dialog has no bands: a group in it has its name alone. */
+.dialog .section-heading {
+  background: none;
+  border-block: 0;
 }
 
 .section-heading__title {
@@ -594,8 +551,28 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
   margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+/* A band, and the top bar, has small buttons. */
+.section-heading .button,
+.section-heading .menu__trigger--button,
+.strip__acts .button,
+.strip__acts .menu__trigger--button {
+  height: var(--control-height-small);
+  padding-inline: var(--control-padding-small);
+  border-radius: var(--radius-item);
+  font-size: var(--font-size-button-small);
+  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+}
+
+.section-heading .button--icon-only,
+.section-heading .menu__trigger--icon,
+.strip__acts .menu__trigger--icon {
+  width: var(--control-height-small);
+  padding-inline: 0;
 }
 
 /* Tabs: text over the frame's line, which runs to the edges of the page; the
@@ -664,7 +641,7 @@
   align-items: center;
   gap: var(--space-2);
   max-width: 100%;
-  padding: var(--space-1) var(--page-end) var(--space-1) var(--page-gutter);
+  padding: var(--space-1) var(--page-gutter) var(--space-1) var(--page-gutter);
 }
 
 .tabs__controls .button,
@@ -695,13 +672,13 @@
   align-items: center;
   gap: var(--space-2) var(--space-4);
   min-height: var(--control-line-height);
-  padding: var(--space-1) var(--page-end) var(--space-1) var(--page-gutter);
+  padding: var(--space-1) var(--page-gutter) var(--space-1) var(--page-gutter);
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 /* A field in it stands as far from the line as it does under the tabs. */
 .control-line:has(> .control-line__filter) {
-  padding-bottom: var(--space-3);
+  padding-block: var(--space-2);
 }
 
 /* Under the tabs it has room around it: it holds full-size controls. */
@@ -780,121 +757,124 @@
   color: var(--color-text);
 }
 
-/* Table: one header line, faint lines between rows, none after the last. The
-   text keeps the page's edge; a row's ground under the pointer, or when it is
-   selected, reaches past it on both sides, and the lines beside it give way. */
+/* Table: one header line, faint lines between rows, none after the last. Its
+   columns are a grid the rows share (ui/Table.jsx sets --table-columns): each
+   as wide as what it holds, and what is left shared between them. A row runs
+   past the text by --bleed on both sides, which in a section is to the edges
+   of the page. */
 .table-scroll {
   position: relative; /* holds a visually hidden header in: it widened the page */
-  margin-inline: calc(-1 * var(--row-reach));
+  margin-inline: calc(-1 * var(--bleed));
   overflow-x: auto;
 }
 
 .table {
+  display: grid;
+  grid-template-columns: var(--table-columns);
+  column-gap: var(--cell-gap);
   width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
+  min-width: min-content;
+  padding-inline: var(--bleed);
+}
+
+.table > thead:not(.visually-hidden),
+.table > tbody,
+.table > thead:not(.visually-hidden) > tr,
+.table > tbody > tr {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.table > thead > tr,
+.table > tbody > tr {
+  position: relative;
+  align-items: baseline;
+  /* Its ground reaches the edges; what the margin takes back keeps the first and last columns as wide as they are said. */
+  margin-inline: calc(-1 * var(--bleed));
+  padding-inline: var(--bleed);
+}
+
+.table > thead > tr {
+  align-items: center;
+  min-height: var(--row-height-header);
 }
 
 .table th {
-  height: var(--row-height-header);
-  padding: 0 calc(var(--cell-gap) / 2);
+  padding: 0;
   color: var(--color-text-quiet);
   font-size: var(--font-size-label);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-label);
   text-align: left;
-  vertical-align: middle;
   white-space: nowrap;
 }
 
 .table td {
-  height: var(--row-height);
-  padding: var(--row-padding) calc(var(--cell-gap) / 2);
-  vertical-align: baseline;
+  /* A table in a cell stays in it. */
+  --bleed: calc(0 * var(--space-1));
+  padding: var(--row-padding) 0;
 }
 
 /* A row with a button in it is a little taller, not as tall as the button and the padding. */
 .table td:has(.button) {
-  padding-block: var(--space-2);
-  height: var(--row-height-with-button);
+  padding-block: var(--row-padding-with-button);
+}
+
+.table td[colspan="2"] {
+  grid-column: span 2;
+}
+
+.table td[colspan="3"] {
+  grid-column: span 3;
+}
+
+.table td[colspan="4"] {
+  grid-column: span 4;
+}
+
+/* What a row opens to takes the table's width and never adds to it. */
+.table > tbody > .table__detail-row > td {
+  grid-column: 1 / -1;
+  contain: inline-size;
 }
 
 .table th.table__number,
-.table td.table__number {
+.table td.table__number,
+.table th.table__end,
+.table td.table__end {
   text-align: right;
   white-space: nowrap;
 }
 
-.table th:first-child,
-.table td:first-child {
-  padding-left: var(--row-reach);
+/* The line over a row starts and ends with the text; the one under the column
+   labels runs from edge to edge. */
+.table > tbody > tr::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--bleed) auto;
+  height: var(--line-width);
+  background: var(--color-line-row);
 }
 
-.table th:last-child,
-.table td:last-child {
-  padding-right: var(--row-reach);
+.table > thead:not(.visually-hidden) + tbody > tr:first-child::before {
+  inset-inline: 0;
 }
 
-/* The line over a row is drawn in its cells, so that it can start and end
-   with the text and not with the row's ground. */
-.table tbody td {
-  --row-line: var(--color-line-row);
-  background-image: linear-gradient(var(--row-line), var(--row-line));
-  background-position: 0 0;
-  background-repeat: no-repeat;
-  background-size: 100% var(--line-width);
+.table > .visually-hidden + tbody > tr:first-child::before,
+.table > tbody > .table__detail-row::before {
+  content: none;
 }
 
-.table tbody td:first-child {
-  background-position: var(--row-reach) 0;
-}
-
-.table tbody td:last-child {
-  background-size: calc(100% - var(--row-reach)) var(--line-width);
-}
-
-.table tbody td:only-child {
-  background-size: calc(100% - 2 * var(--row-reach)) var(--line-width);
-}
-
-.table > .visually-hidden + tbody > tr:first-child > td,
-.table .table__row--selected > td,
-.table__row--selected + tr td,
-.table .table__detail-row > td,
-.table__row--pickable:hover td,
-.table__row--pickable:hover + tr td {
-  --row-line: transparent;
-}
-
-.table__row--selected td:first-child,
-.table__row--pickable td:first-child {
-  border-radius: var(--radius-row) 0 0 var(--radius-row);
-}
-
-.table__row--selected td:last-child,
-.table__row--pickable td:last-child {
-  border-radius: 0 var(--radius-row) var(--radius-row) 0;
-}
-
-.table__row--selected td:only-child,
-.table__row--pickable td:only-child {
-  border-radius: var(--radius-row);
-}
-
-/* Things to pick from beside what they show (a task's files): rows as tall and
-   as round as the side bar's, with no line between them. */
+/* Things to pick from beside what they show (a task's files): rows as tall as
+   the side bar's, with no line between them. */
 .table--compact > tbody > tr > td {
   height: var(--node-height);
   padding-block: calc((var(--node-height) - var(--line-height-body)) / 2);
-  background-image: none;
 }
 
-.table--compact > tbody > tr > td:first-child {
-  border-radius: var(--radius-control) 0 0 var(--radius-control);
-}
-
-.table--compact > tbody > tr > td:last-child {
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+.table--compact > tbody > tr::before {
+  content: none;
 }
 
 /* Each row shares its own width out: a word in one of them takes no room in the others. */
@@ -902,10 +882,12 @@
   .table--compact,
   .table--compact > tbody {
     display: block;
+    min-width: 0;
   }
 
   .table--compact > tbody > tr {
     display: flex;
+    gap: var(--space-3);
   }
 
   .table--compact > tbody > tr > td {
@@ -974,7 +956,7 @@
 
   .table--lines > thead > tr:has(> .table__cell--pick) {
     display: flex;
-    margin-inline: var(--row-reach);
+    min-height: 0;
   }
 
   .table.table--lines > thead > tr:has(> .table__cell--pick) > th {
@@ -1007,18 +989,18 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--line-width) var(--space-3);
-    margin-inline: var(--row-reach);
     padding-block: var(--row-padding);
   }
 
-  .table--lines > tbody > tr::before {
+  .table--lines > tbody > tr::after {
     content: "";
     flex: 0 0 100%;
     order: 2;
   }
 
-  .table--lines > tbody > tr:not(:first-child) {
-    border-top: var(--line-width) solid var(--color-line-row);
+  /* The column labels are not there, nor the line under them. */
+  .table--lines > thead:not(.visually-hidden) + tbody > tr:first-child::before {
+    content: none;
   }
 
   .table.table--lines > tbody > tr > td {
@@ -1083,14 +1065,9 @@
     color: var(--color-text-quiet);
   }
 
-  /* With no column labels to stand under, the first row is as near the tabs as in any list. */
-  .section--plain:has(> .visually-hidden:first-child + .table-scroll) {
-    padding-top: var(--space-2);
-  }
-
   /* A short name and what is beside it: the rest stand under the value. */
   .table--labels > tbody > tr {
-    padding-left: calc(var(--phone-label-width) + var(--space-3));
+    padding-left: calc(var(--bleed) + var(--phone-label-width) + var(--space-3));
   }
 
   .table.table--labels.table--lines > tbody > tr > .table__cell--main {
@@ -1108,21 +1085,7 @@
     white-space: nowrap;
   }
 
-  .table--lines > tbody > .table__row--selected {
-    margin-inline: 0;
-    padding-inline: var(--row-reach);
-    border-radius: var(--radius-row);
-    background: var(--color-selected);
-    --color-text-quiet: var(--color-text-secondary);
-  }
-
-  .table--lines > tbody > tr.table__row--selected,
-  .table--lines > tbody > .table__row--selected + tr,
-  .table--lines > tbody > tr.table__detail-row {
-    border-top-color: transparent;
-  }
-
-  .table--lines > tbody > .table__detail-row::before {
+  .table--lines > tbody > .table__detail-row::after {
     content: none;
   }
 
@@ -1131,7 +1094,7 @@
   }
 }
 
-.table__row--selected td {
+.table > tbody > .table__row--selected {
   background-color: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
 }
@@ -1167,13 +1130,6 @@
   height: var(--placeholder-bar-height);
   border-radius: var(--radius-code);
   background: var(--color-code);
-}
-
-/* A column that takes the width the others leave. */
-.table .table__fill {
-  width: 100%;
-  min-width: var(--column-min-width);
-  max-width: 0;
 }
 
 /* One line of a cell. The pieces that give way are cut themselves, not the
@@ -1407,6 +1363,7 @@ button.row-link:disabled {
 }
 
 .dialog {
+  --bleed: var(--row-reach);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);

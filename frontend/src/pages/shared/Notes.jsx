@@ -18,7 +18,7 @@ import { useNoteDecisions } from "./useNoteDecisions";
  * notes are read; `writeAbout` names the subject for a new note
  * (`resource:staging`), and without it none is written here.
  */
-export function Notes({ about, title, note: given, empty, projects, projectNames, writeAbout = null, mayKeepForAll = false }) {
+export function Notes({ about, title, empty, projects, projectNames, writeAbout = null, mayKeepForAll = false }) {
   const root = useFocusKept();
   const ids = projects.map((project) => project.id);
   const notes = useResource(["notes-about", about.kind, about.id, ids], (api, options) => listNotesAbout(api, ids, about, options), {
@@ -38,7 +38,6 @@ export function Notes({ about, title, note: given, empty, projects, projectNames
       tabIndex={-1}
       id="notes-title"
       title={title}
-      note={given}
       actions={writeAbout && projects.length ? <Button small icon="plus" onClick={() => setWriting(true)}>Write a note</Button> : null}
     >
       {notice || notes.error ? (

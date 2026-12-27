@@ -117,7 +117,8 @@ function askForNewConversation() {
 describe("You are on", () => {
   it("is named from the route", () => {
     const on = (path, loaded) => youAreOn(matchRoute(path).route, loaded);
-    expect(on("/dashboard/projects/foreman")).toBe("Sprints");
+    expect(on("/dashboard/projects/foreman")).toBe("Overview");
+    expect(on("/dashboard/projects/foreman/sprints")).toBe("Sprints");
     expect(on("/dashboard/projects/foreman/backlog")).toBe("Backlog");
     expect(on("/dashboard/projects/foreman/activity")).toBe("Activity");
     expect(on("/dashboard/projects/foreman/settings")).toBe("Settings");
@@ -131,14 +132,13 @@ describe("You are on", () => {
     window.localStorage.setItem("foreman.dashboard.manager.open", "true");
     const routes = withManager({ ...projectRoutes(), ...sprintRoutes(), ...taskRoutes() });
     renderApp("/dashboard/projects/foreman", createFakeFetch(routes));
-    expect(await within(panel()).findByText("You are on: Sprints")).toBeInTheDocument();
+    expect(await within(panel()).findByText("You are on: Overview")).toBeInTheDocument();
     expect(await within(panel()).findByText("Foreman")).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("link", { name: /^Backlog/ }));
     expect(await within(panel()).findByText("You are on: Backlog")).toBeInTheDocument();
-    // Back to the project from the backlog's path, then to its Activity in the bar.
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    fireEvent.click(await within(crumbs).findByRole("link", { name: /Foreman/ }));
+    // Back to the project, then to its Activity.
+    fireEvent.click(await screen.findByRole("link", { name: "Overview" }));
     fireEvent.click(await screen.findByRole("link", { name: "Activity" }));
     expect(await within(panel()).findByText("You are on: Activity")).toBeInTheDocument();
   });
@@ -272,7 +272,7 @@ describe("the conversation", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await within(panel()).findByText("Hello")).toBeInTheDocument();
     const call = fetchImpl.calls.find((entry) => entry.url.endsWith("/meta/message"));
-    expect(call.body.context).toEqual({ page: "Sprints" });
+    expect(call.body.context).toEqual({ page: "Overview" });
     await stream.end();
   });
 

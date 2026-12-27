@@ -5,10 +5,15 @@
  * value is for. styles/rules.test.js and styles/contrast.test.js hold this.
  */
 :root {
-  /* Grounds. Nothing is tinted to group it: lines part groups. */
-  --color-ground: #0f1012;
+  /* Grounds. A page has three: the frame's (the bars around it), its own, and
+     the band a section begins with. Nothing else is tinted to group it. */
+  --color-ground: #121316;
+  --color-frame: #0b0c0e;
+  --color-band: #191a1e;
   /* A thing of its own on the page: a board card, a message, a graph's step. */
-  --color-raised: #17181b;
+  --color-raised: #1a1b1f;
+  /* The search in the top bar. */
+  --color-search: #16171a;
   /* What floats (a menu, a dialog, a toast), and the ordinary button. */
   --color-popover: #1c1d21;
   --color-field: #0c0d0f;
@@ -17,13 +22,14 @@
   --color-code: rgba(255, 255, 255, 0.06);
   --color-backdrop: rgba(0, 0, 0, 0.3);
 
-  /* Text. The quiet one is read on the page, a raised thing, a field and a
-     row under the pointer. On a popover or a selected ground it falls under
-     4.5 to 1, so a rule that sets one of those grounds makes quiet text
+  /* Text. The quiet one is read on the page, the frame, a band, a raised
+     thing, a field and a row under the pointer: it is three steps lighter than
+     the drawings' #7e8189, which falls under 4.5 to 1 on a band. On a popover
+     or a selected ground it still falls under it, so a rule that sets one of those grounds makes quiet text
      secondary there (contrast.test.js). */
   --color-text: #edeef0;
   --color-text-secondary: #a4a7ae;
-  --color-text-quiet: #7e8189;
+  --color-text-quiet: #81848c;
 
   /* Meaning. Colour marks what is not finished. */
   --color-attention: #e3a93c;
@@ -42,8 +48,8 @@
   --color-ordinary-hover: #25262a;
 
   /* Lines */
-  --color-line-frame: #24262a;
-  --color-line-row: #1b1c20;
+  --color-line-frame: #2b2d32;
+  --color-line-row: #1e2024;
   --color-line-popover: #2c2e33;
   --color-line-drawing: #4a4d54;
   --color-border-control: #303238;
@@ -75,7 +81,12 @@
   /* Type */
   --font-sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --font-size-title: 21px;
+  --font-size-title: 20px;
+  /* The page's name in the top bar, and on a phone. */
+  --font-size-strip-title: 16px;
+  --font-size-strip-title-phone: 15px;
+  --font-size-title-phone: 18px;
+  --font-size-switcher-phone: 17px;
   --font-size-dialog-title: 15px;
   --font-size-body: 13.5px;
   --font-size-button: 13px;
@@ -90,6 +101,7 @@
   --font-weight-medium: 500;
   --font-weight-strong: 600;
   --line-height-title: 28px;
+  --line-height-title-phone: 24px;
   --line-height-body: 20px;
   --line-height-prose: 22px;
   --line-height-label: 16px;
@@ -97,7 +109,6 @@
   /* The longest comfortable line of prose. */
   --text-measure: 70ch;
   /* The sentence under a page's title. */
-  --text-measure-sub: 76ch;
 
   /* Identity: the wordmark is the name set in its own typeface, and stays as
      it was (owner, 2026-12-26). */
@@ -138,7 +149,7 @@
   --image-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.2 8.3 2.6 2.5 5-5.6'/%3E%3C/svg%3E");
   --image-check-some: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E");
   --image-radio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='3' fill='%23111214'/%3E%3C/svg%3E");
-  --image-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237e8189' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14'/%3E%3C/svg%3E");
+  --image-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2381848c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14'/%3E%3C/svg%3E");
   --image-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23edeef0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
 
   /* Icons: one grid, one stroke */
@@ -150,35 +161,37 @@
   --status-dot-size: 7px;
 
   /* Lists */
-  --row-height: 40px;
-  --row-height-with-button: 44px;
-  --row-height-header: 32px;
+  --row-padding-with-button: 9px;
+  --row-height-header: 30px;
   --row-padding: 10px;
-  /* How far a row's hover or selected ground goes past its text. */
+  /* How far a row's ground goes past its text in a dialog, and a note's anywhere. */
   --row-reach: 12px;
   --cell-gap: 16px;
-  --table-min-width: 720px;
   --column-min-width: 120px;
+  --column-status-width: 108px;
+  --column-figure-width: 60px;
+  --column-text-width: 380px; /* where a list or a sentence in a row goes on on a second line */
   --placeholder-bar-height: 8px;
   --placeholder-bar-width: 60%;
-  --details-width: 320px;
-  --details-width-narrow: 288px;
+  --details-width: 300px;
+  --details-width-wide: 400px;
   --details-label-width: 84px;
   /* A phone's list whose rows are a name and what is beside it. */
   --phone-label-width: 100px;
   --details-row-padding: 6px;
   --count-gap: 8px;
-  --section-heading-height: 28px;
+  --band-height: 38px;
+  --title-row-height: 64px;
+  /* How far a table goes past the text of what holds it; a section and a dialog say more. */
+  --bleed: 0px;
   --tab-height: 40px;
   --tab-gap: 24px;
   --control-line-height: 44px;
   --filter-width: 260px;
-  /* Over a title, over a section's heading, over what stands right under the
-     tabs' line, and under the last thing on the page. */
-  --title-space: 28px;
+  /* Under the last thing of a section, and of the page. */
   --title-min-width: 320px;
-  --section-space: 24px;
-  --section-space-first: 18px;
+  /* The longest line of a sprint's goal. */
+  --goal-measure: 860px;
   --section-space-end: 20px;
   --page-space-end: 40px;
   --details-space: 14px;
@@ -199,23 +212,16 @@
   --toast-max-width: 420px;
 
   /* Activity lists */
-  --activity-table-min-width: 50rem;
-  --activity-event-width: 10.5rem;
-  --activity-step-width: 13rem;
-  --activity-step-width-narrow: 11.5rem;
-  --activity-when-width: 8rem;
-  --activity-time-width: 3.75rem;
+  --activity-time-width: 40px;
   --activity-project-width: 7rem;
-  --activity-key-width: 4.5rem;
-  --activity-time-first-width: 96px;
-  --activity-event-first-width: 146px;
-  --activity-day-min-width: 560px;
+  --activity-key-width: 64px;
+  --activity-event-first-width: 118px;
   --activity-said-width: 7.5rem;
-  --activity-by-width: 8.5rem;
+  --activity-by-width: 100px;
   --activity-by-min-width: 56px;
-  --activity-commit-width: 5rem;
-  --activity-took-width: 6.5rem;
-  --activity-spend-width: 4.5rem;
+  --activity-commit-width: 64px;
+  --activity-took-width: 80px;
+  --activity-spend-width: 60px;
 
   /* A workflow's graph and its editor */
   --wf-step-width: 340px;
@@ -229,9 +235,6 @@
   --wf-rule-number-width: 56px;
   --wf-rule-lead-width: 32px;
   --wf-title-size: 13px;
-  --wf-step-name-width: 166px;
-  --wf-by-width: 206px;
-  --wf-needs-width: 150px;
 
   /* What lies over what: a menu under the strip, the find list over it, the
      drawer over all but a dialog */
@@ -251,25 +254,23 @@
   --breakpoint-details: 1099px;
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
-  --breakpoint-manager-overlay-with-bar: 1208px;
-  --page-max-width: 1440px;
+  --breakpoint-manager-overlay-with-bar: 1192px;
+  /* A search narrower than this is its icon alone. */
+  --breakpoint-search: 120px;
+  /* Over this width of page the details column is the wider one. */
+  --breakpoint-wide: 1599px;
   --page-gutter: 24px;
   --strip-height: 48px;
-  /* Where the page starts under it: on a phone the path has a row of its own. */
-  --strip-bottom: var(--strip-height);
-  --bar-width: 248px;
+  --bar-width: 232px;
   --path-step-min: 44px;
-  --path-gap: 10px;
-  --strip-divider-height: 16px;
+  --strip-title-min: 72px;
+  --search-width: 280px;
   --bar-padding: 20px;
-  --drawer-width: 316px;
-  --drawer-max-width: 86vw;
   --node-height: 30px;
-  --node-height-touch: 36px;
+  --node-height-touch: 44px;
+  --switcher-height: 38px;
   --node-gap: 1px;
   --node-icon-gap: 10px;
-  --node-indent: 26px;
-  --node-toggle-width: 24px;
   --manager-width: 380px;
   --find-list-width: 460px;
 
@@ -311,19 +312,9 @@
   --timeline-level-width: 92px;
   --timeline-fact-padding: 5px;
   --timeline-term-width: 130px;
-  --timeline-part-width: 240px;
-  --timeline-digest-width: 130px;
 
   /* Widths of particular columns */
   --filed-by-width: 200px;
-  --filed-by-width-narrow: 120px;
-  --row-date-width: 52px;
-  --row-actions-width: 104px;
-  --task-step-width: 140px;
-  --task-by-width: 126px;
-  --task-figure-width: 72px;
-  --needs-you-what-width: 200px;
-  --needs-you-what-width-narrow: 136px;
   --needs-you-project-width: 160px;
   --needs-you-project-width-medium: 128px;
   --needs-you-project-width-narrow: 88px;
@@ -331,7 +322,6 @@
   --needs-you-facts-width-medium: 184px;
   --needs-you-facts-width-narrow: 104px;
   --task-status-width: 112px;
-  --task-title-min-width: 180px;
   --board-column-width: 240px;
   --board-heading-height: 44px;
   --board-card-line-height: 19px;
@@ -340,49 +330,23 @@
   --scrollbar-size: 8px;
   --board-column-folded-width: 40px;
   /* A group of settings: its name and sentence, the name of one, and its fields. */
-  --settings-label-width: 272px;
-  --settings-aside-measure: 236px;
   --setting-name-width: 200px;
   --setting-row-padding: 9px;
   --setting-number-width: 130px;
   --setting-text-width: 220px;
   --setting-wide-width: 440px;
   --setting-hint-width: 240px;
-  --checks-check-width: 190px;
-  --checks-result-width: 186px;
-  --checks-commit-width: 104px;
-  --checks-took-width: 96px;
-  --checks-check-width-narrow: 124px;
-  --checks-result-width-narrow: 124px;
-  --checks-commit-width-narrow: 76px;
-  --checks-took-width-narrow: 76px;
-  --projects-table-width: 900px;
-  --projects-project-share: 24%;
-  --projects-work-width: 160px;
-  --projects-needs-width: 76px;
-  --projects-backlog-width: 68px;
-  --projects-spend-width: 92px;
-  --projects-last-width: 180px;
-  --projects-table-width-narrow: 800px;
-  --projects-work-width-narrow: 120px;
-  --projects-last-width-narrow: 140px;
-  --sprints-order-width: 88px;
-  --sprints-state-width: 112px;
-  --sprints-tasks-width: 156px;
-  --sprints-spend-width: 80px;
-  --sprints-date-width: 80px;
-  --resources-table-width: 820px;
-  --resource-order-width: 560px;
-  --workers-doing-width: 280px;
+  --checks-check-width: 176px;
+  --checks-result-width: 176px;
+  --checks-commit-width: 72px;
+  --checks-took-width: 88px;
 }
 
 @media (max-width: 760px) {
   :root {
-    --strip-bottom: calc(var(--strip-height) + var(--line-height-body) + var(--space-3) + var(--line-width));
     --page-gutter: 16px;
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
-    --title-space: 18px;
     --board-column-width: 280px;
     --tab-gap: 18px;
     --dialog-top: 48px;

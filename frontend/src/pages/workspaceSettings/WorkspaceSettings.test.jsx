@@ -24,15 +24,14 @@ async function openDefinitions(routes = accessRoutes()) {
 }
 
 describe("Workspace settings", () => {
-  it("renders its sections from the server and names itself in the path", async () => {
+  it("renders its sections from the server and is the bar's Settings", async () => {
     await openPage();
-    expect(screen.getByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(["Access", "Your tokens", "Notification channels", "Runners", "This machine"]);
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    expect(within(crumbs).getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/dashboard");
-    expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
+    const bar = screen.getByRole("navigation", { name: "Workspace" });
+    expect(within(bar).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
     expect(document.title).toBe("Workspace settings · Foreman");
   });
 

@@ -93,6 +93,7 @@ export function WorkflowsList() {
           {
             key: "workflow",
             header: "Workflow",
+            wraps: true,
             className: "definition__nowrap",
             render: (workflow) => (
               <>

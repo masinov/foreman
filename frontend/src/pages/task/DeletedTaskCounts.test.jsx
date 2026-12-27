@@ -11,7 +11,7 @@ describe("the sprint's task count right after a task is deleted", () => {
     const fetchImpl = createFakeFetch(routes);
     renderApp(`/dashboard/tasks/${TASK_ID}`, fetchImpl);
     // The task page reads the sprint for its path.
-    await within(screen.getByRole("navigation", { name: "Where you are" })).findByRole("link", { name: "Sprint 56" });
+    await within(await screen.findByRole("navigation", { name: "Where you are" })).findByRole("link", { name: /^Sprint 56/ });
     await waitFor(() => expect(fetchImpl.calls.some((call) => call.url === "/api/v1/sprints/sprint-56")).toBe(true));
 
     // After the delete, the sprint is read again and the API is slow to answer.

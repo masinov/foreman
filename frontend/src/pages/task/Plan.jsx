@@ -96,7 +96,7 @@ export function Plan({ task }) {
   const criteria = plan.criteria ?? [];
   const files = plan.expected_files ?? [];
   return (
-    <Section id="task-plan" title="Plan" note="written by the planner">
+    <Section id="task-plan" title="Plan">
       <p className="secondary">
         {plural(criteria.length, "criterion", "criteria")}, {plural(criteria.filter((item) => item.check !== "judgement").length, "check")},{" "}
         {plural(files.length, "expected file")}.

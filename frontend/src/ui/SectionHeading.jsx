@@ -3,9 +3,10 @@ import React from "react";
 import { Caret } from "./Caret";
 
 /**
- * A section heading: the title, an optional count beside it (amber only
+ * The band a section begins with: the title, an optional count beside it (amber only
  * when `attention` says it counts things that wait for a person), an optional
- * quiet note, and optional actions at the right.
+ * quiet note (a fact, never a sentence that explains), and at the right the
+ * section's actions or facts.
  *
  * A heading that folds what is under it gets `expanded` and `onToggle`: the
  * title, count and note become one button with a caret, carrying

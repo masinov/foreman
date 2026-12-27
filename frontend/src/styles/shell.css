@@ -1,4 +1,4 @@
-/* The frame: the bar, the strip, the page container, the side bar's slot. */
+/* The frame: the bar, the top bar (the strip), the page container, the side bar's slot. */
 .skip-link {
   position: absolute;
   left: var(--space-2);
@@ -25,7 +25,7 @@
   min-width: 0;
 }
 
-/* The bar: the tree of places. Its line falls the whole height of the page;
+/* The bar: one level's pages. Its line falls the whole height of the page;
    what is in it stays in the window, and scrolls on its own between its head
    and its foot. */
 .bar {
@@ -34,7 +34,7 @@
   flex: 0 0 var(--bar-width);
   align-self: stretch;
   width: var(--bar-width);
-  background: var(--color-ground);
+  background: var(--color-frame);
   border-right: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -52,19 +52,17 @@
   align-items: center;
   justify-content: space-between;
   height: var(--strip-height);
+  gap: var(--space-3);
   padding: 0 var(--space-3) 0 var(--bar-padding);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 /* The wordmark is the way home. */
-.bar__home,
-.strip__home {
+.bar__home {
   display: inline-flex;
   align-items: center;
   border-radius: var(--radius-code);
 }
 
-.bar__close,
 .strip__menu {
   flex: none;
   display: inline-flex;
@@ -80,7 +78,6 @@
   cursor: pointer;
 }
 
-.bar__close:hover,
 .strip__menu:hover {
   background: var(--color-hover);
   color: var(--color-text);
@@ -93,15 +90,25 @@
   overflow-y: auto;
 }
 
-.bar__group {
-  padding: 0 var(--space-3) var(--space-1);
+.bar__back {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--node-height);
+  padding-inline: var(--control-padding-small);
+  border-radius: var(--radius-control);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-button);
 }
 
-/* The project's name follows the workspace's nodes after a space. */
-.bar__project {
-  margin-top: var(--space-4);
+.bar__back:hover {
+  color: var(--color-text);
+}
+
+.bar__places {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .bar__foot {
@@ -110,44 +117,72 @@
   align-items: center;
   height: var(--strip-height);
   padding-inline: var(--space-2);
-  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
-/* The find field: the first row under the wordmark, and what it found under it,
-   wider than the bar so that titles can be read. */
-.find {
+/* The search in the top bar. It gives way to the page's title before anything
+   else does, down to its icon alone, and takes its width back with the focus.
+   What it found is under it, wide enough for titles to be read. */
+.strip__find {
   position: relative;
+  display: flex;
+  flex: 0 1000000 auto;
+  justify-content: flex-end;
+  min-width: var(--control-height);
+  margin-left: auto;
+}
+
+.strip .strip__toggle {
   flex: none;
-  padding: var(--space-3) var(--space-2);
+}
+
+.find {
+  flex: 0 1 var(--search-width);
+  width: var(--search-width);
+  min-width: var(--control-height);
+  container: search / inline-size;
 }
 
 .find .find__field {
   width: 100%;
-  height: var(--space-6);
-  border-color: transparent;
-  background: var(--color-raised);
-  padding-inline: calc(var(--space-3) + var(--icon-size) + var(--space-2)) var(--space-6);
+  background: var(--color-search);
+  border-color: var(--color-line-frame);
+  padding-inline: calc(var(--control-padding-small) + var(--icon-size) + var(--space-1)) var(--space-5);
 }
 
 .find__icon {
   position: absolute;
-  top: calc(var(--space-3) + (var(--space-6) - var(--icon-size)) / 2);
-  left: calc(var(--space-2) + var(--space-3));
+  top: calc((var(--control-height) - var(--icon-size)) / 2);
+  margin-left: calc((var(--control-height) - var(--icon-size)) / 2);
   color: var(--color-text-quiet);
   pointer-events: none;
 }
 
 .find__key {
   position: absolute;
-  top: calc(var(--space-3) + (var(--space-6) - var(--line-height-label)) / 2 - var(--line-width));
-  right: calc(var(--space-2) + var(--space-3));
+  top: calc((var(--control-height) - var(--line-height-label)) / 2 - var(--line-width));
+  right: var(--space-2);
   pointer-events: none;
+}
+
+@container search (max-width: 120px) {
+  .find__key {
+    display: none;
+  }
+
+  .find .find__field {
+    padding-right: 0;
+    cursor: pointer;
+  }
+
+  .find .find__field::placeholder {
+    color: transparent;
+  }
 }
 
 .find__list {
   position: absolute;
   top: calc(100% + var(--space-1));
-  left: var(--space-2);
+  right: 0;
   z-index: var(--layer-menu);
   width: var(--find-list-width);
   max-height: var(--menu-max-height);
@@ -218,14 +253,7 @@
   font-size: var(--font-size-label);
 }
 
-.tree__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* A node: its link over the row and, at the row's end, the button that folds
-   it, when it has something under it. */
+/* An entry of the bar: its icon, its name, and what of it waits for the person. */
 .node {
   display: flex;
   align-items: stretch;
@@ -235,16 +263,6 @@
   color: var(--color-text-secondary);
 }
 
-/* What is under a node starts where the node's own words do. */
-.node--depth-1 .node__link,
-.node--depth-2 .node__link {
-  padding-left: calc(var(--space-3) + var(--node-indent));
-}
-
-.node--depth-2.node--more .node__link {
-  padding-left: calc(var(--space-3) + var(--node-indent) + var(--status-dot-size) + var(--icon-gap));
-}
-
 .node:hover {
   background: var(--color-hover);
 }
@@ -252,24 +270,6 @@
 .node--current {
   background: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
-}
-
-.node__toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--node-toggle-width);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-quiet);
-  cursor: pointer;
-}
-
-.node__toggle:hover {
-  color: var(--color-text);
 }
 
 .node__link {
@@ -283,34 +283,12 @@
   color: inherit;
 }
 
-.node--dotted .node__link {
-  gap: var(--icon-gap);
-}
-
 .node__link .icon {
   color: var(--color-text-quiet);
 }
 
 .node--current .node__link .icon {
   color: var(--color-text);
-}
-
-/* An open node's button shows when the pointer or the keyboard is in the row;
-   a closed one says that something is under it. */
-@media (hover: hover) {
-  .node:not(:hover, :focus-within) .node__toggle[aria-expanded="true"] {
-    position: absolute;
-    opacity: 0;
-  }
-}
-
-.node__link .status__dot {
-  display: block;
-  margin-right: 0;
-}
-
-.node--more .node__link {
-  color: var(--color-text-quiet);
 }
 
 .node .node__link:hover,
@@ -332,7 +310,6 @@
   white-space: nowrap;
 }
 
-.node__key,
 .node__count {
   flex: none;
   color: var(--color-text-quiet);
@@ -346,6 +323,7 @@
 /* The switcher: the project's name as a plain row, and the list it opens. */
 .switcher {
   position: relative;
+  margin-bottom: var(--icon-gap);
 }
 
 .switcher__trigger {
@@ -353,14 +331,14 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: var(--node-height);
+  min-height: var(--switcher-height);
   padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
   color: var(--color-text);
   font: inherit;
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-dialog-title);
   font-weight: var(--font-weight-strong);
   text-align: left;
   cursor: pointer;
@@ -457,13 +435,10 @@
   display: none;
 }
 
-.switcher__all {
-  flex: none;
-  color: var(--color-text-secondary);
-}
-
-/* The strip over the page: the path, then what acts on the work and the side
-   bar. It stays in the window as the page scrolls. */
+/* The top bar: the page's title with its state and actions, after the page it
+   is inside, and at the right the search and the side bar's toggle. It stays
+   in the window as the page scrolls. The search gives way first, then the path
+   and the state, and the title last. */
 .strip {
   position: sticky;
   top: 0;
@@ -471,81 +446,33 @@
   display: flex;
   align-items: center;
   gap: 0 var(--space-3);
-  min-height: var(--strip-height);
-  padding-inline: var(--page-gutter);
-  background: var(--color-ground);
+  height: var(--strip-height);
+  padding-inline: var(--page-gutter) var(--space-3);
+  background: var(--color-frame);
   border-bottom: var(--line-width) solid var(--color-line-frame);
+  white-space: nowrap;
 }
 
-.strip__menu {
+.strip > .strip__menu {
   margin-left: calc(-1 * var(--space-2));
 }
 
-.strip__right {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.strip__divider {
-  width: var(--line-width);
-  height: var(--strip-divider-height);
-  background: var(--color-line-frame);
-}
-
-/* Words beside an icon, their end on the page's edge. */
-.button.strip__toggle {
-  gap: var(--space-2);
-  margin-right: calc(-1 * var(--space-2));
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-regular);
-}
-
-.button.strip__toggle[aria-pressed="true"] {
-  color: var(--color-text);
-}
-
 .path {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.path__list {
   display: flex;
-  align-items: center;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.path__step {
-  display: flex;
-  min-width: 0;
-}
-
-/* A step in the middle, and a sprint's title wherever it is, gives way before
-   the project's name and the last step (a task's key): it takes the whole of
-   what is missing until it is down to its least width. */
-.path__step:not(:first-child, :last-child),
-.path__step--title {
-  flex-shrink: 1000000;
+  flex: 0 1000 auto;
+  align-items: baseline;
+  gap: var(--space-3);
   min-width: var(--path-step-min);
 }
 
-.path__step + .path__step::before {
-  content: "/";
-  margin-inline: var(--path-gap);
-  color: var(--color-line-drawing);
-}
-
-.path__link,
-.path__here {
+.path__link {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.path__link:hover {
+  color: var(--color-text);
 }
 
 /* The ring is drawn inside: what cuts a long name would cut the ring too. */
@@ -553,13 +480,88 @@
   outline-offset: calc(-1 * var(--line-width));
 }
 
-.path__link {
-  color: var(--color-text-secondary);
+.path__slash {
+  color: var(--color-line-drawing);
 }
 
 .path__here {
-  color: var(--color-text);
+  flex: none;
   font-weight: var(--font-weight-medium);
+}
+
+.strip__title {
+  flex: 0 1 auto;
+  min-width: var(--strip-title-min);
+}
+
+.strip__title:empty,
+.strip__acts:empty,
+.page-notice:empty {
+  display: none;
+}
+
+.strip .page-title {
+  overflow: hidden;
+  font-size: var(--font-size-strip-title);
+  letter-spacing: var(--logo-tracking);
+  text-overflow: ellipsis;
+}
+
+/* The state gives way before the title, and the buttons never. */
+.strip__acts {
+  display: contents;
+}
+
+.strip__acts > .page-state {
+  flex: 0 2 auto;
+}
+
+.strip__acts .page-state,
+.strip__acts .page-state > *,
+.strip__acts .page-state .work-status__toggle,
+.strip__acts .page-state .status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip__acts .page-state > *,
+.strip__acts .page-state .work-status__toggle,
+.strip__acts .page-state .status {
+  display: block;
+  max-width: 100%;
+}
+
+/* Who, why and when, on a click, under the bar. */
+.strip__acts .work-status__detail {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-popover);
+  --color-text-quiet: var(--color-text-secondary);
+  border: var(--line-width) solid var(--color-border-popover);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-menu);
+}
+
+.strip__acts .page-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+/* The search gives way first, down to its icon; the side bar's button never. */
+.strip__right {
+  display: contents;
+}
+
+/* Words beside an icon. */
+.button.strip__toggle {
+  gap: var(--space-2);
+}
+
+.button.strip__toggle[aria-pressed="true"] {
+  color: var(--color-text);
 }
 
 .shell__body {
@@ -592,9 +594,7 @@
   flex: 0 0 var(--manager-width);
   align-self: stretch;
   min-width: 0;
-  /* The page's own ground, so a panel in it (a proposal, a note) reads the
-     same as on the page; its line sets it apart (owner, 2026-11-18). */
-  background: var(--color-ground);
+  background: var(--color-frame);
   border-left: var(--line-width) solid var(--color-line-frame);
 }
 
@@ -623,140 +623,160 @@
   height: 100%;
 }
 
-/* On a phone the bar is a drawer over the dimmed page, with rows for a finger.
-   The strip is two rows: the menu, the wordmark and the controls, then the
-   path. The controls keep their icons and drop their words, so nothing wraps. */
-.drawer-backdrop {
+/* On a phone the bar is a drawer over the whole page, with a head of its own
+   and rows for a finger. In the top bar only the title has words. */
+.bar--drawer {
   position: fixed;
   inset: 0;
   z-index: var(--layer-drawer);
-  background: var(--color-backdrop);
+  width: auto;
+  border-right: 0;
 }
 
-/* A hidden bar, for as long as something is looked for in it. */
-.bar--over {
-  position: fixed;
-  inset: 0 auto 0 0;
-  z-index: var(--layer-drawer);
-}
-
-.bar--over .bar__window,
 .bar--drawer .bar__window {
   height: 100%;
-}
-
-.bar--drawer {
-  position: fixed;
-  inset: 0 auto 0 0;
-  z-index: var(--layer-drawer);
-  width: min(var(--drawer-width), var(--drawer-max-width));
-  height: auto;
 }
 
 @media (max-width: 760px) {
   .bar {
     --node-height: var(--node-height-touch);
+    --switcher-height: var(--node-height-touch);
   }
 
-  .find__list {
-    right: var(--space-2);
-    width: auto;
+  .bar__head {
+    justify-content: flex-start;
+    padding-inline: var(--page-gutter);
+    border-bottom: var(--line-width) solid var(--color-line-frame);
   }
 
-  .find__icon {
-    top: calc(var(--space-3) + (var(--control-height-touch) - var(--icon-size)) / 2);
+  .bar__scroll {
+    padding-top: var(--space-1);
   }
 
-  /* No keyboard to press it on. */
-  .find__key {
-    display: none;
+  .bar__back {
+    font-size: var(--font-size-button);
   }
 
-  .bar__close,
-  .strip__menu {
-    width: var(--node-height-touch);
-    height: var(--node-height-touch);
+  .node__link {
+    font-size: var(--font-size-dialog-title);
   }
 
-  .strip {
-    flex-wrap: wrap;
+  .switcher__trigger {
+    font-size: var(--font-size-switcher-phone);
   }
 
   /* Its icon stands on the page's edge, and the finger has its height. */
   .strip__menu {
+    width: var(--node-height-touch);
+    height: var(--node-height-touch);
+    margin-inline: calc((var(--icon-size) - var(--node-height-touch)) / 2);
+  }
+
+  .strip > .strip__menu {
     margin-left: calc((var(--icon-size) - var(--node-height-touch)) / 2);
   }
 
-  .button.strip__toggle {
-    height: var(--control-height-touch);
-  }
-
-  .strip__right {
-    gap: var(--space-2);
-    min-height: var(--strip-height);
+  .strip {
+    gap: 0 var(--space-4);
+    padding-inline: var(--page-gutter);
   }
 
   .path {
-    order: 3;
-    flex-basis: 100%;
-    padding-bottom: var(--space-3);
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .strip .page-title,
+  .path__here {
+    font-size: var(--font-size-strip-title-phone);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .strip__right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  .button.strip__toggle {
+    width: var(--node-height-touch);
+    height: var(--node-height-touch);
+    margin-right: calc((var(--icon-size) - var(--node-height-touch)) / 2);
+  }
+
+  .strip__word {
+    position: absolute;
+    width: var(--line-width);
+    height: var(--line-width);
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  /* The search is its icon, and over the whole top bar while it is used. */
+  .strip__find {
+    position: static;
+    flex: none;
+  }
+
+  .find {
+    display: flex;
+    flex: none;
+    align-items: center;
+    width: var(--node-height-touch);
+    container-type: normal;
+  }
+
+  .find .find__field:not(:focus) {
+    height: var(--node-height-touch);
+  }
+
+  .find__icon {
+    top: auto;
+    margin-left: calc((var(--node-height-touch) - var(--icon-size)) / 2);
+  }
+
+  /* No keyboard to press it on. */
+  .find__key,
+  .find:not(:focus-within) .find__close {
+    display: none;
+  }
+
+  .find:not(:focus-within) .find__field {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .find:not(:focus-within) .find__field::placeholder {
+    color: transparent;
+  }
+
+  .find:focus-within {
+    position: absolute;
+    inset: 0;
+    gap: var(--space-4);
+    width: auto;
+    padding-inline: var(--page-gutter);
+    background: var(--color-frame);
+  }
+
+  .find__close {
+    flex: none;
+  }
+
+  .find__list {
+    top: 100%;
+    inset-inline: var(--space-2);
+    width: auto;
   }
 
   /* The side bar is a sheet over the whole page. */
   .manager-slot--over {
     width: 100%;
   }
-
-  .strip__word,
-  .work-menu__trigger .status__word {
-    position: absolute;
-    width: var(--line-width);
-    height: var(--line-width);
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  /* The trigger is not at the screen's edge (the toggle after it takes the
-     room), so a list anchored to its right edge runs off the left. Here the
-     list is anchored to the strip instead, between the page's gutters. */
-  .strip .work-menu .menu {
-    position: static;
-  }
-
-  .strip .work-menu .menu__list {
-    top: var(--strip-height);
-    right: var(--page-gutter);
-    left: var(--page-gutter);
-    width: auto;
-    min-width: 0;
-    max-width: none;
-  }
-}
-
-/* The work in the strip (ADR-0043) */
-.work-menu {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.work-menu .work-menu__trigger {
-  align-items: center;
-  min-height: var(--control-height);
-  color: var(--color-text);
-}
-
-.work-menu__notice--error {
-  max-width: var(--settings-label-width);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-danger);
-}
-
-.work-menu .menu__list {
-  left: auto;
-  right: 0;
 }
 
 /* Who is signed in is at the foot of the bar, so its list opens upwards. */

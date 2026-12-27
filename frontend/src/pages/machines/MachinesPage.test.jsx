@@ -32,7 +32,7 @@ describe("Machines and workers", () => {
 
   it("has the server's and the workers' resources in a tab, naming whose task holds one", async () => {
     renderApp(PAGE, createFakeFetch(resourceRoutes()));
-    const tabs = await screen.findByRole("navigation", { name: "Machines and workers" });
+    const tabs = await screen.findByRole("navigation", { name: "Resources" });
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("Workers");
     fireEvent.click(within(tabs).getByRole("link", { name: /^Resources of the server and workers/ }));
     const table = await screen.findByRole("table", { name: "Resources of the server and workers" });
@@ -108,7 +108,7 @@ describe("a worker's page", () => {
     expect(cells(row(table, "gpu")).slice(0, 4)).toEqual(["gpu", "Foreman", "2", "Free"]);
     first.unmount();
     const second = renderApp(`${PAGE}/workers/old`, createFakeFetch(resourceRoutes()));
-    expect(await screen.findByText(/^A worker removed /)).toBeInTheDocument();
+    expect(await screen.findByText(/^Removed .* its resources went with it\.$/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write a note" })).toBeNull();
     second.unmount();
     renderApp(`${PAGE}/workers/nobody`, createFakeFetch(resourceRoutes()));
@@ -120,7 +120,8 @@ describe("a resource of the workspace", () => {
   it("is told apart from one of the same name at another worker", async () => {
     const other = resource("gpu", { id: "g2", place: "worker", worker_id: "w2", worker_name: "lab", holders: 8, held_by: [by("OTH-1", { project_id: "other" })] });
     renderApp(`${PAGE}/resources/gpu?worker=lab`, createFakeFetch(resourceRoutes({ shared: [GPU, other] })));
-    expect(await screen.findByText(/Recorded at the worker lab; Foreman decides its use/)).toBeInTheDocument();
+    const details = await screen.findByRole("region", { name: "Resource" });
+    expect(within(details).getByText("Where").closest("div")).toHaveTextContent("lab");
     expect(screen.getByText("At once", { selector: "dt" }).closest("div")).toHaveTextContent("8");
     expect(screen.getByRole("table", { name: /^Who holds gpu/ })).toHaveTextContent("OTH-1 Title of OTH-1 in Other project");
   });

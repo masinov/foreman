@@ -191,7 +191,8 @@ describe("a resource's page", () => {
   it("has its facts, the order and the notes about it, kept first", async () => {
     renderApp(STAGING_PAGE, createFakeFetch(resourceRoutes({ notes })));
     expect(await screen.findByRole("heading", { level: 1, name: "staging" })).toBeInTheDocument();
-    expect(screen.getByText(/Recorded at the server; Foreman decides its use\./)).toBeInTheDocument();
+    expect(fact("Where")).toHaveTextContent(/server/i);
+    expect(fact("Who decides")).toHaveTextContent("Foreman");
     expect(fact("Waited this sprint")).toHaveTextContent(/^42 min in 6 waits$/);
     expect(screen.getByRole("table", { name: "Who holds staging and who waits, in order" })).toBeInTheDocument();
     const section = screen.getByRole("region", { name: "Notes about this resource" });

@@ -26,6 +26,8 @@ export const paths = {
   // A key alone leads to its thing's page (navigation question 24).
   key: (key) => `${DASHBOARD}/${enc(key)}`,
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
+  // Every sprint: the queue, and the finished ones.
+  projectSprints: (projectId) => `${paths.project(projectId)}/sprints`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   projectFindings: (projectId, filters = null) => {
     const base = `${paths.project(projectId)}/findings`;

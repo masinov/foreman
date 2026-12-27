@@ -78,7 +78,7 @@ function routes(extra = {}) {
   return { ...all, ...extra };
 }
 
-const field = () => screen.getByRole("searchbox", { name: "Find by key or title" });
+const field = () => screen.getByRole("searchbox", { name: "Search" });
 const search = () => screen.getByRole("search");
 const main = () => screen.getByRole("main");
 const type = (text) => fireEvent.change(field(), { target: { value: text } });
@@ -90,7 +90,10 @@ const says = (text) => waitFor(() => expect(within(search()).getByRole("status")
 async function open(address = ACTIVITY, extra) {
   const fetchImpl = createFakeFetch(routes(extra));
   const view = renderApp(address, fetchImpl);
-  await screen.findByRole("button", { name: "Project: Foreman. Change project" });
+  // The projects have been read: the bar has this one's switcher, or the workspace's count.
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /^Project: Foreman/ }) ?? screen.queryByRole("link", { name: /need you/ })).not.toBeNull(),
+  );
   return { ...view, fetchImpl };
 }
 
@@ -375,55 +378,50 @@ describe("the find field's keys", () => {
   });
 });
 
-describe("the find field where the bar is not shown", () => {
-  it("lays a hidden bar over the page while it is used, and still remembers it hidden", async () => {
+describe("the search where there is little room", () => {
+  it("is in the top bar with the bar hidden, which it leaves hidden", async () => {
     window.localStorage.setItem("foreman.dashboard.bar.hidden", "true");
     renderApp(ACTIVITY, createFakeFetch(routes()));
     await screen.findAllByRole("table", { name: /^Activity, / });
-    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.getByRole("banner")).toContainElement(field());
     press("/");
     expect(field()).toHaveFocus();
-    expect(document.querySelector(".bar")).toHaveClass("bar--over");
-    press("Escape");
-    expect(document.querySelector(".bar")).toBeNull();
-    expect(screen.getByRole("button", { name: "Show the bar" })).toHaveFocus();
-
-    press("/");
-    await screen.findByRole("button", { name: "Project: Foreman. Change project" });
     type("FOR-246");
     press("Enter");
     await waitFor(() => expect(path()).toBe("/dashboard/tasks/t-246"));
     expect(document.querySelector(".bar")).toBeNull();
     expect(main()).toHaveFocus();
-    expect(window.localStorage.getItem("foreman.dashboard.bar.hidden")).toBe("true");
-
-    press("/");
-    act(() => screen.getByRole("button", { name: "Show the bar" }).focus());
-    expect(document.querySelector(".bar")).toBeNull();
   });
 
-  it("is the first row of a phone's drawer, which a choice or Escape closes", async () => {
+  it("opens on a phone from the top bar and from the drawer, and its button closes it", async () => {
     stubWidth(390);
     renderApp(ACTIVITY, createFakeFetch(routes()));
     await screen.findAllByRole("table", { name: /^Activity, / });
-    press("k", { ctrlKey: true });
-    const drawer = screen.getByRole("dialog", { name: "Menu" });
-    expect(within(drawer).getByRole("searchbox")).toHaveFocus();
-    await within(drawer).findByRole("button", { name: "Project: Foreman. Change project" });
+    act(() => field().focus());
     type("merge");
     await says("7 matches.");
-    press("Escape");
-    expect(drawer).toBeInTheDocument();
-    press("Escape");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Open the menu" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }));
+    expect(field()).toHaveValue("");
+    expect(field()).not.toHaveFocus();
+    expect(found()).toEqual([]);
 
-    press("/");
+    fireEvent.click(screen.getByRole("button", { name: "Open the menu" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("button", { name: "Search" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(field()).toHaveFocus();
     type("FOR-F62");
     press("Enter");
     await waitFor(() => expect(path()).toBe(`${PROJECT}/findings?finding=FOR-F62`));
-    expect(screen.queryByRole("dialog")).toBeNull();
     expect(main()).toHaveFocus();
+  });
+
+  it("opens with a key while a phone's drawer is open, which closes", async () => {
+    stubWidth(390);
+    renderApp(ACTIVITY, createFakeFetch(routes()));
+    fireEvent.click(screen.getByRole("button", { name: "Open the menu" }));
+    press("k", { ctrlKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(field()).toHaveFocus();
   });
 });
 

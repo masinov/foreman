@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 
 import { usePhone } from "../app/frame";
 import { useOptionalNavigate } from "../app/router";
@@ -7,15 +7,23 @@ import { DetailsList } from "./WithDetails";
 
 /**
  * A table: one line of column labels, faint lines between rows and none after
- * the last. The text keeps the page's edge; a row's ground, under the pointer
- * or when it is selected, reaches past it.
+ * the last. A row runs from edge to edge of what holds the table, its text on
+ * the page's gutter. The columns are a grid the rows share: each is as wide as
+ * what it holds, and what is left is shared so that no value is far from the
+ * one it belongs to (tracksOf).
  *
  * `columns` are `{ key, header, render(row), className?, numeric?, fill?,
- * actions? }`; a numeric column is set to the right, header and figures alike. A
- * `fill` column takes the width the others leave, and what is in a CellLine
- * there is cut with an ellipsis at the column's end. A column of
+ * actions?, atEnd?, wraps?, track? }`; a numeric column is set to the right, header and figures
+ * alike. A `fill` column holds the long text (a title): it is as wide as the
+ * longest one, and gives way first where there is no room, so what is in a
+ * CellLine there is cut with an ellipsis at the column's end. One that `wraps`
+ * holds a list or a sentence, long in some rows and short in others: it goes on
+ * on a second line, so that a short one is not far from what follows it. `track` is a
+ * column's width as a grid says it, for tables that stand under one another
+ * with the same columns. A column of
  * `actions` holds what may be done with a row: it shows when the pointer or
- * the keyboard is in the row, and always on a touch screen. `selected(row)`
+ * the keyboard is in the row, and always on a touch screen; what is `atEnd` stands
+ * at the row's end too, and shows always. `selected(row)`
  * marks the row a person picked (its control says so to assistive
  * technology; the row is shaded). With `onRowClick(row)` the whole row
  * picks, not only its control. `arrived(row)` marks a row that was not in
@@ -52,6 +60,7 @@ const cellClass = (column) =>
     column.className,
     column.numeric ? "table__number" : "",
     column.fill ? "table__fill" : "",
+    column.atEnd ? "table__end" : "",
     column.actions ? "table__actions" : "",
     column.phone ? `table__cell--${column.phone}` : "",
   ]
@@ -77,6 +86,39 @@ export function CellLine({ className = "", whole = false, cutOnPhone = false, ch
 // What a click in a row is meant for when it is not the row: a control, and all
 // of a menu opened in it, the room around its items too.
 const OF_ITS_OWN = "a, button, input, select, textarea, summary, [role=menu]";
+
+const SHARES = "auto";
+const TITLE = "minmax(var(--column-min-width), max-content)";
+const TITLE_AND_REST = "minmax(var(--column-min-width), 1fr)";
+const LONG = "minmax(auto, var(--column-text-width))";
+const FIGURE = "minmax(var(--column-figure-width), max-content)";
+const AS_WIDE = "max-content";
+const AS_WIDE_AND_SHARES = "minmax(max-content, auto)";
+
+/**
+ * The widths of the columns: what a column says, else by what it holds. Figures
+ * and buttons keep their own width, so that those after the last text stand
+ * together at the row's end. The columns of text share what is left, and one
+ * share stands before that end, or after the last text where nothing follows
+ * it: few columns would stand far apart. With no text to share it the title
+ * takes it.
+ */
+function tracksOf(columns) {
+  const isText = (column) => !column.track && !column.wraps && !column.fill && !column.numeric && !column.actions && !column.atEnd && column.phone !== "pick";
+  const shared = columns.some((column) => isText(column) || /fr|auto/.test(column.track));
+  const endsRow = (column) => Boolean(column.numeric || column.actions || column.atEnd);
+  const end = columns.length - [...columns].reverse().findIndex((column) => !endsRow(column));
+  const tracks = columns.map((column, index) => {
+    if (column.track) return column.track;
+    if (column.wraps) return LONG;
+    if (column.fill) return shared ? TITLE : TITLE_AND_REST;
+    if (isText(column)) return SHARES;
+    if (index === end) return AS_WIDE_AND_SHARES;
+    return column.numeric ? FIGURE : AS_WIDE;
+  });
+  if (shared && end === columns.length) tracks.push(SHARES);
+  return tracks.join(" ");
+}
 
 const withMain = (columns) =>
   columns.some((column) => column.phone === "main")
@@ -159,34 +201,28 @@ export function Table({
     if (event.view?.getSelection?.()?.toString()) return;
     navigate(href);
   };
+  const tracks = tracksOf(columns);
+  const layOut = useCallback((element) => element?.style.setProperty("--table-columns", tracks), [tracks]);
   const placeholders = typeof placeholderRows === "number" && placeholderRows > 0;
   return (
     <div className="table-scroll">
-      <table className={classes} aria-busy={placeholders ? "true" : undefined}>
+      <table role="table" ref={layOut} className={classes} aria-busy={placeholders ? "true" : undefined}>
         {caption ? <caption className="visually-hidden">{caption}</caption> : null}
-        {hideHeader ? (
-          // A hidden header is out of the table, so the columns take their widths from here.
-          <colgroup>
+        <thead role="rowgroup" className={hideHeader ? "visually-hidden" : undefined}>
+          <tr role="row">
             {columns.map((column) => (
-              <col key={column.key} className={cellClass(column)} />
-            ))}
-          </colgroup>
-        ) : null}
-        <thead className={hideHeader ? "visually-hidden" : undefined}>
-          <tr>
-            {columns.map((column) => (
-              <th key={column.key} scope="col" className={cellClass(column)} data-header={lines && column.phone === "pick" ? "Select all" : undefined}>
+              <th key={column.key} role="columnheader" scope="col" className={cellClass(column)} data-header={lines && column.phone === "pick" ? "Select all" : undefined}>
                 {column.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {placeholders
             ? Array.from({ length: placeholderRows }, (_, index) => (
                 <tr key={`placeholder-${index}`} className="table__placeholder" aria-hidden="true">
                   {columns.map((column) => (
-                    <td key={column.key} className={cellClass(column)}>
+                    <td key={column.key} role="cell" className={cellClass(column)}>
                       <span className="table__placeholder-bar" />
                     </td>
                   ))}
@@ -199,6 +235,7 @@ export function Table({
                 return (
                   <React.Fragment key={key}>
                     <tr
+                      role="row"
                       className={
                         [
                           selected?.(row) ? "table__row--selected" : "",
@@ -212,21 +249,21 @@ export function Table({
                       onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                     >
                       {cellsOf(columns, row).map(({ column, span }) => (
-                        <td key={column.key} colSpan={span > 1 ? span : undefined} className={cellClass(column)} data-header={lines && column.phone === "labelled" ? column.header : undefined}>
+                        <td key={column.key} role="cell" colSpan={span > 1 ? span : undefined} className={cellClass(column)} data-header={lines && column.phone === "labelled" ? column.header : undefined}>
                           {column.render(row)}
                         </td>
                       ))}
                     </tr>
                     {said.length ? (
-                      <tr className="table__detail-row">
-                        <td colSpan={columns.length}>
+                      <tr role="row" className="table__detail-row">
+                        <td role="cell" colSpan={columns.length}>
                           <DetailsList rows={said.filter((item) => item.value !== null && item.value !== "")} />
                         </td>
                       </tr>
                     ) : null}
                     {open ? (
-                      <tr className="table__detail-row">
-                        <td colSpan={columns.length}>{renderExpanded(row)}</td>
+                      <tr role="row" className="table__detail-row">
+                        <td role="cell" colSpan={columns.length}>{renderExpanded(row)}</td>
                       </tr>
                     ) : null}
                   </React.Fragment>

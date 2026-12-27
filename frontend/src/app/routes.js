@@ -3,7 +3,7 @@ import { DASHBOARD, normalizePath } from "./paths";
 
 /**
  * The route table (ADR-0020, decision 6). Each route names its level, which
- * drives the path in the strip, a title for the browser tab and the "being rebuilt"
+ * drives the bar, a title for the browser tab and the "being rebuilt"
  * page. `cli` (optional) returns the commands from docs/MANUAL.md that do the
  * same job in a terminal, for the "being rebuilt" page to name until the page
  * is built.
@@ -47,14 +47,14 @@ export const ROUTES = [
     cli: () => ["foreman worker list"],
     pattern: "/machines",
     level: "workspace",
-    title: "Machines and workers",
+    title: "Resources",
   },
   {
     name: "machines-resources",
     cli: () => ["foreman resource list"],
     pattern: "/machines/resources",
     level: "workspace",
-    title: "Machines and workers, Resources",
+    title: "Resources of the server and workers",
   },
   {
     name: "machine-resource",
@@ -86,6 +86,13 @@ export const ROUTES = [
   {
     name: "project",
     pattern: "/projects/:projectId",
+    level: "project",
+    title: "Project, Overview",
+  },
+  {
+    name: "project-sprints",
+    cli: () => ["foreman sprint list"],
+    pattern: "/projects/:projectId/sprints",
     level: "project",
     title: "Project, Sprints",
   },

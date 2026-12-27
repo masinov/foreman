@@ -1,30 +1,10 @@
-.machines__tab {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
 .resources__note {
   margin-top: var(--space-3);
   max-width: var(--text-measure);
 }
 
-/* The tables: at phone width each row is a block (two lines, as any list's). */
-.resources > .table-scroll > .table,
-.workers {
-  min-width: var(--resources-table-width);
-}
-
-.resource-order {
-  min-width: var(--resource-order-width);
-}
-
 .resources__nowrap {
   white-space: nowrap;
-}
-
-.workers__doing {
-  min-width: var(--workers-doing-width);
 }
 
 /* A name and its mark: where the two do not fit, the mark takes a line of its own. */
@@ -37,18 +17,15 @@
   overflow-wrap: anywhere;
 }
 
-/* A figure at the right of its column, and words after it: the two need more than the usual gap. */
-.table .resources__held {
-  padding-left: calc(var(--cell-gap) + var(--space-4));
-}
-
-.resources__opens {
-  width: var(--control-height);
-  text-align: right;
-}
-
 .resources__opens .button {
   vertical-align: middle;
+}
+
+/* A figure at the right of its column, and words after it: the two need more than the usual gap. */
+@media (min-width: 761px) {
+  .table .resources__held {
+    padding-left: var(--space-4);
+  }
 }
 
 /* What a row opens to: the order, under the resource's name. */
@@ -66,17 +43,6 @@
 }
 
 @media (max-width: 760px) {
-  .resources > .table-scroll > .table,
-  .workers,
-  .resource-order,
-  .workers__doing {
-    min-width: 0;
-  }
-
-  .table.table--lines .resources__held {
-    padding-left: 0;
-  }
-
   .table__cell--labelled .resource-who {
     display: inline-flex;
   }
@@ -132,8 +98,7 @@
   list-style: none;
 }
 
-/* A row as a table's: its ground reaches past its text, and the line over it
-   and the one under it give way. */
+/* A row as a table's: its ground runs from edge to edge. */
 .note {
   position: relative;
   display: flex;
@@ -141,15 +106,14 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
-  margin-inline: calc(-1 * var(--row-reach));
-  padding: var(--row-padding) var(--row-reach);
-  border-radius: var(--radius-row);
+  margin-inline: calc(-1 * var(--bleed));
+  padding: var(--row-padding) var(--bleed);
 }
 
 .note + .note::before {
   content: "";
   position: absolute;
-  inset: 0 var(--row-reach) auto;
+  inset: 0 var(--bleed) auto;
   height: var(--line-width);
   background: var(--color-line-row);
 }
@@ -162,13 +126,6 @@
 .note[aria-current] {
   background: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
-}
-
-.note:hover::before,
-.note:hover + .note::before,
-.note[aria-current]::before,
-.note[aria-current] + .note::before {
-  content: none;
 }
 
 .note__words {

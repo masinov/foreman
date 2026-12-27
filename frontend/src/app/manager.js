@@ -18,7 +18,8 @@ export function useAgentOpen() {
 }
 
 const PROJECT_PAGES = {
-  project: "Sprints",
+  project: "Overview",
+  "project-sprints": "Sprints",
   "project-backlog": "Backlog",
   "project-findings": "Findings",
   "project-notes": "Notes",

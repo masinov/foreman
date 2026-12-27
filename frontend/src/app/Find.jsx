@@ -20,16 +20,19 @@ function heldIn(root) {
 }
 
 /**
- * The find field at the top of the bar (docs/design/dashboard-v7/README.md,
- * "The frame"; navigation question 18): a key opens the thing at once, words
+ * The search in the top bar (docs/design/dashboard-v7/README.md, "Second
+ * round"; navigation question 18): a key opens the thing at once, words
  * list the titles that have them, the current project's first.
  *
  * What is found are links, as in the project switcher: the arrow keys move
  * between the field and them, Enter in the field opens the first, and Escape
  * empties the field, then leaves it (`onLeave`, which says whether it took the
  * focus somewhere). The frame moves the focus to the page once one is chosen.
+ *
+ * Where there is little room it is its icon, and it opens as it takes the
+ * focus; on a phone over the whole top bar, with a button that closes it.
  */
-export function Find({ projects, project, fieldRef, onLeave }) {
+export function Find({ projects, project, fieldRef, onLeave, phone }) {
   const { pathname, query } = useRoute();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -84,7 +87,6 @@ export function Find({ projects, project, fieldRef, onLeave }) {
     const inField = event.target === fieldRef.current;
     if (event.key === "Escape") {
       if (text || !inField) {
-        // Only the field is emptied: the drawer it may be in stays.
         event.preventDefault();
         setText("");
         setEntered(null);
@@ -124,6 +126,13 @@ export function Find({ projects, project, fieldRef, onLeave }) {
     setOpen(false);
   }
 
+  function close() {
+    setText("");
+    setEntered(null);
+    setOpen(false);
+    if (!onLeave?.()) document.activeElement?.blur();
+  }
+
   return (
     <div className="find" role="search" ref={root} onKeyDown={onKeyDown} onBlur={onBlur} onClick={onClick}>
       <Icon name="search" className="find__icon" />
@@ -131,8 +140,8 @@ export function Find({ projects, project, fieldRef, onLeave }) {
         ref={fieldRef}
         type="search"
         className="field__input find__field"
-        placeholder="Find by key or title"
-        aria-label="Find by key or title"
+        placeholder="Search"
+        aria-label="Search"
         aria-keyshortcuts={FIND_KEYS}
         aria-controls={shown ? listId : undefined}
         autoComplete="off"
@@ -146,6 +155,11 @@ export function Find({ projects, project, fieldRef, onLeave }) {
           /
         </kbd>
       )}
+      {phone ? (
+        <button type="button" className="strip__menu find__close" aria-label="Close search" onClick={close}>
+          <Icon name="close" />
+        </button>
+      ) : null}
       <div className="find__list" id={listId} hidden={!shown}>
         {shown
           ? found.groups.map(({ project: of, items, total }) => (

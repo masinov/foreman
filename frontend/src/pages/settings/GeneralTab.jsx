@@ -4,6 +4,7 @@ import { useApiClient } from "../../api/ApiProvider";
 import { ApiError, errorSentence } from "../../api/client";
 import { getProjectSettings, updateProjectSettings } from "../../api/projects";
 import { useResource } from "../../api/useResource";
+import { getWorkspace } from "../../api/workspace";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { useNotice } from "../../ui/Toast";
@@ -205,6 +206,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
   }
 
   const effective = settings.effective;
+  const repository = useResource(["workspace"], getWorkspace).data?.projects.find((project) => project.id === projectId)?.repo_path;
   const machine = machineRows(settings.host_level_settings, effective);
 
   function row({ key, label, hint, spoken, render }) {
@@ -242,11 +244,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
       {readOnly ? <p className="notice">{OWNERS_ONLY}</p> : null}
       <form className="page-stack" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
         <fieldset className="page-stack settings__fields" disabled={readOnly}>
-          <SettingsSection
-            id="settings-who"
-            title="Who decides"
-            note="Whether Foreman goes on by itself or waits for a user."
-          >
+          <SettingsSection id="settings-who" title="Who decides">
             {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
             {choiceRow("merge_approval", "Approve merges", DECIDERS, "After tests and review")}
             {choiceRow("sprint_completion", "Finish sprints", DECIDERS, draft.sprint_completion === "auto"
@@ -263,7 +261,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             </SettingRow>
           </SettingsSection>
 
-          <SettingsSection id="settings-pick" title="Task picking" note="Whether Foreman takes work you did not plan.">
+          <SettingsSection id="settings-pick" title="Task picking">
             {choiceRow(
               "task_selection_mode",
               "Foreman starts backlog work",
@@ -280,7 +278,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             ) : null}
           </SettingsSection>
 
-          <SettingsSection id="settings-limits" title="Limits" note="A task that reaches one stops and appears in Needs you.">
+          <SettingsSection id="settings-limits" title="Limits">
             {textRow("cost_limit_per_task_usd", "Spend per task", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
             {textRow("cost_limit_per_sprint_usd", "Spend per sprint", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
             {textRow("time_limit_per_task_ms", "Time per task", null, { unit: "minutes", empty: "No limit", inputMode: "decimal" })}
@@ -288,12 +286,12 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             {textRow("max_live_worktrees", "Tasks in progress at once", "Each has its own working copy", { empty: "No limit", inputMode: "numeric" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-models" title="Models" note="A role can name its own.">
+          <SettingsSection id="settings-models" title="Models">
             {textRow("default_model", "Default model", null, { empty: "The runner's default", size: "name" })}
             {textRow("meta_agent_model", "Manager model", null, { empty: "The runner's default", size: "name" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-tests" title="Tests" note="Run in the task's working copy at the test step.">
+          <SettingsSection id="settings-tests" title="Tests">
             {textRow(
               "test_command",
               "Test command",
@@ -309,18 +307,14 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             {textRow("test_timeout_seconds", "Give up after", null, { unit: "minutes", empty: "Never", inputMode: "decimal" })}
           </SettingsSection>
 
-          <SettingsSection id="settings-notify" title="Notifications and history" note="When Foreman tells you, and how long it keeps its records.">
+          <SettingsSection id="settings-notify" title="Notifications and history">
             {choiceRow("notification", "Tell me", NOTIFICATIONS, "Channels are set up in workspace settings")}
             {textRow("event_retention_days", "Keep events", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
             {textRow("run_retention_days", "Keep runs", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
             {textRow("prompt_retention_days", "Keep prompts", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
           </SettingsSection>
 
-          <SettingsSection
-            id="settings-routing"
-            title="Labels and path groups"
-            note="Used by workflow routes (such as Task has label or Changed files in)."
-          >
+          <SettingsSection id="settings-routing" title="Labels and path groups">
             <SettingRow label="Labels" error={errors.labels} group>
               {(controlProps) => (
                 <ProjectLabels
@@ -341,11 +335,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
             </SettingRow>
           </SettingsSection>
 
-          <SettingsSection
-            id="settings-advanced"
-            title="Advanced"
-            note="Rarely changed. Each has a default that suits most projects."
-          >
+          <SettingsSection id="settings-advanced" title="Advanced">
             {textRow("default_branch", "Merges land on", "The branch finished tasks are merged into", { size: "name", code: true })}
             {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to", { empty: "None", size: "wide", code: true })}
             {textRow("review_diff_max_chars", "Reviewer reads at most", "A longer change is cut, and the reviewer is told", { unit: "characters", size: "name", inputMode: "numeric" })}
@@ -372,7 +362,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
         </fieldset>
 
         {readOnly ? null : (
-          <Section beside>
+          <Section>
             <div className="settings__actions">
               <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
                 {saving ? "Saving…" : "Save changes"}
@@ -395,16 +385,13 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
       <SettingsSection
         id="settings-machine"
         title="This machine"
-        note={
-          readOnly ? (
-            "What Foreman uses on the machine it runs on."
-          ) : (
-            <>
-              Changed on the machine Foreman runs on, with <Mono>foreman config {projectId} --set key=value</Mono>
-            </>
-          )
-        }
+        actions={readOnly ? null : <Mono>foreman config {projectId} --set key=value</Mono>}
       >
+        {repository ? (
+          <ReadOnlyRow label="Repository">
+            <Mono>{repository}</Mono>
+          </ReadOnlyRow>
+        ) : null}
         {machine.map((entry) => (
           <ReadOnlyRow key={entry.key} label={entry.label}>
             <MachineValue value={entry.value} empty={entry.empty} code={entry.code} />

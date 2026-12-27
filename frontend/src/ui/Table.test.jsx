@@ -48,13 +48,30 @@ describe("Table", () => {
     expect(table.querySelector("thead")).toHaveClass("visually-hidden");
   });
 
-  it("takes the columns' widths from their classes where the header is hidden", () => {
-    const { rerender } = render(<Table caption="Things" columns={columns} rows={rows} hideHeader />);
-    const cols = () => [...screen.getByRole("table").querySelectorAll("colgroup > col")];
-    expect(cols()).toHaveLength(2);
-    expect(cols()[1]).toHaveClass("number");
-    rerender(<Table caption="Things" columns={columns} rows={rows} />);
-    expect(cols()).toHaveLength(0);
+  it("gives each column the width of what it holds, and one that fills room to give way", () => {
+    const own = [
+      { key: "name", header: "Name", fill: true, render: (row) => row.name },
+      { key: "count", header: "Count", render: (row) => row.count },
+      { key: "bar", header: "Bar", track: "100px", render: () => null },
+      { key: "act", header: "Action", actions: true, render: () => null },
+    ];
+    render(<Table caption="Things" columns={own} rows={rows} />);
+    expect(screen.getByRole("table").style.getPropertyValue("--table-columns")).toBe(
+      "minmax(var(--column-min-width), max-content) auto 100px minmax(max-content, auto)",
+    );
+  });
+
+  it("leaves a share after the text that ends a row, and what is over to a title with nothing to share it", () => {
+    const tracks = (columns) => {
+      const { unmount } = render(<Table caption="Things" columns={columns.map((column, key) => ({ key, header: `${key}`, render: () => null, ...column }))} rows={rows} />);
+      const said = screen.getByRole("table").style.getPropertyValue("--table-columns");
+      unmount();
+      return said;
+    };
+    expect(tracks([{}, { wraps: true }, {}])).toBe("auto minmax(auto, var(--column-text-width)) auto auto");
+    expect(tracks([{ fill: true }, { numeric: true }, { numeric: true }])).toBe(
+      "minmax(var(--column-min-width), 1fr) minmax(max-content, auto) minmax(var(--column-figure-width), max-content)",
+    );
   });
 
   it("opens a phone's row to the columns two lines have no room for, and shows them as columns elsewhere", () => {

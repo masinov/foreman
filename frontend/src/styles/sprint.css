@@ -1,29 +1,10 @@
 .sprint__goal {
-  max-width: var(--text-measure-sub);
+  max-width: var(--goal-measure);
+  line-height: var(--line-height-prose);
   color: var(--color-text-secondary);
 }
 
-/* The sprint's Pause, Stop and Resume are buttons of this row like Edit, and
-   wrap with them (ADR-0043). */
-.title-block__actions > .hold-controls {
-  display: contents;
-}
-
-.title-block__actions .hold-controls__notice {
-  order: 99;
-}
-
-/* List: the title has what the other columns leave, and a long status wraps
-   before it takes the title's room. */
-.task-list {
-  min-width: var(--table-min-width);
-}
-
-.task-list__title {
-  width: 100%;
-  min-width: var(--task-title-min-width);
-}
-
+/* List: a long status wraps before it takes the title's room. */
 .task-list__key,
 .task-list__checks,
 .task-list__step {
@@ -118,7 +99,6 @@
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
-  max-width: calc(var(--page-max-width) + 2 * var(--page-gutter));
 }
 
 .board {
@@ -318,10 +298,6 @@
 }
 
 @media (max-width: 760px) {
-  .table.task-list {
-    min-width: 0;
-  }
-
   .task-list > tbody > tr > .task-list__checks,
   .task-list > tbody > tr > .task-list__runs,
   .task-list > tbody > tr > .task-list__spend {

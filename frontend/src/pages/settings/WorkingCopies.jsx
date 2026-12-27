@@ -37,7 +37,7 @@ function state(copy) {
 
 const COLUMNS = [
   { key: "whose", header: "For", render: whose },
-  { key: "branch", header: "Branch", phone: "rest", render: (copy) => (copy.branch ? <Mono quiet>{copy.branch}</Mono> : null) },
+  { key: "branch", header: "Branch", wraps: true, phone: "rest", render: (copy) => (copy.branch ? <Mono quiet>{copy.branch}</Mono> : null) },
   { key: "state", header: "State", phone: "end", className: "secondary", render: state },
 ];
 
@@ -84,17 +84,10 @@ export function WorkingCopies({ projectId }) {
     : 0;
   return (
     <Section
-      beside
       id="settings-copies"
       title="Working copies"
       count={forTasks ?? undefined}
-      note={
-        data
-          ? data.limit > 0
-            ? `For tasks, of at most ${data.limit} at once. Each task is worked on in its own copy of the repository.`
-            : "For tasks. Each task is worked on in its own copy of the repository."
-          : null
-      }
+      note={data?.limit > 0 ? `at most ${data.limit}` : undefined}
       actions={
         !canChange ? null : (
         <Button

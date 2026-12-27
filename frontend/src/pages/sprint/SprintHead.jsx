@@ -9,13 +9,12 @@ import { askManager, planSprintRequest } from "../../app/managerRequests";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { MoreMenu } from "../../ui/Menu";
 import { LongText } from "../../ui/LongText";
 import { Mono } from "../../ui/Mono";
 import { formatDay, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
+import { PageHead } from "../../ui/PageHead";
 import { useToast } from "../../ui/Toast";
-import { TitleBlock } from "../../ui/TitleBlock";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { TaskCounts } from "../shared/TaskCounts";
 import { ReasonDialog } from "../shared/ReasonDialog";
@@ -165,11 +164,11 @@ const isOpen = (sprint) => sprint.status === SPRINT_STATUSES.planned || sprint.s
 export function SprintDetails({ sprint }) {
   const totals = sprint.totals ?? {};
   return (
-    <DetailsGroup id="sprint-details" title="Details" hideTitle>
+    <DetailsGroup id="sprint-details" title="Sprint">
       <DetailsList
         rows={[
           { key: "state", term: "State", value: <StateWords sprint={sprint} /> },
-          // What its work is doing now (ADR-0043), the line the strip shows.
+          // What its work is doing now (ADR-0043), the line the top bar shows.
           isOpen(sprint) && sprint.work ? { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> } : null,
           { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} /> },
           { key: "spend", term: "Spend", value: <Spend amount={totals.total_cost_usd} tokens={totals.total_token_count} /> },
@@ -183,9 +182,9 @@ export function SprintDetails({ sprint }) {
 }
 
 /**
- * The title, the goal under it (its first lines, then "Show all"), and what
- * may be done: Pause, Stop or Resume, the state action that applies, and Edit
- * with the rest under More. `onChanged` runs after a save or a state change so the page reads
+ * The title, what its work is doing or its state, and what may be done: Pause
+ * or Resume, the state action that applies, and Edit, Stop and the rest under
+ * More; in the page the goal (its first lines, then "Show all"). `onChanged` runs after a save or a state change so the page reads
  * again.
  */
 export function SprintHead({ sprint, onChanged }) {
@@ -224,20 +223,33 @@ export function SprintHead({ sprint, onChanged }) {
   const open = isOpen(sprint);
   return (
     <>
-      <TitleBlock
+      <PageHead
         title={sprint.title}
+        state={sprint.status === SPRINT_STATUSES.active && sprint.work ? <WorkStatus work={sprint.work} /> : <StateWords sprint={sprint} />}
         actions={
-          <>
-            {open ? (
-              <SprintHoldControls
-                sprintId={sprint.id}
-                sprintTitle={sprint.title}
-                work={sprint.work}
-                planned={sprint.status === SPRINT_STATUSES.planned}
-                showBlock={false}
-                onChanged={onChanged}
-              />
-            ) : null}
+          <SprintHoldControls
+            sprintId={open ? sprint.id : null}
+            sprintTitle={sprint.title}
+            work={sprint.work}
+            planned={sprint.status === SPRINT_STATUSES.planned}
+            showBlock={false}
+            startsWorkerOf={open ? sprint.project_id : null}
+            label="Sprint actions"
+            more={[
+              { key: "edit", label: "Edit sprint", onSelect: () => setEditing(true) },
+              ...sprintActionsFor(sprint).map((name) => ({
+                key: name,
+                label: SPRINT_ACTIONS[name].label,
+                danger: Boolean(SPRINT_ACTIONS[name].danger),
+                divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
+                onSelect: () => {
+                  setRefusal(null);
+                  setChosen(name);
+                },
+              })),
+            ]}
+            onChanged={onChanged}
+          >
             {action ? (
               <Button
                 disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
@@ -247,33 +259,13 @@ export function SprintHead({ sprint, onChanged }) {
                 {pending ? action.doing : action.label}
               </Button>
             ) : null}
-            <MoreMenu
-              label="Sprint actions"
-              items={[
-                { key: "edit", label: "Edit sprint", onSelect: () => setEditing(true) },
-                ...sprintActionsFor(sprint).map((name) => ({
-                  key: name,
-                  label: SPRINT_ACTIONS[name].label,
-                  danger: Boolean(SPRINT_ACTIONS[name].danger),
-                  divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
-                  onSelect: () => {
-                    setRefusal(null);
-                    setChosen(name);
-                  },
-                })),
-              ]}
-            />
-          </>
+          </SprintHoldControls>
         }
       >
         <div className="sprint__goal" role="group" aria-label="Goal">
-          {sprint.goal ? (
-            <LongText short>{sprint.goal}</LongText>
-          ) : (
-            <p>No goal is written. Edit sprint, under More, adds one; the manager plans the sprint from it.</p>
-          )}
+          {sprint.goal ? <LongText short>{sprint.goal}</LongText> : <p>No goal is written.</p>}
         </div>
-      </TitleBlock>
+      </PageHead>
       <ReasonDialog
         open={finishing}
         title="Finish this sprint"

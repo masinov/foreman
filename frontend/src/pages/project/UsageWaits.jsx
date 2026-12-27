@@ -46,7 +46,7 @@ function UsageWait({ projectId, wait, onChanged }) {
         {pending ? "Asking…" : "Try again"}
       </Button>
       {notice ? (
-        <p className="notice notice--error hold-controls__notice" role="alert">
+        <p className="notice notice--error" role="alert">
           {notice}
         </p>
       ) : null}

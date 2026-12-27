@@ -1,30 +1,6 @@
-/* Work: the active sprint's status line and its controls (ADR-0043). */
-/* The label, the status and its detail are text of different sizes and
-   faces on one line: they share a baseline. The buttons are boxes and centre
-   on the line. */
-.section.work {
-  flex-flow: row wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-}
-
-.work .section-heading {
-  margin-bottom: 0;
-}
-
-.work__state {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  min-width: 0;
-}
-
 /* A spent usage window the worker waits for (ADR-0051): a line of its own
    under the status, one per backend, with its Try again. */
 .usage-waits {
-  flex: 1 1 100%;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -46,43 +22,14 @@
   overflow-wrap: anywhere;
 }
 
-/* What keeps the project from running: a line of its own under the status. */
+/* What keeps the project from running. */
 .unusable {
-  flex: 1 1 100%;
   overflow-wrap: anywhere;
 }
 
-/* The sprints of a project: the queue, and the finished ones under it. Both
-   have the same columns at the same places. */
-.table.sprints {
-  min-width: var(--table-min-width);
-  table-layout: fixed;
-}
-
-.sprints .sprints__order {
-  width: var(--sprints-order-width);
-}
-
-.sprints .sprints__state {
-  width: var(--sprints-state-width);
-}
-
-.sprints .sprints__tasks {
-  width: var(--sprints-tasks-width);
-}
-
-/* Every count there may be is longer than the column: then it takes two lines. */
+/* The sprints of a project: the queue, and the finished ones. */
 .table.sprints td.sprints__tasks {
   color: var(--color-text-secondary);
-  white-space: normal;
-}
-
-.sprints .sprints__spend {
-  width: var(--sprints-spend-width);
-}
-
-.sprints .sprints__date {
-  width: var(--sprints-date-width);
 }
 
 .sprints td.sprints__spend,
@@ -104,29 +51,6 @@
   color: var(--color-text-secondary);
 }
 
-.finished {
-  margin-top: var(--space-5);
-}
-
-.finished__all {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--icon-gap);
-  height: var(--row-height);
-  color: var(--color-text-secondary);
-}
-
-.finished__all:hover {
-  color: var(--color-text);
-}
-
-@media (max-width: 760px) {
-  .finished {
-    margin-top: 0;
-    border-top: var(--line-width) solid var(--color-line-row);
-  }
-}
-
 .filter-group {
   display: flex;
   flex-wrap: wrap;
@@ -137,12 +61,6 @@
   background: var(--color-selected);
   --color-text-quiet: var(--color-text-secondary);
   color: var(--color-text);
-}
-
-/* The backlog and the findings: the title has what the other columns leave. */
-.backlog__title {
-  width: 100%;
-  min-width: var(--task-title-min-width);
 }
 
 .backlog__plan-label {
@@ -156,45 +74,12 @@
   white-space: nowrap;
 }
 
-/* The requests and the backlog are two lists with their columns at the same
-   places, so these have a width of their own; longer words are cut, and whole
-   on hover and on the task's page. */
-.backlog__by > span {
-  display: block;
-  overflow: hidden;
-  width: var(--filed-by-width);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@container page (max-width: 1099px) {
-  .backlog__by > span {
-    width: var(--filed-by-width-narrow);
-  }
-}
-
 .findings__by {
   white-space: nowrap;
 }
 
-.table .backlog__key {
-  min-width: calc(var(--activity-key-width) + var(--cell-gap));
-}
-
-.table .backlog__date {
-  min-width: calc(var(--row-date-width) + var(--cell-gap));
-}
-
-.table .backlog__actions {
-  min-width: calc(var(--row-actions-width) + var(--row-reach));
-}
-
-.table .findings__severity {
-  min-width: calc(var(--space-6) + var(--cell-gap));
-}
-
 .table__detail-row td {
-  padding: 0 var(--row-reach) var(--space-4);
+  padding: 0 0 var(--space-4);
 }
 
 .findings__detail {
@@ -239,13 +124,17 @@
     flex: 1 1 60%;
   }
 
-  .backlog__by > span {
-    width: auto;
-    white-space: normal;
-  }
-
   /* The opened finding says who reported it. */
   .table.findings__table .findings__by.findings__by.findings__by {
     display: none;
   }
+}
+
+/* Longer words are cut, and whole on hover and on the task's page. */
+.backlog__by > span {
+  display: block;
+  overflow: hidden;
+  max-width: var(--filed-by-width);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -45,7 +45,7 @@
   gap: var(--space-3) var(--space-6);
   padding-block: var(--space-4);
   border-block: var(--line-width) solid var(--color-line-frame);
-  padding-inline: var(--page-gutter) var(--page-end);
+  padding-inline: var(--page-gutter) var(--page-gutter);
 }
 
 /* Every decision has the same shape whatever it asks and however wide the
@@ -105,30 +105,12 @@
 }
 
 .task-steps__step {
-  min-width: var(--task-step-width);
   font-weight: var(--font-weight-medium);
 }
 
 .task-steps__step,
-.task-steps__by {
-  white-space: nowrap;
-}
-
 .decision__fact .mono {
   line-height: 1;
-}
-
-/* The result has what the others leave it. */
-.task-steps__result {
-  width: 100%;
-}
-
-.task-steps__by {
-  min-width: var(--task-by-width);
-}
-
-.task-steps .table__number {
-  min-width: var(--task-figure-width);
 }
 
 /* A result is a sentence, wherever its colour comes from. */
@@ -223,14 +205,13 @@
 }
 
 .section.task-changes__files {
-  --page-end: var(--page-gutter);
   position: sticky;
-  top: var(--strip-bottom);
-  max-height: calc(100vh - var(--strip-bottom));
+  top: var(--strip-height);
+  max-height: calc(100vh - var(--strip-height));
   padding-bottom: var(--space-5);
   border-top: 0;
   overflow-y: auto;
-  scroll-margin-top: var(--strip-bottom);
+  scroll-margin-top: var(--strip-height);
 }
 
 .task-changes__compared {
@@ -245,7 +226,7 @@
   min-width: 0;
   padding-bottom: var(--page-space-end);
   border-left: var(--line-width) solid var(--color-line-frame);
-  scroll-margin-top: var(--strip-bottom);
+  scroll-margin-top: var(--strip-height);
 }
 
 .task-changes__diff > .notice,
@@ -262,7 +243,7 @@
 /* Which file this is: it stays in the window as its diff scrolls. */
 .task-diff__head {
   position: sticky;
-  top: var(--strip-bottom);
+  top: var(--strip-height);
   z-index: 1;
   display: flex;
   align-items: center;
@@ -309,7 +290,7 @@
   }
 
   .task-changes__diff {
-    min-height: calc(100vh - var(--strip-bottom));
+    min-height: calc(100vh - var(--strip-height));
     border-top: var(--line-width) solid var(--color-line-frame);
     border-left: 0;
   }
@@ -496,63 +477,17 @@
   color: var(--color-text-quiet);
 }
 
-/* The two tables on Checks keep the same columns, so facts and claims line
-   up under each other; what was found has the width they leave. */
+/* The two tables on Checks keep the same columns (ChecksTab.jsx). */
 .task-checks__check {
-  width: var(--checks-check-width);
-  min-width: var(--checks-check-width);
   font-weight: var(--font-weight-medium);
-  white-space: nowrap;
 }
 
 .task-checks__detail {
   overflow-wrap: anywhere;
 }
 
-.task-checks__result {
-  width: var(--checks-result-width);
-  min-width: var(--checks-result-width);
-}
-
 .task-checks__result .status {
   white-space: normal;
-}
-
-.task-checks__commit {
-  width: var(--checks-commit-width);
-  min-width: var(--checks-commit-width);
-}
-
-.task-checks__took {
-  width: var(--checks-took-width);
-  min-width: var(--checks-took-width);
-}
-
-/* Where the page is narrower every column gives some of its room to what was found. */
-@container page (max-width: 1099px) {
-  .task-checks__check {
-    width: var(--checks-check-width-narrow);
-    min-width: var(--checks-check-width-narrow);
-  }
-
-  .task-checks__result {
-    width: var(--checks-result-width-narrow);
-    min-width: var(--checks-result-width-narrow);
-  }
-
-  .task-checks__commit {
-    width: var(--checks-commit-width-narrow);
-    min-width: var(--checks-commit-width-narrow);
-  }
-
-  .task-checks__took {
-    width: var(--checks-took-width-narrow);
-    min-width: var(--checks-took-width-narrow);
-  }
-
-  .table th.task-checks__detail {
-    white-space: normal;
-  }
 }
 
 .task-evidence,
@@ -1040,13 +975,6 @@
 }
 
 @media (max-width: 760px) {
-  .table .task-checks__check,
-  .table .task-checks__result,
-  .table .task-checks__commit,
-  .table .task-checks__took {
-    min-width: 0;
-  }
-
   /* The commit follows what was found on one line, unless that is a text or a list. */
   .table.table--lines > tbody > tr > .task-checks__detail:is([colspan], :has(p, ul, ol, pre)) {
     flex-basis: 100%;

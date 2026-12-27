@@ -116,12 +116,6 @@
   gap: var(--space-2) var(--space-3);
 }
 
-/* The last group of the form is not the last thing on the page. */
-.settings .settings__fields > .section:last-child,
-.settings > form > .section:last-child {
-  padding-bottom: var(--section-space-first);
-}
-
 /* The form's controls are one group, so a member's are all off at once. */
 .settings__fields {
   min-width: 0;
@@ -158,10 +152,6 @@
   .setting-row__value {
     min-height: 0;
   }
-}
-
-.workflow .table.table {
-  min-width: var(--table-min-width);
 }
 
 /* Role and workflow editors */

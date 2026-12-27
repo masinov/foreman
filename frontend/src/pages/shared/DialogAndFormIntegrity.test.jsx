@@ -1,14 +1,11 @@
 import React, { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { ApiProvider } from "../../api/ApiProvider";
-import { RouterProvider } from "../../app/router";
-import { createFakeFetch, renderApp, testClient } from "../../testing/fakeApi";
+import { createFakeFetch, renderApp } from "../../testing/fakeApi";
 import { SAVE_URL, SETTINGS_URL, settingsPayload, settingsRoutes } from "../../testing/settingsFixture";
+import { projectRoutes } from "../../testing/projectFixture";
 import { workspacePayload } from "../../testing/workspaceFixture";
 import { Dialog } from "../../ui/Dialog";
-import { ToastProvider } from "../../ui/Toast";
-import { WorkMenu } from "./WorkMenu";
 
 describe("Dialog scroll lock and keyboard focus recovery", () => {
   function TwoDialogs() {
@@ -80,30 +77,23 @@ describe("Dialog scroll lock and keyboard focus recovery", () => {
   });
 });
 
-describe("WorkMenu active sprint scope and non-danger Stop", () => {
-  it("names the active sprint when viewing another sprint's page, and keeps Stop non-danger", async () => {
-    window.history.replaceState({}, "", "/dashboard/sprints/sprint-57");
-    const fetchImpl = createFakeFetch({ "GET /api/v1/workspace": workspacePayload() });
-    render(
-      <ApiProvider client={testClient(fetchImpl)}>
-        <RouterProvider browser={window}>
-          <ToastProvider>
-            <WorkMenu projectId="foreman" />
-          </ToastProvider>
-        </RouterProvider>
-      </ApiProvider>,
-    );
-    const trigger = await screen.findByRole("button", { name: /^Work:/ });
-    fireEvent.click(trigger);
-    const stopItem = await screen.findByRole("menuitem", { name: "Stop" });
-    expect(stopItem).not.toHaveClass("menu__item--danger");
-    expect(screen.getByText(/Active sprint: Sprint 56: engine truthfulness/)).toBeInTheDocument();
+describe("the project's work on its Overview", () => {
+  const more = async (work) => {
+    const workspace = workspacePayload();
+    if (work) workspace.projects[0].work = work;
+    renderApp("/dashboard/projects/foreman", createFakeFetch({ ...projectRoutes(), "GET /api/v1/workspace": workspace }));
+    const bar = await screen.findByRole("banner");
+    return { bar, open: async () => fireEvent.click(await within(bar).findByRole("button", { name: "More" })) };
+  };
+
+  it("keeps Stop non-danger", async () => {
+    const { open } = await more();
+    await open();
+    expect(await screen.findByRole("menuitem", { name: "Stop" })).not.toHaveClass("menu__item--danger");
   });
 
   it("hides Stop when a blocked sprint is already stopping", async () => {
-    window.history.replaceState({}, "", "/dashboard/sprints/sprint-56");
-    const ws = workspacePayload();
-    ws.projects[0].work = {
+    const { bar } = await more({
       state: "blocked",
       scope: "sprint",
       reason: "freeze",
@@ -111,20 +101,10 @@ describe("WorkMenu active sprint scope and non-danger Stop", () => {
       stopping: true,
       paused: 1,
       unfinished: 1,
-    };
-    const fetchImpl = createFakeFetch({ "GET /api/v1/workspace": ws });
-    render(
-      <ApiProvider client={testClient(fetchImpl)}>
-        <RouterProvider browser={window}>
-          <ToastProvider>
-            <WorkMenu projectId="foreman" />
-          </ToastProvider>
-        </RouterProvider>
-      </ApiProvider>,
-    );
-    const trigger = await screen.findByRole("button", { name: /^Work:/ });
-    fireEvent.click(trigger);
-    expect(await screen.findByRole("menuitem", { name: "Unblock" })).toBeInTheDocument();
+    });
+    expect(await within(bar).findByRole("button", { name: "Unblock" })).toBeInTheDocument();
+    const menu = within(bar).queryByRole("button", { name: "More" });
+    if (menu) fireEvent.click(menu);
     expect(screen.queryByRole("menuitem", { name: "Stop" })).toBeNull();
   });
 });

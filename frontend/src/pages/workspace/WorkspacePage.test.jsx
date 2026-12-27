@@ -15,9 +15,9 @@ const withoutClock = (row) => {
 /** A day on which none of the fixtures' dates is today or yesterday. */
 const onAnotherDay = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${YEAR}-12-26T12:00:00Z`) });
 
-/** What holds every project and is rarely wanted is in the title's menu. */
+/** What holds every project and is rarely wanted is in the menu of the Projects band. */
 const chooseForAll = (name) => {
-  fireEvent.click(within(titleBlock()).getByRole("button", { name: "More" }));
+  fireEvent.click(within(projectsSection()).getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("menuitem", { name }));
 };
 
@@ -27,11 +27,8 @@ function needsYouSection() {
 }
 
 function projectsSection() {
-  return screen.getByRole("region", { name: "Projects" });
+  return screen.getByRole("region", { name: /^Projects/ });
 }
-
-/** The page's title and, beside it, what holds every project and Add project. */
-const titleBlock = () => screen.getByRole("heading", { level: 1, name: "Projects" }).closest(".title-block");
 
 describe("WorkspacePage", () => {
   afterEach(() => vi.useRealTimers());
@@ -64,9 +61,6 @@ describe("WorkspacePage", () => {
     expect(fetchImpl.calls.map((call) => call.url).sort()).toEqual([
       "/api/v1/milestones?limit=10",
       "/api/v1/needs-you?limit=5&offset=0",
-      // The bar's: the project's sprints under way and planned, and how many are finished.
-      "/api/v1/projects/foreman/sprints?status=active&status=planned&order=queue",
-      "/api/v1/projects/foreman/sprints?status=completed&limit=1&order=recent",
       "/api/v1/session",
       "/api/v1/workspace",
     ]);
@@ -144,7 +138,7 @@ describe("WorkspacePage", () => {
     ]);
   });
 
-  it("pauses, resumes and blocks every project from above the projects", async () => {
+  it("pauses, resumes and blocks every project from the band of the projects", async () => {
     const routes = workspaceRoutes();
     routes["POST /api/v1/workspace/pause"] = { task_keys: ["FOR-13", "FOR-14"] };
     routes["POST /api/v1/workspace/block"] = { block: { reason: "release freeze" } };
@@ -155,7 +149,7 @@ describe("WorkspacePage", () => {
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    const heading = titleBlock();
+    const heading = projectsSection();
     // A step runs and nothing is paused: Pause all and Stop all, no Resume all.
     const names = () => within(heading).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
     expect(names()).toEqual(["Pause all", "Add project", "More"]);
@@ -187,10 +181,23 @@ describe("WorkspacePage", () => {
       return section;
     });
     expect(
-      within(titleBlock()).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent),
+      within(projectsSection()).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent),
     ).toEqual(["Unblock all", "Add project", "More"]);
-    fireEvent.click(within(titleBlock()).getByRole("button", { name: "More" }));
+    fireEvent.click(within(projectsSection()).getByRole("button", { name: "More" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([expect.stringMatching(/^Stop all/)]);
+  });
+
+  it("has the line of every project's work beside its title", async () => {
+    renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
+    expect(await within(screen.getByRole("banner")).findByText("Working on 1 task in 1 project")).toBeInTheDocument();
+  });
+
+  it("says over the page what holding every project could not do", async () => {
+    const routes = workspaceRoutes();
+    routes["POST /api/v1/workspace/pause"] = reply(403, { error: "Only an administrator can do this.", code: "forbidden" });
+    renderApp("/dashboard", createFakeFetch(routes));
+    fireEvent.click(await screen.findByRole("button", { name: "Pause all" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only an administrator can do this.");
   });
 
   it("confirms Stop all before cutting running steps across projects", async () => {
@@ -340,7 +347,7 @@ describe("someone who may not hold every project", () => {
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    const heading = titleBlock();
+    const heading = projectsSection();
     expect(within(heading).getAllByRole("button").map((button) => button.textContent)).toEqual(["Add project"]);
   });
 });

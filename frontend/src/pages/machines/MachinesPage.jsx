@@ -6,7 +6,6 @@ import { listSharedResources, listWorkerResources, PLACES } from "../../api/reso
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { listWorkers } from "../../api/workers";
 import { getWorkspace } from "../../api/workspace";
-import { sprintStep } from "../../app/Path";
 import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { formatDayTime, humanize, plural } from "../../ui/format";
@@ -17,12 +16,14 @@ import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
-import { Facts, TitleBlock } from "../../ui/TitleBlock";
+import { Facts } from "../../ui/Facts";
+import { PageHead } from "../../ui/PageHead";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { Notes } from "../shared/Notes";
-import { OrderTable, ResourceDetails, ResourceSub, ResourceTable } from "../shared/ResourceTable";
+import { OrderTable, ResourceDetails, ResourceTable } from "../shared/ResourceTable";
 import { isNamed, resourceTitle, upperFirst } from "../shared/resourceWords";
+import { sprintStep } from "../shared/words";
 import { whenSet } from "../shared/workWords";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
 
@@ -142,7 +143,7 @@ function WorkersTab({ workers, projectNames, placeholder }) {
               </Link>
             ),
           },
-          { key: "doing", header: "Doing", className: "workers__doing", render: (worker) => <Doing worker={worker} projectNames={projectNames} /> },
+          { key: "doing", header: "Doing", render: (worker) => <Doing worker={worker} projectNames={projectNames} /> },
           { key: "projects", header: "Projects", phone: "opened", className: "secondary", render: (worker) => servesWords(worker, projectNames) },
           { key: "offers", header: "Offers", phone: "opened", render: (worker) => <Offers worker={worker} /> },
           {
@@ -158,10 +159,6 @@ function WorkersTab({ workers, projectNames, placeholder }) {
           },
         ]}
       />
-      <p className="quiet resources__note">
-        A worker runs one step at a time. “Offers” is what it has: its labels, and the resources recorded on its machine
-        with their number.
-      </p>
     </div>
   );
 }
@@ -197,7 +194,7 @@ function AdministratorOnly({ title, children }) {
   if (session.data?.is_administrator) return children;
   return (
     <Page>
-      <TitleBlock title={title} />
+      <PageHead title={title} />
       {session.data ? (
         <p className="empty">
           Only an administrator sees the server’s workers and resources. Those a project uses are on its Resources page.
@@ -212,7 +209,7 @@ function AdministratorOnly({ title, children }) {
   );
 }
 
-const LISTS = "Machines and workers";
+const LISTS = "Resources";
 
 /** /dashboard/machines and /dashboard/machines/resources (docs/design/navigation-draft/07). */
 export function MachinesPage({ routeName }) {
@@ -234,7 +231,7 @@ function Machines({ tab }) {
   const present = workers.data?.filter((worker) => !worker.revoked_at) ?? null;
   return (
     <Page>
-      <TitleBlock title={LISTS} sub="Where steps run: each worker, what it is doing, and what it offers." />
+      <PageHead title={LISTS} />
       <Tabs
         label={LISTS}
         items={[
@@ -269,17 +266,13 @@ function Missing({ what, back, href, error, loaded }) {
   if (!loaded) return null;
   return (
     <Page>
-      <TitleBlock
-        title={`There is no ${what}`}
-        sub={
-          <>
-            It may have been removed, or the address is wrong.{" "}
-            <Link className="row-link" href={href}>
-              {back}
-            </Link>
-          </>
-        }
-      />
+      <PageHead title={`There is no ${what}`} />
+      <p className="notice">
+        It may have been removed, or the address is wrong.{" "}
+        <Link className="row-link" href={href}>
+          {back}
+        </Link>
+      </p>
     </Page>
   );
 }
@@ -310,17 +303,13 @@ function OneWorker({ name }) {
   const update = updateWords(worker);
   return (
     <Page>
-      <TitleBlock
-        title={worker.name}
-        sub={
-          worker.revoked_at
-            ? `A worker removed ${formatDayTime(worker.revoked_at)}. It takes no more steps, and its resources went with it.`
-            : "A worker: a program on a machine of its own that takes steps from this server, one at a time."
-        }
-      />
+      <PageHead title={worker.name} />
+      {worker.revoked_at ? (
+        <p className="notice">Removed {formatDayTime(worker.revoked_at)}. It takes no more steps, and its resources went with it.</p>
+      ) : null}
       <WithDetails
         details={
-          <DetailsGroup label="Details">
+          <DetailsGroup title="Worker">
             <DetailsList
               rows={[
                 { key: "doing", term: "Doing", value: <Doing worker={worker} projectNames={projectNames} /> },
@@ -342,7 +331,6 @@ function OneWorker({ name }) {
         <Notes
           about={{ kind: ABOUT.worker, id: worker.id }}
           title="Notes about this machine"
-          note="Given to the steps that run here, kept first, where the project has notes on"
           empty={`No notes yet. An agent leaves one when whoever works on ${worker.name} next should know something${worker.revoked_at ? "" : ", or you write one"}.`}
           projects={served}
           projectNames={projectNames}
@@ -408,7 +396,7 @@ function OneResource({ name }) {
   const title = resourceTitle(resource);
   return (
     <Page>
-      <TitleBlock title={title} sub={<ResourceSub resource={resource} />} />
+      <PageHead title={title} />
       <WithDetails details={<ResourceDetails resource={resource} projectNames={projectNames} />}>
         {resource.held_by.length + resource.waiting.length ? (
           <Section id="order-title" title="Holds and waits">
@@ -418,7 +406,6 @@ function OneResource({ name }) {
         <Notes
           about={{ kind: ABOUT.resource, id: resource.id }}
           title="Notes about this resource"
-          note="Given to every step that holds it, where the project has notes on"
           empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
           projects={using}
           projectNames={projectNames}

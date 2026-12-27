@@ -72,7 +72,7 @@ const COLUMNS = [
   {
     key: "project",
     header: "Project",
-    className: "projects__project",
+    fill: true,
     render: (p) => (
       <Pair
         under={
@@ -89,6 +89,7 @@ const COLUMNS = [
   {
     key: "sprint",
     header: "Active sprint",
+    fill: true,
     render: (p) =>
       p.active_sprint ? (
         <Pair
@@ -105,20 +106,20 @@ const COLUMNS = [
       ),
   },
   // What the project's work is doing now: its active sprint's status line (ADR-0043).
-  { key: "work", header: "Work", className: "projects__work", render: (p) => <WorkStatus work={p.work} /> },
-  { key: "needs-you", header: "Needs you", numeric: true, className: "projects__needs", render: (p) => <NeedsYouCount project={p} /> },
+  { key: "work", header: "Work", track: "minmax(var(--column-status-width), auto)", render: (p) => <WorkStatus work={p.work} /> },
+  { key: "needs-you", header: "Needs you", numeric: true, render: (p) => <NeedsYouCount project={p} /> },
   { key: "backlog", header: "Backlog", numeric: true, className: "projects__backlog", render: (p) => <BacklogLink project={p} /> },
   {
     key: "spend",
     header: "Sprint spend",
     numeric: true,
-    className: "projects__spend",
     render: (p) => (p.active_sprint ? <Spend amount={p.active_sprint.spend_usd} where="row" quiet /> : null),
   },
   {
     key: "last",
     header: "Last change",
     numeric: true,
+    fill: true,
     className: "projects__last",
     render: (p) =>
       p.latest_milestone ? (

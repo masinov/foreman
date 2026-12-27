@@ -1,7 +1,7 @@
 import React from "react";
 
 import { Page } from "../../ui/Page";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { AccessSection } from "./AccessSection";
 import { ChannelsSection } from "./ChannelsSection";
 import { MachineSection } from "./MachineSection";
@@ -20,7 +20,7 @@ import "../../styles/workspaceSettings.css";
 export function WorkspaceSettingsPage() {
   return (
     <Page className="workspace-settings">
-      <TitleBlock title="Workspace settings" />
+      <PageHead title="Settings" />
       <AccessSection />
       <OwnTokensSection />
       <ChannelsSection />

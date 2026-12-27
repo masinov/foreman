@@ -29,7 +29,7 @@ import { engine, on, workspacePayload } from "../../testing/workspaceFixture";
 import { actionsFor, TASK_ACTIONS } from "./TaskActions";
 
 /** The More menu depends on the engine, which arrives with the workspace. */
-const workKnown = () => screen.findByRole("button", { name: /^Work: / });
+const workKnown = () => screen.findByRole("button", { name: "Project: Foreman. Change project" });
 
 const TITLE = "Make the test step report what happened";
 const BASE = `/dashboard/tasks/${TASK_ID}`;
@@ -55,7 +55,7 @@ function decision() {
 /** The facts under the title, each on its own: distance parts them. */
 /** The details column: the task's own facts, how it runs, and what it fixes, reported and made. */
 const detailsColumn = () => screen.findByRole("complementary", { name: "Details and overrides" });
-const taskFacts = () => [...document.querySelector(".title-block .facts").children].map((fact) => fact.textContent.trim());
+const taskFacts = () => [...document.querySelector(".title-row .facts").children].map((fact) => fact.textContent.trim());
 
 describe("the task page header", () => {
   it("stays in place when the tab changes: nothing above the tab is drawn or read again", async () => {
@@ -74,7 +74,7 @@ describe("the task page header", () => {
 
   it.each([BASE, `${BASE}/timeline`, `${BASE}/changes`, `${BASE}/checks`, `${BASE}/activity`])("is the same at %s", async (path) => {
     await renderTask(path);
-    await waitFor(() => expect(taskFacts()).toEqual(["FOR-14", "Fix", "b232eb1", "+118 −7"]));
+    await waitFor(() => expect(taskFacts()).toEqual(["Fix", "b232eb1", "+118 −7"]));
     // The branch is named in Details; here it is on hover of its commit.
     expect(screen.getByTitle(/foreman\/for-14/)).toHaveTextContent("b232eb1");
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
@@ -92,11 +92,10 @@ describe("the task page header", () => {
     expect(within(tabs).getByRole("link", { name: /Changes/ })).toHaveTextContent(/^Changes$/);
   });
 
-  it("puts the project, the sprint and the task key in the path", async () => {
+  it("puts the sprint and the task key in the path", async () => {
     await renderTask();
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    expect(await within(crumbs).findByRole("link", { name: /Foreman/ })).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(await within(crumbs).findByRole("link", { name: "Sprint 56" })).toHaveAttribute(
+    const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
+    expect(await within(crumbs).findByRole("link", { name: /^Sprint 56/ })).toHaveAttribute(
       "href",
       "/dashboard/sprints/sprint-56",
     );
@@ -105,7 +104,7 @@ describe("the task page header", () => {
 
   it("names the backlog in the path for a task that is in it", async () => {
     await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "todo", in_backlog: true, blocked_kind: null, awaiting_human_gate: false }) }));
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
+    const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
     expect(await within(crumbs).findByRole("link", { name: "Backlog" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
   });
 
@@ -822,13 +821,13 @@ describe("the task's actions beside its title", () => {
 
   /** The names of the buttons beside the title, in order, with the menu closed (More is an icon with a name). */
   const inPlainSight = () =>
-    [...document.querySelector(".title-block__actions").querySelectorAll("button")].map(
+    [...document.querySelector(".title-row__actions").querySelectorAll("button")].map(
       (button) => button.getAttribute("aria-label") ?? button.textContent,
     );
 
   /** Press an action where it is: a button beside the title, else an item of More. */
   function choose(label) {
-    const button = within(document.querySelector(".title-block__actions")).queryByRole("button", { name: label });
+    const button = within(document.querySelector(".title-row__actions")).queryByRole("button", { name: label });
     if (button) fireEvent.click(button);
     else fireEvent.click(within(openMore()).getByRole("menuitem", { name: label }));
   }
@@ -1803,7 +1802,7 @@ describe("Changes", () => {
     );
     expect(await screen.findByText("The task has no branch yet.")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Files changed" })).toBeNull();
-    expect(taskFacts()).toEqual(["FOR-14", "Fix", "b232eb1"]);
+    expect(taskFacts()).toEqual(["Fix", "b232eb1"]);
   });
 });
 

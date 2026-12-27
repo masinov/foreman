@@ -20,13 +20,13 @@ describe("WithDetails", () => {
     expect(within(aside).getAllByRole("definition").map((value) => value.textContent)).toEqual(["Running", "$1.31"]);
   });
 
-  it("is 288px wide where the page asks for the narrow one, and named by its label", () => {
+  it("is named by its label", () => {
     render(
-      <WithDetails narrow label="The sprint" details={details}>
+      <WithDetails label="The sprint" details={details}>
         Main
       </WithDetails>,
     );
-    expect(screen.getByRole("complementary", { name: "The sprint" }).parentElement).toHaveClass("with-details", "with-details--narrow");
+    expect(screen.getByRole("complementary", { name: "The sprint" }).parentElement).toHaveClass("with-details");
   });
 });
 

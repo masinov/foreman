@@ -12,11 +12,11 @@ import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { WithDetails } from "../../ui/WithDetails";
 import { Notes } from "../shared/Notes";
 import { isNamed, resourceTitle } from "../shared/resourceWords";
-import { OrderTable, ResourceDetails, ResourceSub, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
+import { OrderTable, ResourceDetails, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
 
 import "../../styles/resources.css";
 
@@ -78,10 +78,7 @@ export function ProjectResources({ projectId }) {
 
   return (
     <Page>
-      <TitleBlock
-        title="Resources"
-        sub="What the project’s steps use that is not unlimited, who holds it now and who waits for it."
-      />
+      <PageHead title="Resources" />
       <Tabs
         label="Resources"
         controls={filters}
@@ -132,12 +129,6 @@ function Now({ resources, shown, filter, placeholder, href }) {
         <p className="empty">
           Nothing else is recorded yet: a device, a test environment or a licence that tasks share would be here, once it
           is added at the server’s terminal with <Mono>foreman resource add</Mono> and a workflow step names it in what it needs.
-        </p>
-      ) : null}
-      {shown.length ? (
-        <p className="quiet resources__note">
-          A hold is given back when its step ends, however it ends. A waiting task keeps its place in the order.
-          Waits shows how long each resource kept steps waiting, so you can see which one bounds the project.
         </p>
       ) : null}
     </>
@@ -193,17 +184,13 @@ export function ProjectResource({ projectId, name }) {
   if (!resource) {
     return (
       <Page>
-        <TitleBlock
-          title={`There is no resource ${name} here`}
-          sub={
-            <>
-              It may have been removed, or the project does not use it.{" "}
-              <Link className="row-link" href={paths.projectResources(projectId)}>
-                Go to the project’s resources
-              </Link>
-            </>
-          }
-        />
+        <PageHead title={`There is no resource ${name} here`} />
+        <p className="notice">
+          It may have been removed, or the project does not use it.{" "}
+          <Link className="row-link" href={paths.projectResources(projectId)}>
+            Go to the project’s resources
+          </Link>
+        </p>
       </Page>
     );
   }
@@ -213,11 +200,7 @@ export function ProjectResource({ projectId, name }) {
   const writable = resource.place !== PLACES.worker && !resource.caps_backend;
   return (
     <Page>
-      <TitleBlock
-        title={title}
-        mark={<Unconfirmed resource={resource} />}
-        sub={<ResourceSub resource={resource} projectName={project?.name} />}
-      />
+      <PageHead title={title} state={resource.waits_confirmation ? <Unconfirmed resource={resource} /> : null} />
       <WithDetails details={<ResourceDetails resource={resource} />}>
         {resource.held_by.length + resource.waiting.length ? (
           <Section id="order-title" title="Holds and waits">
@@ -227,7 +210,6 @@ export function ProjectResource({ projectId, name }) {
         <Notes
           about={{ kind: ABOUT.resource, id: resource.id }}
           title="Notes about this resource"
-          note="Given to every step that holds it, where the project has notes on"
           empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
           projects={[{ id: projectId, name: project?.name ?? projectId }]}
           projectNames={{ [projectId]: project?.name ?? projectId }}

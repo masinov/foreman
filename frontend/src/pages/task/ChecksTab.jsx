@@ -19,9 +19,10 @@ import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from
 // agent reported line up under each other. A row that is only a sentence takes
 // the columns after it as well.
 const columnsOf = (said) => [
-  { key: "check", phone: "main", header: "Check", className: "task-checks__check", render: (row) => row.check },
+  { key: "check", phone: "main", header: "Check", track: "var(--checks-check-width)", className: "task-checks__check", render: (row) => row.check },
   {
     key: "result",
+    track: "var(--checks-result-width)",
     phone: "value",
     header: "Result",
     className: "task-checks__result",
@@ -29,9 +30,9 @@ const columnsOf = (said) => [
     span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
-  { key: "detail", header: said, className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
-  { key: "commit", header: "Commit", className: "task-checks__commit", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
-  { key: "took", header: "Took", phone: "end", numeric: true, className: "task-checks__took", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
+  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
+  { key: "commit", header: "Commit", track: "var(--checks-commit-width)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
+  { key: "took", header: "Took", phone: "end", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");
 const REPORTED = columnsOf("What was reported");

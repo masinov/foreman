@@ -10,37 +10,37 @@ import { NotesTab } from "./NotesTab";
 import { ProjectActivity } from "./ProjectActivity";
 import { ProjectResource, ProjectResources } from "./ProjectResources";
 import { ProjectLayout } from "./ProjectLayout";
+import { NeedsYou } from "../shared/NeedsYou";
 import { SprintQueue } from "./SprintQueue";
 import { NoProjectPage } from "../status/NoProjectPage";
-import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { paths } from "../../app/paths";
 
 import "../../styles/lists.css";
 import "../../styles/project.css";
 
-/** /dashboard/projects/{id}: the project's page, the node Sprints. */
+/** /dashboard/projects/{id}: the project's Overview, what waits for the person and its sprints. */
 export function ProjectPage({ params }) {
-  const [creating, setCreating] = useState(false);
   return (
-    <ProjectLayout
-      projectId={params.projectId}
-      actions={
-        <Button icon="plus" onClick={() => setCreating(true)}>
-          New sprint
-        </Button>
-      }
-    >
-      {(revision, queue) => (
-        <SprintQueue
-          projectId={params.projectId}
-          revision={revision}
-          queue={queue}
-          creating={creating}
-          onCreatingDone={() => setCreating(false)}
-        />
+    <ProjectLayout projectId={params.projectId} title="Overview" work>
+      {({ revision, queue, changed }) => (
+        <>
+          <NeedsYou projectId={params.projectId} empty="Nothing needs you in this project." onChanged={changed} />
+          <SprintQueue projectId={params.projectId} revision={revision} queue={queue} />
+        </>
+      )}
+    </ProjectLayout>
+  );
+}
+
+/** /dashboard/projects/{id}/sprints: the sprints alone, which a sprint's path leads back to. */
+export function ProjectSprintsPage({ params }) {
+  return (
+    <ProjectLayout projectId={params.projectId} title="Sprints">
+      {({ revision, queue }) => (
+        <SprintQueue projectId={params.projectId} revision={revision} queue={queue} title="Active and planned" />
       )}
     </ProjectLayout>
   );
@@ -74,7 +74,7 @@ export function FinishedSprintsPage({ params }) {
   if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
   return (
     <Page>
-      <TitleBlock title="Finished sprints" />
+      <PageHead title="Finished sprints" />
       <FinishedList projectId={params.projectId} />
     </Page>
   );
@@ -108,10 +108,7 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
   );
   return (
     <Page>
-      <TitleBlock
-        title="Backlog"
-        sub="Work filed and accepted, the findings to decide, and the notes given to whoever works next."
-      />
+      <PageHead title="Backlog" />
       {routeName === "project-notes" ? (
         <NotesTab projectId={params.projectId} projects={workspace.data?.projects ?? []} tabLine={tabLine} />
       ) : routeName === "project-findings" ? (

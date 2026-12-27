@@ -1,11 +1,5 @@
-/* Every activity list (pages/shared/ActivityTable.jsx): one line per row and
-   the same column widths on every page. Only the subject takes what is left,
-   and gives way first, cut with an ellipsis. */
-.table.activity-table {
-  table-layout: fixed;
-  width: 100%;
-}
-
+/* Every activity list (pages/shared/ActivityTable.jsx): one line per row, of
+   which the subject gives way first, cut with an ellipsis. */
 .activity-table th,
 .activity-table td {
   overflow: hidden;
@@ -13,45 +7,8 @@
   white-space: nowrap;
 }
 
-.activity-table .activity-table__when {
-  width: var(--activity-when-width);
-}
-
-.activity-table .activity-table__when--time {
-  width: var(--activity-time-width);
-}
-
-.activity-table .activity-table__project {
-  width: var(--activity-project-width);
-}
-
-/* A task's key, as wide as the task list's Key column. */
-.activity-table .activity-table__key {
-  width: var(--activity-key-width);
-}
-
-.activity-table .activity-table__event {
-  width: var(--activity-event-width);
-}
-
-.activity-table .activity-table__by {
-  width: var(--activity-by-width);
-}
-
 .activity-table td.activity-table__by {
   color: var(--color-text-secondary);
-}
-
-.activity-table .activity-table__commit {
-  width: var(--activity-commit-width);
-}
-
-.activity-table .activity-table__took {
-  width: var(--activity-took-width);
-}
-
-.activity-table .activity-table__spend {
-  width: var(--activity-spend-width);
 }
 
 .activity-table__subject-text {
@@ -69,10 +26,6 @@
 
 /* A project's and the workspace's: what happened first, in the text's colour, and
    what it happened to in the grey beside it. */
-.activity-table--event-first .activity-table__event {
-  width: var(--activity-event-first-width);
-}
-
 .activity-table--event-first td.activity-table__project,
 .activity-table--event-first td.activity-table__subject,
 .activity-table--event-first td.activity-table__subject .row-link {
@@ -84,27 +37,8 @@
 }
 
 /* A task's steps: a short name, and the room for what happened, read whole. */
-.activity-table--steps .activity-table__subject {
-  width: var(--activity-step-width);
-}
-
-.activity-table--steps .activity-table__event {
-  width: auto;
-}
-
 .activity-table--steps td.activity-table__event {
   white-space: normal;
-}
-
-@container page (max-width: 1099px) {
-  .activity-table--steps .activity-table__subject {
-    width: var(--activity-step-width-narrow);
-  }
-}
-
-/* The time alone, its day being the heading. */
-.activity-table--day .activity-table__when {
-  width: var(--activity-time-first-width);
 }
 
 /* A title and, in what it leaves of the line, more about what happened. The
@@ -131,26 +65,6 @@
   overflow: hidden;
   color: var(--color-text-quiet);
   text-overflow: ellipsis;
-}
-
-.section.activity-day {
-  padding-block: var(--space-4) var(--space-3);
-}
-
-/* Above phone width, keep the subject column readable instead of collapsing
-   it to zero on narrow tablets or while a side bar is open. */
-@media (min-width: 761px) {
-  .table.activity-table {
-    min-width: var(--activity-table-min-width);
-  }
-
-  .table.activity-table--event-first {
-    min-width: var(--table-min-width);
-  }
-
-  .table.activity-table--day {
-    min-width: var(--activity-day-min-width);
-  }
 }
 
 /* On a phone a row is two lines (ui.css): the subject is read whole. */

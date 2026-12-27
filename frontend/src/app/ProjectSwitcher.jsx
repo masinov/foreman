@@ -6,9 +6,9 @@ import { paths } from "./paths";
 import { Link } from "./router";
 
 /**
- * The project's name at the head of its tree, and the list it opens: every
- * project with what it is doing and what waits for the person, a field to find
- * one, and All projects (navigation question 5).
+ * The project's name over its pages in the bar, and the list it opens: every
+ * project with what it is doing and what waits for the person, and a field to
+ * find one. All of them are one step up, over the name.
  *
  * The list is a small dialog, not a menu: it holds a text field. The arrow
  * keys move between the field and the projects, Enter in the field opens the
@@ -135,9 +135,6 @@ export function ProjectSwitcher({ projects, project, onOpen }) {
           <p className="switcher__none" role="status">
             {found.length ? "" : `No project matches “${find.trim()}”.`}
           </p>
-          <Link className="switcher__choice switcher__all" href={paths.workspace()}>
-            All projects
-          </Link>
         </div>
       ) : null}
     </div>
