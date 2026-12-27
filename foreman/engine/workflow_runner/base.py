@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from ...definitions.roles import RoleDefinition
@@ -14,6 +15,7 @@ from ...domain.blocks import ENGINE_SCOPE_SETTER, PROJECT_SCOPED_KINDS, Block
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task, utc_now_text
 from ...domain.outcome_facts import GATE_DECISION, approval_records
+from ...domain.plan_checks_before import sent_back
 from ...domain.outcomes import (
     ASK,
     ERROR,
@@ -589,6 +591,7 @@ class WorkflowRunnerBase:
                     else []
                 )
                 reason = step_cap_reason(current_step, step_def.max_visits)
+                reason += self._sent_back_words(current_task, current_step)
                 if step_def.freeze or current_task.frozen:
                     # Say what Unblock will do where an acceptance may matter.
                     reason += self._cap_words(project, current_task, workflow, current_step, touched)
@@ -841,19 +844,40 @@ class WorkflowRunnerBase:
                     break
 
             planned = plan_fields(run.record) if outcome == "done" else None
+            checked_before: Mapping[str, Any] | None = None
             if planned is not None:
                 # Judged against the criteria as a person may have changed them during the step.
                 self.tasks.adopt_operator_changes(current_task)
-                problems = plan_problems(
+                planned_at = branch_head(project.repo_path, current_task.branch_name)
+                judge_plan = partial(
+                    plan_problems,
                     project.repo_path,
                     current_task,
                     planned,
                     before=scope_before,
-                    after=branch_head(project.repo_path, current_task.branch_name),
+                    after=planned_at,
                     default_branch=default_branch,
                     runs=self.store.list_runs(task_id=current_task.id),
                     run=run,
                 )
+                problems = judge_plan()
+                if not problems:
+                    # The plan's checks must fail before the work starts. The run takes
+                    # its time: criteria a person changed meanwhile are judged again.
+                    judged = current_task.acceptance_criteria
+                    checked_before = self._check_plan_before_work(
+                        project,
+                        workflow,
+                        current_task,
+                        run,
+                        planned,
+                        step=current_step,
+                        before=scope_before,
+                        commit=planned_at,
+                    )
+                    self.tasks.adopt_operator_changes(current_task)
+                    if current_task.acceptance_criteria != judged:
+                        problems = judge_plan()
                 if problems:
                     # Not applied, so it is not "the plan" for any prompt or page.
                     reason = "The plan was refused, and the task blocked: " + "; ".join(problems)
@@ -938,6 +962,15 @@ class WorkflowRunnerBase:
                     )
                 if changed is not None or step_def.freeze:
                     self.tasks.save(current_task)
+
+            if planned is not None and sent_back(checked_before):
+                # Not applied: a check did not fail, and the planner is told which.
+                # Its files are frozen as any plan's are, and are its own to rewrite.
+                carried_output = self._send_plan_back(
+                    project, current_task, run, planned, step=current_step
+                )
+                self.leases.renew(current_task, project)
+                continue
 
             if planned is not None:
                 # The planner wrote the criteria: the task has them now, so

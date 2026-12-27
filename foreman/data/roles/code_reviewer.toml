@@ -42,7 +42,8 @@ You are reviewing completed development work.
 ### Completion Evidence (engine-produced)
 This section is produced by the Foreman engine — not by the developer.
 It states facts only: the branch head, whether the tests passed and on which
-commit, and what the latest code review decided and on which commit. It does
+commit, what the latest code review decided and on which commit, and, for a
+planned task, whether its checks were shown to fail before the work. It does
 not check the acceptance criteria: nothing but you has verified them, and
 checking each one is your job.
 Distrust a developer summary or an earlier approval that conflicts with it.

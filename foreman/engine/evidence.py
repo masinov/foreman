@@ -19,8 +19,11 @@ from ..domain.merge_requirements import uncommitted_tests_text
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..domain.passed_later import PASSED_LATER, passed_later_text
 from ..domain.plan_checks import PLAN_CHECKS, checks_failed, evidence_text
+from ..domain.plan_checks_before import PLAN_CHECKS_BEFORE
+from ..domain.plan_checks_before import evidence_text as before_text
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
+from .plan_checks import recorded_before
 from .step_facts import is_engine_run
 
 
@@ -186,6 +189,7 @@ class EvidenceBuilder:
         engine_runs = {run.id for run in runs if is_engine_run(run)}
         tests = _test_facts([event for event in events if event.run_id in engine_runs], git.head)
         plan_checks = self._plan_checks(task, tests)
+        before = recorded_before(self.store.facts(task.id, names=[PLAN_CHECKS_BEFORE]), runs, events)
         review = self._review_facts(task, runs, events)
 
         failure_reasons: list[str] = []
@@ -264,6 +268,7 @@ class EvidenceBuilder:
             test_duration_seconds=tests.duration_seconds,
             tests_passed_later=self._passed_later(task, tests),
             tests_plan_checks=plan_checks,
+            plan_checks_before=before_text(*before) if before else "",
             review_outcome=review.outcome,
             reviewed_sha=review.sha,
             review_criteria_changed=criteria_differ,

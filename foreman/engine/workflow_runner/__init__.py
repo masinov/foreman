@@ -14,6 +14,7 @@ The step loop, in one part per concern:
   limits),
 - ``builtin_steps``: a human gate and a built-in step,
 - ``agent_steps``: an agent's step and what its run says,
+- ``plan_checks_before``: a plan's checks, run before the work starts,
 - ``transitions``: recording a step's end and following the workflow on.
 """
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 from .agent_steps import AgentSteps
 from .builtin_steps import BuiltinSteps
 from .checks import StepChecks
+from .plan_checks_before import PlanChecksBefore
 from .transitions import Transitions
 
 __all__ = ["WorkflowRunner"]
@@ -31,6 +33,7 @@ class WorkflowRunner(
     StepChecks,
     BuiltinSteps,
     AgentSteps,
+    PlanChecksBefore,
     Transitions,
 ):
     """Walk one task through its workflow, a step at a time."""

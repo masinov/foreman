@@ -17,6 +17,9 @@ PLAN_KIND = "plan"
 #: The event a finished plan is recorded with, once it was applied to the task.
 PLAN_EVENT = "engine.plan_recorded"
 
+#: The event of a plan sent back to its planner, not applied: a check of it did not fail before the work.
+PLAN_SENT_BACK_EVENT = "engine.plan_sent_back"
+
 
 def applied_plan_run_ids(events: Sequence[Event]) -> set[str]:
     """The runs whose plan was applied to the task: a refused plan has no such event."""

@@ -77,6 +77,13 @@ The full project specification is at: {spec_path}
    looks each one up by that name in the test report, and one that did not
    run and pass sends the task back. A check that is skipped, xfail or todo
    does not count: it must fail until the developer's change makes it pass.
+   Where the project can run chosen tests, Foreman also runs your checks on
+   your commit before the developer starts: one that passes, is skipped or
+   does not run there sends your plan back to you. Run each one yourself and
+   see it fail for want of the change, not for a mistake in the check; it must
+   end by itself. When the code already does what a criterion asks, no test
+   can fail for it: use `command` or `judgement` and say so in `how`.
+   Name a test file with letters, digits, `_`, `-` and `.` only.
    Write every check in a new test file of your own (a file that did not exist
    before), and never edit an existing test file or a shared `conftest.py`:
    Foreman freezes your files, so the developer cannot change them, and Foreman

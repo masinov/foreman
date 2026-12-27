@@ -23,7 +23,7 @@ import {
   reviewWords,
   testsWords,
 } from "./taskWords";
-import { passedLaterSentences, planChecksWords, runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
+import { checksBeforeWords, passedLaterSentences, planChecksWords, runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
 
 /** The calls behind the two buttons, per kind of decision. */
 const CALLS = {
@@ -75,6 +75,7 @@ function MergeFacts({ checks }) {
   const branch = branchWords(checks.facts.branch);
   const reviewed = review ? reviewWords(review) : null;
   const planned = planChecksWords(checks.facts.tests?.plan_checks);
+  const before = checksBeforeWords(checks.facts.plan_checks_before);
   const [later, ...laterMore] = passedLaterSentences(checks.facts.tests?.passed_later);
   return (
     <>
@@ -85,6 +86,9 @@ function MergeFacts({ checks }) {
         <Fact tone={planned.tone} word={planned.text}>
           {planned.checks.map((check) => check.how).join(", ")}
         </Fact>
+      ) : null}
+      {before && before.word !== "Failed first" ? (
+        <Fact tone={before.tone} word="The plan's checks were not shown to fail before the work" />
       ) : null}
       {later ? (
         <Fact tone="attention" word={later}>

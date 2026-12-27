@@ -19,7 +19,9 @@ role = "_builtin:route"
 # as it is (`accept`), or asks a person. What it decided is what the developer
 # is given back (carry_output). Each round costs a visit of the plan step, and
 # `max_visits = 3` refuses a fourth visit: the first is the plan itself, so the
-# planner judges a change twice, and the third change is a person's.
+# planner judges a change twice, and the third change is a person's. A plan
+# whose checks did not fail before the work (`chosen_tests_command`) comes back
+# to this step too, and takes one of the same visits.
 [[steps]]
 id = "plan"
 role = "planner"

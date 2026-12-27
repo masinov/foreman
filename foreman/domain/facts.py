@@ -281,6 +281,31 @@ REGISTRY: dict[str, FactEntry] = {
             "a `test` check; its subject is the commit tested",
         ),
         FactEntry(
+            "tests.plan_checks_before",
+            "Whether the test checks of a plan were shown to fail before the work "
+            "(`domain/plan_checks_before.py`): the plan's run, and each check with its criterion, "
+            "the test it names (`how`), its outcome (`failed`, as it must; `passed`, `skipped`, "
+            "`absent`; `not_matched` when Foreman could not tell; `not_run`), why, and the text of "
+            "its failure (`failure`). `outcome` is `shown` when each failed; `sent_back` when one "
+            "passed, was skipped or did not run, and the plan went back to the planner; else "
+            "`not_shown`. `why` says why they were not run; a check shown at an earlier commit, its "
+            "file unchanged, then names it (`shown_at`). `uncommitted` as for `tests.result`.",
+            Shape(
+                fields={"plan_run_id": _TEXT, "outcome": _TEXT, "checks": _LIST},
+                optional={
+                    **_COMMAND_OPTIONAL,
+                    "command": _TEXT,
+                    "exit_code": _OPT_INT,
+                    "timed_out": _BOOL,
+                    "why": _TEXT,
+                },
+            ),
+            (ENGINE_RAN, ENGINE_SAW),
+            "after a planner's step whose plan has a `test` check, before the plan is applied: "
+            "`engine_ran` when the checks were run, `engine_saw` when they were not; its subject is "
+            "the planner's commit",
+        ),
+        FactEntry(
             "command.result",
             "What a command step ran and what came of it (ADR-0053 decision 4): the "
             "command, its exit code (null when it timed out or could not be run), "

@@ -182,6 +182,31 @@ class PlanChecksFact(BaseModel):
     checks: list[PlanCheck]
 
 
+class PlanCheckBefore(BaseModel):
+    """One ``test`` check of the plan, as a run on the planner's commit showed it."""
+
+    how: str
+    outcome: Literal["failed", "passed", "skipped", "absent", "not_matched", "not_run"]
+    detail: str = ""
+    #: The text of its failure, as the test runner wrote it.
+    failure: str = ""
+    #: The earlier commit it was shown to fail at, when this plan's own were not run.
+    shown_at: str | None = None
+
+
+class PlanChecksBeforeFact(BaseModel):
+    """Whether the applied plan's checks were shown to fail before the work (``tests.plan_checks_before``)."""
+
+    outcome: Literal["shown", "sent_back", "not_shown"]
+    checks: list[PlanCheckBefore]
+    #: Why they were not run; empty when they were.
+    why: str = ""
+    uncommitted: bool = False
+    #: The planner's commit they ran on.
+    commit: str | None = None
+    duration_seconds: float | None = None
+
+
 class TestsFact(BaseModel):
     __test__ = False  # not a test class, whatever pytest thinks of the name
 
@@ -222,6 +247,8 @@ class SizeFact(BaseModel):
 
 class ChecksFacts(BaseModel):
     tests: TestsFact
+    #: Set when the task's applied plan has test checks.
+    plan_checks_before: PlanChecksBeforeFact | None = None
     branch: BranchFact
     size: SizeFact
 

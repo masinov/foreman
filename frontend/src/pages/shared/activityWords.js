@@ -307,6 +307,59 @@ export function planChecksWords(value) {
   };
 }
 
+const BEFORE_OUTCOMES = {
+  passed: "passed already",
+  failed: "failed",
+  skipped: "skipped",
+  absent: "did not run",
+  not_matched: "could not be matched",
+  not_run: "not run",
+};
+
+/** What happened to one check in the run before the work: "passed already", with where it was shown and why. */
+export const checkBeforeWords = (check) =>
+  [
+    BEFORE_OUTCOMES[check.outcome] ?? check.outcome,
+    check.shown_at ? ` at ${shortSha(check.shown_at)}, before the work` : "",
+    check.detail ? `: ${check.detail}` : "",
+  ].join("");
+
+/**
+ * Whether the plan's test checks were shown to fail before the work started
+ * (the fact `tests.plan_checks_before`): `{ tone, word, text, checks }`; null
+ * when the plan has none. It says that they failed only when each one did.
+ */
+export function checksBeforeWords(value) {
+  const checks = value?.checks ?? [];
+  if (!checks.length) return null;
+  const count = plural(checks.length, "test check");
+  if (value.outcome === "shown") {
+    return { tone: "passed", word: "Failed first", text: `The plan's ${count} failed before the work started, as a check must.`, checks };
+  }
+  if (value.outcome === "sent_back") {
+    const bad = checks.filter((check) => ["passed", "skipped", "absent"].includes(check.outcome));
+    return {
+      tone: "attention",
+      word: "Sent back",
+      text: `${bad.length} of the plan's ${count} did not fail before the work, so the plan went back to the planner.`,
+      checks,
+    };
+  }
+  const why =
+    value.why ||
+    (value.uncommitted
+      ? "they ran in a working copy with uncommitted changes"
+      : `Foreman could not tell of ${checks.filter((check) => check.outcome !== "failed").length} of ${checks.length}`);
+  return {
+    // Not having the setting is the project's choice; a run that did not tell is worth a look.
+    tone: value.why ? "idle" : "attention",
+    word: "Not shown",
+    text: `The plan's ${count} ${checks.length === 1 ? "was" : "were"} not shown to fail before the work started: ${why}.`,
+    // With nothing to say of any one of them, the reason is enough.
+    checks: value.why && checks.every((check) => check.outcome === "not_run") ? [] : checks,
+  };
+}
+
 /**
  * How a test run ended, in one sentence, as its log line and the Checks tab
  * say it: "186 tests passed in 2 min 58 s at 6332732", "3 of 186 tests

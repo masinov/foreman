@@ -29,6 +29,10 @@ from ..plan_checks import Case, Lookup, PlanChecks
 #: At most this many failed tests are named; the count says how many failed.
 MAX_FAILED_NAMED = 50
 
+#: How much of a failed test's message, and of the end of its text, is kept for a plan's check.
+MAX_MESSAGE_CHARS = 500
+MAX_FAILURE_CHARS = 2000
+
 #: How much of a report is handed to the parser at a time.
 _CHUNK_BYTES = 64 * 1024
 
@@ -92,6 +96,13 @@ class _Tally:
             self.failed_tests.append((suite, name))
 
 
+def _failure_text(message: str, text: str) -> str:
+    """What a report says of a failure: its message, then the end of its text, each once."""
+
+    message, text = message.strip()[:MAX_MESSAGE_CHARS], text.strip()
+    return text if not message or message in text else f"{message}\n{text}".strip()
+
+
 def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
     """Add one report's test cases to ``tally``; ``ValueError`` when it cannot be read.
 
@@ -109,9 +120,11 @@ def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
     mine = _Tally()
     depth = 0
     case: dict[str, object] | None = None
+    #: The end of the text of the failure being read, and None outside one.
+    text: str | None = None
 
     def start(name: str, attributes: dict[str, str]) -> None:
-        nonlocal depth, case
+        nonlocal depth, case, text
         depth += 1
         if name == "testcase" and case is None:
             case = {
@@ -122,16 +135,22 @@ def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
                 "failed": False,
                 "skipped": False,
                 "skipped_as": "",
+                "message": "",
+                "text": "",
             }
         elif case is not None and depth == case["depth"] + 1:
             if name in ("failure", "error"):
+                if checks is not None and not case["failed"]:
+                    case["message"], text = attributes.get("message") or "", ""
                 case["failed"] = True
             elif name == "skipped":
                 case["skipped"] = True
                 case["skipped_as"] = attributes.get("type") or ""
 
     def end(name: str) -> None:
-        nonlocal depth, case
+        nonlocal depth, case, text
+        if case is not None and text is not None and depth == case["depth"] + 1:
+            case["text"], text = text, None
         if case is not None and depth == case["depth"]:
             mine.tests += 1
             if case["failed"]:
@@ -147,11 +166,17 @@ def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
                         file=str(case["file"]),
                         outcome=outcome,
                         skipped_as=str(case["skipped_as"]),
+                        failure=_failure_text(str(case["message"]), str(case["text"])),
                     ),
                     mine.lookup,
                 )
             case = None
         depth -= 1
+
+    def characters(data: str) -> None:
+        nonlocal text
+        if text is not None:
+            text = (text + data)[-MAX_FAILURE_CHARS:]
 
     def refuse(*_: object) -> None:
         raise _Refused("it declares a document type, which a JUnit report does not")
@@ -159,6 +184,7 @@ def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
     parser = expat.ParserCreate()
     parser.StartElementHandler = start
     parser.EndElementHandler = end
+    parser.CharacterDataHandler = characters
     parser.StartDoctypeDeclHandler = refuse
     parser.EntityDeclHandler = refuse
     try:

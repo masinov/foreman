@@ -21,8 +21,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from ...domain.chosen_tests import command_for
 from ...domain.models import Project, Task
 from ...domain.plan_checks import not_matched_text, not_passed_text
+from ...domain.plan_checks_before import headline, sent_back, sent_back_line
 from ...domain.settings import TEST_POSTGRES_URL_ENV, settings_of
 from ...repo.git import (
     GitError,
@@ -91,6 +93,9 @@ class _Kind:
     reads_report: bool
     #: Whether it runs code an agent wrote, and so with the mark of an agent's step.
     runs_agent_code: bool
+    #: Whether it is a plan's checks before the work, which must fail: the reports say how it
+    #: ended, not the command's exit.
+    must_fail: bool = False
 
 
 _TESTS = _Kind(
@@ -124,6 +129,25 @@ _COMMAND = _Kind(
     no_checkout="to run it in",
     reads_report=False,
     runs_agent_code=False,
+)
+#: A plan's checks, run on the planner's commit before the work starts.
+_CHECKS_BEFORE = _Kind(
+    started="engine.command_started",
+    output="engine.command_output",
+    run="engine.plan_checks_run",
+    fact="tests.plan_checks_before",
+    name="plan-checks",
+    what="the plan's checks",
+    subject="The plan's checks",
+    # How it ended is said by ``domain/plan_checks_before.py``, not in these words.
+    timed_out="",
+    ended="",
+    passed="",
+    failed="",
+    no_checkout="to run them in",
+    reads_report=True,
+    runs_agent_code=True,
+    must_fail=True,
 )
 
 
@@ -474,6 +498,46 @@ class CommandStep(BuiltinExecutorBase):
             interrupt_poll=interrupt_poll,
         )
 
+    def run_checks_before(
+        self,
+        *,
+        project: Project,
+        working_dir: Path,
+        task: Task,
+        store: ForemanStore,
+        step_id: str,
+        checks: PlanChecks,
+        commit: str,
+        event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
+        interrupt_poll: Callable[[], None] | None = None,
+    ) -> BuiltinResult:
+        """Run a plan's checks on the planner's ``commit``, before the work (ADR the-plans-checks-fail-before-the-work).
+
+        With the project's ``chosen_tests_command``, by the rules the test
+        step follows: where the tests run, their time limit, the mark of an
+        agent's step. ``failure`` when a check did not fail; ``blocked`` when
+        the command could not be run at all. Raises ``ValueError`` for a
+        file's name that may not go in a command.
+        """
+
+        settings = settings_of(project)
+        return self._run_recorded(
+            _CHECKS_BEFORE,
+            project=project,
+            task=task,
+            instance_id=None,
+            store=store,
+            step_id=step_id,
+            command=command_for(settings.chosen_tests_command, checks.paths),
+            timeout_seconds=settings.test_timeout_seconds,
+            on_a_worker=settings.tests_run_on == "worker",
+            working_dir=working_dir,
+            event_recorder=event_recorder,
+            interrupt_poll=interrupt_poll,
+            # What ran on another commit says nothing of the planner's.
+            plan_checks=lambda ran_on: checks if ran_on == commit else None,
+        )
+
     def _run_recorded(
         self,
         kind: _Kind,
@@ -689,21 +753,30 @@ class CommandStep(BuiltinExecutorBase):
         report_problems: list[str] = []
         of_the_plan: dict[str, Any] | None = None
         if kind.reads_report and request.report_dir is not None:
-            # A run cut by its time limit says nothing of a check it did not reach.
-            checks = plan_checks(end.head_sha) if end.head_sha and not end.timed_out else None
+            # A run cut by its time limit says nothing of a check it did not reach,
+            # but that a check of the plan did not end by itself before the work.
+            says = end.head_sha and (kind.must_fail or not end.timed_out)
+            checks = plan_checks(end.head_sha) if says else None
             lookup = Lookup()
             report, report_problems = read_reports(request.report_dir, checks, lookup)
             report_problems = [*report_problems, *end.report_problems]
-            if checks is not None:
-                of_the_plan = checks.value(
-                    lookup, tests=report.tests if report is not None else None, unread=report_problems
+            tests = report.tests if report is not None else None
+            if checks is not None and kind.must_fail:
+                before = checks.value_before(
+                    lookup, tests=tests, unread=report_problems, timed_out=end.timed_out, uncommitted=uncommitted
                 )
+                payload["checks_before"] = before
+            elif checks is not None:
+                of_the_plan = checks.value(lookup, tests=tests, unread=report_problems)
         not_passed = not_passed_text(of_the_plan) if of_the_plan else ""
         counted = f" {report.words()}." if report is not None else ""
         where = ""
         if end.on:
             where = f" on the worker {end.worker}" if end.worker else " on a worker"
-        if end.timed_out:
+        if kind.must_fail:
+            outcome = "failure" if sent_back(payload.get("checks_before")) else "success"
+            detail = ""
+        elif end.timed_out:
             outcome = "failure"
             detail = (
                 f"{kind.timed_out} timed out after {request.timeout_seconds}s{where} and was killed."
@@ -722,7 +795,15 @@ class CommandStep(BuiltinExecutorBase):
                 f"{kind.ended} {verdict} in {end.duration_seconds:.1f}s{where} "
                 f"(exit {end.exit_code})." + counted
             )
-        if not_passed:
+        if kind.must_fail:
+            before = payload.get("checks_before")
+            if before is None:
+                said = f"The plan's checks ran on {str(end.head_sha)[:8]}, which is not the planner's commit."
+            else:
+                said = sent_back_line(before) if sent_back(before) else headline(before, end.head_sha)
+            how = f"timed out after {request.timeout_seconds}s" if end.timed_out else f"exit {end.exit_code}"
+            detail = f"{said}\n\nRan `{command}` in {end.duration_seconds:.1f}s{where} ({how}).{counted}"
+        elif not_passed:
             detail += f"\n\n{not_passed}"
         elif of_the_plan and outcome == "success" and (unknown := not_matched_text(of_the_plan)):
             detail += f"\n\n{unknown}"

@@ -2,6 +2,7 @@ import React from "react";
 
 import { getProjectWorkflow } from "../../api/projects";
 import { useResource } from "../../api/useResource";
+import { Disclosure } from "../../ui/Disclosure";
 import { Figures } from "../../ui/Figures";
 import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
@@ -10,7 +11,7 @@ import { Table } from "../../ui/Table";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { formatDay, formatDayTime, formatDuration, plural, shortSha } from "../../ui/format";
-import { passedLaterSentences, planChecksWords, planCheckWords } from "../shared/activityWords";
+import { checkBeforeWords, checksBeforeWords, passedLaterSentences, planChecksWords, planCheckWords } from "../shared/activityWords";
 import { ownWords } from "./runWords";
 import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from "./taskWords";
 
@@ -77,6 +78,33 @@ function PlanChecks({ words }) {
   );
 }
 
+/** The plan's checks as they were before the work: each with what happened to it, and a failure's own words. */
+function ChecksBefore({ words }) {
+  return (
+    <span className="cell-stack">
+      <span>
+        <InlineMarkdown text={words.text} />
+      </span>
+      {words.checks.length ? (
+        <ul className="task-checks__failed" aria-label="The plan's checks before the work">
+          {words.checks.map((check, index) => (
+            <li key={index}>
+              <Mono>{check.how}</Mono> <span className="quiet">{checkBeforeWords(check)}</span>
+              {check.failure ? (
+                <Disclosure summary="How it failed">
+                  <pre className="run-output__text" tabIndex={0} aria-label={`How ${check.how} failed`}>
+                    {check.failure}
+                  </pre>
+                </Disclosure>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </span>
+  );
+}
+
 function factRows(facts) {
   const tests = testsWords(facts.tests, { placed: true });
   const failedTests = facts.tests.counts?.failed_tests ?? [];
@@ -84,6 +112,7 @@ function factRows(facts) {
   const later = passedLaterSentences(facts.tests.passed_later);
   const unstable = facts.tests.passed_later?.changed_tests ?? [];
   const planned = planChecksWords(facts.tests.plan_checks);
+  const before = checksBeforeWords(facts.plan_checks_before);
   const branch = branchWords(facts.branch);
   const ahead = facts.branch.ahead;
   return [
@@ -108,6 +137,20 @@ function factRows(facts) {
         </span>
       ),
     },
+    // Only a task with a plan that has test checks has this row.
+    ...(before
+      ? [
+          {
+            key: "before",
+            check: "Plan's checks before the work",
+            tone: before.tone,
+            result: before.word,
+            commit: facts.plan_checks_before.commit,
+            took: formatDuration(facts.plan_checks_before.duration_seconds),
+            detail: <ChecksBefore words={before} />,
+          },
+        ]
+      : []),
     {
       key: "branch",
       check: "Branch",

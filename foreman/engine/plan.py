@@ -169,6 +169,29 @@ def _planner_ranges(runs: Sequence[Run], run: Run | None) -> list[tuple[str | No
     return ranges
 
 
+def work_beside_planners(
+    repo_path: str, runs: Sequence[Run], run: Run, *, head: str, default_branch: str
+) -> bool:
+    """Whether the branch holds a change at ``head`` that no planner's step made: somebody's work.
+
+    ``run`` is the planner's step and ``head`` where it began. What the
+    branch took from the default branch is not the task's. True when git
+    cannot say: nothing is then shown of a branch before the work.
+    """
+
+    def changed(before: str | None, after: str) -> set[str]:
+        changes = own_commit_changes(repo_path, before=before, after=after, default_branch=default_branch)
+        return {path for change in changes for path in (change.old_path, change.path) if path}
+
+    try:
+        others = changed(None, head)
+        for before, after in _planner_ranges(runs, run) if others else []:
+            others -= changed(before, after) if before != after else set()
+    except GitError:
+        return True
+    return bool(others)
+
+
 #: The words a refusal for undecided frozen files starts with, for the person reading the block.
 UNDECIDED_WORDS = "your step neither restored, rewrote nor accepted"
 

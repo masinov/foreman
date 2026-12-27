@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .childenv import DATABASE_ENV, DATABASE_URL_ENV, refuses_database_variable, without_database_env  # noqa: F401 - re-exported
+from .chosen_tests import command_problem
 from .labels import LabelError, parse_labels, parse_path_groups
 from .models import TASK_TYPES, Project
 from .workflow_rules import WorkflowRule, WorkflowRuleError, parse_workflow_rules
@@ -131,6 +132,11 @@ class ProjectSettings:
     note_acceptance: str = "reported"
     max_notes_per_step: int = 8
     test_command: str = ""
+    # The project's own way to run only some test files, with ``{tests}`` where
+    # they go (``domain/chosen_tests.py``): a planner's checks are shown to fail
+    # with it before the work starts. Empty: they are not run, and nothing says
+    # that they failed. It runs where the tests run, within their time limit.
+    chosen_tests_command: str = ""
     # Wall-clock cap for _builtin:run_tests; 0 disables the timeout.
     test_timeout_seconds: int = 1800
     # A step's time limit (FOR-223): above zero, the project's, in minutes,
@@ -296,6 +302,7 @@ class ProjectSettings:
             note_acceptance=_validate_note_acceptance(raw.get("note_acceptance")),
             max_notes_per_step=_validate_note_limit(raw.get("max_notes_per_step")),
             test_command=str(raw.get("test_command", "") or ""),
+            chosen_tests_command=_validate_chosen_tests_command(raw.get("chosen_tests_command")),
             test_timeout_seconds=_validate_non_negative_int(
                 raw.get("test_timeout_seconds"), default=1800
             ),
@@ -555,6 +562,20 @@ def _validate_bool(value: Any, *, key: str, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
     raise SettingsError(f"{key} must be true or false.")
+
+
+def _validate_chosen_tests_command(value: Any) -> str:
+    """A command with ``{tests}`` where the test files go. Empty means none."""
+
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise SettingsError("chosen_tests_command must be a command, or empty for none.")
+    command = value.strip()
+    problem = command_problem(command) if command else None
+    if problem:
+        raise SettingsError(f"chosen_tests_command {problem}.")
+    return command
 
 
 def _validate_adr_dir(value: Any) -> str:

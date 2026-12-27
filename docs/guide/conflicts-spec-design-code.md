@@ -491,3 +491,9 @@ were then.
   could not be matched in the list the failed tests have; the merge's decision says it
   as a fact after the tests' when they did not all pass. Chosen by the developer
   (`docs/adr/ADR-0064-the-plans-checks-are-in-the-test-report.md`); the owner may change it.
+- 2026-12-27, FOR-399: the drawings do not show whether the plan's checks failed before
+  the work, nor its setting. The Checks tab has a row of its own for it, "Plan's checks
+  before the work", under Tests, only for a plan with test checks; the merge's decision says
+  it when they were not shown to fail; the settings page has "Command for chosen tests"
+  under Tests. Chosen by the developer
+  (`docs/adr/ADR-0065-the-plans-checks-fail-before-the-work.md`); the owner may change it.
