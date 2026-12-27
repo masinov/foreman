@@ -348,7 +348,8 @@ const REVIEWER = /review/;
  * What happened, in a sprint's activity: a short phrase that names its step,
  * so a row needs no step column. "Developed", "Tests passed", "Approved",
  * "Sent back", "Merged", "Merge conflict", "Blocked", "Closed by hand".
- * `{ tone, word, why }`; `why` is the reason, shown on hover.
+ * `{ tone, word, why, short }`; `why` is the reason, shown on hover, and
+ * `short`, where there is one, the word beside the role on a phone.
  */
 export function stepEvent(item) {
   if (item.source === "event") {
@@ -365,7 +366,7 @@ export function stepEvent(item) {
     if (outcome === "success" || BAD.has(outcome)) return as(testRunSentence({ passed: outcome === "success", report: item.tests }));
   }
   if (REVIEWER.test(role) || REVIEWER.test(step)) {
-    if (BAD.has(outcome) || item.status === "failed") return as("Review failed");
+    if (BAD.has(outcome) || item.status === "failed") return { ...as("Review failed"), short: "Failed" };
     return as(result.word);
   }
   if (role === HUMAN_GATE && backendOf(item) !== "human" && outcome === "approve") {

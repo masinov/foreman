@@ -212,6 +212,7 @@
   --activity-day-min-width: 560px;
   --activity-said-width: 7.5rem;
   --activity-by-width: 8.5rem;
+  --activity-by-min-width: 56px;
   --activity-commit-width: 5rem;
   --activity-took-width: 6.5rem;
   --activity-spend-width: 4.5rem;

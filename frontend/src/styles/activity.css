@@ -165,4 +165,20 @@
   .table.activity-table > tbody > tr {
     column-gap: var(--space-2);
   }
+
+  /* With a key the facts are the most: where they are wider than the line, the
+     role gives way, cut with an ellipsis, and nothing goes to a third line. */
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__by {
+    flex: 1 1 0;
+    min-width: var(--activity-by-min-width);
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__key,
+  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__took {
+    white-space: nowrap;
+  }
 }
