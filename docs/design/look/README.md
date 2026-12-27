@@ -1,7 +1,10 @@
 # The look
 
 How every page of the dashboard is drawn, approved by the owner on 2026-12-26
-(`docs/directions/the-look.md`, ADR-0020's amendment of that date). It
+(`docs/directions/the-look.md`), with a **second round approved on 2026-12-27**
+(`docs/directions/resources-navigation-and-text.md`, ADR-0020's amendments of
+those dates). "The second round" below says what it changed; where it and the
+rest of this file differ, it wins. It
 replaces the "Look" of `docs/design/dashboard-v7/README.md`. That file still
 says what each page holds, does and calls things, and where everything is.
 **Where a drawing here shows other words, or leaves something out that
@@ -15,25 +18,70 @@ primitives and class-based CSS (ADR-0020).
 
 | File | Draws |
 |---|---|
-| `01-project.html` | A project's page: Needs you, its sprints |
+| `01-project.html` | A project's Overview: the tasks under way, its sprints, Needs you, the machines working for it, `main` |
 | `02-sprint.html`, `03-board.html` | A sprint as a list and as a board |
 | `04-task.html`, `05-timeline.html` | A task's Overview and Timeline |
-| `06-findings.html` | The backlog's Findings, with a selection, a row's buttons and a menu |
+| `06-findings.html` | The backlog's Findings, with one open at the right |
 | `07-settings.html` | Project settings, General |
-| `08-phone.html` | A project, a sprint and a task at 390px |
+| `08-phone.html` | The menu, a project, a task and the manager at 390px |
 | `09-components.html` | Type, buttons, status, fields, a menu, a confirmation |
-| `10-workspace.html` | Projects, the workspace's home |
+| `10-workspace.html` | Projects, the workspace's home, with machines, limits and spend |
 | `11-activity.html` | A project's Activity |
-| `12-resources.html` | A project's Resources |
+| `12-resources.html` | Resources, a workspace page: machines, their workers, a cluster, the limits |
 | `13-workflow.html` | A workflow as a graph and as its steps |
 | `14-task-changes.html`, `15-task-checks.html` | A task's Changes and Checks |
 | `16-task-decision-and-agent.html` | A task that waits for a decision, with the Agent side bar |
-| `17-manager.html` | The Manager side bar with a proposal |
+| `17-manager.html` | The Manager side bar, in charge of a sprint and reporting |
 | `18-sign-in.html` | Sign in |
+| `19-backlog.html` | The backlog's Tasks, with one open at the right |
+| `20-machine.html` | A machine's page |
+| `21-notes.html` | A project's Settings, Notes |
+| `22-manager-in-charge.html` | Putting the manager in charge, as a card in its conversation |
+
+`05`, `09`, `13` to `16` and `18` are of the first round: read them for what they
+hold and for their components, and take the frame, the sections and the widths
+from the second round's. `bands.css` holds what the second round's drawings add
+to `look.css`.
 
 A page with no drawing (People, Machines and workers, a resource's page, the
 workflow editor, Notes, dialogs) follows the rules below and the nearest
 drawing.
+
+## The second round
+
+- **One level at a time in the left bar.** In the workspace it holds the
+  workspace's pages: Projects, Resources, Roles and workflows, People, Settings.
+  Inside a project it holds "All projects" (the way back), the project's name,
+  which is the switcher, and only that project's pages: Overview, Sprints,
+  Backlog, Activity, Settings. No list of tasks or sprints hangs in it. 232px.
+- **The top bar** holds the page's title (16px, 600), its state and its one or two
+  actions, and at the right Search and, in a project, Manager (Agent on a task).
+  A page has no second title under it. The path is there only where a page is
+  inside another one (Sprints / the sprint). Search is not in the left bar.
+- **Three grounds.** The left bar and the top bar `#0b0c0e`, the page `#121316`,
+  a section's band `#191a1e`. Frame line `#2b2d32`, row line `#1e2024`.
+- **A section begins with a band:** 38px, from edge to edge of its column, the
+  section's ground between two frame lines, with its name (600), its count
+  (quiet) and its actions or facts at the right. The band says where a section
+  begins; rows have only the faint line. This replaces "Lines part groups" as
+  the only separation, and "tinted panels" stays out for everything else.
+- **The whole width is used.** There is no 1440px limit. Main column and details
+  column (300 to 320px, 400px on a wide window) reach the window's edge. Columns
+  are as wide as what they hold, and what is left over is shared between them, so
+  no value stands far from the one it belongs to: at 1920px no gap between two
+  neighbouring values of a row is wider than about 320px, except before a value
+  aligned to the row's end.
+- **No sentence explains** a page, a section, a group or a field, unless leaving
+  it out would lead to a mistake (what an irreversible action does, what an
+  empty limit means where the field cannot say it). Not in a subtitle, a note, a
+  hint or a tooltip instead. An empty page keeps its one sentence. What a person
+  or an agent wrote (a goal, a description) is content, not explanation.
+- **A task under way has two lines:** its title, then its step and what it is
+  doing or waiting for. A finished or queued one has one.
+- **One thing opened from a list** (a finding, a backlog task) opens in the
+  details column beside the list, not under its row and not on another page.
+- **What has no source is left out.** The drawings show some figures Foreman does
+  not have yet. A page never shows an invented or an empty value for them.
 
 ## The idea
 
