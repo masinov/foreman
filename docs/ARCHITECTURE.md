@@ -994,7 +994,12 @@ The current runtime supports:
   where the same command had failed is marked beside it (`tests.passed_later`,
   `domain/passed_later.py`), and the tests that changed their answer are filed
   as findings by the engine (`engine/unstable_tests.py`,
-  `docs/adr/ADR-0062-a-pass-after-a-failure-is-marked.md`).
+  `docs/adr/ADR-0062-a-pass-after-a-failure-is-marked.md`). The `test` checks of
+  the task's applied plan are looked up by name in the same reading of the
+  reports (`engine/plan_checks.py`; the words are `domain/plan_checks.py`):
+  `tests.plan_checks` says how each ended, and one that failed, was skipped or
+  is absent fails the step and leaves the merge's `tests_passed` unmet
+  (`docs/adr/new-the-plans-checks-are-in-the-test-report.md`).
 - The `code_reviewer` runs on the project's default model and must run tests
   of its own (those the change adds or changes; the whole command only when
   no result is on record for the branch head) and list each under its

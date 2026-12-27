@@ -47,6 +47,7 @@ result is `engine_ran`, and can never be written as said by an agent.
 |---|---|---|---|---|
 | `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`): a task's, or a sprint's check of the default branch's head (a fact of the sprint's instance, FOR-280). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker, `output_digest` (sha256 of the whole output), `output_tail` (its last lines), `task_base` (the merge base handed in `FOREMAN_TASK_BASE`, absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone (see "A command's result" below). | The commit tested. |
 | `tests.passed_later` | `engine_ran` | With a passing `tests.result`, in the same write, when the same command had not passed on the same commit before, for the same task or sprint's check (see "A pass after a failure" below). | `command`; `run_number` (2 for the second run on the commit); `failures`, each earlier run that did not pass, with `fact_id` and `run_id`, `at`, `exit_code`, `ended` (`tests_failed`, `no_test_named`, `timed_out`, `not_run`) and, for `tests_failed`, `not_shown` (how many of its failed tests the reports do not show to have passed since); `changed_tests`, each with `suite`, `name` and `failure` (the fact of the last run it failed in). | The commit tested. |
+| `tests.plan_checks` | `engine_ran` | With the `tests.result` of a run that ended by itself, in the same write, for a task whose applied plan has a `test` check (see "The plan's checks" below). | `plan_run_id`; `outcome`: `failed` when a check failed, was skipped or is absent, else `not_matched` when one could not be told, else `passed`; `checks`, each with `criterion`, `how` (the test, as the plan names it; at most 300 characters), `outcome` (`passed`, `failed`, `skipped`, `absent`, `not_matched`) and `detail` (why); `uncommitted` as for the result. | The commit tested. |
 | `command.result` | `engine_ran` | With each `engine.command_run` event, on a command step's own run (`_builtin:command`, ADR-0053 decision 4): a task's, or a sprint's check of the default branch's head. | As `tests.result` without `counts`: `command`, `exit_code`, `timed_out`, `duration_seconds`, `on` and `worker`, `output_digest`, `output_tail`, `task_base` (absent when none was given), and `uncommitted` when the tree it ran in was not the commit alone. | The commit it ran on. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included, and written again on worker claim when a worker's machine notes change what is handed to that worker. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
 | `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when the engine's own retry (`runner/base.py` `run_with_retry`, on the server) sent an attempt anything but the prompt as it was handed over: the message to go on in the session after a failure of its own, or the fallback when the backend refused the session. Written by the server from what its retry loop said in the run's stream (`engine/step_given.py` `SentLog`), never from an event read back; a worker may not post what it is read from (`agent.infra_error`). See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), and `digest` and `size` of the text the engine sent. | The commit the step starts from and the first attempt's digest (`artefact`). |
@@ -128,6 +129,26 @@ fact as without it. The reviewer reads it in the completion evidence's Tests
 line; the task's page says it on Checks (`facts.tests.passed_later` of `GET
 /api/v1/tasks/<id>/checks`), beside the merge's decision and in the Timeline.
 A command step's result is not compared.
+
+## The plan's checks
+
+Exit 0 does not say that a planner's check ran: it may have been skipped,
+deselected or left out (`docs/adr/new-the-plans-checks-are-in-the-test-report.md`,
+FOR-398). `foreman/engine/plan_checks.py` looks up each `test` check of the
+applied plan in the reports of the test step's run:
+
+- **`passed`:** it is there, and none of its cases failed or was skipped.
+- **`failed`, `skipped`, `absent`:** the step ends as a `failure`, even when
+  the command exited 0, and its detail names each check. The merge's
+  `tests_passed` is not met, and the completion evidence says `failed`.
+- **`not_matched`:** Foreman could not tell, and `detail` says why and what to
+  do. It does not fail the step and is never said to have passed: the reviewer
+  is told to run it, and the task's page says it on Checks
+  (`facts.tests.plan_checks` of `GET /api/v1/tasks/<id>/checks`), beside the
+  merge's decision and in the Timeline.
+
+A run that timed out or could not run has no such fact. The merge reads the one
+written by the same run as the latest `tests.result`.
 
 ## What a step was given
 
@@ -369,7 +390,7 @@ language):
 
 | Requirement | Ledger facts read | Lowest level | Policy allowed |
 |---|---|---|---|
-| `tests_passed` | `tests.result` | `engine_ran` | No |
+| `tests_passed` | `tests.result`, with the `tests.plan_checks` of its run | `engine_ran` | No |
 | `code_review` | `review.verdict` (`review_kind = "code"`) | `agent_said` | No |
 | `security_review` | `review.verdict` (`review_kind = "security"`) | `agent_said` | No |
 | `merge_approved` | `gate.decision` | `person_said` | Yes (at `person_said`, via a `policy` transition) |

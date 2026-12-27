@@ -10,7 +10,7 @@ import { Table } from "../../ui/Table";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { formatDay, formatDayTime, formatDuration, plural, shortSha } from "../../ui/format";
-import { passedLaterSentences } from "../shared/activityWords";
+import { passedLaterSentences, planChecksWords, planCheckWords } from "../shared/activityWords";
 import { ownWords } from "./runWords";
 import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from "./taskWords";
 
@@ -59,12 +59,31 @@ function TestList({ label, tests, more = 0 }) {
   );
 }
 
+/** The checks of the plan that did not pass, or that Foreman could not find in the report, each with why. */
+function PlanChecks({ words }) {
+  return (
+    <>
+      <span className={words.tone === "passed" ? undefined : `tone-${words.tone}`}>{words.text}</span>
+      {words.checks.length ? (
+        <ul className="task-checks__failed" aria-label="The plan's checks">
+          {words.checks.map((check, index) => (
+            <li key={index}>
+              <Mono>{check.how}</Mono> <span className="quiet">{planCheckWords(check)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 function factRows(facts) {
   const tests = testsWords(facts.tests, { placed: true });
   const failedTests = facts.tests.counts?.failed_tests ?? [];
   const more = (facts.tests.counts?.failed ?? 0) - failedTests.length;
   const later = passedLaterSentences(facts.tests.passed_later);
   const unstable = facts.tests.passed_later?.changed_tests ?? [];
+  const planned = planChecksWords(facts.tests.plan_checks);
   const branch = branchWords(facts.branch);
   const ahead = facts.branch.ahead;
   return [
@@ -80,6 +99,8 @@ function factRows(facts) {
           {tests.detail ? <span>{tests.detail}</span> : null}
           {/* The tests that failed, by name, when the report named them; the output is in Activity. */}
           {failedTests.length ? <TestList label="Failed tests" tests={failedTests} more={more} /> : null}
+          {/* The checks the planner wrote, looked up by name in the report. */}
+          {planned ? <PlanChecks words={planned} /> : null}
           {/* The pass is real, and is not a plain pass: the same command had failed on this commit. */}
           {later.length ? <span className="tone-attention">{later.join(" ")}</span> : null}
           {unstable.length ? <TestList label="Unstable tests" tests={unstable} /> : null}

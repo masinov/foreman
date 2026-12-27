@@ -264,6 +264,23 @@ REGISTRY: dict[str, FactEntry] = {
             "with the passing `tests.result` it is about; its subject is the commit tested",
         ),
         FactEntry(
+            "tests.plan_checks",
+            "Whether the test checks of the task's applied plan ran and passed "
+            "(`domain/plan_checks.py`): the plan's run, and each check with its criterion, the "
+            "test it names (`how`), its outcome as the reports give it (`passed`, `failed`, "
+            "`skipped`, `absent`, or `not_matched` when Foreman could not tell) and why. "
+            "`outcome` is `failed` when a check failed, was skipped or is absent, which fails the "
+            "step; else `not_matched` when one could not be told; else `passed`. "
+            "`uncommitted` as for the result it is written with.",
+            Shape(
+                fields={"plan_run_id": _TEXT, "outcome": _TEXT, "checks": _LIST},
+                optional={"uncommitted": _BOOL},
+            ),
+            (ENGINE_RAN,),
+            "with the `tests.result` of a run that ended by itself, for a task whose applied plan has "
+            "a `test` check; its subject is the commit tested",
+        ),
+        FactEntry(
             "command.result",
             "What a command step ran and what came of it (ADR-0053 decision 4): the "
             "command, its exit code (null when it timed out or could not be run), "

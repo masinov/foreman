@@ -305,11 +305,12 @@ class PlannedEngineRepro(OrchestratorTestCase):
         self.assertIn("accept", refused[0].payload["problems"][0])
         self.assertEqual(self.events("engine.frozen_accepted"), [])
 
-    # Not fixed by FOR-124 (it is none of the review's ten items): a follow-up task is filed.
-    @unittest.expectedFailure
+    # Fixed by FOR-398: the test step looks the plan's checks up in the report, so the command writes one.
     def test_a_frozen_check_cannot_be_neutralised_without_touching_its_file(self):
         # The developer leaves tests/test_titles.py alone and adds a conftest.py that skips it.
-        self.project.settings["test_command"] = f"{sys.executable} -m pytest -q -p no:cacheprovider tests"
+        self.project.settings["test_command"] = (
+            f'{sys.executable} -m pytest -q -p no:cacheprovider --junitxml="$FOREMAN_TEST_REPORT_DIR/r.xml" tests'
+        )
         self.store.save_project(self.project)
 
         def planner1(*, task, prompt, carried_output):

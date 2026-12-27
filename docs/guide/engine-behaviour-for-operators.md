@@ -287,6 +287,20 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - **What this does not change.** No shipped workflow has a command step, and
   a project that changes nothing behaves as before.
 
+## A plan's checks must be in the test report as passed (FOR-398, 2026-12-27)
+
+- For a task a planner planned, exit 0 is not enough: each `test` check of the
+  plan must be in the JUnit reports as passed. One that is skipped, failed or
+  missing sends the task back to the developer, named.
+- Nothing to set for a project whose `test_command` writes pytest,
+  unittest-xml-reporting or vitest reports to `FOREMAN_TEST_REPORT_DIR`.
+- Where Foreman cannot match a check with the reports, the task goes on as
+  before, and the step, the reviewer and the task's page say that it is not
+  known and what to do. Look for "Foreman could not tell" on the Checks tab.
+- It holds from a task's next test step. MANUAL, "Planning a task first", has
+  the names that are matched;
+  `docs/adr/new-the-plans-checks-are-in-the-test-report.md` has the reasons.
+
 ## A task's whole test command runs once (2026-12-09)
 
 - The test step's run is the one that counts: its result is recorded for the

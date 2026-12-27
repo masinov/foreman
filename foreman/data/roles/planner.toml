@@ -71,7 +71,11 @@ The full project specification is at: {spec_path}
    unchecked.
 3. For each criterion that can be checked by a test, write one check that
    fails now, and say which in `how` (`check` is `test`, `how` is the test
-   path, then `::` and the test name). A check that is skipped, xfail or todo
+   path, then `::` and the test name, both as the test runner reports them:
+   `tests/test_x.py::TestShop::test_empty`, or
+   `src/shop.test.jsx::Shop > says so`). After the developer's step Foreman
+   looks each one up by that name in the test report, and one that did not
+   run and pass sends the task back. A check that is skipped, xfail or todo
    does not count: it must fail until the developer's change makes it pass.
    Write every check in a new test file of your own (a file that did not exist
    before), and never edit an existing test file or a shared `conftest.py`:

@@ -163,6 +163,25 @@ class PassedLater(BaseModel):
     changed_tests: list[FailedTest]
 
 
+class PlanCheck(BaseModel):
+    """One ``test`` check of the task's plan, as the test reports show it."""
+
+    criterion: str = ""
+    #: The test it names, as the planner wrote it.
+    how: str
+    #: ``not_matched``: Foreman could not tell whether it ran.
+    outcome: Literal["passed", "failed", "skipped", "absent", "not_matched"]
+    #: Why, and for one not matched what a person can do.
+    detail: str = ""
+
+
+class PlanChecksFact(BaseModel):
+    """Whether the plan's checks are in the test report as passed (``tests.plan_checks``)."""
+
+    outcome: Literal["passed", "failed", "not_matched"]
+    checks: list[PlanCheck]
+
+
 class TestsFact(BaseModel):
     __test__ = False  # not a test class, whatever pytest thinks of the name
 
@@ -176,6 +195,8 @@ class TestsFact(BaseModel):
     counts: TestCounts | None = None
     #: Set when the same command had failed on this commit before it passed.
     passed_later: PassedLater | None = None
+    #: Set when the task's applied plan has test checks and the run ended by itself.
+    plan_checks: PlanChecksFact | None = None
     #: The commit the tests ran on, and the branch head now.
     commit: str | None = None
     head_sha: str | None = None

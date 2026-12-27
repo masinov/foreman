@@ -759,3 +759,10 @@ runaway protection, not something that should block perfectly feasible tasks."
   A second plan over the limit is the step's error, and the task blocks with
   both numbers in its reason. The size is told alone: what else is wrong with
   runaway output could be as long as the output.
+
+## Amendment (2026-12-27, FOR-398): the plan's test checks must be in the test report as passed
+
+A frozen check file could be kept from running without being touched. The test
+step now looks each `test` check of the applied plan up in its reports, and one
+that failed, was skipped or is absent is a failure that goes back to the
+developer: `docs/adr/new-the-plans-checks-are-in-the-test-report.md`.

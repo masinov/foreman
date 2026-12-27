@@ -11,7 +11,9 @@ on ``<testsuite>``, which tools fill in differently. Every report is read in
 full, however many there are and however large (ADR-0035 amendment,
 2026-11-24): each is read a piece at a time and only the running totals are
 kept, so its size costs time the test command already spent writing it, not
-memory.
+memory. A plan's test checks are looked up in the same reading
+(``engine/plan_checks.py``): what is asked for is known before it starts, so
+what is kept of it does not grow with the reports either.
 """
 
 from __future__ import annotations
@@ -20,7 +22,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.parsers import expat
 
+from ...domain.plan_checks import FAILED, PASSED, SKIPPED
 from ...runner.command import REPORT_DIR_ENV  # noqa: F401 - the name the test step reads it by
+from ..plan_checks import Case, Lookup, PlanChecks
 
 #: At most this many failed tests are named; the count says how many failed.
 MAX_FAILED_NAMED = 50
@@ -79,6 +83,8 @@ class _Tally:
     failed: int = 0
     skipped: int = 0
     failed_tests: list[tuple[str, str]] = field(default_factory=list)
+    #: What the cases read so far say of the plan's checks, when there are any to look for.
+    lookup: Lookup = field(default_factory=Lookup)
 
     def failure(self, suite: str, name: str) -> None:
         self.failed += 1
@@ -86,7 +92,7 @@ class _Tally:
             self.failed_tests.append((suite, name))
 
 
-def _count(path: Path, tally: _Tally) -> None:
+def _count(path: Path, tally: _Tally, checks: PlanChecks | None = None) -> None:
     """Add one report's test cases to ``tally``; ``ValueError`` when it cannot be read.
 
     A case counts as failed when one of its own elements is ``<failure>`` or
@@ -112,14 +118,17 @@ def _count(path: Path, tally: _Tally) -> None:
                 "depth": depth,
                 "suite": attributes.get("classname") or "",
                 "name": attributes.get("name") or "",
+                "file": attributes.get("file") or "",
                 "failed": False,
                 "skipped": False,
+                "skipped_as": "",
             }
         elif case is not None and depth == case["depth"] + 1:
             if name in ("failure", "error"):
                 case["failed"] = True
             elif name == "skipped":
                 case["skipped"] = True
+                case["skipped_as"] = attributes.get("type") or ""
 
     def end(name: str) -> None:
         nonlocal depth, case
@@ -129,6 +138,18 @@ def _count(path: Path, tally: _Tally) -> None:
                 mine.failure(str(case["suite"]), str(case["name"]))
             elif case["skipped"]:
                 mine.skipped += 1
+            if checks is not None:
+                outcome = FAILED if case["failed"] else SKIPPED if case["skipped"] else PASSED
+                checks.look(
+                    Case(
+                        suite=str(case["suite"]),
+                        name=str(case["name"]),
+                        file=str(case["file"]),
+                        outcome=outcome,
+                        skipped_as=str(case["skipped_as"]),
+                    ),
+                    mine.lookup,
+                )
             case = None
         depth -= 1
 
@@ -156,14 +177,17 @@ def _count(path: Path, tally: _Tally) -> None:
         tally.failure(suite, name)
     # Failures past the named ones still count.
     tally.failed += mine.failed - len(mine.failed_tests)
+    tally.lookup.join(mine.lookup)
 
 
-def read_reports(directory: Path) -> tuple[TestReport | None, list[str]]:
+def read_reports(
+    directory: Path, checks: PlanChecks | None = None, lookup: Lookup | None = None
+) -> tuple[TestReport | None, list[str]]:
     """The totals of the reports in ``directory``, and why any could not be read.
 
     Every report is read in full. None when no report could be read: the
     command wrote none, or every one it wrote was unreadable. Links are not
-    followed.
+    followed. What the reports say of ``checks`` is put in ``lookup``.
     """
 
     if not directory.is_dir():
@@ -172,12 +196,12 @@ def read_reports(directory: Path) -> tuple[TestReport | None, list[str]]:
         path for path in directory.rglob("*.xml") if path.is_file() and not path.is_symlink()
     )
     problems: list[str] = []
-    tally = _Tally()
+    tally = _Tally(lookup=lookup if lookup is not None else Lookup())
     files = 0
     for path in paths:
         name = path.relative_to(directory).as_posix()
         try:
-            _count(path, tally)
+            _count(path, tally, checks)
         except (OSError, ValueError) as exc:
             problems.append(f"{name} was not read: {exc}.")
             continue

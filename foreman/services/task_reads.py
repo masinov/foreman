@@ -32,6 +32,7 @@ from .task_models import (
     TaskDocumentChange,
     MergeFacts,
     PassedLater,
+    PlanChecksFact,
     ReviewClaim,
     RunItem,
     RunOutput,
@@ -64,6 +65,7 @@ from ..domain.activity import (
 )
 from ..domain.models import Event, HumanGateDecision, Project, Run, Task
 from ..domain.passed_later import PASSED_LATER
+from ..domain.plan_checks import checks_failed
 from ..domain.step_reads import STEP_READS_EVENT
 from ..store import ForemanStore
 
@@ -371,7 +373,7 @@ class TaskReads:
         elif latest.get("uncommitted"):
             status = "uncommitted"
         else:
-            status = "passed" if exit_code == 0 else "failed"
+            status = "passed" if exit_code == 0 and not checks_failed(latest.get("plan_checks")) else "failed"
         tail = str(latest.get("output_tail") or "")
         lines = [line.strip() for line in tail.splitlines() if line.strip()]
         duration = latest.get("duration_seconds")
@@ -383,6 +385,9 @@ class TaskReads:
             result_line=lines[-1] if lines else None,
             counts=test_counts(latest.get("report")),
             passed_later=PassedLater.model_validate(marks[-1].value) if marks else None,
+            plan_checks=(
+                PlanChecksFact.model_validate(latest["plan_checks"]) if latest.get("plan_checks") else None
+            ),
             commit=tested,
             head_sha=live_head,
         )
