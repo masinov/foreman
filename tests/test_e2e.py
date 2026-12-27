@@ -244,6 +244,67 @@ class TestWorkspace:
         expect(dashboard_page).to_have_title("Workspace \u00b7 Foreman")
 
 
+class TestTheFrame:
+    """The left bar, the top bar and the bands, as wide as the window is."""
+
+    _LONG = "The dashboard's second round: the layout, and every page beside its drawing at four widths"
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 780])
+    def test_nothing_in_the_top_bar_runs_over_its_neighbour(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        def long_title(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "title": self._LONG})
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}", long_title)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        strip = page.locator(".strip")
+        expect(strip.get_by_role("heading", level=1, name=self._LONG)).to_be_visible()
+        expect(strip.get_by_role("button", name="Pause")).to_be_visible()
+        seen = strip.evaluate("""(strip) => {
+            const boxes = [...strip.querySelectorAll(":is(h1, button, a, .page-state)")]
+                .filter((each) => !each.parentElement.closest("button, a, .page-state"))
+                .map((each) => [each.textContent.trim() || each.getAttribute("aria-label"), each.getBoundingClientRect()])
+                .filter(([, box]) => box.width > 0);
+            const over = boxes.slice(1).filter(([, box], at) => box.left < boxes[at][1].right - 0.5).map(([name]) => name);
+            return { count: boxes.length, over, end: boxes.at(-1)[1].right <= innerWidth, sideways: document.documentElement.scrollWidth > innerWidth };
+        }""")
+        assert seen.pop("count") >= 5
+        assert seen == {"over": [], "end": True, "sideways": False}
+
+    def test_a_band_runs_from_the_left_bar_to_the_window_s_edge(self, page: Page, live_dashboard_url: str) -> None:
+        page.set_viewport_size({"width": 1920, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard")
+        expect(page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible()
+        edges = page.evaluate("""() => {
+            const main = document.querySelector("main").getBoundingClientRect();
+            return [...document.querySelectorAll("main .section-heading")].map((each) => each.getBoundingClientRect())
+                .map((box) => [box.left - main.left, main.right - box.right, innerWidth - main.right]);
+        }""")
+        assert edges and all(edge == [0, 0, 0] for edge in edges)
+
+    def test_on_a_phone_the_drawer_has_the_bar_s_entries_and_search_opens(
+        self, page: Page, live_dashboard_url: str
+    ) -> None:
+        entries = ["All projects", "Overview", "Sprints", "Backlog", "Activity", "Settings"]
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
+        bar = page.get_by_role("navigation", name="E2E Test Project")
+        expect(bar.get_by_role("link")).to_have_text([re.compile(f"^{name}") for name in entries])
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(bar).not_to_be_visible()
+        page.get_by_role("button", name="Open the menu").click()
+        expect(bar.get_by_role("link")).to_have_text([re.compile(f"^{name}") for name in entries])
+        page.keyboard.press("Escape")
+        expect(bar).not_to_be_visible()
+        search = page.locator(".strip").get_by_role("searchbox", name="Search")
+        search.click()
+        expect(search).to_be_focused()
+        search.fill("Scaffold")
+        expect(page.get_by_role("search").get_by_role("link", name=re.compile("Scaffold the database layer"))).to_be_visible()
+
+
 class TestProjectNavigation:
 
     def test_open_project_shows_sprint_queue(self, dashboard_page: Page) -> None:
@@ -499,9 +560,9 @@ class TestSprintListAndBoard:
                 return Math.round(range.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
             };
             const main = document.querySelector("main");
-            return [main.querySelector("h1"), main.querySelector(".tabs__link"), main.querySelector("th"), main.querySelector("tbody td")].map(left);
+            return [main.querySelector(".tabs__link"), main.querySelector("th"), main.querySelector("tbody td")].map(left);
         }""")
-        assert edges == [24, 24, 24, 24]
+        assert edges == [24, 24, 24]
 
     def test_on_a_phone_a_row_is_two_lines_with_approve_beside_its_title(
         self, page: Page, live_dashboard_url: str
@@ -730,7 +791,7 @@ class TestBacklogFindingsAndNotes:
         row = ".note__text" if tab == "notes" else "tbody .checkbox"
         assert page.evaluate("""(row) => {
             const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
-            const seen = ["h1", ".tabs__link", ".control-line > :first-child", ".section-heading", row, "thead .checkbox"];
+            const seen = [".tabs__link", ".control-line > :first-child", ".section-heading__title", row, "thead .checkbox"];
             return [...new Set(seen.map((each) => main.querySelector(each)).filter(Boolean)
                 .map((each) => Math.round(each.getBoundingClientRect().left - start)))];
         }""", row) == [24]
@@ -881,7 +942,8 @@ class TestSettingsWorkflowsAndMachines:
         assert page.evaluate("""() => {
             const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
             const seen = [...main.querySelectorAll(".tabs")].map((tabs) => tabs.querySelector(".tabs__link"));
-            for (const each of main.querySelectorAll("h1, .section-heading__title")) seen.push(each);
+            // The details column has an edge of its own.
+            for (const each of main.querySelectorAll(".section-heading__title")) if (!each.closest("aside")) seen.push(each);
             for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines__tab table"))
                 seen.push(table.querySelector("th"), table.querySelector("tbody td"));
             const textAt = (each) => {
@@ -892,14 +954,14 @@ class TestSettingsWorkflowsAndMachines:
             return [...new Set(seen.filter(Boolean).map(textAt))];
         }""") == [24]
 
-    def test_a_groups_fields_are_in_one_column_beside_its_name(self, page: Page, live_dashboard_url: str) -> None:
+    def test_the_fields_of_every_group_are_in_one_column(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, self.PAGES["general"], 1440)
         edges = page.evaluate("""() => {
             const left = (each) => Math.round(each.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
             const all = (which) => [...new Set([...document.querySelectorAll(which)].map(left))];
             return { names: all(".setting-row__label"), fields: all(".setting-row__control > :is(select, input, .unit-input)") };
         }""")
-        assert edges == {"names": [24 + 272], "fields": [24 + 272 + 216]}
+        assert edges == {"names": [24], "fields": [24 + 216]}
         # The unit stands in the field after what was typed, and is not a part of it.
         limit = page.get_by_label("Time per task")
         limit.fill("40")
