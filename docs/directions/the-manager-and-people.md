@@ -102,3 +102,16 @@ agree. Proceed with the implementation."):
 Handing over, requests for a change to someone else's task, notices per person
 and the manager conversation per person (2026-11-19) stay decided and are
 built last, to be looked at again when real use shows the need.
+
+## 2026-12-27: the manager is the steward
+
+- Date: owner, 2026-12-27, on Claude's comparison of Foreman with Multica and
+  Maestro, which had advised against agents that manage other agents
+
+> "All the points you raised are very good additions. I also agree with what you want to leave out, although a core functionality or way we are using foreman is precisely using you as a manager/steward of the projects, which is what the manager tab should be for anyway."
+
+**Claude, 2026-12-27.** What stays out is agents directing one another through
+mentions in a chat. The manager in charge of a project is proposed in
+[the manager as steward](../proposals/2026-12-27-the-manager-as-steward.md),
+**not yet approved**. The points agreed on results are in
+[what a passing result is worth](../proposals/2026-12-27-what-a-passing-result-is-worth.md).
