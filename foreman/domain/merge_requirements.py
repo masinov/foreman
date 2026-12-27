@@ -35,7 +35,8 @@ from .facts import (
     Fact,
 )
 from .findings import parse_time
-from .merge_checks import PROOF_CHECKS, PassOver
+from .judged_criteria import criteria_changed
+from .merge_checks import CRITERIA_CHANGED, PROOF_CHECKS, PassOver
 from .models import CompletionEvidence
 from .transitions import POLICY, Transition, commit_of
 
@@ -131,6 +132,9 @@ class EvaluationContext:
     #: The gate steps whose approval is this merge's
     #: (``WorkflowDefinition.merge_gates``); an approval elsewhere is not.
     merge_gates: Collection[str] = frozenset()
+    #: The task's acceptance criteria as they are now: an approval that
+    #: judged others does not count (ADR approval-of-criteria).
+    criteria: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,6 +441,37 @@ def _eval_tests_passed(ctx: EvaluationContext, required_level: str) -> Requireme
     )
 
 
+def _of_the_criteria(
+    ctx: EvaluationContext, verdict: Mapping[str, Any], evaluated: RequirementOutcome, review: str
+) -> RequirementOutcome:
+    """``evaluated``, unless the approval judged other criteria than the task has now.
+
+    An approval is of the commit and of the criteria the review was given
+    when it started. The check has a name of its own, read beside the others:
+    passing over the proof, or an older commit, does not let it through. A
+    verdict that names no criteria was recorded before this and counts as it did.
+    """
+
+    if verdict.get("outcome") != "approve" or not criteria_changed(verdict, ctx.criteria):
+        return evaluated
+    override = ctx.pass_over_for(CRITERIA_CHANGED)
+    if override is not None:
+        if evaluated.status != "met":
+            return evaluated
+        return _passed_over_outcome(evaluated.name, evaluated.required_level, override)
+    reason = (
+        f"The task's acceptance criteria changed after the {review} that approved it started: "
+        "the approval is of the earlier criteria."
+    )
+    return RequirementOutcome(
+        name=evaluated.name,
+        required_level=evaluated.required_level,
+        status="unmet",
+        refusals=(*evaluated.refusals, (CRITERIA_CHANGED, reason)),
+        reason=reason,
+    )
+
+
 def _eval_code_review(ctx: EvaluationContext, required_level: str) -> RequirementOutcome:
     """Evaluate ``code_review`` from the ledger's latest ``review.verdict`` with ``review_kind='code'``."""
 
@@ -455,7 +490,7 @@ def _eval_code_review(ctx: EvaluationContext, required_level: str) -> Requiremen
         head = ctx.head_sha
         stale = bool(outcome == "approve" and reviewed_sha and head and reviewed_sha != head)
         if outcome == "approve" and not stale and level_meets(latest.level, required_level):
-            return RequirementOutcome(
+            evaluated = RequirementOutcome(
                 name="code_review",
                 required_level=required_level,
                 status="met",
@@ -465,15 +500,17 @@ def _eval_code_review(ctx: EvaluationContext, required_level: str) -> Requiremen
                 actor=latest.actor,
                 subject=reviewed_sha or head or None,
             )
-        return _unmet_code_review(
-            ctx,
-            required_level,
-            outcome=outcome,
-            stale=stale,
-            reviewed_sha=reviewed_sha,
-            level_too_low=(outcome == "approve" and not stale),
-            actual_level=latest.level,
-        )
+        else:
+            evaluated = _unmet_code_review(
+                ctx,
+                required_level,
+                outcome=outcome,
+                stale=stale,
+                reviewed_sha=reviewed_sha,
+                level_too_low=(outcome == "approve" and not stale),
+                actual_level=latest.level,
+            )
+        return _of_the_criteria(ctx, value, evaluated, "code review")
 
     # Legacy fallback for pre-ledger tasks and synthetic CompletionEvidence tests.
     ev = ctx.evidence
@@ -579,6 +616,53 @@ def _unmet_code_review(
     )
 
 
+def _ledger_security_review(
+    ctx: EvaluationContext, required_level: str, latest: Fact, value: Mapping[str, Any]
+) -> RequirementOutcome:
+    """The ledger's latest security verdict read for its outcome, commit and level."""
+
+    outcome = str(value.get("outcome") or "")
+    reviewed_sha = latest.subject.commit or ""
+    head = ctx.head_sha
+    stale = bool(outcome == "approve" and reviewed_sha and head and reviewed_sha != head)
+    if outcome == "approve" and not stale and level_meets(latest.level, required_level):
+        return RequirementOutcome(
+            name="security_review",
+            required_level=required_level,
+            status="met",
+            fact_id=latest.id,
+            fact_name=latest.name,
+            level=latest.level,
+            actor=latest.actor,
+            subject=reviewed_sha or head or None,
+        )
+    override = ctx.pass_over_for("security_review")
+    if override is not None:
+        return _passed_over_outcome("security_review", required_level, override)
+    if stale:
+        reason = (
+            f"Security review approved {_short(reviewed_sha)}; the branch is now at {_short(head)}. "
+            "Blocking merge until security review approves."
+        )
+    elif outcome == "approve":
+        reason = (
+            f"Security review was established at {latest.level}, below the required {required_level}. "
+            "Blocking merge until security review meets the required level."
+        )
+    else:
+        reason = (
+            f"Security review not approved (outcome: {outcome!r}). "
+            "Blocking merge until security review approves."
+        )
+    return RequirementOutcome(
+        name="security_review",
+        required_level=required_level,
+        status="unmet",
+        refusals=(("security_review", reason),),
+        reason=reason,
+    )
+
+
 def _eval_security_review(ctx: EvaluationContext, required_level: str) -> RequirementOutcome:
     """Evaluate ``security_review`` from the ledger's latest ``review.verdict`` with ``review_kind='security'``."""
 
@@ -592,45 +676,8 @@ def _eval_security_review(ctx: EvaluationContext, required_level: str) -> Requir
     if verdicts:
         latest = verdicts[-1]
         value = latest.value if isinstance(latest.value, Mapping) else {}
-        outcome = str(value.get("outcome") or "")
-        reviewed_sha = latest.subject.commit or ""
-        head = ctx.head_sha
-        stale = bool(outcome == "approve" and reviewed_sha and head and reviewed_sha != head)
-        if outcome == "approve" and not stale and level_meets(latest.level, required_level):
-            return RequirementOutcome(
-                name="security_review",
-                required_level=required_level,
-                status="met",
-                fact_id=latest.id,
-                fact_name=latest.name,
-                level=latest.level,
-                actor=latest.actor,
-                subject=reviewed_sha or head or None,
-            )
-        override = ctx.pass_over_for("security_review")
-        if override is not None:
-            return _passed_over_outcome("security_review", required_level, override)
-        if stale:
-            reason = (
-                f"Security review approved {_short(reviewed_sha)}; the branch is now at {_short(head)}. "
-                "Blocking merge until security review approves."
-            )
-        elif outcome == "approve":
-            reason = (
-                f"Security review was established at {latest.level}, below the required {required_level}. "
-                "Blocking merge until security review meets the required level."
-            )
-        else:
-            reason = (
-                f"Security review not approved (outcome: {outcome!r}). "
-                "Blocking merge until security review approves."
-            )
-        return RequirementOutcome(
-            name="security_review",
-            required_level=required_level,
-            status="unmet",
-            refusals=(("security_review", reason),),
-            reason=reason,
+        return _of_the_criteria(
+            ctx, value, _ledger_security_review(ctx, required_level, latest, value), "security review"
         )
 
     # Legacy fallback for pre-ledger tasks and synthetic CompletionEvidence tests.
@@ -809,14 +856,14 @@ REQUIREMENTS: dict[str, RequirementSpec] = {
         ),
         RequirementSpec(
             name="code_review",
-            meaning="A code review approved the commit being merged.",
+            meaning="A code review approved the commit being merged, for the acceptance criteria the task has.",
             facts=("review.verdict",),
             min_level=AGENT_SAID,
             evaluator=_eval_code_review,
         ),
         RequirementSpec(
             name="security_review",
-            meaning="A security review approved the commit being merged.",
+            meaning="A security review approved the commit being merged, for the acceptance criteria the task has.",
             facts=("review.verdict",),
             min_level=AGENT_SAID,
             evaluator=_eval_security_review,

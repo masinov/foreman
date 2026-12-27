@@ -16,6 +16,7 @@ from ...domain.guidance import (
     pending_guidance,
 )
 from ...domain.given import AssembledPrompt, GivenFile, PromptPart, Source, UnaccountedText
+from ...domain.judged_criteria import judged_criteria
 from ...domain.models import Project, Run, Task
 from ...definitions.question import ANSWER_ROLE, answer_message, earlier_answers_section
 from ...domain.outcomes import (
@@ -198,6 +199,9 @@ class AgentSteps(WorkflowRunnerBase):
         role = self.roles.get(step_def.role)
         if role is None:
             raise OrchestratorError(f"Unknown role {step_def.role!r}.")
+        # The criteria this step is given, whatever a person makes of them
+        # while it runs: a review's verdict is of these.
+        given_criteria = task.acceptance_criteria
         task.assigned_role = role.id
         self.tasks.save(task)
 
@@ -281,7 +285,9 @@ class AgentSteps(WorkflowRunnerBase):
             session_ids[session_key] = result.session_id
         return (
             run,
-            self._settled_outcome(role, project, task, run, result, visit=task.visit_number(step)),
+            self._settled_outcome(
+                role, project, task, run, result, given_criteria, visit=task.visit_number(step)
+            ),
             result.detail,
         )
 
@@ -306,7 +312,13 @@ class AgentSteps(WorkflowRunnerBase):
         # reviewer or a round after a send-back does not ask it again.
         full_prompt = self._prompt_with_earlier_answers(prompt, runs, step)
         prompt = self._prompt_with_answer(
-            full_prompt, guidance, task, step, resumes=bool(session_id), carried_output=carried_output
+            full_prompt,
+            guidance,
+            task,
+            step,
+            resumes=bool(session_id),
+            carried_output=carried_output,
+            judges=role.completion.output.extract_decision,
         )
         # A resumed session the backend refuses starts fresh: with the whole
         # prompt, not only the answer it was resumed with.
@@ -326,6 +338,7 @@ class AgentSteps(WorkflowRunnerBase):
         *,
         resumes: bool,
         carried_output: str | None = None,
+        judges: bool = False,
     ) -> AssembledPrompt:
         """The prompt of a step that runs again with a person's answer to its question.
 
@@ -338,7 +351,9 @@ class AgentSteps(WorkflowRunnerBase):
         session receives the question and the answer as the next message, the
         session holding the rest, with what the task carried while it waited
         (a refreshed branch's notice); one that does not receives them as a
-        section of its prompt (ADR-0041 section 4).
+        section of its prompt (ADR-0041 section 4). One that ``judges`` is told
+        the criteria as they are now when its session was given others: its
+        verdict is recorded as of them.
         """
 
         runs = self.store.list_runs(task_id=task.id)
@@ -355,6 +370,15 @@ class AgentSteps(WorkflowRunnerBase):
             # it asked is in the session already (sprint 70 final review).
             if carried and not _seen_when_asked(runs, answer_run, carried):
                 parts.append(PromptPart("carried_while_waiting", "### Carried while you waited\n" + carried))
+            criteria = (task.acceptance_criteria or "").strip()
+            if judges and criteria and not _seen_when_asked(runs, answer_run, criteria):
+                parts.append(
+                    PromptPart(
+                        "acceptance_criteria",
+                        "### The acceptance criteria as they are now\n"
+                        "Judge the work against these, not against those you were given before:\n\n" + criteria,
+                    )
+                )
             # The session holds this step's own answers; the others it never saw.
             other_runs = _answer_runs(runs, except_step=step)
             others = earlier_answers_section([fields for _, fields in other_runs])
@@ -782,6 +806,7 @@ class AgentSteps(WorkflowRunnerBase):
         task: Task,
         run: Run,
         result: AgentExecutionResult,
+        given_criteria: str | None,
         *,
         visit: int | None = None,
     ) -> str:
@@ -799,7 +824,7 @@ class AgentSteps(WorkflowRunnerBase):
         outcome = normalize_reviewer_decision(result.outcome)
         # A decision is about the commit the reviewer saw. Record it, so
         # evidence can tell an approval of the head commit from an approval
-        # of an earlier one.
+        # of an earlier one, and with it the criteria the review was given.
         self.records.emit_event(
             run,
             "engine.review_recorded",
@@ -808,6 +833,7 @@ class AgentSteps(WorkflowRunnerBase):
                 "review_kind": role.completion.review_kind,
                 "outcome": outcome,
                 "head_sha": self.evidence.branch_head(project, task),
+                "criteria": judged_criteria(given_criteria),
             },
             facts=lambda event: facts_of_review(
                 self.store,

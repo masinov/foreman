@@ -11,6 +11,7 @@ from ..repo.context import ProjectContextProjection, build_project_context
 from ..repo.frozen import frozen_changes_text
 from ..repo.git import GitError, changed_files, recent_commits, status_text
 from ..domain.given import FIELD, TEMPLATE, AssembledPrompt, PromptPart, Source
+from ..domain.judged_criteria import changes_text, criteria_changed
 from ..domain.models import CompletionEvidence, Project, Run, Task
 from ..domain.rests_on import pointers_text
 from .document_changes import changes_by_document
@@ -233,6 +234,37 @@ class PromptBuilder:
                     return text, run
         return previous_output, previous_run if previous_output else None
 
+    def _changed_criteria(self, role: RoleDefinition, task: Task) -> tuple[str, tuple[Source, ...]]:
+        """What changed in the criteria since the last approval of the role's kind of review, and its run.
+
+        Empty when nothing did, when nothing was approved yet, or when the
+        approval was recorded before a verdict named its criteria.
+        """
+
+        kind = role.completion.review_kind
+        approvals = [
+            fact
+            for fact in self.store.facts(task.id, names=("review.verdict",))
+            if fact.value.get("outcome") == "approve" and (fact.value.get("review_kind") or "code") == kind
+        ]
+        if not approvals or not criteria_changed(approvals[-1].value, task.acceptance_criteria):
+            return "", ()
+        approval = approvals[-1]
+        changes = changes_text(approval.value, task.acceptance_criteria)
+        fence = "```"
+        while fence in changes:
+            fence += "`"
+        at = f" at commit {approval.subject.commit[:7]}" if approval.subject.commit else ""
+        text = (
+            "## The acceptance criteria changed after the last approval\n\n"
+            f"A {kind} review approved this task{at}, and a person changed the acceptance criteria after "
+            "that review had started, so the approval does not count for them. Judge the branch against "
+            "all the criteria as they are now, also where the code has not changed since. "
+            "`-` is a line of the criteria approved then, `+` a line of the criteria now:\n\n"
+            f"{fence}\n{changes}\n{fence}"
+        )
+        return text, (Source("run", approval.run_id),) if approval.run_id else ()
+
     def build(
         self,
         role: RoleDefinition,
@@ -430,6 +462,10 @@ class PromptBuilder:
         if frozen_changes and "{frozen_changes}" not in role.prompt_template:
             # A project's own copy of the role gets it too.
             prompt = prompt.section("frozen_changes", frozen_changes)
+        if role.completion.output.extract_decision:
+            # What a person changed in the criteria since they were approved.
+            changed, approval = self._changed_criteria(role, task)
+            prompt = prompt.section("criteria_changed", changed, approval)
         if documents and "{task_documents}" not in role.prompt_template:
             # Every role is given them, a project's own template included.
             prompt = prompt.section("task_documents", documents, sources["task_documents"])
