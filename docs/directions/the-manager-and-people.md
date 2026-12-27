@@ -115,3 +115,9 @@ mentions in a chat. The manager in charge of a project is proposed in
 [the manager as steward](../proposals/2026-12-27-the-manager-as-steward.md),
 **not yet approved**. The points agreed on results are in
 [what a passing result is worth](../proposals/2026-12-27-what-a-passing-result-is-worth.md).
+
+The owner, the same day, on a drawing that gave the manager a page of its own:
+
+> "You made another section for the manager? isn't it a side panel conversation? You consider appropriate giving it a standalone page? then what do we do with the side bar? A global manager may be a good idea but we can implement that later along the way if we consider it necessary. For now let's get the new stuff well designed and working first."
+
+**Claude:** the page was dropped, and the manager drawn again as the side panel.
