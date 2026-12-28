@@ -405,11 +405,11 @@ describe("notes in Needs you", () => {
     };
     renderApp("/dashboard", createFakeFetch(routes));
     const link = await screen.findByRole("link", { name: "2 notes to decide" });
-    expect(link).toHaveAttribute("href", "/dashboard/projects/foreman/notes");
+    expect(link).toHaveAttribute("href", "/dashboard/projects/foreman/settings/notes");
     expect(link.closest("tr")).toHaveTextContent("Notes");
     // The button leads where the words do: notes are decided there.
     fireEvent.click(screen.getByRole("button", { name: "Review 2 notes" }));
-    expect(window.location.pathname).toBe("/dashboard/projects/foreman/notes");
+    expect(window.location.pathname).toBe("/dashboard/projects/foreman/settings/notes");
   });
 });
 

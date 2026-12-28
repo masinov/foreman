@@ -16,8 +16,6 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Disclosure } from "../../ui/Disclosure";
 import { Field } from "../../ui/Field";
-import { Figures } from "../../ui/Figures";
-import { plural } from "../../ui/format";
 import { Select } from "../../ui/Select";
 
 function useDialogSubmit() {
@@ -88,21 +86,21 @@ export function AcceptFindingsDialog({ open, projectId, findings, onClose, onAcc
     <Dialog
       open={open}
       title={findings.length > 1 ? `Accept ${findings.length} findings` : `Accept ${keys || "finding"}`}
-      description={`Creates one new fix task in the backlog for ${plural(findings.length, "finding")}${keys ? ` (${keys})` : ""}.`}
+      description={findings.length > 1 ? keys : findings[0]?.title}
       onClose={onClose}
       busy={pending}
     >
       <form className="dialog__body" onSubmit={handleSubmit} noValidate>
         <Field
-          label="Task title"
-          hint="Optional. Leave blank to use Foreman's title from the findings."
+          label="Task title (optional)"
+          placeholder={findings.length > 1 ? `Fix ${findings.length} findings: ${keys}` : `Fix ${keys}: ${findings[0]?.title}`}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           data-autofocus
         />
         <Field
-          label="Labels"
-          hint="Optional, comma-separated, e.g. unclear."
+          label="Labels (optional)"
+          placeholder="unclear, security"
           value={labelsText}
           onChange={(event) => setLabelsText(event.target.value)}
         />
@@ -150,14 +148,14 @@ export function DuplicateFindingDialog({ open, projectId, finding, onClose, onMa
     <Dialog
       open={open}
       title={finding ? `Mark ${finding.finding_key} duplicate` : "Mark duplicate"}
-      description={finding ? `“${finding.title}” takes the state of the finding it repeats.` : undefined}
+      description={finding?.title}
       onClose={onClose}
       busy={pending}
     >
       <form className="dialog__body" onSubmit={handleSubmit} noValidate>
         <Field
           label="Duplicate of"
-          hint="Key or id of the finding it repeats, e.g. FOR-F1."
+          placeholder={finding?.finding_key.replace(/\d+$/, "1")}
           value={ofRef}
           error={fieldError}
           required
@@ -205,7 +203,7 @@ export function SeverityDialog({ open, projectId, finding, onClose, onCorrected 
     <Dialog
       open={open}
       title={finding ? `Correct severity of ${finding.finding_key}` : "Correct severity"}
-      description={finding ? finding.title : undefined}
+      description={finding?.title}
       onClose={onClose}
       busy={pending}
     >
@@ -292,7 +290,6 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
     <Dialog
       open={open}
       title="Report finding"
-      description="Exact repeats are added as sightings on the existing finding."
       onClose={onClose}
       busy={pending}
     >
@@ -325,8 +322,8 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
           </Select>
         </div>
         <Field
-          label="Path"
-          hint="Optional repository path, e.g. foreman/store/findings.py."
+          label="Path (optional)"
+          placeholder="src/tickets/email.ts"
           value={path}
           onChange={(event) => setPath(event.target.value)}
         />
@@ -338,7 +335,6 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
         />
         <Field
           label="Evidence"
-          hint="What was run or read, and what it showed."
           multiline
           value={evidence}
           onChange={(event) => setEvidence(event.target.value)}
@@ -347,7 +343,7 @@ export function ReportFindingDialog({ open, projectId, onClose, onReported }) {
           <div className="findings__escape-fields">
             <Field
               label="Introduced by"
-              hint="Task key that let the defect in, e.g. FOR-12."
+              placeholder="A task’s key"
               value={introducedBy}
               onChange={(event) => setIntroducedBy(event.target.value)}
             />
@@ -423,20 +419,14 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
     <Dialog
       open={open}
       title={finding ? `Escape log for ${finding.finding_key}` : "Escape log"}
-      description={
-        finding ? (
-          <>
-            Name the task that let <Figures quiet>{finding.finding_key}</Figures> in, and the earliest check that missed it.
-          </>
-        ) : undefined
-      }
+      description={finding?.title}
       onClose={onClose}
       busy={pending}
     >
       <form className="dialog__body" onSubmit={handleSubmit} noValidate>
         <Field
           label="Introduced by"
-          hint="Task key or id, e.g. FOR-12. Leave blank to clear."
+          placeholder="A task’s key"
           value={introducedBy}
           onChange={(event) => setIntroducedBy(event.target.value)}
           data-autofocus
@@ -460,7 +450,6 @@ export function EscapeDialog({ open, projectId, finding, onClose, onUpdated }) {
         </div>
         <Field
           label="Missing check"
-          hint="One sentence describing the check to add."
           value={missingCheck}
           onChange={(event) => setMissingCheck(event.target.value)}
         />
@@ -509,7 +498,7 @@ export function RecordCheckDialog({ open, projectId, finding, onClose, onRecorde
     <Dialog
       open={open}
       title={finding ? `Record check for ${finding.finding_key}` : "Record check"}
-      description="Close an open escape by naming the check that prevents it."
+      description={finding?.title}
       onClose={onClose}
       busy={pending}
     >
@@ -534,14 +523,14 @@ export function RecordCheckDialog({ open, projectId, finding, onClose, onRecorde
           <>
             <Field
               label="Check path"
-              hint="Repository path added or modified by the task, on the default branch."
+              placeholder="tests/test_tickets.py"
               value={path}
               onChange={(event) => setPath(event.target.value)}
               data-autofocus
             />
             <Field
               label="Task that added it"
-              hint="Key or id of the merged task, e.g. FOR-21."
+              placeholder="A task’s key"
               value={taskRef}
               onChange={(event) => setTaskRef(event.target.value)}
             />
@@ -549,7 +538,6 @@ export function RecordCheckDialog({ open, projectId, finding, onClose, onRecorde
         ) : (
           <Field
             label="Note"
-            hint="For a check outside the repository (role, host setting)."
             multiline
             value={note}
             onChange={(event) => setNote(event.target.value)}

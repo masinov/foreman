@@ -318,6 +318,12 @@
 
   /* Widths of particular columns */
   --filed-by-width: 200px;
+  /* A finding's row, in lists that stand under one another. */
+  --finding-severity-width: 20px;
+  --finding-key-width: 68px;
+  --finding-state-width: 100px;
+  --finding-by-width: 90px;
+  --finding-date-width: 46px;
   /* The sprint's lists: they stand under one another, so what they share is as wide in each */
   --task-state-width: 70px;
   --task-key-width: 60px;

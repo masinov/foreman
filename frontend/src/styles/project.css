@@ -58,18 +58,12 @@
   color: var(--color-text);
 }
 
-.backlog__plan-label {
-  color: var(--color-text-quiet);
-}
-
-.backlog__key,
-.backlog__type,
-.findings__severity,
-.findings__state {
-  white-space: nowrap;
-}
-
-.findings__by {
+/* Longer words are cut, and whole in the opened task. */
+.backlog__by {
+  display: block;
+  overflow: hidden;
+  max-width: var(--filed-by-width);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -77,59 +71,59 @@
   padding: 0 0 var(--space-4);
 }
 
-.findings__detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.findings__text {
-  max-width: var(--text-measure);
-  line-height: var(--line-height-prose);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.findings__escape,
 .findings__escape-fields {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.findings__escape-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.select-all {
+  color: var(--color-text-quiet);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.findings__escape-actions {
+.select-all > .checkbox {
+  margin-left: var(--space-2);
+}
+
+/* What was opened from a list, beside it: a finding, a task. */
+.opened__title,
+.opened__text {
+  overflow-wrap: anywhere;
+}
+
+.opened__text {
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-prose);
+}
+
+.opened__text:not(:has(> *)) {
+  white-space: pre-wrap;
+}
+
+.opened__title + .long-text,
+.details-list + .long-text {
+  margin-top: var(--space-2);
+}
+
+.opened__buttons {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
-@media (max-width: 760px) {
-  /* The choice and its button stand together on the line under it. */
-  .backlog__plan-label {
-    flex: 1 1 50%;
-  }
-
-  .backlog__plan-into {
-    flex: 1 1 60%;
-  }
-
-  /* The opened finding says who reported it. */
-  .table.findings__table .findings__by.findings__by.findings__by {
-    display: none;
-  }
-}
-
-/* Longer words are cut, and whole on hover and on the task's page. */
-.backlog__by > span {
+.opened__under {
   display: block;
-  overflow: hidden;
-  max-width: var(--filed-by-width);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-text-quiet);
+}
+
+.with-details__aside > .section.opened__criteria {
+  padding-bottom: 0;
+}
+
+.with-details__aside > .section.opened__criteria > .section-heading + .criteria {
+  margin: 0 calc(-1 * var(--page-gutter));
 }

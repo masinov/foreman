@@ -47,7 +47,7 @@ const ENTRY = {
   "project-finished": ["sprints", true],
   "project-backlog": ["backlog", true],
   "project-findings": ["backlog", true],
-  "project-notes": ["backlog", true],
+  "project-notes": ["settings", false],
   "project-activity": ["activity", true],
   "project-resources": ["settings", false],
   "project-resource": ["settings", false],
@@ -55,6 +55,7 @@ const ENTRY = {
   "project-settings-workflow": ["settings", true],
   "project-settings-roles": ["settings", true],
   "project-settings-people": ["settings", true],
+  "project-settings-notes": ["settings", true],
   // A key is on its way to its thing's page, and there is nothing at the other.
   key: null,
   "not-found": null,

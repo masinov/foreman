@@ -109,11 +109,12 @@ export const ROUTES = [
     title: "Findings",
   },
   {
+    // Where Notes was until the second round (2026-12-27): it leads to the settings' tab.
     name: "project-notes",
     cli: ({ projectId }) => [`foreman note list ${projectId}`],
     pattern: "/projects/:projectId/notes",
     level: "project",
-    title: "Notes",
+    title: "Project settings, Notes",
   },
   {
     name: "project-activity",
@@ -168,6 +169,13 @@ export const ROUTES = [
     pattern: "/projects/:projectId/settings/people",
     level: "project",
     title: "Project settings, People",
+  },
+  {
+    name: "project-settings-notes",
+    cli: ({ projectId }) => [`foreman note list ${projectId}`],
+    pattern: "/projects/:projectId/settings/notes",
+    level: "project",
+    title: "Project settings, Notes",
   },
   {
     name: "sprint",

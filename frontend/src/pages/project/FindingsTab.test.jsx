@@ -1,9 +1,14 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { on, workspacePayload } from "../../testing/workspaceFixture";
 
-const FINDINGS_URL = "GET /api/v1/projects/foreman/findings?limit=50&offset=0";
+const PAGE = "/dashboard/projects/foreman/findings";
+const listUrl = (query = "state=open%2Copen_again") => `GET /api/v1/projects/foreman/findings?${query}${query ? "&" : ""}brief=true&limit=50&offset=0`;
+const FINDINGS_URL = listUrl();
+// Every state: what the tests of decided findings look at.
+const ALL_URL = listUrl("");
+const ALL_PAGE = `${PAGE}?state=all`;
 
 function finding(id, key, title, overrides = {}) {
   return {
@@ -85,20 +90,29 @@ const F3 = finding("f-3", "FOR-F3", "Minor spacing nit", {
   decided_at: on("11-11"),
 });
 
+/** What the API answers: a list has no long texts, and says how many of its matches wait. */
+function listOf(items, canDecide = true) {
+  const waiting = items.filter((item) => !item.decision);
+  const first = waiting.filter((item) => ["S1", "S2"].includes(item.severity)).length;
+  return {
+    project_id: "foreman",
+    counts: { open: 2, open_again: 0, being_fixed: 0, fixed: 0, closed_by_hand: 0, declined: 1 },
+    to_decide: { first, later: waiting.length - first },
+    findings: items.map(({ detail: _detail, evidence: _evidence, ...row }) => row),
+    total: items.length,
+    can_decide: canDecide,
+  };
+}
+
 function findingsRoutes(items = [F1, F2, F3], { canDecide = true } = {}) {
   const ws = workspacePayload();
   ws.projects[0].backlog = 4;
   ws.projects[0].open_findings = 2;
   return {
     "GET /api/v1/workspace": ws,
-    [FINDINGS_URL]: {
-      project_id: "foreman",
-      counts: { open: 2, open_again: 0, being_fixed: 0, fixed: 0, closed_by_hand: 0, declined: 1 },
-      findings: items,
-      total: items.length,
-      can_decide: canDecide,
-    },
-    "GET /api/v1/projects/foreman/findings/f-1": {
+    [FINDINGS_URL]: listOf(items.filter((item) => !item.decision), canDecide),
+    [ALL_URL]: listOf(items, canDecide),
+    "GET /api/v1/projects/foreman/findings/FOR-F1": {
       ...F1,
       sighting_list: [
         { timestamp: on("11-12"), source: "agent", reported_by: "developer", found_task_key: "FOR-11" },
@@ -106,6 +120,7 @@ function findingsRoutes(items = [F1, F2, F3], { canDecide = true } = {}) {
       duplicates: [],
       can_decide: canDecide,
     },
+    "GET /api/v1/projects/foreman/findings/FOR-F3": { ...F3, can_decide: canDecide },
   };
 }
 
@@ -113,12 +128,20 @@ function calls(fetchImpl, method, urlPrefix) {
   return fetchImpl.calls.filter((c) => c.method === method && c.url.startsWith(urlPrefix));
 }
 
-async function renderFindings(path = "/dashboard/projects/foreman/findings", routes = findingsRoutes()) {
+async function renderFindings(path = PAGE, routes = findingsRoutes()) {
   const fetchImpl = createFakeFetch(routes);
   const utils = renderApp(path, fetchImpl);
-  await screen.findByRole("table", { name: "Findings" });
+  await screen.findByRole("table", { name: "Decide first" });
   return { ...utils, fetchImpl };
 }
+
+const opened = () => screen.getByRole("complementary", { name: "The opened finding" });
+const open = (item) => fireEvent.click(screen.getByRole("link", { name: item.title }));
+const more = (key, name) => {
+  fireEvent.click(within(opened()).getByRole("button", { name: `Actions for ${key}` }));
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+const address = () => decodeURIComponent(window.location.search);
 
 describe("the Findings tab", () => {
   it("shares the Backlog page with two tabs and keeps the active tab in the address", async () => {
@@ -135,82 +158,132 @@ describe("the Findings tab", () => {
       },
       "GET /api/v1/projects/foreman/sprints?status=active&status=planned&order=queue": { sprints: [], total: 0 },
     };
-    await renderFindings("/dashboard/projects/foreman/findings", routes);
-    const tabs = screen.getByRole("navigation", { name: "Backlog, findings and notes" });
-    expect(within(tabs).getByRole("link", { name: "Backlog 4" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
+    await renderFindings(PAGE, routes);
+    const tabs = screen.getByRole("navigation", { name: "Backlog" });
+    expect(within(tabs).getByRole("link", { name: "Tasks 4" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
     const findingsTab = within(tabs).getByRole("link", { name: "Findings 2" });
     expect(findingsTab).toHaveAttribute("aria-current", "page");
     // The title takes the project's name once it has loaded: wait for it.
     await waitFor(() => expect(document.title).toBe("Findings · Foreman · Foreman"));
 
     // Switching tabs updates the pathname while keeping the Backlog page heading in place.
-    fireEvent.click(within(tabs).getByRole("link", { name: "Backlog 4" }));
+    fireEvent.click(within(tabs).getByRole("link", { name: "Tasks 4" }));
     expect(await screen.findByRole("searchbox", { name: "Filter the backlog" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/dashboard/projects/foreman/backlog");
   });
 
-  it("filters by state, severity, escapes only, and search", async () => {
-    const routes = findingsRoutes();
-    routes["GET /api/v1/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2&limit=50&offset=0"] = {
-      project_id: "foreman",
-      counts: {},
-      findings: [F1, F2],
-      total: 2,
-      can_decide: true,
-    };
-    routes["GET /api/v1/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2&only_escapes=true&limit=50&offset=0"] = {
-      project_id: "foreman",
-      counts: {},
-      findings: [F1],
-      total: 1,
-      can_decide: true,
-    };
-    const { fetchImpl } = await renderFindings(
-      "/dashboard/projects/foreman/findings?state=open,open_again&severity=S1,S2",
-      routes,
-    );
+  it("begins with the S1 and S2 to decide, one line each, and leaves the decided to All states", async () => {
+    const later = finding("f-4", "FOR-F4", "A word is wrong", { severity: "S3", state: "open_again", state_words: "open again" });
+    const { fetchImpl } = await renderFindings(PAGE, findingsRoutes([F1, F2, later, F3]));
+    const first = screen.getByRole("region", { name: "Decide first 2" });
+    expect(within(first).getAllByRole("row").slice(1).map((row) => within(row).getByRole("link").textContent)).toEqual([F1.title, F2.title]);
+    const row = within(first).getAllByRole("row")[1];
+    for (const words of ["FOR-F1", "S1", "Escape", "2 sightings", "Developer", "12 Nov"]) expect(within(row).getByText(words)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "When there is time 1" })).getByText("Open again")).toBeInTheDocument();
     expect(screen.queryByText("FOR-F3")).toBeNull();
+    expect(calls(fetchImpl, "GET", "/api/v1/projects/foreman/findings").map((call) => `GET ${call.url}`)).toEqual([FINDINGS_URL]);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter by state" }), { target: { value: "all" } });
+    const decided = await screen.findByRole("region", { name: "Decided 1" });
+    expect(within(decided).getByText("Declined")).toBeInTheDocument();
+    expect(within(decided).queryByRole("checkbox", { name: /^Select: / })).toBeNull();
+    expect(address()).toBe("?state=all");
+  });
+
+  it("says when nothing waits, and leads to the rest", async () => {
+    const routes = findingsRoutes([F3]);
+    routes[ALL_URL] = listOf([F3]);
+    renderApp(PAGE, createFakeFetch(routes));
+    expect(await screen.findByText(/No finding to decide/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Look in all states" }));
+    expect(await screen.findByRole("region", { name: "Decided 1" })).toBeInTheDocument();
+  });
+
+  it("filters by state, severity, escapes only, and search, all kept in the address", async () => {
+    const routes = findingsRoutes();
+    const both = "state=open%2Copen_again&severity=S1%2CS2";
+    routes[listUrl(both)] = listOf([F1, F2]);
+    routes[listUrl(`${both}&only_escapes=true`)] = listOf([F1]);
+    routes[listUrl(`${both}&only_escapes=true&q=payload`)] = listOf([F1]);
+    const { fetchImpl } = await renderFindings(`${PAGE}?state=open,open_again&severity=S1,S2`, routes);
     expect(screen.getByRole("combobox", { name: "Filter by state" })).toHaveValue("open,open_again");
     expect(screen.getByRole("combobox", { name: "Filter by severity" })).toHaveValue("S1,S2");
 
-    const escapesToggle = screen.getByRole("button", { name: "Only escapes" });
-    fireEvent.click(escapesToggle);
-    expect(await waitFor(() => screen.queryByText("FOR-F2"))).toBeNull();
-    expect(screen.getByText("FOR-F1")).toBeInTheDocument();
-    expect(
-      calls(fetchImpl, "GET", "/api/v1/projects/foreman/findings").some((c) => c.url.includes("only_escapes=true")),
-    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Only escapes" }));
+    await waitFor(() => expect(screen.queryByText("FOR-F2")).toBeNull());
+    expect(await screen.findByText("FOR-F1")).toBeInTheDocument();
+    const steps = window.history.length;
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter findings" }), { target: { value: " payload" } });
+    await waitFor(() => expect(address()).toBe("?state=open,open_again&severity=S1,S2&only_escapes=1&q=payload"));
+    // What is typed is no step to go back to, and what is opened later keeps the filters.
+    expect(window.history.length).toBe(steps);
+    open(await screen.findByRole("link", { name: F1.title }).then(() => F1));
+    expect(address()).toBe("?state=open,open_again&severity=S1,S2&only_escapes=1&q=payload&finding=FOR-F1");
+    expect(calls(fetchImpl, "GET", "/api/v1/projects/foreman/findings?").some((call) => call.url.includes("q=payload"))).toBe(true);
   });
 
-  it("opens a row in place and loads detail, evidence, sightings, and escape actions", async () => {
+  it("opens beside the list with all that is known of it, and is closed by Escape and by going back", async () => {
     await renderFindings();
-    fireEvent.click(screen.getByRole("button", { name: F1.title }));
-    expect(await screen.findByText("AssertionError at line 42")).toBeInTheDocument();
-    expect(screen.getByText("foreman/api/app.py")).toBeInTheDocument();
-    expect(screen.getByText("Waiting for the fix and the check")).toBeInTheDocument();
-    expect(screen.getByText("Missing check: Test empty request body")).toBeInTheDocument();
-    expect(screen.getByText(/FOR-11/)).toBeInTheDocument();
+    const steps = window.history.length;
+    open(F1);
+    expect(address()).toBe("?finding=FOR-F1");
+    expect(opened()).toHaveFocus();
+    expect(screen.getByRole("link", { name: F1.title })).toHaveAttribute("aria-current", "true");
+    const panel = within(opened());
+    expect(await panel.findByText("AssertionError at line 42")).toBeInTheDocument();
+    const evidence = panel.getByRole("region", { name: "Evidence" });
+    for (const words of ["foreman/api/app.py", "Open", "12 Nov, Developer"]) expect(within(evidence).getByText(words)).toBeInTheDocument();
+    expect(within(evidence).getByText(/FOR-11/)).toBeInTheDocument();
+    const escape = panel.getByRole("region", { name: "Escape" });
+    for (const words of ["Waiting for the fix and the check", "FOR-10", "tests", "Test empty request body"]) {
+      expect(within(escape).getByText(words)).toBeInTheDocument();
+    }
+    // The list is still there, and another one takes the opened one's place.
+    open(F2);
+    expect(window.history.length).toBe(steps + 1);
+    fireEvent.keyDown(opened(), { key: "Escape" });
+    expect(screen.queryByRole("complementary", { name: "The opened finding" })).toBeNull();
+    expect(screen.getByRole("link", { name: F2.title })).toHaveFocus();
+
+    open(F1);
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "The opened finding" })).toBeNull());
   });
 
-  it("says in the row what the list says of a finding, and opens from its menu to the whole text", async () => {
+  it("says a title once when the text begins with it, and never the text in the list", async () => {
     const whole = `${"The sender retries. ".repeat(12)}These are its last words.`;
-    const cut = finding("f-1", "FOR-F1", `${whole.slice(0, 100)}…`, { detail: whole, source: "review", reported_by: "code_reviewer", sightings: 2 });
+    const cut = finding("f-1", "FOR-F1", `${whole.slice(0, 100)}…`, { detail: whole, source: "review", reported_by: "code_reviewer" });
     const byName = finding("f-2", "FOR-F2", "Reported by a person", { source: "person", reported_by: "ana_b" });
     const routes = findingsRoutes([cut, byName]);
-    routes["GET /api/v1/projects/foreman/findings/f-1"] = { ...cut, sighting_list: [], duplicates: [] };
-    await renderFindings("/dashboard/projects/foreman/findings", routes);
-    const [row, second] = screen.getAllByRole("row").slice(1);
-    for (const words of ["FOR-F1", "S2", "Open", "2 sightings", "Code reviewer"]) expect(within(row).getByText(words)).toBeInTheDocument();
-    expect(within(second).getByText("ana_b")).toBeInTheDocument();
+    routes["GET /api/v1/projects/foreman/findings/FOR-F1"] = { ...cut, sighting_list: [], duplicates: [] };
+    await renderFindings(PAGE, routes);
+    expect(screen.getByText("ana_b")).toBeInTheDocument();
     expect(screen.queryByText(/These are its last words/)).toBeNull();
+    open(cut);
+    expect(await within(opened()).findByText(/These are its last words/)).toBeInTheDocument();
+    expect(within(opened()).queryByText(cut.title)).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Open finding" }));
-    expect(await screen.findByText(/These are its last words/)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: cut.title })).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Close finding" }));
-    expect(screen.queryByText(/These are its last words/)).toBeNull();
+  it("opens one the list does not have, and says why when there is none", async () => {
+    const { unmount } = await renderFindings(`${PAGE}?finding=FOR-F3`);
+    expect(await within(opened()).findByText(/Declined: Intentional spacing\./)).toBeInTheDocument();
+    expect(opened()).not.toHaveFocus();
+    unmount();
+    const routes = findingsRoutes();
+    routes["GET /api/v1/projects/foreman/findings/FOR-F9"] = reply(404, { error: "Finding not found: FOR-F9.", code: "not_found" });
+    await renderFindings(`${PAGE}?finding=FOR-F9`, routes);
+    expect(await within(opened()).findByRole("alert")).toHaveTextContent("Finding not found: FOR-F9.");
+  });
+
+  it("picks every finding of a group", async () => {
+    await renderFindings();
+    const all = screen.getByRole("checkbox", { name: "Select all: Decide first" });
+    fireEvent.click(screen.getByRole("checkbox", { name: `Select: FOR-F1 ${F1.title}` }));
+    expect(all.indeterminate).toBe(true);
+    fireEvent.click(all);
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    fireEvent.click(all);
+    expect(screen.queryByRole("button", { name: "Accept as one task" })).toBeNull();
   });
 
   it("accepts several selected findings into one new fix task and never offers an existing task", async () => {
@@ -220,7 +293,7 @@ describe("the Findings tab", () => {
       findings: [],
       notes: ["FOR-F1's missing check is a criterion of the new task."],
     };
-    const { fetchImpl } = await renderFindings("/dashboard/projects/foreman/findings", routes);
+    const { fetchImpl } = await renderFindings(PAGE, routes);
     fireEvent.click(screen.getByRole("checkbox", { name: `Select: FOR-F1 ${F1.title}` }));
     fireEvent.click(screen.getByRole("checkbox", { name: `Select: FOR-F2 ${F2.title}` }));
 
@@ -229,8 +302,8 @@ describe("the Findings tab", () => {
     const dialog = await screen.findByRole("dialog", { name: "Accept 2 findings" });
     expect(within(dialog).queryByLabelText(/existing task/i)).toBeNull();
 
-    fireEvent.change(within(dialog).getByLabelText("Task title"), { target: { value: "Fix crash and word" } });
-    fireEvent.change(within(dialog).getByLabelText("Labels"), { target: { value: "unclear, urgent" } });
+    fireEvent.change(within(dialog).getByLabelText("Task title (optional)"), { target: { value: "Fix crash and word" } });
+    fireEvent.change(within(dialog).getByLabelText("Labels (optional)"), { target: { value: "unclear, urgent" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create fix task" }));
 
     expect(await screen.findByText(/Accepted 2 findings into FOR-99/)).toBeInTheDocument();
@@ -259,7 +332,8 @@ describe("the Findings tab", () => {
       finding: { ...F2, finding_key: "FOR-F4", title: "New person report" },
     });
 
-    const { fetchImpl } = await renderFindings("/dashboard/projects/foreman/findings", routes);
+    const { fetchImpl } = await renderFindings(ALL_PAGE, routes);
+    open(F1);
 
     // Report finding
     fireEvent.click(screen.getByRole("button", { name: "Report finding" }));
@@ -269,8 +343,7 @@ describe("the Findings tab", () => {
     expect(await screen.findByText("Reported FOR-F4.")).toBeInTheDocument();
 
     // Decline refusal stays inline in dialog
-    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Decline" }));
+    fireEvent.click(within(opened()).getByRole("button", { name: "Decline FOR-F1" }));
     const declineDialog = await screen.findByRole("dialog", { name: "Decline FOR-F1" });
     fireEvent.change(within(declineDialog).getByLabelText(/^Why it is declined/), { target: { value: "Not a bug" } });
     fireEvent.click(within(declineDialog).getByRole("button", { name: "Decline finding" }));
@@ -278,44 +351,44 @@ describe("the Findings tab", () => {
     fireEvent.click(within(declineDialog).getByRole("button", { name: "Keep it as it is" }));
 
     // Mark duplicate
-    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Mark duplicate" }));
+    more("FOR-F1", "Mark duplicate");
     const dupDialog = await screen.findByRole("dialog", { name: "Mark FOR-F1 duplicate" });
     fireEvent.change(within(dupDialog).getByLabelText(/^Duplicate of/), { target: { value: "FOR-F2" } });
     fireEvent.click(within(dupDialog).getByRole("button", { name: "Mark duplicate" }));
     expect(await screen.findByText("Marked FOR-F1 duplicate of FOR-F2.")).toBeInTheDocument();
 
     // Correct severity
-    fireEvent.click(screen.getByRole("button", { name: "Actions for FOR-F1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Correct severity" }));
+    more("FOR-F1", "Correct severity");
     const sevDialog = await screen.findByRole("dialog", { name: "Correct severity of FOR-F1" });
     fireEvent.change(within(sevDialog).getByLabelText("Severity"), { target: { value: "S3" } });
     fireEvent.click(within(sevDialog).getByRole("button", { name: "Save severity" }));
     expect(await screen.findByText("Updated FOR-F1 to S3.")).toBeInTheDocument();
 
     // Undo on decided finding
+    open(F3);
     fireEvent.click(screen.getByRole("button", { name: "Undo decision on FOR-F3" }));
     expect(await screen.findByText("Undid decision on FOR-F3.")).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/findings/f-3/undo")).toHaveLength(1);
   });
 
   it("hides all decision and escape controls when can_decide is false", async () => {
-    await renderFindings("/dashboard/projects/foreman/findings", findingsRoutes([F1, F3], { canDecide: false }));
+    await renderFindings(PAGE, findingsRoutes([F1], { canDecide: false }));
     expect(screen.queryByRole("button", { name: "Report finding" })).toBeNull();
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Undo / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Actions for / })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: F1.title }));
+    open(F1);
     expect(await screen.findByText("Waiting for the fix and the check")).toBeInTheDocument();
+    for (const name of [/^Accept /, /^Decline /, /^Actions for /]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit escape" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Record check" })).toBeNull();
   });
 
   it("offers caught_by_review in the escape log dialog", async () => {
-    await renderFindings("/dashboard/projects/foreman/findings", findingsRoutes([F1]));
-    fireEvent.click(screen.getByRole("button", { name: F1.title }));
+    await renderFindings(PAGE, findingsRoutes([F1]));
+    open(F1);
     fireEvent.click(await screen.findByRole("button", { name: "Edit escape" }));
     const dialog = await screen.findByRole("dialog", { name: "Escape log for FOR-F1" });
     const select = within(dialog).getByLabelText("Missed by");

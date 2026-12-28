@@ -16,7 +16,9 @@ export const MISSED_BY_OPTIONS = [
 
 /**
  * List a project's findings, open first and then by severity. Returns `{ items,
- * total, counts, canDecide }` for `usePagedList`.
+ * total, meta }` for `usePagedList`; `meta.toDecide` is how many of the
+ * matches wait for a person, `first` the S1 and S2 and `later` the rest. The
+ * long texts (detail and evidence) are left out: `getFinding` has them.
  */
 export function listFindings(
   client,
@@ -28,6 +30,7 @@ export function listFindings(
     severity: severities.length ? severities.join(",") : undefined,
     only_escapes: onlyEscapes ? "true" : undefined,
     q: q || undefined,
+    brief: "true",
     limit,
     offset,
   });
@@ -36,6 +39,7 @@ export function listFindings(
     total: payload?.total ?? 0,
     meta: {
       counts: payload?.counts ?? {},
+      toDecide: payload?.to_decide ?? { first: 0, later: 0 },
       canDecide: payload?.can_decide !== false,
     },
   }));

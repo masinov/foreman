@@ -108,7 +108,7 @@ describe("pageKey", () => {
     // The backlog and the settings are pages of their own, not tabs of the project.
     expect(pageKey("project-backlog", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
     expect(pageKey("project-findings", { projectId: "p" })).toBe(pageKey("project-backlog", { projectId: "p" }));
-    expect(pageKey("project-notes", { projectId: "p" })).toBe(pageKey("project-backlog", { projectId: "p" }));
+    expect(pageKey("project-settings-notes", { projectId: "p" })).toBe(pageKey("project-settings", { projectId: "p" }));
     expect(pageKey("project-settings", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
   });
 });

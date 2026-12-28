@@ -81,21 +81,36 @@
   box-shadow: var(--focus-ring);
 }
 
-/* Notes: about a machine or a resource, and the Backlog's tab of a project's
-   (docs/design/navigation-draft/12) */
-.notes-tab__rules {
-  gap: var(--space-3);
-}
-
-.notes-tab .summary__item {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-
+/* Notes: about a machine or a resource, and a project's (docs/design/look/21-notes.html) */
 .notes__list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* A note in the project's list: its text, and under it what is known of it. */
+.notes__words:focus {
+  outline: none;
+}
+
+.notes__words:focus-visible {
+  outline: var(--line-width) solid var(--color-focus);
+}
+
+.notes__words,
+.note__text {
+  max-width: var(--text-measure);
+  overflow-wrap: anywhere;
+}
+
+/* The kept notes about one machine, under its name. */
+.machine-notes + .machine-notes {
+  margin-top: var(--space-3);
+}
+
+.machine-notes__name {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
 }
 
 /* A row as a table's: its ground runs from edge to edge. */
@@ -135,10 +150,6 @@
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.note__text {
-  max-width: var(--text-measure);
 }
 
 /* Its state and what is known of it, parted by space. */

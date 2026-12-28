@@ -66,6 +66,26 @@ export function useRoute() {
   return { pathname, route, params, query };
 }
 
+/**
+ * This page's address with some of its query changed: `hrefWith({ finding: "FOR-F41" })`.
+ * A value that is null, false or "" leaves its name out; the rest of the query stays.
+ */
+export function useHrefWith() {
+  const { pathname, search } = useRouter();
+  return useCallback(
+    (changes) => {
+      const query = new URLSearchParams(search);
+      for (const [name, value] of Object.entries(changes)) {
+        if (value === null || value === undefined || value === false || value === "") query.delete(name);
+        else query.set(name, value === true ? "1" : String(value));
+      }
+      const text = query.toString();
+      return text ? `${pathname}?${text}` : pathname;
+    },
+    [pathname, search],
+  );
+}
+
 export function useNavigate() {
   return useRouter().navigate;
 }
@@ -84,9 +104,10 @@ function isPlainLeftClick(event) {
 /**
  * A real anchor. A plain click inside the rebuilt application is handled
  * without a page load; anything else (new tab, a modifier key, a path outside
- * the application) is left to the browser.
+ * the application) is left to the browser. `keepPlace` and `replace` are
+ * navigate's: for a link that changes something in the page the reader is on.
  */
-export const Link = React.forwardRef(function Link({ href, onClick, target, children, ...rest }, ref) {
+export const Link = React.forwardRef(function Link({ href, onClick, target, keepPlace = false, replace = false, children, ...rest }, ref) {
   const { browser, navigate } = useRouter();
 
   function handleClick(event) {
@@ -97,7 +118,7 @@ export const Link = React.forwardRef(function Link({ href, onClick, target, chil
     const url = new URL(href, browser.location.href);
     if (url.origin !== browser.location.origin || !isAppPath(url.pathname)) return;
     event.preventDefault();
-    navigate(href);
+    navigate(href, { keepPlace, replace });
   }
 
   return (

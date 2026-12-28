@@ -3042,7 +3042,7 @@ describe("task Overview findings", () => {
     await renderTask(BASE, taskRoutes({ task }));
     const details = await detailsColumn();
     const fixedLink = within(details).getByRole("link", { name: /FOR-F10 Parser panics on empty input/ });
-    expect(fixedLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F10");
+    expect(fixedLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F10");
     const fixes = within(details).getByRole("region", { name: /^Fixes findings/ });
     expect(fixes).toContainElement(fixedLink);
     expect(fixes).toHaveTextContent("S1, being fixed");
@@ -3052,7 +3052,7 @@ describe("task Overview findings", () => {
 
     expect(within(details).queryByText("Resources made")).toBeNull();
     const repLink = within(details).getByRole("link", { name: /FOR-F11 Side effect in logging helper/ });
-    expect(repLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F11");
+    expect(repLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F11");
     const reported = within(details).getByRole("region", { name: /^Findings reported/ });
     expect(reported).toContainElement(repLink);
     expect(reported).toHaveTextContent("S3, open");

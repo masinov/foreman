@@ -24,8 +24,8 @@ function titleOf(route, params, { ownProject, sprint, task }) {
   if (route.level === "sprint") return sprint?.title || route.title;
   if (route.level === "task") return [task?.task_key, task?.title].filter(Boolean).join(" ") || route.title;
   if (route.level !== "project" || !name) return route.title;
-  if (route.name.startsWith("project-settings")) return route.title.replace(/^Project settings\b/, `${name} settings`);
-  if (["project-backlog", "project-findings", "project-notes", "project-resources"].includes(route.name)) {
+  if (route.title.startsWith("Project settings")) return route.title.replace(/^Project settings\b/, `${name} settings`);
+  if (["project-backlog", "project-findings", "project-resources"].includes(route.name)) {
     return `${route.title} · ${name}`;
   }
   return route.title.replace(/^Project\b/, name);

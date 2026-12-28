@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { acceptTask, BACKLOG_STATES, declineTask, listBacklog, planBacklog } from "../../api/backlog";
@@ -6,84 +6,50 @@ import { errorSentence } from "../../api/client";
 import { listProjectSprints, SPRINT_STATUSES } from "../../api/sprints";
 import { usePagedList } from "../../api/usePagedList";
 import { useDelayedFlag, useResource } from "../../api/useResource";
-import { paths } from "../../app/paths";
-import { Link } from "../../app/router";
+import { Link, useHrefWith, useNavigate, useRoute } from "../../app/router";
+import { useQueryText } from "../../app/useQueryText";
 import { Button } from "../../ui/Button";
-import { ListPager } from "../../ui/ListPager";
+import { Checkbox } from "../../ui/Checkbox";
 import { ControlLine } from "../../ui/ControlLine";
 import { Field } from "../../ui/Field";
 import { Figures } from "../../ui/Figures";
-import { MoreMenu } from "../../ui/Menu";
+import { formatNear, humanize, plural } from "../../ui/format";
+import { ListPager } from "../../ui/ListPager";
+import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
-import { formatDay, humanize, plural } from "../../ui/format";
+import { CellLine, Table } from "../../ui/Table";
 import { useNotice } from "../../ui/Toast";
-import { Select } from "../../ui/Select";
-import { Checkbox } from "../../ui/Checkbox";
+import { WithOpened } from "../../ui/WithOpened";
 import { ReasonDialog } from "../shared/ReasonDialog";
-import { makerWords } from "../shared/words";
+import { EditTaskDialog } from "../task/EditTaskDialog";
+import { BacklogTaskPanel, FiledFrom, filerWords, isNamed } from "./BacklogTaskPanel";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { PlanNewSprintDialog } from "./PlanNewSprintDialog";
+import { SelectAll } from "./SelectAll";
 
 // Design README: the backlog shows 25 rows at a time.
 export const BACKLOG_PAGE = 25;
 
-const NEW_SPRINT = "new";
-
-/** Who filed a task, in words: a person, an agent role, or another system. */
-function filedBy(task) {
-  if (task.carried_from) return `carried from ${task.carried_from.title}`;
-  const source = task.source;
-  if (source && (source.reporter || source.system)) {
-    return [source.reporter, source.system ? `via ${source.system}` : null].filter(Boolean).join(" ");
-  }
-  return makerWords(task.created_by) || "unknown";
-}
-
-function TaskLink({ task }) {
-  return (
-    <Link className="row-link" href={paths.task(task.id)}>
-      {task.title}
-    </Link>
-  );
-}
-
-function Notice({ notice }) {
-  if (!notice) return null;
-  return (
-    <p className="notice notice--error" role="alert">
-      {notice.text}
-    </p>
-  );
-}
-
 /**
- * The Backlog tab (ADR-0021, ADR-0028): work that is in no sprint. A task is
- * planned into a sprint or declined.
+ * The Backlog page's Tasks (ADR-0021, ADR-0028;
+ * docs/design/look/19-backlog.html): work that is in no sprint, and the one
+ * that is opened beside the list. A task is planned into a sprint or declined.
  *
  * Where the project lets Foreman start backlog work on its own, what an agent
- * or another system filed and no person has accepted is listed apart as
- * requests: accepting one lets Foreman start it. Where a person plans
- * everything there is nothing for acceptance to decide, so there is one list
- * and no Accept.
+ * or another system filed and no person has accepted is listed apart, to
+ * accept: that lets Foreman start it. Where a person plans everything there is
+ * nothing for acceptance to decide, so there is one list and no Accept.
  *
  * Paging and the filter are the server's; the list is reloaded after every
- * change through `onChanged`, which also re-reads the count in the project head.
+ * change through `onChanged`, which also re-reads the counts in the tabs.
  */
 export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   const client = useApiClient();
-  const [filter, setFilter] = useState("");
-  const trimmed = filter.trim();
-  const [q, setQ] = useState(trimmed);
-  useEffect(() => {
-    if (!trimmed) {
-      setQ("");
-      return undefined;
-    }
-    const timer = setTimeout(() => setQ(trimmed), 200);
-    return () => clearTimeout(timer);
-  }, [trimmed]);
+  const navigate = useNavigate();
+  const hrefWith = useHrefWith();
+  const opened = useRoute().query.get("task") ?? "";
+  const [filter, setFilter, q] = useQueryText();
   const list = usePagedList(
     ["backlog", projectId, q],
     (apiClient, options) => listBacklog(apiClient, projectId, { q, ...options }),
@@ -109,67 +75,55 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   const [notice, setNotice] = useNotice();
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
-  const [target, setTarget] = useState(NEW_SPRINT);
   const [filing, setFiling] = useState(false);
-  const [namingSprint, setNamingSprint] = useState(false);
+  // The tasks that go into a sprint that is still to be named.
+  const [naming, setNaming] = useState(null);
   const [declining, setDeclining] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   const items = useMemo(() => list.items ?? [], [list.items]);
-  const filed = items.filter((task) => task.state === BACKLOG_STATES.filed);
-  const accepted = items.filter((task) => task.state === BACKLOG_STATES.accepted);
   const counts = list.meta?.counts ?? {};
   const foreman = list.meta?.foreman ?? { starts: false, limit: 0, started: null, ready: 0 };
-  const planTargets = sprints.data?.items ?? [];
-  const effectiveTarget = target === NEW_SPRINT || planTargets.some((entry) => entry.id === target) ? target : NEW_SPRINT;
+  const isRequest = (task) => task.state === BACKLOG_STATES.filed;
   // Requests are their own list only where accepting one has an effect.
-  const requests = foreman.starts ? filed : [];
-  const work = foreman.starts ? accepted : items;
+  const requests = foreman.starts ? items.filter(isRequest) : [];
+  const work = foreman.starts ? items.filter((task) => !isRequest(task)) : items;
+  const requestCount = foreman.starts ? (counts.filed ?? 0) : 0;
   const workCount = foreman.starts ? (counts.accepted ?? 0) : (counts.filed ?? 0) + (counts.accepted ?? 0);
-
   // Only rows still in the list count as selected: a reload can remove them.
-  const chosen = useMemo(() => items.filter((task) => selected.has(task.id)), [items, selected]);
-  const allChosen = work.length > 0 && work.every((task) => selected.has(task.id));
-  const allRequestsChosen = requests.length > 0 && requests.every((task) => selected.has(task.id));
-  const selectAll = useRef(null);
-  const selectAllRequests = useRef(null);
-  const workIndeterminate = work.some((task) => selected.has(task.id)) && !allChosen;
-  const requestsIndeterminate = requests.some((task) => selected.has(task.id)) && !allRequestsChosen;
-  useEffect(() => {
-    if (selectAll.current) selectAll.current.indeterminate = workIndeterminate;
-    if (selectAllRequests.current) selectAllRequests.current.indeterminate = requestsIndeterminate;
-  }, [workIndeterminate, requestsIndeterminate]);
+  const chosen = items.filter((task) => selected.has(task.id));
 
-  function toggle(task) {
+  const nameOf = (task) => task.task_key || task.id;
+  const openedHref = (task) => hrefWith({ task: nameOf(task) });
+  // Another one takes the opened one's place, so that going back always leads to the list.
+  const open = (task) => navigate(openedHref(task), { keepPlace: true, replace: Boolean(opened) });
+  const close = () => navigate(hrefWith({ task: null }), { keepPlace: true });
+  const isOpened = (task) => Boolean(opened) && isNamed(task, opened);
+
+  function select(tasks, picked) {
     setSelected((previous) => {
       const next = new Set(previous);
-      if (next.has(task.id)) next.delete(task.id);
-      else next.add(task.id);
-      return next;
-    });
-  }
-
-  function toggleGroup(group, allInGroup) {
-    setSelected((previous) => {
-      const next = new Set(previous);
-      for (const task of group) {
-        if (allInGroup) next.delete(task.id);
-        else next.add(task.id);
+      for (const task of tasks) {
+        if (picked) next.add(task.id);
+        else next.delete(task.id);
       }
       return next;
     });
   }
 
-  function changed() {
-    onChanged?.();
+  /** These have left the list: none stays selected, nor opened beside it. */
+  function left(tasks) {
+    select(tasks, false);
+    if (tasks.some(isOpened)) navigate(hrefWith({ task: null }), { keepPlace: true, replace: true });
   }
 
-  async function decide(task, action, done) {
+  async function accept(task) {
     setBusy(true);
     setNotice(null);
     try {
-      await action(client, task.id);
-      setNotice({ error: false, text: done(task) });
-      changed();
+      await acceptTask(client, task.id);
+      setNotice({ error: false, text: `Accepted ${task.title}. Foreman may start it.` });
+      onChanged();
     } catch (error) {
       setNotice({ error: true, text: errorSentence(error) });
     } finally {
@@ -177,17 +131,16 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
     }
   }
 
-  /** Plan the chosen tasks; resolves to a sentence when the API refuses. */
-  async function plan(destination, sprintTitle) {
-    const taskIds = chosen.map((task) => task.id);
+  /** Plan tasks; resolves to a sentence when the API refuses. */
+  async function plan(tasks, destination, sprintTitle) {
     setBusy(true);
     setNotice(null);
     try {
-      await planBacklog(client, projectId, { taskIds, ...destination });
-      setNotice({ error: false, text: `${plural(taskIds.length, "task")} planned into ${sprintTitle}.` });
-      setSelected(new Set());
-      setNamingSprint(false);
-      changed();
+      await planBacklog(client, projectId, { taskIds: tasks.map((task) => task.id), ...destination });
+      setNotice({ error: false, text: `${plural(tasks.length, "task")} planned into ${sprintTitle}.` });
+      setNaming(null);
+      left(tasks);
+      onChanged();
       return null;
     } catch (error) {
       return errorSentence(error);
@@ -196,171 +149,121 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
     }
   }
 
-  async function planSelected() {
-    if (chosen.length === 0) return;
-    if (effectiveTarget === NEW_SPRINT) {
-      setNamingSprint(true);
-      return;
-    }
-    const sprint = planTargets.find((entry) => entry.id === effectiveTarget);
-    const refusal = await plan({ sprintId: effectiveTarget }, sprint?.title ?? "the sprint");
-    if (refusal) setNotice({ error: true, text: refusal });
-  }
+  /** The sprints tasks may go into, as a menu's items. */
+  const planItems = (tasks) => [
+    ...(sprints.data?.items ?? []).map((sprint) => ({
+      key: sprint.id,
+      label: sprint.title,
+      detail: humanize(sprint.status),
+      onSelect: async () => {
+        const refusal = await plan(tasks, { sprintId: sprint.id }, sprint.title);
+        if (refusal) setNotice({ error: true, text: refusal });
+      },
+    })),
+    { key: "new", label: "A new sprint", icon: "plus", divider: Boolean(sprints.data?.items?.length), onSelect: () => setNaming(tasks) },
+  ];
 
   const pick = (task) => (
-    <Checkbox
-      aria-label={`Select: ${task.title}`}
-      checked={selected.has(task.id)}
-      onChange={() => toggle(task)}
-    />
+    <Checkbox aria-label={`Select: ${task.title}`} checked={selected.has(task.id)} onChange={(event) => select([task], event.target.checked)} />
   );
-  const by = (task) => {
-    const words = `${filedBy(task)}${task.responsible ? `, responsible: ${task.responsible.name || task.responsible.login}` : ""}`;
-    return (
-      <span className="quiet" title={words}>
-        {words}
-      </span>
-    );
-  };
-  const decline = (task) => (
-    <Button
-      small
-      disabled={busy}
-      aria-label={`Decline ${task.title}`}
-      onClick={() => setDeclining(task)}
+  const link = (task) => (
+    <Link
+      className="row-link"
+      href={openedHref(task)}
+      keepPlace
+      replace={Boolean(opened)}
+      data-place={nameOf(task)}
+      aria-current={isOpened(task) ? "true" : undefined}
     >
-      Decline
-    </Button>
+      {task.title}
+    </Link>
   );
   const keyColumn = {
     key: "key",
     header: "Key",
-    track: "max-content",
-    className: "backlog__key",
+    track: "minmax(var(--task-key-width), max-content)",
     render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
   };
+  const byColumn = {
+    key: "by",
+    header: "Filed by",
+    render: (task) => (
+      <span className="quiet backlog__by" title={filerWords(task)}>
+        {filerWords(task)}
+      </span>
+    ),
+  };
+  const dateColumn = {
+    key: "date",
+    phone: "beside",
+    header: "Date",
+    numeric: true,
+    render: (task) => <Figures quiet>{formatNear(task.created_at)}</Figures>,
+  };
 
-  // After its title, the same for a request and for work.
-  const factColumns = [
-    {
-      key: "type",
-      header: "Type",
-      className: "backlog__type",
-      render: (task) => <span className="secondary">{humanize(task.task_type)}</span>,
-    },
-    { key: "by", header: "Filed by", className: "backlog__by", render: by },
-    {
-      key: "date",
-      phone: "beside",
-      header: "Date",
-      className: "backlog__date",
-      numeric: true,
-      render: (task) => <Figures quiet>{formatDay(task.created_at)}</Figures>,
-    },
-  ];
-  const actionHeader = <span className="visually-hidden">Action</span>;
+  const requestColumns = (tight) =>
+    [
+      { key: "select", phone: "pick", header: <span className="visually-hidden">Select</span>, track: "var(--checkbox-size)", render: pick },
+      keyColumn,
+      {
+        key: "title",
+        phone: "main",
+        header: "Task",
+        fill: true,
+        render: (task) => (
+          <>
+            <CellLine>{link(task)}</CellLine>
+            {task.filed_from ? (
+              <p className="cell-under">
+                <FiledFrom task={task} />
+              </p>
+            ) : null}
+          </>
+        ),
+      },
+      ...(tight ? [] : [byColumn, dateColumn]),
+      {
+        key: "action",
+        phone: "end",
+        header: <span className="visually-hidden">Action</span>,
+        atEnd: true,
+        render: (task) => (
+          <span className="row-buttons">
+            <Button small disabled={busy} aria-label={`Accept ${task.title}`} onClick={() => accept(task)}>
+              Accept
+            </Button>
+            <Button variant="ghost" small disabled={busy} aria-label={`Decline ${task.title}`} onClick={() => setDeclining(task)}>
+              Decline
+            </Button>
+          </span>
+        ),
+      },
+    ];
 
-  const requestColumns = [
-    {
-      key: "select",
-      phone: "pick",
-      header: (
-        <Checkbox
-          ref={selectAllRequests}
-          aria-label="Select every request"
-          checked={allRequestsChosen}
-          disabled={requests.length === 0}
-          onChange={() => toggleGroup(requests, allRequestsChosen)}
-        />
-      ),
-      render: pick,
-    },
-    keyColumn,
-    { key: "title", phone: "main", header: "Request", fill: true, render: (task) => <TaskLink task={task} /> },
-    ...factColumns,
-    {
-      key: "action",
-      header: actionHeader,
-      actions: true,
-      render: (task) => (
-        <span className="row-buttons">
-          <Button
-            variant="ordinary"
-            small
-            disabled={busy}
-            aria-label={`Accept ${task.title}`}
-            onClick={() => decide(task, acceptTask, (done) => `Accepted ${done.title}.`)}
-          >
-            Accept
-          </Button>
-          <MoreMenu
-            small
-            label={`Actions for ${task.title}`}
-            triggerLabel={`Actions for ${task.title}`}
-            disabled={busy}
-            items={[
-              { key: "open", icon: "chevron-right", label: "Open task", href: paths.task(task.id) },
-              { key: "decline", icon: "close", label: "Decline", danger: true, divider: true, onSelect: () => setDeclining(task) },
-            ]}
-          />
-        </span>
-      ),
-    },
-  ];
-
-  const workColumns = [
+  const workColumns = (tight) => [
     {
       key: "select",
       phone: "pick",
-      header: (
-        <Checkbox
-          ref={selectAll}
-          aria-label="Select every task in the backlog"
-          checked={allChosen}
-          disabled={work.length === 0}
-          onChange={() => toggleGroup(work, allChosen)}
-        />
-      ),
+      header: <SelectAll bare of="the backlog" rows={work} selected={selected} onToggle={select} />,
+      track: "var(--checkbox-size)",
       render: pick,
     },
+    {
+      key: "priority",
+      phone: "labelled",
+      header: "Priority",
+      track: "max-content",
+      render: (task) => <Figures quiet>{task.priority ?? 0}</Figures>,
+    },
     keyColumn,
-    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <TaskLink task={task} /> },
-    ...factColumns,
-    { key: "action", header: actionHeader, actions: true, render: decline },
+    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine>{link(task)}</CellLine> },
+    ...(tight
+      ? []
+      : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),
   ];
+  const rowState = { selected: isOpened, onRowClick: open };
 
-  const planInto = (
-    <>
-      {chosen.length > 0 ? <span className="quiet">{chosen.length} selected</span> : null}
-      <label className="backlog__plan-label" htmlFor="backlog-plan-into">
-        Plan selected into
-      </label>
-      <Select
-        id="backlog-plan-into"
-        className="backlog__plan-into"
-        value={effectiveTarget}
-        onChange={(event) => setTarget(event.target.value)}
-      >
-        <option value={NEW_SPRINT}>A new sprint</option>
-        {planTargets.map((sprint) => (
-          <option key={sprint.id} value={sprint.id}>
-            {sprint.title} ({sprint.status})
-          </option>
-        ))}
-      </Select>
-      <Button variant={chosen.length > 0 ? "primary" : "ordinary"} disabled={chosen.length === 0 || busy} onClick={planSelected}>
-        Plan
-      </Button>
-    </>
-  );
-  const rowState = { selected: (task) => selected.has(task.id), rowHref: (task) => paths.task(task.id) };
-  // What Foreman has done with this backlog, where it starts work itself.
-  const foremanNote = !foreman.starts
-    ? undefined
-    : foreman.started === null
-      ? "Foreman starts these itself, when a sprint is active"
-      : `Foreman has started ${foreman.started} of ${foreman.limit} this sprint`;
-
+  const error = notice?.text ?? list.error ?? sprints.error;
   return (
     <Page className="backlog">
       {tabLine(
@@ -368,7 +271,22 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           New task
         </Button>,
       )}
-      <ControlLine actions={planInto}>
+      <ControlLine
+        actions={
+          chosen.length > 0 ? (
+            <>
+              <span className="quiet">{chosen.length} selected</span>
+              <Menu
+                label="Plan into a sprint"
+                trigger="Plan into a sprint"
+                triggerClassName="menu__trigger--button"
+                disabled={busy}
+                items={planItems(chosen)}
+              />
+            </>
+          ) : null
+        }
+      >
         <Field
           label="Filter the backlog"
           hideLabel
@@ -379,51 +297,89 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           className="control-line__filter"
         />
       </ControlLine>
-      <Notice notice={notice} />
-      {list.error ? (
+      {error ? (
         <p className="notice notice--error" role="alert">
-          {list.error}
+          {error}
         </p>
       ) : null}
-      {sprints.error ? (
-        <p className="notice notice--error" role="alert">
-          {sprints.error}
-        </p>
-      ) : null}
-      {placeholder ? (
-        <Section>
-          <Table caption="Backlog" columns={workColumns} placeholderRows={3} />
-        </Section>
-      ) : null}
-
-      {list.items && foreman.starts && (requests.length > 0 || (counts.filed ?? 0) > 0) ? (
-        <Section id="backlog-requests" title="Requests" count={counts.filed ?? 0} attention>
-          {requests.length > 0 ? (
-            <Table caption="Requests" columns={requestColumns} rows={requests} {...rowState} />
-          ) : (
-            <p className="empty">No request matches “{q}”.</p>
-          )}
-        </Section>
-      ) : null}
-
-      {list.items ? (
-        // The tab says what it is; it has a heading only where the requests are a list beside it.
-        <Section id="backlog-work" title="Backlog" hideTitle={!foreman.starts} count={workCount} note={foremanNote}>
-          {work.length > 0 ? (
-            <Table caption="Backlog" columns={workColumns} rows={work} {...rowState} />
-          ) : (
-            <p className="empty">{q ? `Nothing in the backlog matches “${q}”.` : "The backlog is empty."}</p>
-          )}
-          <ListPager
-            more="Show more"
-            loading={list.loadingMore}
-            hasMore={list.hasMore}
-            expanded={list.expanded}
-            onMore={() => list.loadMore()}
-            onFewer={list.collapse}
-          />
-        </Section>
-      ) : null}
+      <WithOpened
+        item={opened}
+        label="The opened task"
+        back="Tasks"
+        onClose={close}
+        opened={
+          opened ? (
+            <BacklogTaskPanel
+              key={opened}
+              projectId={projectId}
+              taskKey={opened}
+              listed={items.find(isOpened) ?? null}
+              ready={Boolean(list.items || list.error)}
+              revision={revision}
+              may={{
+                busy,
+                accepts: (task) => foreman.starts && isRequest(task),
+                accept,
+                decline: setDeclining,
+                edit: setEditing,
+                sprints: planItems,
+              }}
+              onClose={close}
+            />
+          ) : null
+        }
+      >
+        {(tight) => (
+          <>
+            {placeholder ? (
+              <Section>
+                <Table caption="Backlog" columns={workColumns(tight)} placeholderRows={3} />
+              </Section>
+            ) : null}
+            {list.items && requestCount > 0 ? (
+              <Section
+                id="backlog-requests"
+                title="To accept"
+                count={requestCount}
+                attention
+                actions={requests.length ? <SelectAll of="To accept" rows={requests} selected={selected} onToggle={select} /> : null}
+              >
+                {requests.length > 0 ? (
+                  <Table caption="To accept" hideHeader columns={requestColumns(tight)} rows={requests} {...rowState} />
+                ) : (
+                  <p className="empty">Nothing to accept matches “{q}”.</p>
+                )}
+              </Section>
+            ) : null}
+            {list.items ? (
+              <Section
+                id="backlog-work"
+                title={foreman.starts ? "Accepted" : "To plan"}
+                count={workCount}
+                note={foreman.starts && foreman.started !== null ? `Foreman has started ${foreman.started} of ${foreman.limit} this sprint` : undefined}
+              >
+                {work.length > 0 ? (
+                  <Table caption="Backlog" className="backlog__work" columns={workColumns(tight)} rows={work} {...rowState} />
+                ) : (
+                  <p className="empty">{q ? `Nothing in the backlog matches “${q}”.` : "The backlog is empty."}</p>
+                )}
+              </Section>
+            ) : null}
+            {list.items ? (
+              <div className="with-opened__pager">
+                <ListPager
+                  more="Show more"
+                  loading={list.loadingMore}
+                  hasMore={list.hasMore}
+                  expanded={list.expanded}
+                  onMore={() => list.loadMore()}
+                  onFewer={list.collapse}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+      </WithOpened>
 
       <NewTaskDialog
         projectId={projectId}
@@ -432,40 +388,41 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         onFiled={(task) => {
           setFiling(false);
           setNotice({ error: false, text: `Filed ${task?.title ?? "the task"}.` });
-          changed();
+          onChanged();
         }}
       />
+      {editing ? (
+        <EditTaskDialog
+          open
+          task={{ ...(items.find((task) => task.id === editing.id) ?? editing), in_backlog: true }}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setNotice({ error: false, text: `Saved ${nameOf(editing)}.` });
+            setEditing(null);
+            onChanged();
+          }}
+        />
+      ) : null}
       <PlanNewSprintDialog
-        open={namingSprint}
-        taskCount={chosen.length}
-        onClose={() => setNamingSprint(false)}
-        onSubmit={({ title, goal }) => plan({ newSprint: { title, goal } }, title)}
+        open={Boolean(naming)}
+        taskCount={naming?.length ?? 0}
+        onClose={() => setNaming(null)}
+        onSubmit={({ title, goal }) => plan(naming, { newSprint: { title, goal } }, title)}
       />
       <ReasonDialog
         open={Boolean(declining)}
-        title={declining ? `Decline ${declining.task_key || declining.title}` : "Decline this task"}
-        effect={
-          declining
-            ? `“${declining.title}” stays in the backlog, marked declined. Nothing runs it.`
-            : "The task stays in the backlog, marked declined. Nothing runs it."
-        }
-        ask="Why it is declined"
-        hint="Optional. Kept with the task in the backlog."
+        title={declining ? `Decline ${declining.task_key || declining.title}` : ""}
+        effect={declining ? declining.title : ""}
+        ask="Why it is declined (optional)"
         confirm="Decline task"
         doing="Declining…"
         run={(reason) => declineTask(client, declining.id, { reason })}
         onClose={() => setDeclining(null)}
         onDone={() => {
-          const declined = declining;
+          setNotice({ error: false, text: `Declined ${declining.title}.` });
+          left([declining]);
           setDeclining(null);
-          setSelected((previous) => {
-            if (!declined || !previous.has(declined.id)) return previous;
-            const next = new Set(previous);
-            next.delete(declined.id);
-            return next;
-          });
-          setNotice({ error: false, text: `Declined ${declined?.title ?? "the task"}.` });
-          changed();
+          onChanged();
         }}
       />
     </Page>
