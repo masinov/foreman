@@ -7,7 +7,6 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
-import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Status } from "../../ui/Status";
 import { formatDayTime, plural } from "../../ui/format";
@@ -167,10 +166,6 @@ function Fix({ fix, tasks }) {
             </span>
           </dd>
         </div>
-        <div className="details-list__row">
-          <dt>Which let it in</dt>
-          <dd className="secondary">Not said by the engine: whoever diagnoses the failure says it on a finding.</dd>
-        </div>
       </dl>
     </div>
   );
@@ -253,8 +248,8 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
   const last = rows[rows.length - 1];
 
   return (
-    <Page>
-      <Section>
+    <>
+      <Section id="sprint-workflow" title="Workflow">
         {read.error ? (
           <p className="notice notice--error" role="alert">
             {read.error}
@@ -292,11 +287,11 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
 
       {instance ? (
         <>
-          <Section id="sprint-visits" title="Its visits">
+          <Section id="sprint-visits" title="Visits">
             {rows.length ? null : <p className="empty">No visit is on record.</p>}
           </Section>
           {rows.length ? (
-            <ol className="timeline__rows" aria-label="Its visits">
+            <ol className="timeline__rows" aria-label="Visits">
               {rows.map((row) => (
                 <TimelineRow
                   key={row.key}
@@ -312,10 +307,7 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
       ) : null}
 
       {fixes.length ? (
-        <Section
-          id="sprint-fixes"
-          title={fixes.length > 1 ? "The fix tasks the check created" : "The fix task the check created"}
-        >
+        <Section id="sprint-fixes" title={fixes.length > 1 ? "Fix tasks" : "Fix task"} count={fixes.length > 1 ? fixes.length : undefined}>
           {fixes.map((fix) => (
             <Fix key={fix.fact.id} fix={fix} tasks={tasks} />
           ))}
@@ -325,6 +317,6 @@ export function SprintWorkflow({ sprint, tasks, engine }) {
       <Section id="sprint-steps" title="Steps">
         <StepsTable workflow={workflow} path={path} pathHeader="What the sprint did" decidedBy={decidedBy} />
       </Section>
-    </Page>
+    </>
   );
 }

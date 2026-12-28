@@ -2689,7 +2689,7 @@ describe("details beyond the usual", () => {
     const details = await screen.findByRole("region", { name: "Details" });
     const status = within(details).getByText("Status").closest(".details-list__row");
     expect(status).toHaveTextContent("Waiting Test");
-    expect(within(status).getByText("Staging environment in use by FOR-258, since 14:06")).toBeInTheDocument();
+    expect(within(status).getByText("After FOR-258, which has Staging environment, since 14:06")).toBeInTheDocument();
   });
 
   it("says what a finished task's kept working copy holds", async () => {

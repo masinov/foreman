@@ -6,6 +6,8 @@ export const TASKS_URL = "GET /api/v1/sprints/sprint-56/tasks";
 export const WORKFLOW_URL = "GET /api/v1/projects/foreman/workflow";
 export const STEPS_URL = "GET /api/v1/sprints/sprint-56/activity?limit=25&offset=0";
 export const PROBLEM_STEPS_URL = "GET /api/v1/sprints/sprint-56/activity?only=problems&limit=25&offset=0";
+export const NEEDS_YOU_URL = "GET /api/v1/sprints/sprint-56/needs-you?limit=5&offset=0";
+export const FINDINGS_URL = "GET /api/v1/sprints/sprint-56/findings";
 export const ACCEPTED_URL = "GET /api/v1/projects/foreman/backlog?limit=100&offset=0";
 
 export function sprintPayload(fields = {}) {
@@ -76,8 +78,10 @@ export const WORKFLOW = {
 /** A row of the sprint's activity, as `GET /sprints/{id}/activity` lists it: a run unless `source` says otherwise. */
 export function sprintRun(id, taskId, step, fields = {}) {
   const task = TASKS.find((entry) => entry.id === taskId);
+  const role = fields.role_id ?? "developer";
   return {
     source: "run",
+    who: fields.source === "event" ? "user" : role.startsWith("_builtin:") ? "foreman" : role,
     id,
     task_id: taskId,
     task_key: task?.task_key ?? null,
@@ -105,6 +109,8 @@ export function sprintRoutes({ sprint = sprintPayload(), tasks = TASKS, workflow
     [TASKS_URL]: { tasks },
     [WORKFLOW_URL]: workflow,
     [STEPS_URL]: { items: runs, total: runs.length, limit: 25, offset: 0 },
+    [NEEDS_YOU_URL]: { items: [], total: 0 },
+    [FINDINGS_URL]: { findings: [] },
     [ACCEPTED_URL]: { tasks: [], total: 0, counts: {}, triage: "human" },
   };
 }

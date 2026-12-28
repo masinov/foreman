@@ -57,6 +57,11 @@ export function listSprintTasks(client, sprintId, options) {
     .then((payload) => payload?.tasks ?? []);
 }
 
+/** The findings reported while the sprint's tasks ran, newest first, each with its state and its task's key. */
+export function listSprintFindings(client, sprintId, options) {
+  return client.get(`/sprints/${segment(sprintId)}/findings`, options).then((payload) => payload?.findings ?? []);
+}
+
 /** Change a sprint's title and/or goal (only fields given are sent). */
 export function updateSprint(client, sprintId, { title, goal }, options) {
   const body = {};

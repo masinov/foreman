@@ -1071,6 +1071,50 @@ class TaskMutations(MutationBase):
         read = self._stored_for_edit(task)
         return self._write_edit(task, read, self._edited_values(read, changes, valid_steps))
 
+    def reorder_task(self, task: Task, direction: str) -> list[Task]:
+        """Move a task not started one place earlier (``up``) or later (``down``) among its sprint's; return their order.
+
+        The engine starts a sprint's ``todo`` tasks by priority and then in
+        their order, so a task that passes one of another priority takes that
+        priority: no other task's changes. Moving the first one up or the last
+        one down changes nothing. What a task waits for still holds it,
+        wherever it stands. Read and written in one transaction, which has the
+        writers' lock: a task that starts meanwhile is refused, not moved.
+        """
+
+        if direction not in ("up", "down"):
+            raise MutationError("direction must be 'up' or 'down'.")
+        with self._one_transaction():
+            stored = self._stored_for_edit(task)
+            name = stored.task_key or stored.id
+            sprint = self.store.get_sprint(stored.sprint_id)
+            if sprint is None or sprint.is_backlog:
+                raise MutationError(f"Task {name} is in no sprint; its place in the backlog is its priority.")
+            if stored.status != "todo":
+                raise MutationError(f"Task {name} is {stored.status}: only a task not started has a place in the order.")
+            waiting = self.store.list_tasks(sprint_id=sprint.id, statuses=("todo",))
+            position = next(index for index, entry in enumerate(waiting) if entry.id == stored.id)
+            target = position - 1 if direction == "up" else position + 1
+            if target < 0 or target >= len(waiting):
+                return waiting
+            moved, passed = waiting[position], waiting[target]
+            waiting[position], waiting[target] = passed, moved
+            before = {entry.id: (entry.priority, entry.order_index) for entry in waiting}
+            moved.priority = passed.priority
+            # The places the tasks had, each now its own: equal ones, which
+            # the time a task was made parted, would not hold the new order.
+            last = None
+            for entry, place in zip(waiting, sorted(entry.order_index for entry in waiting)):
+                last = entry.order_index = place if last is None or place > last else last + 1
+            self.store.write_task_order(
+                [
+                    (entry.id, entry.priority, entry.order_index)
+                    for entry in waiting
+                    if (entry.priority, entry.order_index) != before[entry.id]
+                ]
+            )
+        return waiting
+
     def _edited_values(
         self, task: Task, changes: Mapping[str, Any], valid_steps: set[str] | None
     ) -> dict[str, Any]:

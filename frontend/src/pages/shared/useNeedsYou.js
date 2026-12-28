@@ -20,7 +20,7 @@ export const NEEDS_YOU_CAP = 5;
 const MAX_PAGE = 200;
 
 /**
- * What waits for a person, in every project or in one, and what may be done
+ * What waits for a person, in every project, in one or in one sprint, and what may be done
  * about each where it is listed.
  *
  * An item's decision is taken here when the list can show what it weighs
@@ -34,10 +34,10 @@ const MAX_PAGE = 200;
  * it leads, `asks` that a reason is asked first. `onChanged` runs after a
  * decision, for whatever else on the page counts what waits.
  */
-export function useNeedsYou({ projectId = null, onChanged }) {
+export function useNeedsYou({ projectId = null, sprintId = null, onChanged }) {
   const client = useApiClient();
   const navigate = useNavigate();
-  const list = usePagedList(["needs-you", projectId], (apiClient, options) => listNeedsYou(apiClient, { projectId, ...options }), {
+  const list = usePagedList(["needs-you", projectId, sprintId], (apiClient, options) => listNeedsYou(apiClient, { projectId, sprintId, ...options }), {
     pageSize: NEEDS_YOU_CAP,
   });
   const [expanded, setExpanded] = useState(false);

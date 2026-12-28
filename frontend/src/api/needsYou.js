@@ -26,8 +26,8 @@ export const NEEDS_YOU_KINDS = {
 };
 
 /** One page as `{ items, total }`. Without `projectId`, every project. */
-export function listNeedsYou(client, { projectId = null, limit, offset, ...options } = {}) {
-  const base = projectId ? `/projects/${segment(projectId)}/needs-you` : "/needs-you";
+export function listNeedsYou(client, { projectId = null, sprintId = null, limit, offset, ...options } = {}) {
+  const base = sprintId ? `/sprints/${segment(sprintId)}/needs-you` : projectId ? `/projects/${segment(projectId)}/needs-you` : "/needs-you";
   return client
     .get(`${base}${queryString({ limit, offset })}`, options)
     .then((payload) => ({ items: payload?.items ?? [], total: payload?.total ?? 0 }));

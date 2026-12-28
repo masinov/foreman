@@ -166,11 +166,16 @@ export function NeedsYou({ empty, onChanged }) {
   );
 }
 
-/** The same of one project, each with its answers in place (docs/design/look/01-project.html). */
-export function ProjectNeedsYou({ projectId, empty, onChanged }) {
-  const needs = useNeedsYou({ projectId, onChanged });
+/**
+ * The same of one project or, with `sprintId`, of one sprint, each with its
+ * answers in place (docs/design/look/01-project.html, 02-sprint.html). With no
+ * `empty` sentence it is not there while nothing waits.
+ */
+export function ProjectNeedsYou({ projectId, sprintId = null, empty = "", onChanged }) {
+  const needs = useNeedsYou({ projectId, sprintId, onChanged });
+  if (!empty && !needs.items?.length && !needs.notice && !needs.list.error) return null;
   return (
-    <NeedsYouSection id={`needs-you-${projectId}`} needs={needs} empty={empty}>
+    <NeedsYouSection id={`needs-you-${sprintId ?? projectId}`} needs={needs} empty={empty}>
       {(onAsk) =>
         needs.items?.length ? (
           <ul className="needs-cards">

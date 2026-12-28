@@ -27,9 +27,9 @@ describe("the sprint's task count right after a task is deleted", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/sprints/sprint-56"));
     await waitFor(() => expect(pending.length).toBeGreaterThan(0));
 
-    // The old figure ("2 to do") is not shown as if it were current.
-    expect(screen.queryByText(/2 to do/)).toBeNull();
+    // The old figure ("1 of 5") is not shown as if it were current.
+    expect(screen.queryByText(/^1 of 5$/)).toBeNull();
     pending.forEach((resolve) => resolve(after));
-    expect(await screen.findByText(/1 to do/)).toBeInTheDocument();
+    expect(await screen.findByText(/^1 of 4$/)).toBeInTheDocument();
   });
 });

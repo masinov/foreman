@@ -186,7 +186,8 @@ class MachineTests(ActivityCase):
         self.assertEqual([m["name"] for m in self.feed("/machines")["machines"]], [None, "elsewhere", "studio"])
         # The sprint's list says on which machine the step runs, and since when.
         rows = {row["id"]: row for row in self.feed("/sprints/s1/tasks")["tasks"]}
-        self.assertEqual(rows["t3"]["running"], {"started_at": "2026-01-03T00:00:00Z", "worker": "studio", "last": None})
+        self.assertEqual(rows["t3"]["running"], {"started_at": "2026-01-03T00:00:00Z", "worker": "studio",
+                                                    "worker_seen_at": worker.last_seen_at, "queued": None, "last": None})
 
     def test_what_a_running_step_did_last_and_since_when_a_task_waits(self) -> None:
         self.seed()
@@ -195,7 +196,7 @@ class MachineTests(ActivityCase):
         self.run_of("r-now", "t3", "2026-01-03T00:00:00Z", status="running", outcome=None, completed_at=None)
         self.run_of("r-before", "t4", "2026-01-03T01:00:00Z")
         for number, (kind, payload) in enumerate(
-            [("agent.message", {"text": "Reading the store."}), ("agent.file_change", {"tool": "Edit", "path": "a/b.py"}),
+            [("agent.message", {"text": "Reading the store."}), ("agent.file_change", {"tool": "Edit", "path": "/srv/p/.foreman/worktrees/P-3/a/b.py"}),
              ("agent.command", {"command": "pytest"})]
         ):
             self.store.save_event(

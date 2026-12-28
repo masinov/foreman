@@ -302,7 +302,10 @@ foreman config alpha --set label_needs='{"ui": {"test": ["screen"]}}'
   `waits_for_resources=staging (held by FOR-40)`, and `foreman task show`
   says the step, since when, and for what; a task of another project is
   said without naming it. The engine's pass ends `waiting` and says the
-  same.
+  same. The dashboard says it on the task's row and card in its sprint and on
+  the project's Overview: "Test, after FOR-40, which has staging", "after
+  FOR-40's test run (test-database)" when the holder runs its tests under it,
+  "after FOR-40's merge", "after FOR-40's Claude Code step".
 - **Recorded.** The task's Activity has `engine.resource_wait` when its step
   starts to wait (what for, and who holds it), and `engine.resource_waited`
   when it takes them: the seconds it waited for each resource, counted while

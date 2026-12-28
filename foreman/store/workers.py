@@ -289,6 +289,15 @@ class WorkerStore(StoreBase):
         ).fetchall()
         return [_row_to_worker_step(row) for row in rows]
 
+    def waiting_worker_steps(self, project_id: str) -> list[WorkerStep]:
+        """The steps of a project sent to a worker that none has taken yet, oldest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE state = 'queued' AND project_id = %s ORDER BY created_at, id",
+            (project_id,),
+        ).fetchall()
+        return [_row_to_worker_step(row) for row in rows]
+
     def last_worker_of_task(self, task_id: str) -> str | None:
         """The worker the task's latest step ran on, if it can still take one."""
 

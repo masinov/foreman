@@ -318,9 +318,17 @@
 
   /* Widths of particular columns */
   --filed-by-width: 200px;
-  --task-status-width: 112px;
-  --board-column-width: 240px;
-  --board-heading-height: 44px;
+  /* The sprint's lists: they stand under one another, so what they share is as wide in each */
+  --task-state-width: 70px;
+  --task-key-width: 60px;
+  --task-type-width: 62px;
+  --task-machine-width: 88px;
+  --task-took-width: 72px;
+  --task-spend-width: 52px;
+  /* From the machine's column to the row's end, over what stands there in the lists beside it. */
+  --task-wait-width: calc(var(--task-machine-width) + var(--task-took-width) + var(--task-spend-width) + 2 * var(--cell-gap));
+  --task-wait-max-width: 360px;
+  --board-column-width: 200px;
   --board-card-line-height: 19px;
   --board-fade-width: 24px;
   --board-scrollbar: 0px;

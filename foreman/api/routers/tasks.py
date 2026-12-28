@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, MergeCorrection, MergeWaiver, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskComplete, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, MergeCorrection, MergeWaiver, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskComplete, TaskDenial, TaskMove, TaskOrderMove, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -67,6 +67,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 requested_by=body.requested_by,
             )
         )
+
+    @router.post("/tasks/{task_id}/order")
+    def reorder_task(task_id: str, body: TaskOrderMove = Depends(body_as(TaskOrderMove))) -> dict[str, Any]:
+        """Move a task not started one place up or down among its sprint's."""
+
+        return with_api(lambda api: api.tasks.reorder_task(task_id, direction=body.direction))
 
     @router.post("/tasks/{task_id}/move")
     def move_task(task_id: str, body: TaskMove = Depends(body_as(TaskMove))) -> dict[str, Any]:

@@ -390,7 +390,7 @@ class ThePagesSayIt(HandMergeCase):
         self.assertEqual(listed["merge"]["step_commit"], sha)
         self.assertEqual(board[0]["finished"]["how"], "merged_by_hand")
         merged = [item for item in activity if item["step"] == "merge"]
-        self.assertEqual([(item["actor"], item["who"]) for item in merged], [("ada", "user")])
+        self.assertEqual([(item["actor"], item["who"], item["merged_sha"]) for item in merged], [("ada", "user", sha)])
 
 
 if __name__ == "__main__":

@@ -5,12 +5,14 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
-import { plural } from "../../ui/format";
-import { Spend } from "../../ui/Spend";
+import { formatDayTime, formatNear, formatSince, plural } from "../../ui/format";
 import { Status } from "../../ui/Status";
+import { sinceOf, waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
+import { upperFirst } from "../shared/resourceWords";
 import { TaskChecks } from "./TaskChecks";
-import { boardColumns, stageOf, waitsForMerge } from "./taskStage";
+import { boardColumns, stateOf, waitsForMerge } from "./taskStage";
+import { machineOf } from "./underWay";
 
 // Which columns a person folded or opened themselves, per project, in this
 // browser. A column nobody chose for is folded when it is empty.
@@ -100,62 +102,85 @@ function useBoardFit(ref, contentKey) {
   return fit;
 }
 
-const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /**
- * What a card says at its key's right: what the task cost once it is done,
- * else its status. "Queued" and "Done" are the column's own name.
+ * What a card says under its title: "Running on server-2", "Needs you, asked a
+ * question", "After FOR-1's test run", and how a person finished it by hand.
+ * Nothing where the column says it all.
  */
-function CardStatus({ task, stage }) {
-  if (task.status === "done") return <Spend amount={task.totals?.total_cost_usd} where="row" quiet />;
-  if (stage.status === "Queued") return null;
-  return (
-    <span title={stage.title || undefined}>
-      <Status tone={stage.tone}>{stage.status}</Status>
-    </span>
-  );
+function cardLine(task, engine) {
+  const hand = finishedByHand(task);
+  if (hand) return { tone: "idle", text: upperFirst(hand.who ? `${hand.how} by ${hand.who}` : hand.how), title: hand.sentence };
+  if (task.status === "done") return null;
+  const { tone, word, needsYou, title } = stateOf(task, engine);
+  const waits = waitWords(task, engine);
+  const machine = machineOf(task);
+  // Where it stopped or waits for a person the word says so first; elsewhere what it waits for says it.
+  const text = !waits
+    ? [word, machine ? `on ${machine.replace(/^This/, "this")}` : ""].filter(Boolean).join(" ")
+    : needsYou || tone === "failed"
+      ? `${word}, ${waits}`
+      : upperFirst(waits);
+  if (task.status === "todo" && !waits) return null;
+  return { tone, text, title: title || text };
 }
 
+/** At a card's right: since when it runs or waits, and when a done one was merged. */
+function CardTime({ task }) {
+  if (task.status === "done") {
+    return (
+      <Figures quiet title={formatDayTime(task.finished?.at)}>
+        {formatNear(task.finished?.at)}
+      </Figures>
+    );
+  }
+  return task.status === "todo" || task.status === "triage" ? null : <Figures quiet>{formatSince(sinceOf(task))}</Figures>;
+}
+
+/** A line's words, with a task's key never parted at its hyphen. */
+const keysWhole = (text) =>
+  text.split(/\b([A-Z][A-Z0-9]*-F?\d+)\b/).map((part, index) =>
+    index % 2 ? (
+      <span key={index} className="board-card__key">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+
 function Card({ task, engine, busy, onApprove }) {
-  // A task a person finished by hand says so, and who: the column only says Done.
-  const hand = finishedByHand(task);
-  const stage = stageOf(task, engine);
+  const line = cardLine(task, engine);
   return (
     <article className={task.status === "done" ? "board-card board-card--done" : "board-card"}>
       <div className="board-card__head">
         <Figures quiet>{task.task_key || "—"}</Figures>
-        <CardStatus task={task} stage={stage} />
+        <CardTime task={task} />
       </div>
-      <Link className="row-link" href={paths.task(task.id)}>
+      <Link className="row-link board-card__title" href={paths.task(task.id)}>
         {task.title}
       </Link>
-      {stage.wait ? (
-        <span className="board-card__wait" title={stage.wait.title}>
-          {stage.wait.text}
+      {line ? (
+        <span className="board-card__line" title={line.title || undefined}>
+          <Status tone={line.tone}>{keysWhole(line.text)}</Status>
         </span>
       ) : null}
-      {/* Nothing of a task that has not started is checked: its card is its key and its title. */}
-      {task.status === "todo" || task.status === "triage" ? null : (
-        <span className="board-card__checks">
-          <TaskChecks task={task} />
-        </span>
-      )}
-      {hand ? (
-        <span className="board-card__finished" title={hand.sentence}>
-          {hand.who ? `${upperFirst(hand.how)} by ${hand.who}` : upperFirst(hand.how)}
-        </span>
-      ) : null}
+      {/* What an approval rests on, where it is given. */}
       {waitsForMerge(task) ? (
-        <Button
-          variant="ordinary"
-          small
-          className="board-card__approve"
-          disabled={busy}
-          aria-label={`Approve ${task.task_key || task.title}`}
-          onClick={() => onApprove(task)}
-        >
-          Approve
-        </Button>
+        <>
+          <span className="board-card__checks">
+            <TaskChecks task={task} />
+          </span>
+          <Button
+            variant="ordinary"
+            small
+            className="board-card__approve"
+            disabled={busy}
+            aria-label={`Approve ${task.task_key || task.title}`}
+            onClick={() => onApprove(task)}
+          >
+            Approve
+          </Button>
+        </>
       ) : null}
     </article>
   );
@@ -175,7 +200,7 @@ function Column({ column, engine, folded, onToggle, busy, onApprove }) {
         <button type="button" className="board__unfold" aria-expanded="false" aria-label={`Show ${column.label}`} onClick={onToggle}>
           <span className="board__folded-name">
             {column.label}
-            <Count column={column} />
+            {column.tasks.length ? <Count column={column} /> : null}
           </span>
           <Caret direction="right" />
         </button>
@@ -208,7 +233,7 @@ function Column({ column, engine, folded, onToggle, busy, onApprove }) {
 }
 
 /**
- * One column per step of the project's workflow, Queued first and Done last.
+ * One column per step of the project's workflow, To do first and Done last.
  * The engine moves the cards; nothing here is draggable. A column folds to
  * a narrow strip with its name and count; an empty one starts folded, and a
  * person's own choice is remembered per project.
@@ -253,7 +278,7 @@ export function TaskBoard({ projectId, tasks, workflow, engine, busy, onApprove 
         </div>
       </div>
       {cancelled > 0 ? (
-        <p className="board-note">{plural(cancelled, "cancelled task")} not shown on the board.</p>
+        <p className="board-note">{plural(cancelled, "cancelled task")} not on the board.</p>
       ) : null}
     </>
   );

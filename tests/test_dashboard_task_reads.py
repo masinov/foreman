@@ -408,6 +408,25 @@ class TaskReadsCase(unittest.TestCase):
         fields.update(kw)
         self.store.save_run(Run(**fields))
 
+    def test_a_sprints_activity_names_the_commit_a_merge_landed_as_apart_from_the_one_a_run_ran_on(self) -> None:
+        self.task("t", task_key="P-1")
+        head, landed = "12ac73a" + "0" * 33, "c4002b8" + "0" * 33
+        merge = dict(role_id="_builtin:merge", workflow_step="merge", agent_backend="builtin", model=None)
+        self.sprint_run("r-dev", "t", 1, commit_sha=head)
+        self.sprint_run("r-test", "t", 2, role_id="_builtin:run_tests", workflow_step="test", agent_backend="builtin",
+                        outcome="success", commit_sha=head)
+        self.sprint_run("r-steer", "t", 3, role_id="code_reviewer", workflow_step="review", outcome="steer", commit_sha=head)
+        self.sprint_run("r-conflict", "t", 4, outcome="conflict", commit_sha=head, **merge)
+        self.sprint_run("r-merge", "t", 5, outcome="success", commit_sha=head, **merge)
+        self.store.save_event(Event(id="e-merge", run_id="r-merge", task_id="t", project_id="p", event_type="engine.merge",
+                                    timestamp="2026-01-01T00:05:01Z", payload={"sha": landed}))
+
+        for query in ("", "?only=problems"):
+            items = {i["id"]: i for i in self.get(f"/api/v1/sprints/s/activity{query}").json()["items"]}
+            self.assertEqual({i["commit_sha"] for i in items.values()}, {head})
+            self.assertEqual({id: i["merged_sha"] for id, i in items.items() if i["merged_sha"]},
+                             {} if query else {"r-merge": landed})
+
     def test_a_sprints_activity_is_what_happened_to_its_tasks_newest_first(self) -> None:
         self.task("t", task_key="P-1")
         self.task("u", task_key="P-2")

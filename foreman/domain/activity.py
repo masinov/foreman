@@ -40,6 +40,9 @@ HAND_EVENTS: dict[str, str] = {
     "human.gate_released": "released from its gate",
 }
 
+#: The step that merges a task.
+MERGE_ROLE = "_builtin:merge"
+
 #: Outcomes that send a task back or stop it.
 PROBLEM_OUTCOMES: frozenset[str] = frozenset(
     {"steer", "deny", "denied", "changes_requested", "request_changes",
@@ -158,7 +161,7 @@ FEED = FeedRule(
     skip_outcomes=tuple(sorted(RECORD_OUTCOMES)),
     gate_role=GATE_ROLE,
     answer_role="_builtin:answer",
-    merge_role="_builtin:merge",
+    merge_role=MERGE_ROLE,
     record_role=ENGINE_RECORD_ROLE,
     record_outcomes=("noted", "success"),
     task_outcomes=("ask", "blocked"),

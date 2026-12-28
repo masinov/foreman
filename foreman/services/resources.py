@@ -10,8 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from ..definitions.needs import usable_resources
+from ..definitions.workflows import RUN_TESTS_ROLE
 from ..domain.models import Lease, Project, Task
 from ..domain.resources import (
+    HOLD_KIND_STEP,
     PLACE_SERVER,
     Resource,
     ResourceWait,
@@ -453,15 +455,28 @@ def resources_made_by_task(store: ForemanStore, task: Task) -> list[dict[str, An
     return found
 
 
-def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[str, Any]]:
+def _in_test_run(store: ForemanStore, lease: Lease) -> bool:
+    """Whether a resource is held for a run of the project's tests, by the engine's test step."""
+
+    if lease.hold_kind != HOLD_KIND_STEP or not lease.run_id:
+        return False
+    run = store.get_run(lease.run_id)
+    return run is not None and run.role_id == RUN_TESTS_ROLE
+
+
+def resource_waits(
+    store: ForemanStore, *, project_id: str, kind: str = HOLD_KIND_STEP
+) -> dict[str, dict[str, Any]]:
     """What each task of a project that waits for its step's resources waits for, by task id.
 
     For each: the step, since when, the resources it asked for, and each
     one it could not take with who holds it, a task of this project by its
-    key and another project's without naming it (ADR-0050 section 2).
+    key and another project's without naming it (ADR-0050 section 2), and
+    whether a test run does. ``kind`` ``command`` gives the waits of the
+    agents' own commands (``foreman resource hold``), whose steps run.
     """
 
-    waits = store.open_resource_waits(project_id=project_id)
+    waits = store.open_resource_waits(project_id=project_id, kind=kind)
     if not waits:
         return {}
     blocking = sorted({resource_id for wait in waits for resource_id in wait.blocking_ids})
@@ -474,13 +489,16 @@ def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[st
         waits_for = []
         for resource_id in wait.blocking_ids:
             resource = resources.get(resource_id)
-            held_by = [holder_words(store, lease, project_id) for lease in holders.get(resource_id, [])]
+            leases = holders.get(resource_id, [])
+            held_by = [holder_words(store, lease, project_id) for lease in leases]
             backend = backend_of_steps_resource(resource) if resource else None
             waits_for.append(
                 {
                     "name": resource.name if resource else resource_id,
                     "place": resource.place if resource else None,
                     "held_by": held_by,
+                    # Every one of its holders is a test run: what is waited for is that run.
+                    "test_run": bool(leases) and all(_in_test_run(store, lease) for lease in leases),
                     # A backend's cap: "Claude Code runs 1 step at once here".
                     "cap": backend_steps_words(backend, resource.holders)
                     if backend and resource

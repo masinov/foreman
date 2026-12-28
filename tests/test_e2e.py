@@ -668,7 +668,7 @@ class TestResourcesOnAPhone:
 class TestSprintListAndBoard:
     """A sprint's list and board as drawn (docs/design/look/02, 03 and 08), with a task that waits for a resource."""
 
-    WAIT = "Staging environment in use by FOR-258, since "
+    WAIT = re.compile("[Aa]fter FOR-258, which has Staging environment")
 
     @pytest.fixture(autouse=True)
     def _let_go(self, page: Page):
@@ -685,6 +685,15 @@ class TestSprintListAndBoard:
                 "waits_for": [{"name": "Staging environment", "place": "server", "held_by": ["FOR-258"], "cap": None}],
             },
         }
+        since = "2026-11-02T14:06:00Z"
+        needs_you = {
+            "kind": "approve_merge", "project_id": _PROJECT_ID, "project_name": "E2E", "sprint_id": _SPRINT_ID, "sprint_title": "E2E",
+            "task_id": _TASK_BLOCKED_ID, "task_key": "FOR-377", "task_title": "Decide how long a seat stays held", "since": since,
+            "evidence": {"tests_status": "passed", "review_outcome": "approved", "head_sha": "b232eb1aa0c0ffee"},
+        }
+        page.route(
+            f"**/api/v1/sprints/{_SPRINT_ID}/needs-you**", lambda route: route.fulfill(json={"items": [needs_you], "total": 1})
+        )
         merge = {"workflow_current_step": "merge_approval", "awaiting_human_gate": True, "gate_policy": "merge_approval",
                  "checks": {"tests": "passed", "review": "approve", "commit": "b232eb1aa0c0ffee"}}
 
@@ -698,23 +707,35 @@ class TestSprintListAndBoard:
         page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", as_waiting)
         page.set_viewport_size({"width": width, "height": 844})
         page.goto(f"{url}/dashboard/sprints/{_SPRINT_ID}{path}")
-        expect(page.get_by_role("main").get_by_text(self.WAIT)).to_be_visible()
+        expect(self._wait(page)).to_be_visible()
+
+    def _wait(self, page: Page):
+        # A card parts the key from the words around it, so the line is found, not the text.
+        return page.get_by_role("main").locator(".cell-line__text, .board-card__line").filter(has_text=self.WAIT)
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("path", ["", "/board", "/activity", "/checks"], ids=["list", "board", "activity", "checks"])
+    def test_no_page_scrolls_sideways(self, page: Page, live_dashboard_url: str, path: str, width: int) -> None:
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}{path}")
+        expect(page.get_by_role("navigation", name="Sprint")).to_be_visible()
+        page.wait_for_load_state("load")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     @pytest.mark.parametrize("width", [1440, 390])
     @pytest.mark.parametrize("path", ["", "/board"], ids=["list", "board"])
-    def test_no_page_scrolls_sideways_and_a_wait_is_read_whole(
+    def test_a_wait_is_read_whole(
         self, page: Page, live_dashboard_url: str, path: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, path, width)
-        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert page.get_by_role("main").get_by_text(self.WAIT).evaluate("el => el.scrollWidth <= el.parentElement.clientWidth")
+        assert self._wait(page).evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1")
 
     @pytest.mark.parametrize("width", [1440, 1360, 1024, 390])
     def test_approve_is_never_cut_off(self, page: Page, live_dashboard_url: str, width: int) -> None:
         self._open(page, live_dashboard_url, "", width)
         assert page.get_by_role("button", name=re.compile("^Approve")).evaluate("""(el) => {
-            const box = el.getBoundingClientRect(), list = el.closest(".table-scroll").getBoundingClientRect();
-            return box.right <= list.right && box.right <= window.innerWidth;
+            const box = el.getBoundingClientRect(), group = el.closest("section").getBoundingClientRect();
+            return box.right <= group.right && box.right <= window.innerWidth;
         }""")
 
     def test_the_list_keeps_one_left_edge(self, page: Page, live_dashboard_url: str) -> None:
@@ -728,29 +749,81 @@ class TestSprintListAndBoard:
                 return Math.round(range.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
             };
             const main = document.querySelector("main");
-            return [main.querySelector(".tabs__link"), main.querySelector("th"), main.querySelector("tbody td")].map(left);
+            return [main.querySelector(".tabs__link"), main.querySelector("h2"), main.querySelector("tbody td")].map(left);
         }""")
         assert edges == [24, 24, 24]
 
-    def test_on_a_phone_a_row_is_two_lines_with_approve_beside_its_title(
+    def test_the_lists_stand_under_one_another(self, page: Page, live_dashboard_url: str) -> None:
+        page.set_viewport_size({"width": 1440, "height": 844})
+
+        def of_each(route) -> None:
+            sample = route.fetch().json()["tasks"][0]
+            route.fulfill(json={"tasks": [
+                {**sample, "id": status, "task_key": f"FOR-{at}", "status": status}
+                for at, status in enumerate(["in_progress", "todo", "done", "cancelled"], start=101)
+            ]})
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", of_each)
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        expect(page.get_by_role("table", name="Cancelled")).to_be_visible()
+        # The key, the title and the type begin at the same place in each list.
+        edges = page.locator(".task-list").evaluate_all("""(tables) => tables.map((table) =>
+            [1, 2, 3].map((at) => Math.round(table.querySelectorAll("tbody tr:first-child > td")[at].getBoundingClientRect().left)))""")
+        assert len(edges) == 4
+        assert all(each == edges[0] for each in edges), edges
+
+    def test_on_a_phone_what_needs_you_is_over_the_list_and_a_row_ends_with_its_state(
         self, page: Page, live_dashboard_url: str
     ) -> None:
         self._open(page, live_dashboard_url, "", 390)
-        row = page.get_by_role("row").filter(has=page.get_by_role("button", name=re.compile("^Approve")))
-        title, button, status = (
-            row.get_by_role("link").bounding_box(),
-            row.get_by_role("button").bounding_box(),
-            row.get_by_text("Waiting for merge approval").bounding_box(),
-        )
-        assert button["y"] < title["y"] + title["height"] and button["x"] >= title["x"] + title["width"]
-        assert status["y"] >= title["y"] + title["height"]
-        assert status["x"] + status["width"] <= 390 - 16 + 1
+        needs_you = page.get_by_role("region", name=re.compile("^Needs you")).bounding_box()
+        under_way = page.get_by_role("region", name=re.compile("^Under way"))
+        assert needs_you["y"] + needs_you["height"] <= under_way.bounding_box()["y"] + 1
+        row = under_way.get_by_role("row").filter(has_text=self.WAIT)
+        title, state = row.get_by_role("link").bounding_box(), row.get_by_text("Waiting", exact=True).bounding_box()
+        assert state["y"] >= title["y"] + title["height"]
+        assert state["x"] + state["width"] <= 390 - 16 + 1
+
+    def test_the_order_is_changed_by_the_keyboard(self, page: Page, live_dashboard_url: str) -> None:
+        keys = ["FOR-1", "FOR-2", "FOR-3"]
+
+        def tasks(route) -> None:
+            answer = route.fetch()
+            sample = next(task for task in answer.json()["tasks"] if task["id"] == _TASK_TODO_ID)
+            route.fulfill(json={"tasks": [
+                {**sample, "id": key, "task_key": key, "title": f"Task {key}", "status": "todo", "waits_for": []} for key in keys
+            ]})
+
+        def order(route) -> None:
+            key = route.request.url.split("/")[-2]
+            at = keys.index(key)
+            to = at + {"up": -1, "down": 1}[route.request.post_data_json["direction"]]
+            keys[at], keys[to] = keys[to], keys[at]
+            route.fulfill(json={"id": key, "todo_order": list(keys)})
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", tasks)
+        page.route("**/api/v1/tasks/*/order", order)
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        page.get_by_role("button", name="Change order").focus()
+        page.keyboard.press("Enter")
+        for _ in range(4):
+            page.keyboard.press("Tab")
+            if page.evaluate("document.activeElement.getAttribute('aria-label')") == "Move FOR-1 later":
+                break
+        titles = page.get_by_role("table", name="To do").get_by_role("link")
+        page.keyboard.press("Enter")
+        expect(titles).to_have_text(["Task FOR-2", "Task FOR-1", "Task FOR-3"])
+        # The focus goes with the row, so the same key moves it on; at the end it is on the way back.
+        expect(page.get_by_role("button", name="Move FOR-1 later")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(titles).to_have_text(["Task FOR-2", "Task FOR-3", "Task FOR-1"])
+        expect(page.get_by_role("button", name="Move FOR-1 sooner")).to_be_focused()
 
     def test_on_a_phone_the_facts_of_an_activity_row_are_one_line(self, page: Page, live_dashboard_url: str) -> None:
         def run(number: int, role: str, outcome: str, seconds: int, cost: float) -> dict:
             return {
                 "source": "run", "id": f"run-{role}-{seconds}", "task_id": _TASK_IP_ID, "task_key": "FOR-390",
-                "task_title": "The new look: a task's Changes, Checks and Activity, on a desktop and a phone",
+                "task_title": "The new look: a task's Changes", "who": role,
                 "at": f"2026-12-26T2{number}:29:00Z", "role_id": role, "step": "develop" if role == "developer" else "code_review", "status": "completed",
                 "outcome": outcome, "duration_ms": seconds * 1000, "cost_usd": cost,
             }
@@ -771,18 +844,13 @@ class TestSprintListAndBoard:
         page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}/activity")
         rows = page.get_by_role("main").locator("tbody tr")
         expect(rows).to_have_count(6)
-        # The seconds give their room; the whole duration is on hover, and on the page the row leads to.
-        for index, (took, whole, said) in enumerate([
-            ("6 min", "6 min 23 s", "Approved"), ("25 min", "25 min 44 s", "Approved"),
-            ("59 min", None, "Developed"), ("42 s", None, "Approved"),
-            ("26 min", None, "Failed"), ("26 min", None, "Approved"),
+        for index, (took, said) in enumerate([
+            ("6 min, $2.62", "Code reviewer"), ("25 min, $12.79", "Code reviewer"), ("59 min, $24.18", "Developer"),
+            ("42 s, $0.31", "Code reviewer"), ("26 min, $10.88", "Code reviewer"), ("26 min, $12.88", "Security reviewer"),
         ]):
             row = rows.nth(index)
-            duration = row.get_by_text(took, exact=True)
-            if whole:
-                expect(duration).to_have_attribute("title", whole)
             key, first, last = (
-                row.get_by_text("FOR-390", exact=True).bounding_box(), duration.bounding_box(),
+                row.get_by_text("FOR-390", exact=True).bounding_box(), row.get_by_text(took, exact=True).bounding_box(),
                 row.get_by_text(said, exact=True).bounding_box(),
             )
             assert abs(key["y"] - last["y"]) < 4 and abs(first["y"] - last["y"]) < 4, (took, key, first, last)
@@ -792,9 +860,9 @@ class TestSprintListAndBoard:
 
     def test_the_board_is_drawn_and_remembers_what_a_person_folds(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "/board", 1440)
-        # A heading is 13.5px (FOR-F419), 500, and the lines fall from the tabs' to the end of the page.
-        heading = page.get_by_role("region", name="Queued").get_by_role("heading")
-        assert heading.evaluate("el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]") == ["13.5px", "500"]
+        # A heading is 13.5px (FOR-F419), 600, and the lines fall from the tabs' to the end of the page.
+        heading = page.get_by_role("region", name="To do").get_by_role("heading")
+        assert heading.evaluate("el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]") == ["13.5px", "600"]
         assert page.evaluate("""() => {
             const at = (selector) => document.querySelector(selector).getBoundingClientRect();
             return [at(".board").top - at(".tabs").bottom, at(".page-stack").bottom - at(".board").bottom].map(Math.round);
@@ -802,9 +870,9 @@ class TestSprintListAndBoard:
         develop = page.get_by_role("button", name="Show Develop")
         assert develop.evaluate("el => el.parentElement.getBoundingClientRect().width") == 40
         # By the keyboard, with the ring to be seen, and as it was left on the next visit.
-        page.get_by_role("button", name="Fold Queued").focus()
+        page.get_by_role("button", name="Fold To do").focus()
         page.keyboard.press("Enter")
-        folded = page.get_by_role("button", name="Show Queued")
+        folded = page.get_by_role("button", name="Show To do")
         expect(folded).to_be_visible()
         page.reload()
         expect(folded).to_be_visible()
@@ -812,7 +880,7 @@ class TestSprintListAndBoard:
         folded.focus()
         assert folded.evaluate("el => getComputedStyle(el).boxShadow") != "none"
         page.keyboard.press("Enter")
-        expect(page.get_by_role("button", name="Fold Queued")).to_be_visible()
+        expect(page.get_by_role("button", name="Fold To do")).to_be_visible()
 
 
 _NO_ESCAPE = {

@@ -377,7 +377,10 @@ class SprintActivityItem(BaseModel):
     outcome: str | None = None
     #: Why: a reviewer's reason, a failure's message, a person's reason.
     outcome_detail: str | None = None
+    #: The commit a run ran on, whatever its step.
     commit_sha: str | None = None
+    #: The commit a merge landed as; only on a merge step that succeeded.
+    merged_sha: str | None = None
     duration_ms: int | None = None
     cost_usd: float = 0.0
     #: Who, for a person's act: by hand, at a gate, or a merge by hand.

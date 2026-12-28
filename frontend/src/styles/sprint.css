@@ -2,60 +2,59 @@
   max-width: var(--goal-measure);
   line-height: var(--line-height-prose);
   color: var(--color-text-secondary);
+  text-wrap: pretty;
 }
 
-/* List: a long status wraps before it takes the title's room. */
-.task-list__key,
-.task-list__checks,
-.task-list__step {
-  white-space: nowrap;
+/* What a task waits for ends its row, and keeps the room of what the other lists have there. */
+.task-list__wait {
+  max-width: var(--task-wait-max-width);
+  color: var(--color-text-secondary);
 }
 
-.task-list__step {
+.task-list > tbody > tr:has(.task-list__move) {
+  align-items: center;
+}
+
+.task-list__move {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+/* The lines a finished task changed are as quiet as the rest of its row. */
+.task-list--done td [class*="tone-"] {
   color: var(--color-text-quiet);
 }
 
-.task-list__checks .task-checks {
-  flex-wrap: nowrap;
-}
-
-.task-list__stage {
-  min-width: var(--task-status-width);
-}
-
-.task-list__stage .status {
+/* A title goes on on a second line before it is cut. */
+.task-list:not(.under-way) .cell-line > .row-link {
+  display: -webkit-box;
   white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-/* With a column for Approve there is less room: the commit goes under its
-   checks, and the button is never cut off. */
-.task-list:has(.task-list__decision) .task-checks {
-  flex-wrap: wrap;
-}
-
-.table.task-list:has(.task-list__decision) .task-checks .mono {
-  line-height: var(--line-height-body);
-}
-
-@media (max-width: 760px) {
-  .task-list.task-list .task-list__stage.task-list__stage.task-list__stage {
-    min-width: 0;
+/* One under way has its second line for what it does, so its title does only where the list is narrow. */
+@container page (max-width: 1099px) {
+  .task-list.under-way .cell-line > .row-link {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 }
 
-.task-list__wait,
-.board-card__wait {
+/* A review's finding may have a paragraph for its title: the rest is on its page. */
+.sprint__finding {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--color-text-secondary);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
   overflow-wrap: anywhere;
-}
-
-.task-list__wait {
-  display: block;
-}
-
-.task-list__decision {
-  text-align: right;
-  white-space: nowrap;
 }
 
 /* Tests, review and commit, parted by space. */
@@ -79,13 +78,10 @@
   padding: 0;
 }
 
-.sprint__board > .notice,
-.sprint__board > .empty,
 .sprint__board > .board-note {
   padding: var(--space-3) var(--page-gutter);
 }
 
-.sprint__board > .notice + .board-frame,
 .board-note {
   border-top: var(--line-width) solid var(--color-line-frame);
 }
@@ -136,36 +132,26 @@
   flex: 1 0 var(--board-column-width);
   flex-direction: column;
   min-width: 0;
-  padding-inline: var(--space-3);
   border-left: var(--line-width) solid var(--color-line-frame);
 }
 
-/* The first and the last card stand on the page's edges, where its title does. */
 .board__column:first-child {
-  padding-left: var(--page-gutter);
   border-left: 0;
-}
-
-.board__column:last-child {
-  padding-right: var(--page-gutter);
 }
 
 .board__column.board__column--folded {
   flex: 0 0 var(--board-column-folded-width);
-  padding-inline: 0;
 }
 
-/* A column's scrollbar sits in the column's margin to the right of its cards,
-   not against them; room for it is always kept, so the cards line up with
-   the heading whether or not the column scrolls. */
+/* A column's scrollbar sits to the right of its cards, not against them, in
+   what is their distance from the column's line when it does not scroll. */
 .board__cards {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-2);
-  max-height: calc(var(--board-height) - var(--board-heading-height));
-  margin-right: calc(-1 * var(--scrollbar-size));
-  padding-bottom: var(--space-4);
+  max-height: calc(var(--board-height) - var(--band-height));
+  padding: var(--space-3) calc(var(--space-3) - var(--scrollbar-size)) var(--space-4) var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -206,6 +192,7 @@
   gap: var(--space-2);
   width: 100%;
   padding: var(--space-3) 0;
+  background: var(--color-band);
   color: var(--color-text-quiet);
 }
 
@@ -246,10 +233,13 @@
   flex: none;
   align-items: center;
   gap: var(--count-gap);
-  height: var(--board-heading-height);
+  height: calc(var(--band-height) - var(--line-width));
+  padding-inline: calc(var(--space-3) + var(--line-width));
+  background: var(--color-band);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
   color: var(--color-text);
   font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-strong);
   white-space: nowrap;
 }
 
@@ -273,8 +263,14 @@
   line-height: var(--board-card-line-height);
 }
 
+.board-card__title {
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
 .board-card--done .row-link {
   color: var(--color-text-secondary);
+  font-weight: var(--font-weight-regular);
 }
 
 .board-card__head {
@@ -283,11 +279,29 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0 var(--space-2);
-  line-height: var(--line-height-body);
+  font-size: var(--font-size-label);
 }
 
-.board-card__checks,
-.board-card__finished {
+/* What it waits for, on two lines at the most; the whole of it is on hover. */
+.board-card__line {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.board-card__line .status {
+  display: inline;
+  white-space: normal;
+}
+
+.board-card__key {
+  white-space: nowrap;
+}
+
+.board-card__checks {
   color: var(--color-text-quiet);
   font-size: var(--font-size-label);
 }
@@ -298,14 +312,11 @@
 }
 
 @media (max-width: 760px) {
-  .task-list > tbody > tr > .task-list__checks,
-  .task-list > tbody > tr > .task-list__runs,
-  .task-list > tbody > tr > .task-list__spend {
-    display: none;
+  .task-list:not(.under-way) .cell-line > .row-link {
+    display: inline;
   }
 
-  /* What a person decides stands beside the title, over the two lines' end. */
-  .table.task-list > tbody > tr > .task-list__decision.table__cell--end {
-    order: 1;
+  .task-list__wait {
+    max-width: none;
   }
 }

@@ -116,7 +116,9 @@ function tracksOf(columns) {
     if (index === end) return AS_WIDE_AND_SHARES;
     return column.numeric ? FIGURE : AS_WIDE;
   });
-  if (shared && end === columns.length) tracks.push(SHARES);
+  // A column that takes what is left leaves nothing to share, only a gap at the row's end.
+  const taken = columns.some((column) => /\dfr/.test(column.track));
+  if (shared && !taken && end === columns.length) tracks.push(SHARES);
   return tracks.join(" ");
 }
 

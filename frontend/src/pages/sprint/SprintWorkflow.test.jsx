@@ -37,7 +37,7 @@ describe("a sprint's Checks and releases", () => {
 
   it("lists its visits as a timeline, the open one with the tasks it is on", async () => {
     await open();
-    const visits = screen.getByRole("list", { name: "Its visits" });
+    const visits = screen.getByRole("list", { name: "Visits" });
     const rows = within(visits).getAllByRole("listitem").filter((row) => row.classList.contains("timeline__row"));
     expect(rows.map((row) => within(row).getByRole("heading", { level: 3 }).textContent)).toEqual(["Tasks", "Check", "Fix", "Tasks, second time now"]);
     expect(rows[0]).toHaveTextContent("every task of the sprint is done or cancelled");
@@ -52,15 +52,14 @@ describe("a sprint's Checks and releases", () => {
     expect(within(visits).queryByRole("link", { name: /In Activity/ })).toBeNull();
   });
 
-  it("shows the fix task with the failure it carries, and leaves who let it in unsaid", async () => {
+  it("shows the fix task with the failure it carries", async () => {
     await open();
-    const section = screen.getByRole("region", { name: "The fix task the check created" });
+    const section = screen.getByRole("region", { name: "Fix task" });
     expect(section).toHaveTextContent("pytest -q, exit 1, at e81d4c0");
     expect(section).toHaveTextContent("FAILED test_heartbeat_expiry");
     expect(section).toHaveTextContent("FOR-10, FOR-9; it had not passed in this sprint");
     expect(within(section).getByRole("link", { name: "FOR-10" })).toHaveAttribute("href", "/dashboard/tasks/t-done");
     expect(within(section).queryByRole("link", { name: "FOR-9" })).toBeNull();
-    expect(section).toHaveTextContent("Not said by the engine");
   });
 
   it("says the same in a table, the current step marked", async () => {
@@ -75,7 +74,7 @@ describe("a sprint's Checks and releases", () => {
     await open(sprintWorkflowPayload({ instance: null, step: null, visits: {}, entries: [] }), { [SPRINT_URL]: sprintPayload({ status: "planned", started_at: null }) });
     expect(screen.getByText("Not started")).toBeInTheDocument();
     expect(screen.getByText(/the one it would start with now/)).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Its visits" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Visits" })).toBeNull();
     expect(document.querySelector(".wf-edge--taken")).toBeNull();
   });
 

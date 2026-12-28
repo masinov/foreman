@@ -43,6 +43,11 @@ export function mergedByHand(run) {
   return roleOf(run) === MERGE && PEOPLE.has(backendOf(run));
 }
 
+/** A merge step that succeeded, whoever made it. Every other run may name a commit too: the one it ran on. */
+export function landedMerge(run) {
+  return roleOf(run) === MERGE && String(run.outcome || "").toLowerCase() === "success";
+}
+
 /** The commit a merge by hand landed as, from its record. */
 export function handMergeCommit(run) {
   return run.record?.fields?.sha ?? run.step_commit ?? null;

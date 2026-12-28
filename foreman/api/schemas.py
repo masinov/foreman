@@ -41,6 +41,11 @@ class SprintMove(_Body):
     direction: str = ""
 
 
+class TaskOrderMove(_Body):
+    #: One place ``up`` (sooner) or ``down`` (later).
+    direction: str = ""
+
+
 class SprintCreate(_Body):
     title: str = ""
     goal: str | None = None
