@@ -23,6 +23,7 @@ from ..domain.models import (
 )
 from ..domain.labels import unknown_labels
 from ..domain.policy import PolicyMatrix, describe_resolution
+from ..domain.resources import HOLD_KIND_COMMAND
 from ..domain.rests_on import RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..engine.builtins.completion import merge_refusals
@@ -43,10 +44,11 @@ from .errors import (
 )
 from .findings import findings_of_tasks, findings_reported_on_tasks
 from .notes import read_note, resolve_about
-from .resources import resources_made_by_task
+from .resources import resource_waits, resources_made_by_task
+from .running import backend_waits, now_running
 from .task_finish import run_actors, task_finish
 from .task_models import test_counts
-from .views import HoldReader, dependencies_of, needed_by, start_waits, task_filed_from, task_source
+from .views import HoldReader, dependencies_of, needed_by, start_waits, task_filed_from, task_source, waits_for
 from .workspace import foreman_starts_backlog_work
 
 
@@ -281,6 +283,7 @@ class TaskService(Service):
             )
 
         sprint = self.store.get_sprint(task.sprint_id)
+        running = next((run for run in runs if run.status == "running"), None)
         return {
             "id": task.id,
             "project_id": task.project_id,
@@ -315,7 +318,25 @@ class TaskService(Service):
             # A user's hold on the task, or on its sprint or the workspace
             # (ADR-0043), and whether a step of it is running (Stop).
             "hold": HoldReader(self.store).hold(task),
-            "step_running": bool(self.store.list_runs(task_id=task.id, status="running")),
+            "step_running": running is not None,
+            # The step that runs now, as a sprint's row says it: since when, on
+            # which worker (none: on the server), and the last thing it did.
+            "running": now_running(self.store, {task.id: running}).get(task.id) if running else None,
+            # The unfinished tasks it waits for, by key, and the backend its next
+            # step needs whose usage window is spent.
+            "waits_for": waits_for(self.store, task),
+            "waits_for_backend": (
+                backend_waits(self.store, task.project_id, now=self._now()).get(task.id)
+                if task.status in ("todo", "in_progress") and not running
+                else None
+            ),
+            # The resources its step waits for, and those a command of its running step does.
+            "waits_for_resources": resource_waits(self.store, project_id=task.project_id).get(task.id),
+            "command_waits_for_resources": (
+                resource_waits(self.store, project_id=task.project_id, kind=HOLD_KIND_COMMAND).get(task.id)
+                if running
+                else None
+            ),
             "acceptance_criteria": task.acceptance_criteria,
             # The planner's plan: each criterion with its check, and the expected files.
             "plan": plan_payload(
