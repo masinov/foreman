@@ -504,3 +504,12 @@ were then.
   of them. A project's page of resources is reached by its address alone until the pages task
   moves what it holds; Settings is selected on it. "Start worker" is a button on Overview and is
   under More on a sprint, whose top bar has no room for it. Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-402: Projects, a project's Overview, its Sprints and Activity beside
+  drawings 10, 01 and 11. Left out because Foreman does not have them yet: the limits and
+  the machines' processor, memory and GPUs. A row of Needs you on Projects has a second line with
+  what the decision rests on (a merge's checks and commit, why a task is blocked, the
+  proposed order), so that Approve and Unblock are never pressed blind (ADR-0030); a question
+  is answered with one of its options on Overview and in one's own words on the task. The tasks under way
+  show a waiting task's step and what it waits for. Main says "Tests pass" only when the
+  last tested commit is the newest one; otherwise it says how many followed. The address of the finished
+  sprints shows the project's Sprints. Chosen by the developer; the owner may change it.
