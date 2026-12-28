@@ -1338,6 +1338,92 @@ class TestSettingsWorkflowsAndMachines:
         assert opens.evaluate("el => getComputedStyle(el).boxShadow") != "none"
 
 
+class TestATasksPages:
+    """A task's five tabs as drawn (docs/design/look/04, 05, 14, 15 and 16), in the whole width and beside the Agent side bar."""
+
+    COMMAND = "./venv/bin/python -m pytest " + " ".join(f"tests/test_part_{number}.py" for number in range(1, 30))
+    TABS = ["", "/timeline", "/changes", "/checks", "/activity"]
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    def _open(self, page: Page, url: str, tab: str, width: int) -> None:
+        def as_filed(route) -> None:
+            answer = route.fetch()
+            filed = {
+                "description": "It should say how long. " * 60,
+                "acceptance_criteria": "\n".join(f"- Criterion {number} holds" for number in range(1, 6)),
+            }
+            route.fulfill(response=answer, json={**answer.json(), **filed})
+
+        def with_a_long_command(route) -> None:
+            answer = route.fetch()
+            sha = "b232eb1aa0c0ffee"
+            review = {
+                "kind": "code", "decision": "approve", "model": None, "role_id": "code_reviewer", "duration_seconds": 112,
+                "commit": sha, "run_id": "r", "current": True,
+                "summary": f"Test results that no exit status confirms: `{self.COMMAND}`: it ran piped into another command.",
+            }
+            route.fulfill(response=answer, json={**answer.json(), "claims": {"reviews": [review], "criteria": []}})
+
+        page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}", as_filed)
+        page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/checks", with_a_long_command)
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{url}/dashboard/tasks/{_TASK_BLOCKED_ID}{tab}")
+        expect(page.get_by_role("navigation", name="Task")).to_be_visible()
+        page.wait_for_load_state("load")
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("tab", TABS, ids=["overview", "timeline", "changes", "checks", "activity"])
+    def test_no_page_scrolls_sideways(self, page: Page, live_dashboard_url: str, tab: str, width: int) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    # 1200 is the narrowest window where the side bar stands beside the page with the left bar shown.
+    @pytest.mark.parametrize("width", [1440, 1200])
+    @pytest.mark.parametrize("tab", TABS, ids=["overview", "timeline", "changes", "checks", "activity"])
+    def test_nothing_is_cut_off_beside_the_agent_side_bar(
+        self, page: Page, live_dashboard_url: str, tab: str, width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        page.get_by_role("button", name="Agent", exact=True).click()
+        slot = page.locator(".manager-slot")
+        expect(slot).to_be_visible()
+        # It slides in, from past the window's edge.
+        slot.evaluate("el => Promise.all(el.getAnimations({ subtree: true }).map((move) => move.finished))")
+        drawn = page.evaluate("""() => {
+            const main = document.querySelector("main"), beside = document.querySelector(".manager-slot").getBoundingClientRect();
+            return {
+                sideways: document.documentElement.scrollWidth > window.innerWidth,
+                beside: main.getBoundingClientRect().right <= beside.left + 0.5,
+                cut: [...main.querySelectorAll(".table-scroll")].filter((el) => el.scrollWidth > el.clientWidth).length,
+            };
+        }""")
+        assert drawn == {"sideways": False, "beside": True, "cut": 0}
+
+    @pytest.mark.parametrize(("width", "beside"), [(1920, True), (1440, True), (1024, True), (900, False), (390, False)])
+    def test_the_criteria_stand_beside_the_description_where_there_is_room(
+        self, page: Page, live_dashboard_url: str, width: int, beside: bool
+    ) -> None:
+        self._open(page, live_dashboard_url, "", width)
+        description = page.get_by_role("region", name="Description").bounding_box()
+        criteria = page.get_by_role("region", name="Acceptance criteria").bounding_box()
+        assert (criteria["x"] >= description["x"] + description["width"] - 1) is beside
+        assert (criteria["y"] >= description["y"] + description["height"] - 1) is not beside
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_a_long_command_scrolls_inside_itself(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "/checks", width)
+        command = page.get_by_role("main").locator("code", has_text="tests/test_part_29.py")
+        assert command.evaluate("""(el) => {
+            el.scrollLeft = el.scrollWidth;
+            return [el.scrollLeft > 0, el.getBoundingClientRect().height < 40];
+        }""") == [True, True]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 class TestATasksChanges:
     """A task's Changes as drawn (docs/design/look/14 and 08): the list of files, and a long diff beside or under it."""
 
