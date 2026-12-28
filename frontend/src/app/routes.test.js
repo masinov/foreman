@@ -77,18 +77,6 @@ describe("route table", () => {
     expect(Object.keys(SIGNED_OUT_PAGES)).toEqual(signedOut);
   });
 
-  it("names the commands for a route without a page, from the manual", () => {
-    const byName = Object.fromEntries(ROUTES.map((route) => [route.name, route]));
-    expect(byName.task.cli({ taskId: "t1" })).toContain("foreman approve t1");
-    expect(byName["sprint-board"].cli({ sprintId: "s1" })).toEqual(["foreman board"]);
-    expect(byName["project-settings"].cli({ projectId: "p1" })).toEqual(["foreman config p1"]);
-    for (const route of ROUTES) {
-      for (const command of route.cli?.({ projectId: "p", sprintId: "s", taskId: "t", resourceName: "r", workerName: "w" }) ?? []) {
-        expect(command).toMatch(/^foreman [a-z]/);
-      }
-    }
-  });
-
   it("routes every path under /dashboard itself, and nothing else", () => {
     expect(isAppPath("/dashboard/tasks/t")).toBe(true);
     expect(isAppPath("/dashboard/legacy")).toBe(true);

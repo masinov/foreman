@@ -3,17 +3,14 @@ import { DASHBOARD, normalizePath } from "./paths";
 
 /**
  * The route table (ADR-0020, decision 6). Each route names its level, which
- * drives the bar, a title for the browser tab and the "being rebuilt"
- * page. `cli` (optional) returns the commands from docs/MANUAL.md that do the
- * same job in a terminal, for the "being rebuilt" page to name until the page
- * is built.
+ * drives the bar, and a title for the browser tab.
  *
  * `signedOut` marks a page for someone who is not signed in: it is drawn
  * outside the sign-in and the shell, and loads nothing of the workspace.
  *
  * `only` narrows a pattern that would take any word to the ones it is for.
  *
- * Which routes have a page is decided in pages.js, not here.
+ * Which page each has is in pages.js.
  */
 export const ROUTES = [
   {
@@ -30,42 +27,36 @@ export const ROUTES = [
   },
   {
     name: "definitions",
-    cli: () => ["foreman roles", "foreman workflows"],
     pattern: "/roles-and-workflows",
     level: "workspace",
     title: "Roles and workflows",
   },
   {
     name: "people",
-    cli: () => ["foreman user list"],
     pattern: "/people",
     level: "workspace",
     title: "People",
   },
   {
     name: "machines",
-    cli: () => ["foreman worker list"],
     pattern: "/machines",
     level: "workspace",
     title: "Resources",
   },
   {
     name: "machines-resources",
-    cli: () => ["foreman resource list"],
     pattern: "/machines/resources",
     level: "workspace",
     title: "Resources",
   },
   {
     name: "machine-resource",
-    cli: ({ resourceName }) => [`foreman resource show ${resourceName}`],
     pattern: "/machines/resources/:resourceName",
     level: "workspace",
     title: "Resource",
   },
   {
     name: "worker",
-    cli: () => ["foreman worker list"],
     pattern: "/machines/workers/:workerName",
     level: "workspace",
     title: "Worker",
@@ -91,7 +82,6 @@ export const ROUTES = [
   },
   {
     name: "project-sprints",
-    cli: () => ["foreman sprint list"],
     pattern: "/projects/:projectId/sprints",
     level: "project",
     title: "Project, Sprints",
@@ -111,7 +101,6 @@ export const ROUTES = [
   {
     // Where Notes was until the second round (2026-12-27): it leads to the settings' tab.
     name: "project-notes",
-    cli: ({ projectId }) => [`foreman note list ${projectId}`],
     pattern: "/projects/:projectId/notes",
     level: "project",
     title: "Project settings, Notes",
@@ -125,14 +114,12 @@ export const ROUTES = [
   {
     // Where a project's Resources was until the second round: it leads to the workspace's, narrowed to it.
     name: "project-resources",
-    cli: ({ projectId }) => [`foreman resource list --project ${projectId}`],
     pattern: "/projects/:projectId/resources",
     level: "project",
     title: "Resources",
   },
   {
     name: "project-resource",
-    cli: ({ projectId, resourceName }) => [`foreman resource show ${resourceName} --project ${projectId}`],
     pattern: "/projects/:projectId/resources/:resourceName",
     level: "project",
     title: "Resource",
@@ -145,98 +132,84 @@ export const ROUTES = [
   },
   {
     name: "project-settings",
-    cli: ({ projectId }) => [`foreman config ${projectId}`],
     pattern: "/projects/:projectId/settings",
     level: "project",
     title: "Project settings, General",
   },
   {
     name: "project-settings-workflow",
-    cli: ({ projectId }) => [`foreman config ${projectId}`, `foreman workflow list ${projectId}`],
     pattern: "/projects/:projectId/settings/workflow",
     level: "project",
     title: "Project settings, Workflow",
   },
   {
     name: "project-settings-roles",
-    cli: ({ projectId }) => [`foreman role list ${projectId}`],
     pattern: "/projects/:projectId/settings/roles",
     level: "project",
     title: "Project settings, Roles",
   },
   {
     name: "project-settings-people",
-    cli: ({ projectId }) => [`foreman member list ${projectId}`],
     pattern: "/projects/:projectId/settings/people",
     level: "project",
     title: "Project settings, People",
   },
   {
     name: "project-settings-notes",
-    cli: ({ projectId }) => [`foreman note list ${projectId}`],
     pattern: "/projects/:projectId/settings/notes",
     level: "project",
     title: "Project settings, Notes",
   },
   {
     name: "sprint",
-    cli: ({ sprintId }) => ["foreman board", `foreman watch --sprint ${sprintId}`],
     pattern: "/sprints/:sprintId",
     level: "sprint",
     title: "Sprint, list",
   },
   {
     name: "sprint-board",
-    cli: () => ["foreman board"],
     pattern: "/sprints/:sprintId/board",
     level: "sprint",
     title: "Sprint, board",
   },
   {
     name: "sprint-activity",
-    cli: ({ sprintId }) => [`foreman watch --sprint ${sprintId}`],
     pattern: "/sprints/:sprintId/activity",
     level: "sprint",
     title: "Sprint, Activity",
   },
   {
     name: "sprint-checks",
-    cli: () => ["foreman sprint list"],
     pattern: "/sprints/:sprintId/checks",
     level: "sprint",
     title: "Sprint, Checks and releases",
   },
   {
     name: "task",
-    cli: ({ taskId }) => [`foreman task show ${taskId}`, `foreman approve ${taskId}`, `foreman deny ${taskId}`],
     pattern: "/tasks/:taskId",
     level: "task",
     title: "Task, Overview",
   },
   {
     name: "task-timeline",
-    cli: ({ taskId }) => [`foreman task timeline ${taskId}`],
     pattern: "/tasks/:taskId/timeline",
     level: "task",
     title: "Task, Timeline",
   },
   {
     name: "task-changes",
-    cli: ({ taskId }) => [`foreman task show ${taskId}`],
     pattern: "/tasks/:taskId/changes",
     level: "task",
     title: "Task, Changes",
   },
   {
     name: "task-checks",
-    cli: ({ taskId }) => [`foreman task show ${taskId}`],
     pattern: "/tasks/:taskId/checks",
     level: "task",
     title: "Task, Checks",
   },
   {
     name: "task-activity",
-    cli: ({ taskId }) => [`foreman history ${taskId}`],
     pattern: "/tasks/:taskId/activity",
     level: "task",
     title: "Task, Activity",

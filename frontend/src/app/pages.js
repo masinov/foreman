@@ -16,13 +16,12 @@ import { PeoplePage } from "../pages/workspaceSettings/PeoplePage";
 import { WorkspaceSettingsPage } from "../pages/workspaceSettings/WorkspaceSettingsPage";
 import { WorkspacePage } from "../pages/workspace/WorkspacePage";
 
-// Routes that have a rebuilt page. Every other route in ROUTES renders the
-// shared "being rebuilt" page until its slice lands.
+// The page of every route.
 //
 // The addresses of one thing's tabs share one page component, which is given
 // the route's name and shows the tab for it. That is what keeps the head of
 // the page in place, and what it has loaded, when only the tab changes.
-export const BUILT_PAGES = {
+export const PAGES = {
   workspace: WorkspacePage,
   "workspace-settings": WorkspaceSettingsPage,
   definitions: DefinitionsPage,

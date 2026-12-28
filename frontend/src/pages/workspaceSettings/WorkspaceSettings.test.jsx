@@ -41,7 +41,7 @@ describe("Workspace settings", () => {
     it("are a page of their own", async () => {
       await openDefinitions();
       expect(screen.getByRole("heading", { name: "Roles and workflows", level: 1 })).toBeInTheDocument();
-      expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Workflows", "Roles"]);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Workflows 2", "Roles 2"]);
       expect(document.title).toBe("Roles and workflows · Foreman");
     });
 
@@ -51,7 +51,7 @@ describe("Workspace settings", () => {
       payload.workflows[1].warnings = ["Step 'test' has no route for a conflict."];
       routes["GET /api/v1/definitions"] = payload;
       await openDefinitions(routes);
-      expect(within(section("Workflows")).getByText(/has no route for a conflict/)).toHaveTextContent(
+      expect(within(section(/^Workflows/)).getByText(/has no route for a conflict/)).toHaveTextContent(
         "Warning for Light Review light: Step 'test' has no route for a conflict.",
       );
       fireEvent.click(await screen.findByRole("button", { name: "Edit workflow Light Review" }));
@@ -61,16 +61,16 @@ describe("Workspace settings", () => {
 
     it("lists the workflows with the projects that use each, and the roles", async () => {
       await openDefinitions();
-      const workflows = within(within(section("Workflows")).getByRole("table", { name: "Workflows" }));
+      const workflows = within(within(section(/^Workflows/)).getByRole("table", { name: "Workflows" }));
       const development = workflows.getByText("Standard Development").closest("tr");
       expect(within(development).getByText("Foreman, Other project")).toBeInTheDocument();
       const light = workflows.getByText("Light Review").closest("tr");
       expect(within(light).getByText("No project")).toBeInTheDocument();
-      const roles = within(within(section("Roles")).getByRole("table", { name: "Roles" }));
+      const roles = within(within(section(/^Roles/)).getByRole("table", { name: "Roles" }));
       expect(roles.getByText("Developer")).toBeInTheDocument();
       expect(roles.getByText("Each project's default")).toBeInTheDocument();
-      expect(within(section("Workflows")).getByRole("button", { name: "New workflow" })).toBeInTheDocument();
-      expect(within(section("Roles")).getByRole("button", { name: "New role" })).toBeInTheDocument();
+      expect(within(section(/^Workflows/)).getByRole("button", { name: "New workflow" })).toBeInTheDocument();
+      expect(within(section(/^Roles/)).getByRole("button", { name: "New role" })).toBeInTheDocument();
     });
 
     it("draws a workflow in its row, with its steps in words", async () => {

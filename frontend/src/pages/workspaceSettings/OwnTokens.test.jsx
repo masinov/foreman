@@ -82,7 +82,7 @@ describe("Your tokens in workspace settings", () => {
 
     fireEvent.click(within(section()).getByRole("button", { name: "New token" }));
     const form = screen.getByRole("dialog", { name: "New token" });
-    expect(form).toHaveTextContent("Whoever holds the token acts as you.");
+    expect(form).toHaveTextContent("Whoever holds the token acts as you, but cannot decide an approval with it.");
     expect(within(form).getByLabelText(/^Days until it expires/)).toHaveValue("90");
     fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
     expect(within(form).getByText("A token needs a name.")).toBeInTheDocument();

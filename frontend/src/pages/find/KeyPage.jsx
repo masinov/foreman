@@ -11,8 +11,6 @@ import { useNavigate } from "../../app/router";
 import { CouldNotShow } from "../status/CouldNotShow";
 import { NotFoundPage } from "../status/NotFoundPage";
 
-import "../../styles/status.css";
-
 /**
  * /dashboard/{key}: a key alone leads to its thing's page, whose own address
  * takes this one's place (navigation question 24). A key that no project the

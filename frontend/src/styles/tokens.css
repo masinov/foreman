@@ -170,6 +170,7 @@
   --column-figure-width: 60px;
   --column-title-width: 640px; /* a long title, in one line */
   --column-near-width: 300px; /* a short text among few columns */
+  --column-list-width: 160px; /* the least a list of names in a row has */
   --column-text-width: 380px; /* where a list or a sentence in a row goes on on a second line */
   --placeholder-bar-height: 8px;
   --placeholder-bar-width: 60%;
@@ -364,6 +365,7 @@
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
     --board-column-width: 280px;
+    --filter-width: 200px; /* beside its band's title, on the same line */
     --tab-gap: 18px;
     --dialog-top: 48px;
   }

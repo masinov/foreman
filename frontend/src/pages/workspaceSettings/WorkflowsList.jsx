@@ -79,6 +79,7 @@ export function WorkflowsList() {
     <Section
       id="workspace-workflows"
       title="Workflows"
+      count={workflows.length}
       actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
     >
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}

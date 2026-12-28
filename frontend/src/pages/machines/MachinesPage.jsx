@@ -69,7 +69,7 @@ function Doing({ worker, projectNames }) {
   if (state === WORKER_STATES.notSeen) {
     return (
       <span className="secondary">
-        <Status tone="attention">{worker.last_seen_at ? "Not seen" : "Not seen yet"}</Status>
+        {worker.last_seen_at ? <Status tone="failed">Not seen</Status> : <Status tone="attention">Not seen yet</Status>}
         {worker.step ? (
           <>
             , was running <Step step={worker.step} projectNames={projectNames} />
@@ -126,7 +126,7 @@ function WorkersTab({ workers, projectNames, placeholder }) {
             { key: "workers", value: plural(workers.length, "worker") },
             { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
             { key: "idle", value: `${count("idle")} idle` },
-            { key: "not-seen", value: <span className={count("not_seen") ? "attention" : undefined}>{count("not_seen")} not seen</span> },
+            { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
             count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
           ]}
         />
