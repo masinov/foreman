@@ -52,7 +52,8 @@ which entries there are, and `placeOf` which one is selected on a route. For a n
    only on such a page.
 
 Search and the Manager (the Agent on a task) are at the right of the top bar. Where there is no
-room the search shrinks to its icon, then the path, the state and the title are cut; a
+room the search shrinks to its icon (in use it lies at its whole width over what is
+beside it), then the path, the state and the title are cut; a
 button never is. On a phone the bar is a drawer as large as the screen, with the same
 entries, and search opens over the top bar.
 
@@ -86,7 +87,7 @@ belongs to. Say what a column holds, not how wide it is:
 |---|---|
 | nothing said | its text, and a share of what is left |
 | `fill` | the longest title, and the first to give way where there is no room |
-| `wraps` | a list or a sentence, long in some rows and short in others: it goes on on a second line |
+| `wraps` | a list or a sentence, long in some rows and short in others: it goes on on a second line, so its class may not forbid that |
 | `numeric` | its figures, at the right |
 | `actions` | the row's buttons |
 | `atEnd` | a button that shows always, at the row's end |

@@ -274,6 +274,41 @@ class TestTheFrame:
         assert seen.pop("count") >= 5
         assert seen == {"over": [], "end": True, "sideways": False}
 
+    @pytest.mark.parametrize("width", [1920, 1280, 1024, 761])
+    def test_what_is_typed_in_the_search_can_be_read(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        """The field gives way to the title down to its icon, and has to take its width back while it is used."""
+        def long_title(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "title": self._LONG})
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}", long_title)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        title = page.locator(".strip").get_by_role("heading", level=1, name=self._LONG)
+        expect(title).to_be_visible()
+        before = title.bounding_box()
+        page.keyboard.press("/")
+        search = page.get_by_role("searchbox", name="Search")
+        expect(search).to_be_focused()
+        search.fill("dashboard layout")
+        seen = search.evaluate("""(field) => {
+            const style = getComputedStyle(field), box = field.getBoundingClientRect(), pen = document.createElement("canvas").getContext("2d");
+            pen.font = style.font;
+            const on = (x) => document.elementFromPoint(x, box.top + box.height / 2) === field;
+            return {
+                room: field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >= pen.measureText(field.value).width + 40,
+                onTop: on(box.left + 4) && on(box.right - 4),
+                inWindow: box.left >= 0 && box.right <= innerWidth,
+            };
+        }""")
+        assert seen == {"room": True, "onTop": True, "inWindow": True}
+        # Nothing beside it moves for it.
+        assert title.bounding_box() == before
+        search.fill("Scaffold")
+        found = page.locator(".find__list")
+        expect(found.get_by_role("link").first).to_be_visible()
+        assert found.bounding_box()["x"] >= page.locator(".strip").bounding_box()["x"]
+
     def test_what_opens_under_the_top_bar_is_read_whole(self, page: Page, live_dashboard_url: str) -> None:
         reason = "The database is being moved to another server, so nothing may start until it answers there. " * 3
 
@@ -995,6 +1030,30 @@ class TestSettingsWorkflowsAndMachines:
             }
             return out;
         }""") == []
+
+    @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
+    def test_no_cell_s_text_runs_into_the_next_one(self, page: Page, live_dashboard_url: str, where: str) -> None:
+        """A long workflow name was printed over its Steps: the column was limited, its text could not wrap."""
+        for width in (1920, 1440, 1100):
+            self._open(page, live_dashboard_url, where, width)
+            assert page.evaluate("""() => {
+                const out = [];
+                for (const cell of document.querySelectorAll("main tbody td, main tbody th")) {
+                    if (cell.closest(".table__detail-row")) continue;
+                    const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), box = cell.getBoundingClientRect();
+                    while (words.nextNode()) {
+                        const range = document.createRange();
+                        range.selectNodeContents(words.currentNode);
+                        let right = range.getBoundingClientRect().right;
+                        // What an ellipsis or a hidden part cuts is not seen past its edge.
+                        for (let at = words.currentNode.parentElement; at !== cell; at = at.parentElement)
+                            if (getComputedStyle(at).overflowX !== "visible") right = Math.min(right, at.getBoundingClientRect().right);
+                        if (getComputedStyle(cell).overflowX === "visible" && right > box.right + 1)
+                            out.push(`${words.currentNode.textContent.trim().slice(0, 40)} by ${Math.round(right - box.right)}`);
+                    }
+                }
+                return out;
+            }""") == [], width
 
     @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
     def test_one_left_edge(self, page: Page, live_dashboard_url: str, where: str) -> None:

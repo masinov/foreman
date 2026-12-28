@@ -273,6 +273,7 @@
   --node-icon-gap: 10px;
   --manager-width: 380px;
   --find-list-width: 460px;
+  --find-list-width-narrow: 400px;
 
   /* The side bar on the right */
   --proposal-term-width: 76px;

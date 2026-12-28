@@ -125,8 +125,9 @@
 .strip__find {
   position: relative;
   display: flex;
-  flex: 0 1000000 auto;
+  flex: 0 1000000 var(--search-width);
   justify-content: flex-end;
+  height: var(--control-height);
   min-width: var(--control-height);
   margin-left: auto;
 }
@@ -140,6 +141,14 @@
   width: var(--search-width);
   min-width: var(--control-height);
   container: search / inline-size;
+}
+
+/* In use it lies over what is at its left, so nothing beside it moves. */
+.find:focus-within {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: var(--layer-menu);
 }
 
 .find .find__field {
@@ -193,6 +202,13 @@
   border: var(--line-width) solid var(--color-border-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
+}
+
+/* So that it does not reach under the bar on the left. */
+@media (max-width: 960px) {
+  .find__list {
+    width: var(--find-list-width-narrow);
+  }
 }
 
 .find__group + .find__group {
@@ -724,6 +740,7 @@
   .strip__find {
     position: static;
     flex: none;
+    height: auto;
   }
 
   .find {
