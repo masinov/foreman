@@ -139,7 +139,7 @@ export const ROUTES = [
     name: "project-finished",
     pattern: "/projects/:projectId/finished-sprints",
     level: "project",
-    title: "Project, Finished sprints",
+    title: "Project, Sprints",
   },
   {
     name: "project-settings",

@@ -27,39 +27,34 @@
   overflow-wrap: anywhere;
 }
 
-/* The sprints of a project: the queue, and the finished ones. */
-.table.sprints td.sprints__tasks {
-  color: var(--color-text-secondary);
-}
-
-.sprints td.sprints__spend,
-.sprints td.sprints__date {
-  color: var(--color-text-secondary);
-}
-
 .sprints__move {
   display: inline-flex;
   gap: var(--space-1);
 }
 
 /* What is finished is quieter than what is under way. */
-.table.sprints--finished td.table__number {
-  color: var(--color-text-quiet);
-}
-
 .sprints--finished .row-link {
   color: var(--color-text-secondary);
 }
 
-.filter-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+.finished__filter {
+  width: var(--filter-width);
 }
 
-.filter-group__option[aria-pressed="true"] {
-  background: var(--color-selected);
-  --color-text-quiet: var(--color-text-secondary);
+.section-heading .finished__filter .field__input {
+  height: var(--control-height-small);
+}
+
+/* The Overview's tasks: the first thing of each is in the middle of its two lines. */
+.table.under-way > tbody > tr {
+  align-items: center;
+}
+
+.under-way td.under-way__machine {
+  color: var(--color-text-secondary);
+}
+
+.under-way__all {
   color: var(--color-text);
 }
 

@@ -1,4 +1,4 @@
-import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatTime, formatTokens, formatWhen, humanize, plural, shortSha } from "./format";
+import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatNear, formatSince, formatTime, formatTokens, formatWhen, humanize, plural, shortSha } from "./format";
 
 describe("format", () => {
   it("formats amounts, tokens, identifiers and shas", () => {
@@ -83,5 +83,26 @@ describe("formatDuration", () => {
     expect(formatDuration(840)).toBe("14 min");
     expect(formatDuration(7500)).toBe("2 h 5 min");
     expect(formatDuration(7200)).toBe("2 h");
+  });
+});
+
+describe("how long ago", () => {
+  const now = new Date(2026, 11, 26, 9, 30);
+
+  it("says when something last happened by the clock, the day before or the day", () => {
+    expect(formatNear(new Date(2026, 11, 26, 8, 5), now)).toBe("08:05");
+    expect(formatNear(new Date(2026, 11, 25, 23, 0), now)).toBe("Yesterday");
+    expect(formatNear(new Date(2026, 10, 11, 8, 5), now)).toBe("11 Nov");
+  });
+
+  it("says how long something has gone on, and from a day on since when", () => {
+    const ago = (minutes) => new Date(now.getTime() - minutes * 60_000);
+    expect(formatSince(ago(0), now)).toBe("now");
+    expect(formatSince(ago(8), now)).toBe("8 min");
+    expect(formatSince(ago(60), now)).toBe("1 h");
+    expect(formatSince(ago(72), now)).toBe("1 h 12 min");
+    expect(formatSince(ago(24 * 60), now)).toBe("Yesterday");
+    expect(formatSince(ago(-3), now)).toBe("now");
+    expect(formatSince(null, now)).toBe("");
   });
 });

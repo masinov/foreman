@@ -2,15 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { stubWidth } from "../../testing/phone";
-import { milestone, on, UNBLOCK_ITEM, YEAR, workspacePayloadAs, workspaceRoutes } from "../../testing/workspaceFixture";
-
-// A milestone says the day and the clock time; the clock depends on the
-// machine's time zone, so rows are compared without it.
-const CLOCK = /, \d{2}:\d{2}/;
-const withoutClock = (row) => {
-  expect(row.textContent).toMatch(CLOCK);
-  return row.textContent.replace(CLOCK, "");
-};
+import { activityPage, happened, on, RECENT_URL, spendUrl, UNBLOCK_ITEM, YEAR, workspacePayloadAs, workspaceRoutes } from "../../testing/workspaceFixture";
 
 /** A day on which none of the fixtures' dates is today or yesterday. */
 const onAnotherDay = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${YEAR}-12-26T12:00:00Z`) });
@@ -48,25 +40,29 @@ describe("WorkspacePage", () => {
     renderApp("/dashboard", createFakeFetch(routes));
     const projects = await screen.findByRole("table", { name: "Projects" });
     const row = (name) => within(projects).getByRole("link", { name }).closest("tr");
-    expect(within(row("Zero planned")).getByText("None, nothing planned")).toBeInTheDocument();
-    expect(within(row("One planned")).getByText("None, 1 planned")).toBeInTheDocument();
-    expect(within(row("Three planned")).getByText("None, 3 planned")).toBeInTheDocument();
+    expect(within(row("Zero planned")).getByRole("link", { name: "Nothing planned" })).toHaveAttribute("href", "/dashboard/projects/o1/sprints");
+    expect(within(row("One planned")).getByRole("link", { name: "1 sprint planned" })).toBeInTheDocument();
+    expect(within(row("Three planned")).getByRole("link", { name: "3 sprints planned" })).toBeInTheDocument();
+    expect(row("Three planned")).toHaveTextContent("No sprint, 0 tasks in the backlog");
     expect(within(row("Foreman")).queryByText(/planned/)).toBeNull();
   });
 
-  it("reads the workspace, needs you and milestones from their endpoints", async () => {
+  it("reads the workspace, needs you, the activity, the machines and the spend from their endpoints", async () => {
     const { fetchImpl } = renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     await screen.findByText("FOR-14");
-    await screen.findByRole("table", { name: "Recent milestones" });
+    await screen.findByRole("table", { name: "Recent" });
+    await screen.findByText("Spend");
     expect(fetchImpl.calls.map((call) => call.url).sort()).toEqual([
-      "/api/v1/milestones?limit=10",
+      RECENT_URL.slice(4),
+      "/api/v1/machines",
       "/api/v1/needs-you?limit=5&offset=0",
       "/api/v1/session",
+      spendUrl().slice(4),
       "/api/v1/workspace",
     ]);
   });
 
-  it("renders Needs you, the projects and recent milestones", async () => {
+  it("renders Needs you, the projects and what happened lately", async () => {
     onAnotherDay();
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
 
@@ -78,9 +74,9 @@ describe("WorkspacePage", () => {
     expect(within(needsYou).getByRole("heading", { name: /Needs you\s*2/ })).toBeInTheDocument();
     const approval = within(needsYou).getByText("FOR-14").closest("tr");
     expect(within(approval).getByText("Foreman")).toBeInTheDocument();
-    expect(within(approval).getByText("Approve merge")).toBeInTheDocument();
-    expect(approval).toHaveTextContent("tests passed, review approved, b232eb1");
-    expect(within(approval).getByText("tests passed")).toHaveClass("checks__passed");
+    expect(within(approval).getByText("Merge")).toBeInTheDocument();
+    expect(approval).toHaveTextContent("Tests passed, review approved, b232eb1");
+    expect(within(approval).getByText("Tests passed")).toHaveClass("checks__passed");
     expect(within(approval).getByText("b232eb1")).toBeInTheDocument();
     expect(within(approval).getByRole("link", { name: "Make the test step report what happened" })).toHaveAttribute(
       "href",
@@ -89,8 +85,7 @@ describe("WorkspacePage", () => {
     const unblock = within(needsYou).getByText("FOR-15").closest("tr");
     expect(within(unblock).getByText("Blocked")).toBeInTheDocument();
     // What a user weighs before unblocking: why it is blocked and where it stopped.
-    expect(within(unblock).getByText("Tests failed three times")).toBeInTheDocument();
-    expect(within(unblock).getByRole("cell", { name: "at Test" })).toBeInTheDocument();
+    expect(within(unblock).getByText("At Test: Tests failed three times")).toBeInTheDocument();
     expect(within(unblock).getByRole("button", { name: "Unblock FOR-15" })).toHaveClass("button--ordinary");
 
     const projects = await waitFor(() => {
@@ -100,42 +95,38 @@ describe("WorkspacePage", () => {
     });
     const foremanRow = within(projects).getByRole("link", { name: "Foreman" }).closest("tr");
     expect(within(projects).getByRole("link", { name: "Foreman" })).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(within(foremanRow).getByText("/srv/foreman")).toBeInTheDocument();
-    expect(within(foremanRow).getByText("main")).toBeInTheDocument();
     // What its work is doing now: the active sprint's status line (ADR-0043).
     expect(within(foremanRow).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
     expect(within(foremanRow).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toHaveAttribute(
       "href",
       "/dashboard/sprints/sprint-56",
     );
-    expect(foremanRow).toHaveTextContent("2 need you, 1 to do, 1 done");
+    expect(foremanRow).toHaveTextContent("1 of 4 done, 2 need you");
     expect(within(foremanRow).getByText("2 need you")).toHaveClass("attention");
     expect(within(foremanRow).getByText("$1.31")).toHaveClass("figures");
-    expect(within(foremanRow).getByText("2")).toHaveClass("attention");
-    expect(within(foremanRow).getByRole("link", { name: "Foreman backlog, 4" })).toHaveAttribute(
-      "href",
-      "/dashboard/projects/foreman/backlog",
-    );
-    expect(within(foremanRow).getByRole("link", { name: "Started: Sprint 56: engine truthfulness" })).toHaveAttribute(
-      "href",
-      "/dashboard/sprints/sprint-56",
-    );
-    expect(within(foremanRow).getByText(/^11 Nov, \d{2}:\d{2}$/)).toBeInTheDocument();
+    expect(within(foremanRow).getByText("11 Nov")).toBeInTheDocument();
 
     const otherRow = within(projects).getByRole("link", { name: "Other project" }).closest("tr");
     expect(within(otherRow).getByText("Not started")).toBeInTheDocument();
-    expect(within(otherRow).getByText("None, nothing planned")).toBeInTheDocument();
-    expect(within(otherRow).getByText("nothing yet")).toBeInTheDocument();
+    expect(within(otherRow).getByText("Nothing planned")).toBeInTheDocument();
 
-    const recent = await screen.findByRole("table", { name: "Recent milestones" });
-    expect(within(recent).getAllByRole("columnheader").map((cell) => cell.textContent)).toContain("About");
-    expect(within(recent).queryByRole("columnheader", { name: "Sprint or engine" })).toBeNull();
+    const recent = await screen.findByRole("table", { name: "Recent" });
     const rows = within(recent).getAllByRole("row").slice(1);
-    expect(rows.map(withoutClock)).toEqual([
-      "11 NovForemanStartedSprint 56: engine truthfulness",
-      "10 NovForemanFinishedSprint 55: baseline and host safety",
-      "9 NovOther projectPausedWorkerana",
+    expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+      ["11 Nov", "Foreman", "", "Sprint started Sprint 56: engine truthfulness", "ada"],
+      ["10 Nov", "Foreman", "", "Sprint finished Sprint 55: baseline and host safety", "3 tasks merged", "Foreman"],
+      ["9 Nov", "Other project", "", "Worker paused ", "ana"],
     ]);
+  });
+
+  it("has the machines and the spend beside them", async () => {
+    renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
+    const aside = await screen.findByRole("complementary", { name: "Machines and spend" });
+    expect((await within(aside).findAllByRole("listitem")).map((item) => item.textContent)).toEqual(["This server1 stepFOR-13 Develop", "gpu-boxFree"]);
+    expect(within(aside).getByRole("link", { name: "Resources" })).toHaveAttribute("href", "/dashboard/machines");
+    await within(aside).findByText("Spend");
+    expect(within(aside).getAllByRole("term").map((term) => term.textContent)).toEqual(["Today", "This week"]);
+    expect(within(aside).getAllByRole("definition").map((value) => value.textContent)).toEqual(["$4.20", "$31.50"]);
   });
 
   it("pauses, resumes and blocks every project from the band of the projects", async () => {
@@ -225,7 +216,7 @@ describe("WorkspacePage", () => {
 
   it("says when nothing has happened yet", async () => {
     const routes = workspaceRoutes();
-    routes["GET /api/v1/milestones?limit=10"] = { milestones: [], total: 0 };
+    routes[RECENT_URL] = activityPage([]);
     renderApp("/dashboard", createFakeFetch(routes));
     expect(await screen.findByText(/^Nothing has happened yet\./)).toBeInTheDocument();
   });
@@ -250,7 +241,7 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Approved FOR-14. Foreman goes on with Merge.");
   });
 
-  it("lists a question an agent asked with its options, and Answer goes to the task page", async () => {
+  it("lists a question an agent asked, and Answer goes to the task page", async () => {
     const routes = workspaceRoutes();
     routes["GET /api/v1/needs-you?limit=5&offset=0"] = {
       items: [
@@ -278,9 +269,8 @@ describe("WorkspacePage", () => {
     };
     renderApp("/dashboard", createFakeFetch(routes));
     const row = (await screen.findByText("FOR-16")).closest("tr");
-    expect(within(row).getByText("Answer question")).toBeInTheDocument();
-    expect(row).toHaveTextContent("Which store holds it?");
-    expect(row).toHaveTextContent("2 options, recommends 1, at Develop");
+    expect(within(row).getByText("Question")).toBeInTheDocument();
+    expect(row).toHaveTextContent("Which store holds it?Store the thing");
     fireEvent.click(within(row).getByRole("button", { name: "Answer FOR-16" }));
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/tasks/task-ask"));
   });
@@ -416,8 +406,7 @@ describe("notes in Needs you", () => {
     renderApp("/dashboard", createFakeFetch(routes));
     const link = await screen.findByRole("link", { name: "2 notes to decide" });
     expect(link).toHaveAttribute("href", "/dashboard/projects/foreman/notes");
-    expect(link.closest("tr")).toHaveTextContent("Decide notes");
-    expect(link.closest("tr")).toHaveTextContent("reported by agents");
+    expect(link.closest("tr")).toHaveTextContent("Notes");
     // The button leads where the words do: notes are decided there.
     fireEvent.click(screen.getByRole("button", { name: "Review 2 notes" }));
     expect(window.location.pathname).toBe("/dashboard/projects/foreman/notes");
@@ -450,8 +439,7 @@ describe("findings in Needs you", () => {
       "href",
       "/dashboard/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2",
     );
-    expect(link.closest("tr")).toHaveTextContent("Decide findings");
-    expect(link.closest("tr")).toHaveTextContent("S1 and S2");
+    expect(link.closest("tr")).toHaveTextContent("Findings");
     fireEvent.click(screen.getByRole("button", { name: "Review 2 findings" }));
     expect(window.location.pathname + window.location.search).toBe(
       "/dashboard/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2",
@@ -460,29 +448,28 @@ describe("findings in Needs you", () => {
 });
 
 describe("a sprint's title on the workspace", () => {
-  it("is whole in Recent activity and in Last change, with a colon in it and without", async () => {
+  it("is whole in Recent and in the projects, with a colon in it and without", async () => {
     onAnotherDay();
     const titles = ["What Foreman keeps and says is right: waits, and what they wait for", "The new look, on every page"];
     const routes = workspaceRoutes();
-    routes["GET /api/v1/milestones?limit=10"] = {
-      milestones: titles.map((title, index) => milestone("sprint_finished", { at: on(`11-1${index}`), sprint_id: `s${index}`, sprint_title: title })),
-      total: 2,
-    };
+    routes[RECENT_URL] = activityPage(
+      titles.map((title, index) => happened("sprint_finished", { at: on(`11-1${index}`), sprint_id: `s${index}`, sprint_title: title })),
+    );
     const payload = routes["GET /api/v1/workspace"];
     payload.projects = titles.map((title, index) => ({
       ...payload.projects[0],
       id: `p${index}`,
       name: `Project ${index}`,
-      latest_milestone: milestone("sprint_started", { sprint_id: `s${index}`, sprint_title: title }),
+      active_sprint: { ...payload.projects[0].active_sprint, id: `s${index}`, title },
     }));
     renderApp("/dashboard", createFakeFetch(routes));
-    const recent = await screen.findByRole("table", { name: "Recent milestones" });
+    const recent = await screen.findByRole("table", { name: "Recent" });
     const projects = await screen.findByRole("table", { name: "Projects" });
     titles.forEach((title, index) => {
-      const link = within(recent).getByRole("link", { name: title });
+      const link = within(recent).getByRole("link", { name: `Sprint finished ${title}` });
       expect(link).toHaveAttribute("href", `/dashboard/sprints/s${index}`);
       expect(link).toHaveAttribute("title", title);
-      expect(within(projects).getByRole("link", { name: `Started: ${title}` })).toHaveAttribute("href", `/dashboard/sprints/s${index}`);
+      expect(within(projects).getByRole("link", { name: title })).toHaveAttribute("title", title);
     });
   });
 });
@@ -490,36 +477,13 @@ describe("a sprint's title on the workspace", () => {
 describe("the projects on a phone", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("are two lines each, and a row opens to everything the wide table shows", async () => {
-    onAnotherDay();
+  it("have everything the wide table shows, with nothing to open", async () => {
     stubWidth(390);
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     const projects = await screen.findByRole("table", { name: "Projects" });
     const row = within(projects).getByRole("link", { name: "Foreman" }).closest("tr");
     expect(within(row).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toBeInTheDocument();
-    expect(within(projects).queryByText("/srv/foreman")).toBeNull();
-
-    const more = within(row).getByRole("button", { name: "More about Foreman" });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(more);
-    expect(within(projects).getByRole("button", { name: "More about Foreman" })).toHaveAttribute("aria-expanded", "true");
-    const facts = within(projects).getByText("Location").closest("dl");
-    expect([...facts.querySelectorAll("dt")].map((term) => term.textContent)).toEqual([
-      "Location",
-      "Branch",
-      "Tasks",
-      "Sprint spend",
-      "Needs you",
-      "Backlog",
-      "Last change",
-    ]);
-    expect(facts).toHaveTextContent("/srv/foreman");
-    expect(facts).toHaveTextContent("2 need you, 1 to do, 1 done");
-    expect(within(facts).getByRole("link", { name: "Foreman backlog, 4" })).toBeInTheDocument();
-    expect(within(facts).getByRole("link", { name: "Started: Sprint 56: engine truthfulness" })).toBeInTheDocument();
-
-    fireEvent.click(within(projects).getByRole("button", { name: "More about Foreman" }));
-    expect(within(projects).queryByText("Location")).toBeNull();
+    expect(row).toHaveTextContent("1 of 4 done, 2 need you");
   });
 });

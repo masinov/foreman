@@ -1,47 +1,94 @@
 import React, { useCallback, useState } from "react";
 
 import { useResource } from "../../api/useResource";
+import { SPRINT_STATUSES } from "../../api/sprints";
 import { getWorkspace } from "../../api/workspace";
 
 import { BacklogTab } from "./BacklogTab";
 import { FindingsTab } from "./FindingsTab";
-import { FinishedList } from "./FinishedSprints";
+import { ActiveSprint } from "./ActiveSprint";
+import { BranchGroup } from "./BranchGroup";
+import { FinishedList, FinishedSprints } from "./FinishedSprints";
 import { NotesTab } from "./NotesTab";
 import { ProjectActivity } from "./ProjectActivity";
 import { ProjectResource, ProjectResources } from "./ProjectResources";
 import { ProjectLayout } from "./ProjectLayout";
-import { NeedsYou } from "../shared/NeedsYou";
-import { SprintQueue } from "./SprintQueue";
+import { PlannedSprints } from "./PlannedSprints";
+import { TasksUnderWay } from "./TasksUnderWay";
+import { MachinesGroup } from "../shared/MachinesGroup";
+import { ProjectNeedsYou } from "../shared/NeedsYou";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
 import { PageHead } from "../../ui/PageHead";
+import { WithDetails } from "../../ui/WithDetails";
 import { paths } from "../../app/paths";
 
-import "../../styles/lists.css";
 import "../../styles/project.css";
 
-/** /dashboard/projects/{id}: the project's Overview, what waits for the person and its sprints. */
+const isActive = (sprint) => sprint.status === SPRINT_STATUSES.active;
+
+/**
+ * /dashboard/projects/{id}: the project's Overview
+ * (docs/design/look/01-project.html): the tasks under way, the next sprints and
+ * the last finished ones; beside them what waits for the person, who works for
+ * the project and whether its default branch passes its tests.
+ */
 export function ProjectPage({ params }) {
+  const { projectId } = params;
   return (
-    <ProjectLayout projectId={params.projectId} title="Overview" work>
-      {({ revision, queue, changed }) => (
-        <>
-          <NeedsYou projectId={params.projectId} empty="Nothing needs you in this project." onChanged={changed} />
-          <SprintQueue projectId={params.projectId} revision={revision} queue={queue} />
-        </>
-      )}
+    <ProjectLayout projectId={projectId} title="Overview" work>
+      {({ revision, queue, project, changed }) => {
+        const sprints = queue.data?.items ?? [];
+        const active = sprints.filter(isActive);
+        return (
+          <WithDetails
+            label="Needs you, machines and tests"
+            first={<ProjectNeedsYou projectId={projectId} empty="Nothing needs you." onChanged={changed} />}
+            details={
+              <>
+                <MachinesGroup title="Working for this project" projectId={projectId} resources={paths.projectResources(projectId)} />
+                <BranchGroup projectId={projectId} />
+              </>
+            }
+          >
+            {active.map((sprint) => (
+              <TasksUnderWay key={sprint.id} sprint={sprint} engine={project?.engine} revision={revision} />
+            ))}
+            {queue.data && !active.length ? <ActiveSprint sprints={active} /> : null}
+            {queue.data ? <PlannedSprints projectId={projectId} planned={sprints.filter((sprint) => !isActive(sprint))} /> : null}
+            <FinishedSprints projectId={projectId} revision={revision} />
+          </WithDetails>
+        );
+      }}
     </ProjectLayout>
   );
 }
 
-/** /dashboard/projects/{id}/sprints: the sprints alone, which a sprint's path leads back to. */
+/**
+ * /dashboard/projects/{id}/sprints: every sprint, the active one, those planned
+ * and the finished ones with their filter. The bar leads here while no sprint is
+ * active, and the Overview's All does always; its old address for the finished
+ * ones shows it too.
+ */
 export function ProjectSprintsPage({ params }) {
+  const { projectId } = params;
   return (
-    <ProjectLayout projectId={params.projectId} title="Sprints">
-      {({ revision, queue }) => (
-        <SprintQueue projectId={params.projectId} revision={revision} queue={queue} title="Active and planned" />
-      )}
+    <ProjectLayout projectId={projectId} title="Sprints">
+      {({ queue }) => {
+        const sprints = queue.data?.items ?? [];
+        return (
+          <>
+            {queue.data ? (
+              <>
+                <ActiveSprint sprints={sprints.filter(isActive)} />
+                <PlannedSprints projectId={projectId} planned={sprints.filter((sprint) => !isActive(sprint))} />
+              </>
+            ) : null}
+            <FinishedList projectId={projectId} />
+          </>
+        );
+      }}
     </ProjectLayout>
   );
 }
@@ -67,17 +114,6 @@ export function ProjectResourcesPage({ params }) {
 export function ProjectResourcePage({ params }) {
   if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
   return <ProjectResource projectId={params.projectId} name={params.resourceName} />;
-}
-
-/** /dashboard/projects/{id}/finished-sprints: the whole list, of which the project's page has the latest. */
-export function FinishedSprintsPage({ params }) {
-  if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
-  return (
-    <Page>
-      <PageHead title="Finished sprints" />
-      <FinishedList projectId={params.projectId} />
-    </Page>
-  );
 }
 
 /**

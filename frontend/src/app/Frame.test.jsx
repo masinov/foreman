@@ -107,7 +107,7 @@ describe("the bar", () => {
     await inBar();
     await screen.findAllByRole("table", { name: /^Activity, / });
     expect([...new Set(fetchImpl.calls.map((call) => call.url))].sort()).toEqual([
-      "/api/v1/projects/foreman/milestones?limit=25&offset=0",
+      "/api/v1/projects/foreman/activity?limit=25&offset=0",
       "/api/v1/session",
       "/api/v1/workspace",
     ]);
@@ -156,7 +156,6 @@ describe("the top bar", () => {
 
   it.each([
     ["/dashboard/sprints/sprint-56/board", "Sprints", `${PROJECT}/sprints`, null],
-    [`${PROJECT}/finished-sprints`, "Sprints", `${PROJECT}/sprints`, null],
     ["/dashboard/tasks/t-run", ACTIVE.title, "/dashboard/sprints/sprint-56", "FOR-13"],
     ["/dashboard/machines/workers/box", "Resources", "/dashboard/machines", null],
     ["/dashboard/machines/resources/staging", "Resources", "/dashboard/machines/resources", null],

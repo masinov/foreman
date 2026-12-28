@@ -1,0 +1,60 @@
+import { queryString, segment } from "./client";
+
+/** What an item of a project's activity is (`kind`), where it is not a run of a step. */
+export const ACTIVITY_KINDS = {
+  sprintStarted: "sprint_started",
+  sprintFinished: "sprint_finished",
+  planProposed: "plan_proposed",
+  planConfirmed: "plan_confirmed",
+  engineStarted: "engine_started",
+  engineStopped: "engine_stopped",
+  engineLost: "engine_lost",
+  enginePaused: "engine_paused",
+  engineResumed: "engine_resumed",
+  workPaused: "work_paused",
+  workStopped: "work_stopped",
+  workResumed: "work_resumed",
+  workBlocked: "work_blocked",
+  workUnblocked: "work_unblocked",
+  taskFiled: "task_filed",
+  taskAccepted: "human.task_accepted",
+  taskDeclined: "human.task_declined",
+  taskBlocked: "human.task_blocked",
+  taskUnblocked: "human.task_unblocked",
+  taskReopened: "human.task_reopened",
+  taskCancelled: "human.task_cancelled",
+  taskCompleted: "human.task_completed",
+  mergeCorrected: "human.merge_corrected",
+  frozenAccepted: "human.frozen_accepted",
+  gateReleased: "human.gate_released",
+  findingReported: "finding.reported",
+  findingAccepted: "finding.accepted",
+  findingDeclined: "finding.declined",
+  findingDuplicate: "finding.marked_duplicate",
+  findingUndone: "finding.decision_undone",
+};
+
+/** The parts the activity is filtered by; a filter with none asks for everything. */
+export const ACTIVITY_FILTERS = [
+  { key: "all", label: "Everything", parts: [] },
+  { key: "tasks", label: "Tasks", parts: ["tasks", "steps"] },
+  { key: "findings", label: "Findings", parts: ["findings"] },
+  { key: "sprints", label: "Sprints", parts: ["sprints"] },
+  { key: "holds", label: "Pauses and blocks", parts: ["holds"] },
+  { key: "worker", label: "Worker", parts: ["worker"] },
+];
+
+/** What the workspace lists of every project: all but the steps that only move a task on. */
+export const RECENT_PARTS = ["tasks", "findings", "sprints", "holds", "worker"];
+
+/**
+ * One page of what happened in a project, or in every project, newest first:
+ * `{ items, total, meta: { who } }`. `who` is everyone who did something in it,
+ * of whom `by` is one; `q` is a part of a key or a title.
+ */
+export function listActivity(client, { projectId = null, parts = [], by = null, q = "", limit, offset, ...options } = {}) {
+  const base = projectId ? `/projects/${segment(projectId)}/activity` : "/activity";
+  return client
+    .get(`${base}${queryString({ part: parts, by: by || undefined, q: q || undefined, limit, offset })}`, options)
+    .then((payload) => ({ items: payload?.items ?? [], total: payload?.total ?? 0, meta: { who: payload?.who ?? [] } }));
+}

@@ -17,7 +17,6 @@ export function parentOf(route, params, { sprint = null, task = null } = {}) {
   if (route.name === "worker") return { label: "Resources", href: paths.machines() };
   if (route.name === "machine-resource") return { label: "Resources", href: paths.machinesResources() };
   if (route.name === "project-resource") return { label: "Resources", href: paths.projectResources(params.projectId) };
-  if (route.name === "project-finished") return { label: "Sprints", href: paths.projectSprints(params.projectId) };
   if (route.level === "sprint") return sprint ? { label: "Sprints", href: paths.projectSprints(sprint.project_id) } : null;
   if (route.level !== "task" || !task) return null;
   const here = task.task_key || task.title;

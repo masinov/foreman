@@ -1,5 +1,6 @@
-// API answers shaped like foreman/dashboard_overview.py and
-// foreman/dashboard_service.py, for page tests.
+// API answers shaped like those of foreman/services/, for page tests.
+import { queryString } from "../api/client";
+import { spendMoments } from "../pages/workspace/SpendGroup";
 
 // Dates in this year, so they print without a year whenever the tests run.
 export const YEAR = new Date().getFullYear();
@@ -24,19 +25,57 @@ export function work(state = "not_started", fields = {}) {
   return { state, paused: 0, unfinished: 0, step_running: false, no_worker: false, ...fields };
 }
 
-export function milestone(kind, fields = {}) {
+/** An item of the activity, as GET /activity and GET /projects/{id}/activity give it. */
+export function happened(kind, fields = {}) {
+  sequence += 1;
   return {
+    source: "event",
+    id: `event-${sequence}`,
     kind,
+    part: "sprints",
     at: on("11-11"),
     project_id: "foreman",
     project_name: "Foreman",
     sprint_id: null,
     sprint_title: null,
+    task_id: null,
+    task_key: null,
+    task_title: null,
+    finding_key: null,
+    finding_title: null,
     actor: null,
     merged_count: null,
     detail: null,
     ...fields,
   };
+}
+let sequence = 0;
+
+/** A run of a step in the activity, done by its role. */
+export function stepRan(step, fields = {}) {
+  return happened("run", {
+    source: "run",
+    part: "steps",
+    step,
+    role_id: step,
+    actor: `agent:${step}`,
+    backend: "claude",
+    model: "claude-opus-5",
+    status: "completed",
+    outcome: "done",
+    duration_ms: 0,
+    cost_usd: 0,
+    commit_sha: null,
+    task_id: "task-x",
+    task_key: "FOR-13",
+    task_title: "Say who did it",
+    ...fields,
+  });
+}
+
+/** What GET /activity gives. */
+export function activityPage(items, { total = items.length, who = [...new Set(items.map((item) => item.actor ?? "foreman"))] } = {}) {
+  return { items, total, limit: 25, offset: 0, who };
 }
 
 export const MERGE_ITEM = {
@@ -120,10 +159,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
         planned_sprints: 0,
         needs_you: waiting,
         backlog: 4,
-        latest_milestone: milestone("sprint_started", {
-          sprint_id: "sprint-56",
-          sprint_title: "Sprint 56: engine truthfulness",
-        }),
+        last_activity_at: on("11-11"),
       },
       {
         id: "other",
@@ -138,7 +174,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
         planned_sprints: 0,
         needs_you: 0,
         backlog: 0,
-        latest_milestone: null,
+        last_activity_at: null,
       },
     ],
     block: null,
@@ -147,13 +183,31 @@ export function workspacePayload({ withGateTask = true } = {}) {
 }
 
 export const RECENT = [
-  milestone("sprint_started", { sprint_id: "sprint-56", sprint_title: "Sprint 56: engine truthfulness" }),
-  milestone("sprint_finished", {
+  happened("sprint_started", { sprint_id: "sprint-56", sprint_title: "Sprint 56: engine truthfulness", actor: "ada" }),
+  happened("sprint_finished", {
     at: on("11-10"),
     sprint_id: "sprint-55",
     sprint_title: "Sprint 55: baseline and host safety",
+    merged_count: 3,
   }),
-  milestone("engine_paused", { at: on("11-09"), project_id: "other", project_name: "Other project", actor: "ana" }),
+  happened("engine_paused", { at: on("11-09"), project_id: "other", project_name: "Other project", actor: "ana" }),
+];
+
+export const RECENT_URL = "GET /api/v1/activity?part=tasks&part=findings&part=sprints&part=holds&part=worker&limit=10";
+
+/** The spend since today and since this week began, on the clock of the test. */
+export const spendUrl = () => `GET /api/v1/spend${queryString({ since: spendMoments() })}`;
+
+/** This server, running a step, and a worker that has none. */
+export const MACHINES = [
+  {
+    kind: "server",
+    name: null,
+    working: true,
+    last_seen_at: null,
+    steps: [{ project_id: "foreman", task_id: "task-x", task_key: "FOR-13", step: "develop" }],
+  },
+  { kind: "worker", name: "gpu-box", working: true, last_seen_at: new Date().toISOString(), steps: [] },
 ];
 
 /** What the server reports for the person signed in. */
@@ -192,6 +246,8 @@ export function workspaceRoutes({ withGateTask = true } = {}) {
     "GET /api/v1/session": SESSION,
     "GET /api/v1/workspace": workspacePayload({ withGateTask }),
     "GET /api/v1/needs-you?limit=5&offset=0": needsYouPage(items),
-    "GET /api/v1/milestones?limit=10": { milestones: RECENT, total: RECENT.length, limit: 10, offset: 0 },
+    [RECENT_URL]: activityPage(RECENT),
+    "GET /api/v1/machines": { machines: MACHINES },
+    [spendUrl()]: { spend: [{ cost_usd: 4.2 }, { cost_usd: 31.5 }] },
   };
 }

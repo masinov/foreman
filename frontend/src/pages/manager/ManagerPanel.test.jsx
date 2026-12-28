@@ -84,7 +84,7 @@ describe("the Manager toggle", () => {
     expect(window.localStorage.getItem("foreman.dashboard.manager.open")).toBe("true");
 
     // Project to sprint: the same side bar stays open.
-    fireEvent.click(await within(screen.getByRole("main")).findByRole("link", { name: /Sprint 56/ }));
+    fireEvent.click(await within(screen.getByRole("main")).findByRole("link", { name: "All tasks" }));
     await screen.findByRole("heading", { level: 1, name: /Sprint 56/ });
     expect(toggle()).toHaveAttribute("aria-pressed", "true");
     expect(panel()).toBeInTheDocument();

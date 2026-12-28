@@ -7,11 +7,11 @@ const zone = process.env.TZ;
 async function daysIn(timeZone) {
   process.env.TZ = timeZone;
   vi.resetModules();
-  const { ActivityDays } = await import("./ActivityTable");
+  const { ActivityDays } = await import("./ActivityFeed");
   return ActivityDays;
 }
 
-const describeItem = (at) => ({ at, subject: { title: "Worker" }, event: { word: "Paused" } });
+const itemsAt = (moments) => moments.map((at, index) => ({ source: "event", id: `e${index}`, kind: "engine_paused", at }));
 
 /** Each day's heading with its rows' times. */
 const shown = () =>
@@ -37,7 +37,7 @@ describe("an activity list by day", () => {
   ])("is grouped by the days of the reader's time zone: %s", async (timeZone, days) => {
     const ActivityDays = await daysIn(timeZone);
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T07:30:00Z") });
-    render(<ActivityDays caption="Activity" items={moments} describe={describeItem} rowKey={(at) => at} />);
+    render(<ActivityDays caption="Activity" items={itemsAt(moments)} />);
     expect(shown()).toEqual(days);
   });
 
@@ -45,13 +45,13 @@ describe("an activity list by day", () => {
     const ActivityDays = await daysIn("UTC");
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T07:30:00Z") });
     const late = ["2026-12-23T23:00:00Z", "2026-12-22T04:00:00Z", "2026-12-23T04:00:00Z"];
-    render(<ActivityDays caption="Activity" items={late} describe={describeItem} rowKey={(at) => at} />);
+    render(<ActivityDays caption="Activity" items={itemsAt(late)} />);
     expect(shown()).toEqual([["Yesterday", ["23:00", "04:00"]], ["Tuesday 22 December", ["04:00"]]]);
   });
 
   it("has the rows without a date under a heading that says so", async () => {
     const ActivityDays = await daysIn("UTC");
-    render(<ActivityDays caption="Activity" items={[null]} describe={describeItem} rowKey={() => "none"} />);
+    render(<ActivityDays caption="Activity" items={itemsAt([null])} />);
     expect(shown()).toEqual([["Time not on record", [""]]]);
   });
 });

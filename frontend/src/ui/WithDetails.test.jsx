@@ -30,6 +30,30 @@ describe("WithDetails", () => {
   });
 });
 
+describe("what the details column begins with", () => {
+  const drawnAs = (display) => {
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ display });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["grid", "in the column beside the page", true],
+    ["block", "over the page's sections once the column is under them", false],
+  ])("is, with the layout a %s, %s", (display, _where, inAside) => {
+    drawnAs(display);
+    render(
+      <WithDetails first={<p>Needs you</p>} details={null}>
+        <p>Main</p>
+      </WithDetails>,
+    );
+    const first = screen.getByText("Needs you");
+    const aside = document.querySelector("aside");
+    expect(aside.contains(first)).toBe(inAside);
+    if (!inAside) expect(first.compareDocumentPosition(screen.getByText("Main")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe("Page", () => {
   it("is a stack of the page's blocks, and adds no element of its own between them", () => {
     render(

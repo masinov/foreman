@@ -333,11 +333,16 @@ class TestTheFrame:
         page.goto(f"{live_dashboard_url}/dashboard")
         expect(page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible()
         edges = page.evaluate("""() => {
+            // Beside a details column, a band runs to that column, and the column's own to the edge.
             const main = document.querySelector("main").getBoundingClientRect();
-            return [...document.querySelectorAll("main .section-heading")].map((each) => each.getBoundingClientRect())
-                .map((box) => [box.left - main.left, main.right - box.right, innerWidth - main.right]);
+            const column = document.querySelector("main .with-details__aside").getBoundingClientRect();
+            return [...document.querySelectorAll("main .section-heading")].map((each) => {
+                const box = each.getBoundingClientRect(), side = each.closest(".with-details__aside");
+                return [box.left - (side ? column.left + side.clientLeft : main.left), (side ? column.right : column.left) - box.right, innerWidth - main.right]
+                    .map(Math.round);
+            });
         }""")
-        assert edges and all(edge == [0, 0, 0] for edge in edges)
+        assert len(edges) > 3 and all(edge == [0, 0, 0] for edge in edges), edges
 
     def test_on_a_phone_the_drawer_has_the_bar_s_entries_and_search_opens(
         self, page: Page, live_dashboard_url: str
@@ -402,7 +407,7 @@ class TestTheFrame:
 
 class TestProjectNavigation:
 
-    def test_open_project_shows_sprint_queue(self, dashboard_page: Page) -> None:
+    def test_open_project_shows_its_active_sprint(self, dashboard_page: Page) -> None:
         dashboard_page.get_by_role("link", name="E2E Test Project", exact=True).click()
         expect(dashboard_page).to_have_url(re.compile(f"/dashboard/projects/{_PROJECT_ID}$"))
         expect(dashboard_page.get_by_role("main").get_by_text("E2E Sprint One")).to_be_visible()
@@ -431,7 +436,7 @@ class TestNewSprint:
         dashboard_page.get_by_role("button", name="New sprint").click()
         expect(dashboard_page.get_by_role("dialog", name="New sprint")).to_be_visible()
 
-    def test_create_sprint_appears_in_the_queue(self, dashboard_page: Page) -> None:
+    def test_create_sprint_appears_in_the_next_sprints(self, dashboard_page: Page) -> None:
         self._open_project(dashboard_page)
         dashboard_page.get_by_role("button", name="New sprint").click()
         dialog = dashboard_page.get_by_role("dialog", name="New sprint")
@@ -477,22 +482,47 @@ class TestNeedsYou:
         page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": items, "total": 3}))
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard{place}")
-        rows = page.locator(".needs-you tbody tr")
+        # Projects has a table, a project's Overview a card for each (docs/design/look/01-project.html).
+        rows = page.locator(".needs-you").locator("li" if place else "tbody tr")
         expect(rows).to_have_count(3)
-        drawn = page.locator(".needs-you .table-scroll").evaluate("""(box) => ({
-            over: box.scrollWidth - box.clientWidth,
+        drawn = page.locator(".needs-you").evaluate("""(box) => ({
+            sideways: document.documentElement.scrollWidth > window.innerWidth,
+            over: [...box.querySelectorAll(".table-scroll")].map((each) => each.scrollWidth - each.clientWidth),
             right: box.getBoundingClientRect().right,
-            buttons: [...box.querySelectorAll(".needs-you__action .button")].map((each) => each.getBoundingClientRect().right),
-            facts: [...box.querySelectorAll("td.needs-you__facts")].map((each) => each.getBoundingClientRect().width),
-            what: box.querySelector("td.needs-you__what").getBoundingClientRect().width,
+            buttons: [...box.querySelectorAll("li .button, tbody .button")].map((each) => each.getBoundingClientRect().right),
         })""")
-        assert drawn["over"] <= 0
+        assert not drawn["sideways"]
+        assert all(over <= 0 for over in drawn["over"])
         assert len(drawn["buttons"]) == 3
         assert max(drawn["buttons"]) <= drawn["right"]
-        title = rows.first.locator(".needs-you__facts").get_by_text(self._SPRINT)
-        expect(title).to_have_attribute("title", self._SPRINT)
-        if width == 1440:
-            assert drawn["what"] > max(drawn["facts"])
+        under = rows.first.get_by_text(self._SPRINT)
+        if place:
+            # A card has the lines its words need: nothing in it is cut.
+            assert under.evaluate("el => el.scrollWidth <= el.clientWidth")
+        else:
+            expect(under).to_have_attribute("title", self._SPRINT)
+
+
+class TestTheProjectsPages:
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("place", ["", "/sprints", "/activity", "workspace"])
+    def test_no_page_scrolls_sideways(self, page: Page, live_dashboard_url: str, place: str, width: int) -> None:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard{'' if place == 'workspace' else f'/projects/{_PROJECT_ID}{place}'}")
+        expect(page.get_by_role("main").locator("section").first).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    def test_what_needs_a_person_is_first_on_a_phone(self, page: Page, live_dashboard_url: str) -> None:
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
+        needs = page.locator(".needs-you")
+        for width, before in ((1440, False), (390, True)):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(page.locator(".with-details__main .needs-you")).to_have_count(1 if before else 0)
+            if before:
+                sprints = page.get_by_role("region", name=re.compile("^Next sprints"))
+                assert needs.bounding_box()["y"] < sprints.bounding_box()["y"]
 
 
 class TestADecision:

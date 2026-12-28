@@ -44,7 +44,7 @@ const ENTRY = {
   device: ["workspace-settings", false],
   project: ["overview", true],
   "project-sprints": ["sprints", true],
-  "project-finished": ["sprints", false],
+  "project-finished": ["sprints", true],
   "project-backlog": ["backlog", true],
   "project-findings": ["backlog", true],
   "project-notes": ["backlog", true],

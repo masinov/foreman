@@ -1,25 +1,13 @@
-/* The projects (docs/design/look/10-workspace.html): two lines a row, the
-   second quieter, each cut where its column ends. */
-.projects__backlog .row-link {
-  color: var(--color-text-secondary);
+/* The projects (docs/design/look/10-workspace.html): the sprint and how far it
+   is in two lines, and what else is known of the project in the middle of them. */
+.table.projects > tbody > tr,
+.needs-you .table.needs-you__table > tbody > tr {
+  align-items: center;
 }
 
-.projects__last .cell-line {
-  justify-content: flex-end;
-}
-
-.projects__last .row-link {
-  color: inherit;
-}
-
-/* On a phone the sprint and the button that opens the row share its second line. */
+/* On a phone the sprint has a line of its own under the project's. */
 @media (max-width: 760px) {
-  .table.table--lines > tbody > tr > .projects__sprint-line {
-    flex: 1 1 0;
-  }
-
-  .projects__more .button {
-    margin: calc((var(--line-height-body) - var(--control-height-small)) / 2) calc((var(--icon-size) - var(--control-height-small)) / 2);
+  .table.projects.table--lines > tbody > tr > .projects__sprint {
+    flex-basis: 100%;
   }
 }
-

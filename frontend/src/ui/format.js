@@ -97,6 +97,23 @@ export function formatWhen(timestamp, now = new Date()) {
   return near === "Today" ? formatTime(timestamp) : `${near}, ${formatTime(timestamp)}`;
 }
 
+/** "14:02" today, "Yesterday", then "11 Nov": when something last happened, where a list has no room for more. */
+export function formatNear(timestamp, now = new Date()) {
+  const near = nearDay(dayOf(timestamp), now);
+  return near === "Today" ? formatTime(timestamp) : near || formatDay(timestamp, now);
+}
+
+/** How long something has gone on or waited: "8 min", "1 h 12 min", and from a day on since when ("Yesterday", "11 Nov"). */
+export function formatSince(timestamp, now = new Date()) {
+  const from = new Date(timestamp ?? NaN);
+  if (Number.isNaN(from.getTime())) return "";
+  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
+  if (minutes >= 24 * 60) return formatNear(timestamp, now);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  return [`${Math.floor(minutes / 60)} h`, minutes % 60 ? `${minutes % 60} min` : ""].filter(Boolean).join(" ");
+}
+
 const clockTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** "14:02:07": the time of day, to the second. Empty for no date. */
@@ -106,12 +123,12 @@ export function formatClock(timestamp) {
   return Number.isNaN(date.getTime()) ? "" : clockTime.format(date);
 }
 
-/** 28500 -> "28.5K", 1200000 -> "1.2M". */
 /** A count as a person reads it: "1,599". */
 export function formatCount(count) {
   return (Number(count) || 0).toLocaleString("en-US");
 }
 
+/** 28500 -> "28.5K", 1200000 -> "1.2M". */
 export function formatTokens(count) {
   const value = Number(count) || 0;
   if (value >= 999_950) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;

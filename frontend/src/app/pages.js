@@ -3,7 +3,6 @@ import { SetPasswordPage } from "../pages/account/SetPasswordPage";
 import { KeyPage } from "../pages/find/KeyPage";
 import { MachineResourcePage, MachinesPage, WorkerPage } from "../pages/machines/MachinesPage";
 import {
-  FinishedSprintsPage,
   ProjectActivityPage,
   ProjectBacklogPage,
   ProjectPage,
@@ -43,7 +42,7 @@ export const BUILT_PAGES = {
   "project-activity": ProjectActivityPage,
   "project-resources": ProjectResourcesPage,
   "project-resource": ProjectResourcePage,
-  "project-finished": FinishedSprintsPage,
+  "project-finished": ProjectSprintsPage,
   "project-settings": ProjectSettingsPage,
   "project-settings-workflow": ProjectSettingsPage,
   "project-settings-roles": ProjectSettingsPage,
