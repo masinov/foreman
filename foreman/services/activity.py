@@ -34,11 +34,12 @@ class ActivityService(Service):
         query: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        count: bool = True,
     ) -> dict[str, Any]:
-        """One page, newest first, with everyone who appears in it whatever the filters (``who``).
+        """One page, newest first, and how many rows there are (``total``, null without ``count``).
 
         ``parts`` are of :data:`~foreman.domain.activity.PARTS`; ``by`` is one
-        of ``who``; ``query`` is a part of a key or of a title.
+        of :meth:`list_actors`; ``query`` is a part of a key or of a title.
         """
 
         if project_id is not None:
@@ -55,6 +56,7 @@ class ActivityService(Service):
             query=(query or "").strip() or None,
             limit=limit,
             offset=offset,
+            count=count,
         )
         merges = [row for row in rows if row["role_id"] == MERGE_ROLE and row["outcome"] == "success"]
         landed = self.store.merges_of_runs([row["id"] for row in merges])
@@ -70,13 +72,13 @@ class ActivityService(Service):
                 # Its detail is what git printed.
                 item.update(commit_sha=landed.get(row["id"]), duration_ms=took, cost_usd=cost, detail=None)
             items.append(item)
-        return {
-            "items": items,
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-            "who": self.store.activity_actors(FEED, projects=projects),
-        }
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def list_actors(self, project_id: str) -> dict[str, Any]:
+        """Everyone who did something in the project (``who``), as ``by`` of :meth:`list_activity` names them."""
+
+        self._require_project(project_id)
+        return {"who": self.store.activity_actors(FEED, projects=self._projects_read(project_id))}
 
     def _projects_read(self, project_id: str | None) -> list[str] | None:
         """The projects to read: the one asked for, those the person sees, or every one (``None``)."""

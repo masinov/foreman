@@ -94,7 +94,7 @@ export const TASK_ACTIONS = {
     label: "Split into smaller tasks",
     title: "Split this task",
     effect:
-      "The manager proposes smaller tasks that together do what this one asks, with this one cancelled. The proposal is in its side bar. Who confirms it is this project's “Approve plans” setting.",
+      "The manager proposes smaller tasks that together do what this one asks, with this one cancelled. The proposal is in its side bar. Who confirms it is Plans, under Approvals in this project's settings.",
     confirm: "Ask the manager",
     doing: "Asking…",
     run: async (client, task) => askManager(splitTaskRequest(task)),

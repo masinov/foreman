@@ -35,7 +35,7 @@ export function WorkspacePage() {
   const { refresh } = useDataRefresh();
   const workspace = useResource(["workspace"], getWorkspace);
   const recent = useResource(["activity", "workspace"], (client, options) =>
-    listActivity(client, { parts: RECENT_PARTS, limit: RECENT_SHOWN, ...options }),
+    listActivity(client, { parts: RECENT_PARTS, limit: RECENT_SHOWN, count: false, ...options }),
   );
   const placeholder = useDelayedFlag(workspace.loading && !workspace.data);
   const recentPlaceholder = useDelayedFlag(recent.loading && !recent.data);

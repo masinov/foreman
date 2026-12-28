@@ -126,11 +126,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
         q: str | None = None,
         limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
         offset: int = Query(default=0, ge=0),
+        count: bool = True,
     ) -> dict[str, Any]:
         """What happened in every project and who did it, newest first."""
         return with_api(
             lambda api: api.activity.list_activity(
-                parts=split_values(part), by=by, query=q, limit=limit, offset=offset
+                parts=split_values(part), by=by, query=q, limit=limit, offset=offset, count=count
             )
         )
 
@@ -149,6 +150,11 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 project_id=project_id, parts=split_values(part), by=by, query=q, limit=limit, offset=offset
             )
         )
+
+    @router.get("/projects/{project_id}/activity/who")
+    def list_project_actors(project_id: str) -> dict[str, Any]:
+        """Everyone who did something in the project, whom its activity can be asked for."""
+        return with_api(lambda api: api.activity.list_actors(project_id))
 
     @router.get("/machines")
     def list_machines() -> dict[str, Any]:

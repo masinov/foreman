@@ -57,7 +57,7 @@ export function PlannedSprints({ projectId, planned }) {
       header: "Sprint",
       fill: true,
       render: (sprint) => (
-        <CellLine>
+        <CellLine title>
           <Link className="row-link" href={paths.sprint(sprint.id)} title={sprint.title}>
             {sprint.title}
           </Link>

@@ -1,4 +1,4 @@
-import { proposalHeading, proposalOutcome, proposalRows } from "./proposalWords";
+import { proposalOutcome, proposalRows } from "./proposalWords";
 
 const names = {
   tasks: {
@@ -92,9 +92,7 @@ describe("a proposal in words", () => {
     expect(proposalRows({ operations: [], leaves: ["ghost"], names: {} })[0].task).toEqual({ key: "ghost", title: "" });
   });
 
-  it("heads and closes by state", () => {
-    expect(proposalHeading({ state: "proposed" })).toBe("Proposed change");
-    expect(proposalHeading({ state: "confirmed" })).toBe("Proposed change");
+  it("closes by state", () => {
     expect(proposalOutcome({ state: "proposed" })).toBeNull();
     expect(proposalOutcome({ state: "confirmed", decided_by: "ada", outcome: { sentence: "Applied 1 operation." } })).toEqual({ tone: "applied", text: "Confirmed by ada. Applied 1 operation." });
     expect(proposalOutcome({ state: "declined", decided_by: null })).toEqual({ tone: "declined", text: "Declined. Nothing was changed." });

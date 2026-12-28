@@ -4,8 +4,9 @@ A sprint's activity is what happened to each of its tasks: each run that did
 work (an agent's step, tests, a review, a person's decision at a gate, a
 merge, a block), each record the engine kept on a task (a step stopped, a
 run recovered), and what a person did to a task by hand (closed it,
-cancelled it, unblocked it). Left out: runs that only keep a record (a task
-filed or cancelled, the step that marks a task done) and gate runs a person
+cancelled it, blocked, unblocked or reopened it). Left out: runs that only keep a record (a task
+filed or cancelled, the step that marks a task done, the
+holder of a change to a task that never ran, whose event is the row) and gate runs a person
 did not decide (Foreman approving by the project's setting, or a gate asking
 a person, whose answer is listed). A task's own Activity lists at least what
 the sprint's lists about it. The sprint's and the project's own records are
@@ -33,7 +34,9 @@ GATE_ROLE = "_builtin:human_gate"
 HAND_EVENTS: dict[str, str] = {
     "human.task_completed": "closed",
     "human.task_cancelled": "cancelled",
+    "human.task_blocked": "blocked",
     "human.task_unblocked": "unblocked",
+    "human.task_reopened": "reopened",
     "human.merge_corrected": "merge corrected",
     "human.frozen_accepted": "accepted a frozen change",
     # A change of the project's policy let the task go from its gate (FOR-F6).
@@ -168,9 +171,7 @@ FEED = FeedRule(
     hand_events=(
         *HAND_EVENTS,
         "human.task_accepted",
-        "human.task_blocked",
         "human.task_declined",
-        "human.task_reopened",
     ),
     finding_events=(
         "finding.reported",

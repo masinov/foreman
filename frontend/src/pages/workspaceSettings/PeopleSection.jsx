@@ -191,6 +191,7 @@ export function PeopleSection() {
     <Section
       id="people-title"
       title="Accounts"
+      count={people.data?.length}
       actions={<Button small icon="plus" onClick={() => setAdding(true)}>Add a person</Button>}
     >
       {people.error ? (

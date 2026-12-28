@@ -524,12 +524,13 @@ class TheSurfaces(CorrectingCase):
         self.assertEqual((payload["status"], payload["correction"]["sha"]), ("done", self.merged))
         self.assertEqual(payload["finished"]["corrected"]["earlier_sha"], self.wrong)
         (event,) = self.events("human.merge_corrected")
-        self.assertTrue(event.payload["by"], json.dumps(event.payload))
+        # The record keeps who it was by their id; the page names them.
+        self.assertTrue(event.payload["by"].startswith("person:"), json.dumps(event.payload))
         activity = self.request("GET", "/api/v1/sprints/s1/activity").json()["items"]
         corrected = [item for item in activity if item["outcome"] == "merge corrected"]
         self.assertEqual(
             [(item["actor"], item["who"], item["outcome_detail"]) for item in corrected],
-            [(event.payload["by"], "user", REASON)],
+            [("tester", "user", REASON)],
         )
 
 

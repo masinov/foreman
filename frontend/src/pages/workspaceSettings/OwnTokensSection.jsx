@@ -75,7 +75,7 @@ function NewOwnTokenDialog({ open, onClose, onCreated }) {
     <Dialog
       open={open}
       title="New token"
-      description="Whoever holds the token acts as you."
+      description="Whoever holds the token acts as you, but cannot decide an approval with it."
       onClose={onClose}
       busy={saving}
     >

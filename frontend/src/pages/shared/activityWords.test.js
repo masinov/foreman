@@ -43,8 +43,6 @@ describe("who did a run, by role", () => {
     expect(runRole(run({ role_id: "code_reviewer" }))).toEqual({ text: "Code reviewer", title: "sonnet-5-5" });
     expect(runRole(run({ role_id: "_builtin:run_tests", agent_backend: "builtin", model: null }))).toEqual({ text: FOREMAN, title: "" });
     expect(runRole(run({ role_id: "developer", agent_backend: "engine", model: null }))).toEqual({ text: FOREMAN, title: "" });
-    expect(runRole({ source: "event", actor: "ana" })).toEqual({ text: "ana", title: "" });
-    expect(runRole({ source: "event", actor: "dashboard" })).toEqual({ text: "a user", title: "" });
   });
 
   it("names the By filter's choices", () => {

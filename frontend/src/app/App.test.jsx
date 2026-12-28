@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { ROUTES } from "./routes";
-import { RebuildingPage } from "../pages/status/RebuildingPage";
+import { PAGES, SIGNED_OUT_PAGES } from "./pages";
 
 import { createFakeFetch, renderApp, reply } from "../testing/fakeApi";
 import { workspaceRoutes } from "../testing/workspaceFixture";
@@ -29,18 +29,9 @@ describe("App routing and shell", () => {
     expect(document.title).toBe("Workspace · Foreman");
   });
 
-  it("renders the shared not-built page naming the commands that do the job, and no link away", () => {
-    const route = ROUTES.find((entry) => entry.name === "task");
-    const { container: page } = render(<RebuildingPage route={route} params={{ taskId: "t1" }} />);
-    expect(screen.getByRole("heading", { name: "This page is not built yet" })).toBeInTheDocument();
-    const commands = screen.getByRole("list", { name: "Commands" });
-    expect(within(commands).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "foreman task show t1",
-      "foreman approve t1",
-      "foreman deny t1",
-    ]);
-    expect(within(page).queryAllByRole("link")).toHaveLength(0);
-    expect(page.innerHTML).not.toMatch(/legacy|previous dashboard/i);
+  it("has a page for every address", () => {
+    const missing = ROUTES.filter((route) => !(route.signedOut ? SIGNED_OUT_PAGES : PAGES)[route.name]);
+    expect(missing.map((route) => route.name)).toEqual([]);
   });
 
   it("keeps the project in the bar on its settings", async () => {

@@ -155,12 +155,6 @@ export function proposalRows(proposal) {
   return rows.map((row, index) => ({ ...row, term: index > 0 && rows[index - 1].term === row.term ? "" : row.term }));
 }
 
-/** The card's first line: what the person is looking at. */
-export function proposalHeading(proposal) {
-  if (proposal?.state === "proposed") return "Proposed change";
-  return "Proposed change";
-}
-
 /**
  * What happened to a decided proposal, as a sentence, and its tone:
  * `applied`, `declined` or `failed`. Null while it waits.

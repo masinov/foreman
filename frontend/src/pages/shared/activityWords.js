@@ -55,8 +55,6 @@ export function handMergeCommit(run) {
 
 /** Who did a run: a model, Foreman, a user (by name where the task records it). */
 export function runBy(run, task = null) {
-  // What a person did by hand names them.
-  if (run.source === "event") return userName(run.actor);
   const backend = backendOf(run);
   const role = roleOf(run);
   // A person's decision at a gate and a person's merge name who it was, where it was recorded.
@@ -88,7 +86,7 @@ export function runBy(run, task = null) {
 export function runRole(run, task = null) {
   const by = runBy(run, task);
   const role = roleOf(run);
-  const agent = run.source !== "event" && role && !role.startsWith(BUILTIN) && (by === run.model || by === backendOf(run));
+  const agent = role && !role.startsWith(BUILTIN) && (by === run.model || by === backendOf(run));
   return agent ? { text: humanize(role), title: run.model || backendOf(run) } : { text: by, title: "" };
 }
 
@@ -455,28 +453,15 @@ export function runTook(run) {
   return seconds !== null && seconds >= 1 ? formatDuration(seconds) : "";
 }
 
-// What a person did to a task by hand, as a sprint's activity lists it.
-const BY_HAND = {
-  closed: { tone: "idle", word: "Closed by hand" },
-  cancelled: { tone: "failed", word: "Cancelled" },
-  unblocked: { tone: "idle", word: "Unblocked" },
-  "merge corrected": { tone: "idle", word: "Recorded merge corrected" },
-};
-
 const REVIEWER = /review/;
 
 /**
- * What happened, in a sprint's activity: a short phrase that names its step,
- * so a row needs no step column. "Developed", "Tests passed", "Approved",
- * "Sent back", "Merged", "Merge conflict", "Blocked", "Closed by hand".
- * `{ tone, word, why, short }`; `why` is the reason, shown on hover, and
- * `short`, where there is one, the word beside the role on a phone.
+ * What a run did, in an activity: a short phrase that names its step, so a row
+ * needs no step column. "Developed", "Tests passed", "Approved", "Sent back",
+ * "Merged", "Merge conflict". `{ tone, word, why }`; `why` is the reason,
+ * shown on hover.
  */
 export function stepEvent(item) {
-  if (item.source === "event") {
-    const hand = BY_HAND[item.outcome] ?? { tone: "idle", word: humanize(item.outcome) };
-    return { ...hand, why: String(item.outcome_detail || "").trim() };
-  }
   const result = runResult(item);
   const outcome = String(item.outcome || "").toLowerCase();
   const role = roleOf(item);
@@ -487,7 +472,7 @@ export function stepEvent(item) {
     if (outcome === "success" || BAD.has(outcome)) return as(testRunSentence({ passed: outcome === "success", report: item.tests }));
   }
   if (REVIEWER.test(role) || REVIEWER.test(step)) {
-    if (BAD.has(outcome) || item.status === "failed") return { ...as("Review failed"), short: "Failed" };
+    if (BAD.has(outcome) || item.status === "failed") return as("Review failed");
     return as(result.word);
   }
   if (role === HUMAN_GATE && backendOf(item) !== "human" && outcome === "approve") {

@@ -16,7 +16,7 @@ import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { BESIDE, REST_BEFORE, Table } from "../../ui/Table";
+import { BESIDE, Table } from "../../ui/Table";
 import { formatNear, plural } from "../../ui/format";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
@@ -199,8 +199,8 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
   const reach = (note) => (note.kept_for_all || note.kept_for?.length ? reachWords(note, projectNames) : "");
   const may = (note) => (canDecide && isStanding(note) ? decide(note) : null);
 
-  // Before buttons who and when stand together (`track`); without them the date is at the row's end.
-  const columns = (track) => [
+  // Who and when are at the row's end (drawing 21).
+  const columns = [
     {
       key: "about",
       header: "About",
@@ -223,14 +223,14 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
         </div>
       ),
     },
-    { key: "by", track, header: "By", render: (note) => <span className="quiet">{writerWords(note)}</span> },
-    { key: "date", track, phone: "beside", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
+    { key: "by", header: "By", track: BESIDE, render: (note) => <span className="quiet">{writerWords(note)}</span> },
+    { key: "date", phone: "beside", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
   ];
-  // What waits has its buttons in sight; any other row shows them as every row does.
+  // What waits has its buttons in sight at the row's end; a kept one shows its own before who and when, which stay there.
   const actions = (inSight) => ({
     key: "actions",
     phone: "end",
-    track: REST_BEFORE,
+    track: BESIDE,
     header: <span className="visually-hidden">Actions</span>,
     [inSight ? "atEnd" : "actions"]: true,
     render: (note) =>
@@ -240,8 +240,8 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
         </span>
       ) : null,
   });
-  const table = (caption, notes, last = null) => (
-    <Table caption={caption} className="notes__table" hideHeader columns={last ? [...columns(BESIDE), last] : columns()} rows={notes} selected={(note) => note.id === namedId} />
+  const table = (caption, notes, shown = columns) => (
+    <Table caption={caption} className="notes__table" hideHeader columns={shown} rows={notes} selected={(note) => note.id === namedId} />
   );
 
   return (
@@ -286,12 +286,12 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
         >
           {waiting.length ? (
             <Section id="notes-waiting" title="To decide" count={waiting.length} attention={canDecide}>
-              {table("Notes to decide", waiting, canDecide ? actions(true) : null)}
+              {table("Notes to decide", waiting, canDecide ? [...columns, actions(true)] : columns)}
             </Section>
           ) : null}
           {kept.length ? (
             <Section id="notes-kept" title="Kept" count={kept.length}>
-              {table("Kept notes", kept, canDecide ? actions(false) : null)}
+              {table("Kept notes", kept, canDecide ? [...columns.slice(0, 2), actions(false), ...columns.slice(2)] : columns)}
             </Section>
           ) : null}
           {list.data && !waiting.length && !keptOnes.length ? (

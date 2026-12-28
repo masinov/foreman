@@ -2,11 +2,16 @@ import React, { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Caret } from "./Caret";
 
+const FOLDED = "long-text__text--folded";
+// Folded to more lines than this it may show two more rather than fold, and one more below that.
+const MANY_LINES = 8;
+
 /**
  * Text as it was written, line breaks kept. Text longer than a dozen lines
  * (four with `short`, where a page wants less of it at first) is folded to that
  * height with a "Show all" under it, so a long text does not push the rest
- * of the page out of reach. Short text gets no control.
+ * of the page out of reach. Short text gets no control, nor does one with only a
+ * line or two more than that, which takes less room than the control and the fold.
  *
  * With `brief` it folds to its first three lines (a command an agent ran).
  * With `output` it is what a program printed (a tool's result, test output,
@@ -41,7 +46,14 @@ export function LongText({ children, className = "", short = false, brief = fals
     if (open) return undefined;
     const measure = () => {
       const node = ref.current;
-      if (node) setFolds(node.scrollHeight > node.clientHeight + 1);
+      if (!node) return;
+      node.classList.add(FOLDED);
+      const hidden = node.scrollHeight - node.clientHeight;
+      const line = parseFloat(getComputedStyle(node).lineHeight) || 0;
+      const spare = node.clientHeight > MANY_LINES * line ? 2 : 1;
+      const cut = hidden > 1 + spare * line;
+      node.classList.toggle(FOLDED, cut);
+      setFolds(cut);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -61,7 +73,7 @@ export function LongText({ children, className = "", short = false, brief = fals
         className={[
           "long-text__text",
           output ? "long-text__text--output" : "",
-          open ? "" : "long-text__text--folded",
+          folds && !open ? FOLDED : "",
           short ? "long-text__text--short" : "",
           brief ? "long-text__text--brief" : "",
           className,

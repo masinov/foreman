@@ -13,7 +13,7 @@ import { Mono } from "../../ui/Mono";
 import { Status } from "../../ui/Status";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { OpenedGroup } from "../../ui/WithOpened";
-import { isUndecided, reporter, stateTone, stateWords, severityTone, titleIsInDetail } from "./findingWords";
+import { isDecidable, reporter, stateTone, stateWords, severityTone, titleIsInDetail } from "../shared/findingWords";
 
 const TEXT_LINES = 12;
 
@@ -118,6 +118,9 @@ function Escape({ finding, may }) {
           <Button small disabled={may.busy} onClick={() => may.setEscape(finding)}>
             Edit escape
           </Button>
+          <Button variant="ghost" small disabled={may.busy} onClick={() => may.clearEscape(finding)}>
+            Clear escape
+          </Button>
           <Button small disabled={may.busy} onClick={() => may.recordCheck(finding)}>
             {escape.check ? "Update check" : "Record check"}
           </Button>
@@ -134,7 +137,7 @@ function Escape({ finding, may }) {
 
 /** What a person may do with it: decide while it waits, undo what was decided. */
 function Actions({ finding, may }) {
-  const undecided = isUndecided(finding);
+  const undecided = isDecidable(finding);
   const key = finding.finding_key;
   const more = [
     { key: "severity", icon: "edit", label: "Correct severity", onSelect: () => may.correctSeverity(finding) },

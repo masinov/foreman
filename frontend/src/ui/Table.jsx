@@ -72,10 +72,11 @@ const cellClass = (column) =>
  * before; at phone width it is read whole, unless `cutOnPhone` says that the
  * row opens to it. Its links and `.cell-line__text` give way; whatever else is
  * in it keeps its width. `whole` shows all of it, on as many lines as it needs,
- * while its row is open.
+ * while its row is open. With `title` its link is what the row is about, and goes on
+ * on a second line before it is cut.
  */
-export function CellLine({ className = "", whole = false, cutOnPhone = false, children, ...rest }) {
-  const classes = ["cell-line", whole ? "cell-line--whole" : "", cutOnPhone ? "cell-line--cut" : "", className];
+export function CellLine({ className = "", whole = false, cutOnPhone = false, title = false, children, ...rest }) {
+  const classes = ["cell-line", whole ? "cell-line--whole" : "", title ? "cell-line--title" : "", cutOnPhone ? "cell-line--cut" : "", className];
   return (
     <span className={classes.filter(Boolean).join(" ")} {...rest}>
       {children}
@@ -93,6 +94,9 @@ export const REST_BEFORE = "minmax(max-content, 1fr)";
 
 /** For the `track` of a short text among few columns: a share of a wide window would leave it far from what follows. */
 export const NEAR = "minmax(auto, var(--column-near-width))";
+
+/** For the `track` of a title beside values that share what it leaves: it takes its room first, up to the length of a long one. */
+export const TITLE_FIRST = "minmax(var(--column-min-width), var(--column-title-width))";
 
 const SHARES = "auto";
 const TITLE = "minmax(var(--column-min-width), max-content)";

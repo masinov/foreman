@@ -23,7 +23,8 @@ class MachineService(Service):
         """The server first, then the workers by name, each with the steps it runs now.
 
         With ``project_id``, the workers that may serve it. A step of a project
-        the person does not see is counted and not named.
+        that is not asked about, or that the person does not see, is counted
+        and not named: the machine is busy with it.
         """
 
         if project_id is not None:
@@ -39,8 +40,7 @@ class MachineService(Service):
         on_workers.discard(None)
         here = [
             run
-            for project in projects
-            for run in self.store.list_runs(project_id=project.id, status="running")
+            for run in self.store.list_runs(status="running")
             if (run.task_id or run.instance_id) not in on_workers
         ]
         now = self._now()
@@ -50,7 +50,7 @@ class MachineService(Service):
             # Whether an engine runs one of the projects from here.
             "working": any(describe_engine(self.store, project.id, now=now).resident for project in projects),
             "last_seen_at": None,
-            "steps": [self._step(run) for run in here],
+            "steps": [self._step(run, named=run.project_id in shown) for run in here],
         }
         workers = [
             {

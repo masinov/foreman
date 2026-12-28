@@ -105,7 +105,7 @@ function What({ item }) {
   const under = restsOn(item);
   return (
     <div className="cell-stack">
-      <CellLine>
+      <CellLine title>
         {key ? <Figures quiet>{key}</Figures> : null}
         <Link className="row-link" href={href} title={words}>
           {item.question ? words.replaceAll("`", "") : words}

@@ -1,7 +1,7 @@
 import React from "react";
 
 // What agents and people write is Markdown: paragraphs, lists ("- ", "* ",
-// "1. ", nested by indentation), headings, fenced code, **bold** and
+// "1. ", nested by indentation), headings, quotes ("> "), fenced code, **bold** and
 // `code`. This reads that much into elements (never into HTML), so their
 // words show as they meant them; anything else shows as written. A line
 // break inside a paragraph is kept: acceptance criteria are often one per
@@ -9,6 +9,7 @@ import React from "react";
 
 const BULLET = /^(\s*)(?:[-*]|(\d+)[.)])\s+(.*)$/;
 const FENCE = /^\s*```/;
+const QUOTE = /^\s*>\s?(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
 
 /** `code` and **bold** inside one line of text. */
@@ -37,11 +38,13 @@ function inline(text, keyPrefix) {
   return parts;
 }
 
-/** The blocks of a text: paragraphs, headings, code, and list items with their depth. */
+/** The blocks of a text: paragraphs, headings, quotes, code, and list items with their depth. */
 export function blocksOf(text) {
   const blocks = [];
   let paragraph = [];
   let code = null;
+  // Whether the line before was of a quote, which this one may go on with.
+  let quoting = false;
   const flush = () => {
     if (paragraph.length) blocks.push({ kind: "paragraph", lines: paragraph });
     paragraph = [];
@@ -59,6 +62,16 @@ export function blocksOf(text) {
       code = [];
       continue;
     }
+    const quote = line.match(QUOTE);
+    if (quote) {
+      flush();
+      const before = blocks[blocks.length - 1];
+      if (before?.kind === "quote" && quoting) before.lines.push(quote[1]);
+      else blocks.push({ kind: "quote", lines: [quote[1]] });
+      quoting = true;
+      continue;
+    }
+    quoting = false;
     const bullet = line.match(BULLET);
     const heading = line.match(HEADING);
     if (bullet) {
@@ -143,7 +156,14 @@ export function Markdown({ text, className = "" }) {
       index = end;
       continue;
     }
-    if (block.kind === "code") out.push(<pre key={index} className="markdown__code">{block.text}</pre>);
+    // A quote in a quote is one more mark, read by the same rules.
+    if (block.kind === "quote") {
+      out.push(
+        <blockquote key={index}>
+          <Markdown text={block.lines.join("\n")} />
+        </blockquote>,
+      );
+    } else if (block.kind === "code") out.push(<pre key={index} className="markdown__code">{block.text}</pre>);
     else if (block.kind === "heading") out.push(<p key={index} className="markdown__heading">{inline(block.text, `h${index}`)}</p>);
     else {
       out.push(

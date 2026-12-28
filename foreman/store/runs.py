@@ -296,6 +296,7 @@ class RunStore(StoreBase):
         skip_outcomes: Sequence[str],
         gate_role: str,
         hand_events: dict[str, str],
+        channel_backends: Sequence[str],
         who: WhoRule,
         problem_outcomes: Sequence[str] | None = None,
         problem_statuses: Sequence[str] = (),
@@ -304,7 +305,8 @@ class RunStore(StoreBase):
         """One page of a sprint's activity, newest first, the total, and who appears in it.
 
         Runs of the sprint's tasks, less those of ``skip_roles``, with
-        ``skip_outcomes``, and gate runs no person decided; with the events ``hand_events`` names (event type to the
+        ``skip_outcomes``, gate runs no person decided, and runs of ``channel_backends``,
+        which only hold the event of a change to a task that never ran; with the events ``hand_events`` names (event type to the
         outcome it is listed as), whose ``by`` is the actor and ``reason`` the
         detail. With ``problem_outcomes`` only those outcomes, or runs with
         one of ``problem_statuses``, are kept. Each row's ``who`` is
@@ -337,6 +339,7 @@ class RunStore(StoreBase):
               AND r.role_id NOT IN ({marks(skip_roles)})
               AND COALESCE(r.outcome, '') NOT IN ({marks(skip_outcomes)})
               AND NOT (r.role_id = %s AND r.agent_backend <> 'human')
+              AND r.agent_backend NOT IN ({marks(channel_backends)})
             UNION ALL
             SELECT 'event', e.id, e.task_id, e.timestamp, NULL, 'human', 'human', NULL,
                    'completed',
@@ -349,7 +352,7 @@ class RunStore(StoreBase):
         params: list[Any] = [
             *who.user_backends, *who.user_roles, who.user,
             *who.engine_backends, len(who.builtin_prefix), who.builtin_prefix, who.foreman,
-            sprint_id, *skip_roles, *skip_outcomes, gate_role,
+            sprint_id, *skip_roles, *skip_outcomes, gate_role, *channel_backends,
         ]
         for event_type in hand_types:
             params.extend([event_type, hand_events[event_type]])

@@ -73,7 +73,7 @@ export function ActivityFeed({ caption, items = [], showProject = false, ofOneDa
       key: "happened",
       phone: "main",
       header: "What happened",
-      track: ofOneDay ? "minmax(var(--column-min-width), 6fr)" : "minmax(var(--column-min-width), 1fr)",
+      track: ofOneDay ? "minmax(var(--column-min-width), var(--activity-line-width))" : "minmax(var(--column-min-width), 1fr)",
       // Where there are no figures the line has their room too.
       span: (row) => (row.detail ? 1 : 2),
       render: (row) => <Happened row={row} />,

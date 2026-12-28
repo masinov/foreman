@@ -218,7 +218,10 @@ function endedResult(run, step, runs, { checks, last }) {
 export function stepRows(task, workflow, engine = null, checks = null) {
   const all = workflow?.steps ?? [];
   const steps = all.filter((step) => step.role !== MARK_DONE);
-  const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)));
+  const order = new Map(steps.map((step, index) => [step.id, index]));
+  // Two recorded at one moment (a merge by hand and its approval) are in the workflow's order.
+  const place = (run) => order.get(run.workflow_step) ?? steps.length;
+  const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)) || place(a) - place(b));
   const attempts = attemptsOf(runs, steps);
   const underWay = task.status === "blocked" || task.status === "in_progress";
   const here = underWay ? steps.find((step) => step.id === task.workflow_current_step) : null;
@@ -230,7 +233,8 @@ export function stepRows(task, workflow, engine = null, checks = null) {
   const row = (step, run, stage, result, key) => {
     // By names the role, the model on hover, as every activity list does.
     const who = run ? runRole(run, task) : { text: "", title: "" };
-    const by = who.text === "a user" || (!who.text && step.role === HUMAN_GATE) ? "A user" : who.text || (step.role.startsWith(BUILTIN) ? FOREMAN : humanize(step.role));
+    const byUser = step.role === HUMAN_GATE && task.policy?.[step.policy]?.value !== "auto";
+    const by = who.text === "a user" || (!who.text && byUser) ? "A user" : who.text || (step.role.startsWith(BUILTIN) ? FOREMAN : humanize(step.role));
     const running = run?.status === "running";
     return {
       id: key,
@@ -255,7 +259,6 @@ export function stepRows(task, workflow, engine = null, checks = null) {
   });
   if (here && !inLatest) rows.push(row(here, null, "here", hereResult(task, here, engine, runs), here.id));
 
-  const order = new Map(steps.map((step, index) => [step.id, index]));
   const closed = task.status === "done" || task.status === "cancelled";
   const reached = here ? order.get(here.id) : closed ? steps.length : -1;
   const tried = new Set(rows.map((each) => each.step));

@@ -327,10 +327,10 @@ def test_parallel_tasks_at_or_above_the_worktree_cap_is_refused_on_save(
             )
 
         change({"parallel_tasks": 3})
-        with pytest.raises(MutationError, match="at or above max_live_worktrees"):
+        with pytest.raises(MutationError, match="Set Tasks at once below 4"):
             change({"parallel_tasks": 4})
         # Lowering the cap under it is refused too; switching the cap off is not.
-        with pytest.raises(MutationError, match="at or above max_live_worktrees"):
+        with pytest.raises(MutationError, match="Set Tasks at once below 3"):
             change({"max_live_worktrees": 3})
         change({"max_live_worktrees": 0})
         change({"parallel_tasks": 8})

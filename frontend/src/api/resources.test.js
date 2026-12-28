@@ -15,10 +15,10 @@ import {
   unblockAll,
   unblockSprint,
 } from "./holds";
-import { ACTIVITY_FILTERS, listActivity } from "./activity";
+import { ACTIVITY_FILTERS, listActivity, listActors } from "./activity";
 import { getDefaultBranch, getSpendSince, listMachines } from "./machines";
 import { listNeedsYou } from "./needsYou";
-import { confirmProposal, declineProposal, getProposal, listProposals } from "./proposals";
+import { confirmProposal, declineProposal, getProposal } from "./proposals";
 import { createSprint, listProjectSprints } from "./sprints";
 import { getWorkspace } from "./workspace";
 import { createFakeFetch, testClient } from "../testing/fakeApi";
@@ -36,13 +36,11 @@ describe("resource modules", () => {
   it("read, list, confirm and decline proposals", async () => {
     const fetchImpl = createFakeFetch({
       "GET /api/v1/proposals/prop%201": { id: "prop 1", state: "proposed" },
-      "GET /api/v1/projects/p/proposals?state=proposed&state=failed&limit=5": { proposals: [], total: 0 },
       "POST /api/v1/proposals/prop-1/confirm": { id: "prop-1", state: "confirmed" },
       "POST /api/v1/proposals/prop-1/decline": { id: "prop-1", state: "declined" },
     });
     const client = testClient(fetchImpl);
     expect((await getProposal(client, "prop 1")).state).toBe("proposed");
-    expect(await listProposals(client, "p", { state: ["proposed", "failed"], limit: 5 })).toEqual({ proposals: [], total: 0 });
     expect((await confirmProposal(client, "prop-1")).state).toBe("confirmed");
     expect((await declineProposal(client, "prop-1")).state).toBe("declined");
     expect(fetchImpl.calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([{}, {}]);
@@ -56,9 +54,9 @@ describe("resource modules", () => {
       "GET /api/v1/projects/p/activity?part=tasks&part=steps&by=ana&q=log&limit=25&offset=25": {
         items: [{ kind: "task_filed" }],
         total: 26,
-        who: ["ana", "foreman"],
       },
-      "GET /api/v1/activity?limit=10": { items: [], total: 0, who: [] },
+      "GET /api/v1/projects/p/activity/who": { who: ["ana", "foreman"] },
+      "GET /api/v1/activity?limit=10&count=false": { items: [], total: null },
     });
     const client = testClient(fetchImpl);
     expect(await getWorkspace(client)).toEqual({ projects: [{ id: "p" }], block: null, canHoldAll: true });
@@ -68,9 +66,9 @@ describe("resource modules", () => {
     expect(await listActivity(client, { projectId: "p", parts, by: "ana", q: "log", limit: 25, offset: 25 })).toEqual({
       items: [{ kind: "task_filed" }],
       total: 26,
-      meta: { who: ["ana", "foreman"] },
     });
-    expect(await listActivity(client, { limit: 10 })).toEqual({ items: [], total: 0, meta: { who: [] } });
+    expect(await listActivity(client, { limit: 10, count: false })).toEqual({ items: [], total: null });
+    expect(await listActors(client, "p")).toEqual(["ana", "foreman"]);
   });
 
   it("read the machines, the spend since given moments and the default branch", async () => {

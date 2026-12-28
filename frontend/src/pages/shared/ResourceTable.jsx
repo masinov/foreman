@@ -241,6 +241,7 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
       key: "opens",
       header: <span className="visually-hidden">The order</span>,
       phone: "opens",
+      atEnd: true,
       className: "resources__opens",
       render: (resource) => {
         const open = opened.has(resource.id);

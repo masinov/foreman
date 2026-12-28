@@ -20,6 +20,12 @@
   border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
+/* Beside a page its band is as tall as the page's first. */
+.manager__controls :is(.button, .menu__trigger) {
+  width: var(--control-height-small);
+  height: var(--control-height-small);
+}
+
 /* Over the page it stands in the top bar's place, and its buttons are for a finger. */
 .manager-slot--over .manager__head {
   min-height: var(--strip-height);

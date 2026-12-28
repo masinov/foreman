@@ -10,11 +10,11 @@ export const DECIDERS = [
 
 export const decider = (value) => DECIDERS.find((entry) => entry.value === value)?.word ?? humanize(value);
 
-/** The decisions an exception rule can send elsewhere, in the order the page lists them. */
+/** The decisions an exception rule can send elsewhere, in the order the page lists them and named as Approvals names them. */
 export const RULE_DECISIONS = [
-  { key: "triage", label: "Accept filed work" },
-  { key: "plan_approval", label: "Approve plans" },
-  { key: "merge_approval", label: "Approve merges" },
+  { key: "triage", label: "Requests from agents and other systems" },
+  { key: "plan_approval", label: "Plans" },
+  { key: "merge_approval", label: "Merges" },
 ];
 
 /** The setting that says who answers a gate with this policy, by its group and its name on the page. */

@@ -52,6 +52,19 @@ describe("LongText", () => {
     expect(text).toHaveClass("long-text__text--folded");
   });
 
+  it.each([
+    ["two lines of a long one", 12 * 20 + 2 * 20, 12 * 20, false],
+    ["three lines of a long one", 12 * 20 + 3 * 20, 12 * 20, true],
+    ["one line of a short one", 4 * 20, 3 * 20, false],
+    ["two lines of a short one", 5 * 20, 3 * 20, true],
+  ])("folds only where it hides more than its control takes: %s", (_, full, shown, folds) => {
+    heights(full, shown);
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ lineHeight: "20px" });
+    const { container } = render(<LongText>A text.</LongText>);
+    expect(Boolean(container.querySelector("button"))).toBe(folds);
+    expect(container.querySelectorAll(".long-text__text--folded")).toHaveLength(folds ? 1 : 0);
+  });
+
   it("folds what a program printed to its first lines, monospace, with the same Show all", () => {
     heights(900, 54);
     render(<LongText output>{"line 1\nline 2\nline 3\nline 4"}</LongText>);

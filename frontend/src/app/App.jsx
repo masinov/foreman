@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from "react";
 
 import { NotFoundPage } from "../pages/status/NotFoundPage";
-import { RebuildingPage } from "../pages/status/RebuildingPage";
-import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
+import { PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
 import { ManagerPanel } from "../pages/manager/ManagerPanel";
 import { AgentPanel } from "../pages/task/AgentPanel";
 import { managerTarget, useAgentOpen, useManagerOpen } from "./manager";
@@ -83,11 +82,9 @@ function SignedInApp() {
   let page;
   if (route.name === "not-found") {
     page = <NotFoundPage />;
-  } else if (BUILT_PAGES[route.name]) {
-    const Page = BUILT_PAGES[route.name];
-    page = <Page params={params} routeName={route.name} />;
   } else {
-    page = <RebuildingPage route={route} params={params} />;
+    const Page = PAGES[route.name];
+    page = <Page params={params} routeName={route.name} />;
   }
 
   return (

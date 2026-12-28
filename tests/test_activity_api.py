@@ -86,7 +86,7 @@ class FeedTests(ActivityCase):
             ],
         )
         self.assertEqual(body["total"], 6)
-        self.assertEqual(body["who"], ["agent:code_reviewer", "agent:developer", "foreman", "human"])
+        self.assertEqual(self.feed("/projects/p1/activity/who")["who"], ["agent:code_reviewer", "agent:developer", "foreman", "human"])
 
     def test_a_merge_says_its_commit_and_what_the_whole_task_took(self) -> None:
         self.seed()
@@ -110,8 +110,11 @@ class FeedTests(ActivityCase):
         page = self.feed("/projects/p1/activity?limit=2&offset=2")
         self.assertEqual([i["step"] for i in page["items"]], ["test", "develop"])
         self.assertEqual(page["total"], 6)
-        # Who may be asked for does not depend on what is asked for now.
-        self.assertEqual(len(self.feed("/projects/p1/activity?part=sprints")["who"]), 4)
+        # A page after the last row still says how many there are, and nothing is counted that is not asked for.
+        past = self.feed("/projects/p1/activity?limit=2&offset=20")
+        self.assertEqual((past["items"], past["total"]), ([], 6))
+        uncounted = self.feed("/activity?limit=2&count=false")
+        self.assertEqual((len(uncounted["items"]), uncounted["total"]), (2, None))
 
     def test_an_unknown_part_or_project_is_refused(self) -> None:
         self.seed()
@@ -126,7 +129,7 @@ class FeedTests(ActivityCase):
         add_signed_in_person(self.db_path, login="eve", administrator=False)
         eve = self.store.get_person_by_login("eve")
         seen = Services(self.store, person=eve).activity.list_activity()
-        self.assertEqual((seen["items"], seen["total"], seen["who"]), ([], 0, []))
+        self.assertEqual((seen["items"], seen["total"]), ([], 0))
 
     def test_what_a_person_decides_of_a_finding_names_them_and_why(self) -> None:
         self.project("p1")
@@ -155,6 +158,10 @@ class FeedTests(ActivityCase):
             [(i["kind"], i["actor"], i["detail"]) for i in body["items"] if i["kind"] != "task_filed"],
             [("human.task_blocked", "ana", "waits for the design")],
         )
+        # The sprint's own Activity says the same, once.
+        person.unblock_task(self.store.get_task("t1"))
+        items = self.feed("/sprints/s1/activity")["items"]
+        self.assertEqual([(i["source"], i["outcome"], i["actor"]) for i in items], [("event", "unblocked", "ana"), ("event", "blocked", "ana")])
 
     def test_who_started_a_sprint_is_on_its_row(self) -> None:
         self.project("p1")
@@ -184,6 +191,10 @@ class MachineTests(ActivityCase):
         self.assertEqual((server["kind"], server["name"], [s["task_key"] for s in server["steps"]]), ("server", None, ["P-1"]))
         self.assertEqual((studio["name"], [(s["task_key"], s["step"]) for s in studio["steps"]]), ("studio", [("P-3", "develop")]))
         self.assertEqual([m["name"] for m in self.feed("/machines")["machines"]], [None, "elsewhere", "studio"])
+        # What the server runs for a project the reader does not see is counted, without its name.
+        add_signed_in_person(self.db_path, login="eve", administrator=False)
+        seen = Services(self.store, person=self.store.get_person_by_login("eve")).machines.list_machines()["machines"][0]
+        self.assertEqual([(s["task_id"], s["project_id"], s["step"]) for s in seen["steps"]], [(None, None, None)])
         # The sprint's list says on which machine the step runs, and since when.
         rows = {row["id"]: row for row in self.feed("/sprints/s1/tasks")["tasks"]}
         self.assertEqual(rows["t3"]["running"], {"started_at": "2026-01-03T00:00:00Z", "worker": "studio",

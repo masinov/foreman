@@ -2166,10 +2166,12 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `agent:<role>`, `foreman`, or `human` where no name was kept (who started a sprint is on its
   start move). A run that only holds the event of a change to a task that never ran is no
   row: the event is. Filters: `part` (`tasks`, `steps`, `findings`, `sprints`, `holds`, `worker`;
-  repeatable), `by` (one of the answer's `who`) and `q` (a part of a key or a title).
+  repeatable), `by` (one of the names in `who`) and `q` (a part of a key or a title). The page and
+  its `total` are read in one statement; `count=false` leaves the total out for a list that shows
+  none. `GET /projects/{id}/activity/who` lists who acted, for the filter.
 - `GET /machines` and `GET /projects/{id}/machines` (`services/machines.py`): this server
   and the enrolled workers that may serve the project, each with the steps it runs now; a
-  step of a project the reader does not see is there without its name.
+  step of a project the reader does not see is there without its name, on this server too.
 - `GET /projects/{id}/default-branch` (`services/default_branch.py`): the branch and
   `tests`, the last commit of it that Foreman tested (a merge's or a sprint check's), with
   how many commits followed; null when there is none.
@@ -2245,8 +2247,8 @@ over `foreman/repo/git.py`, with typed response models in
   newest first (`items`, `total`, `limit`, `offset`): each run that did work
   (`source: run`, with the run's fields: `commit_sha` is the commit it ran on, and
   `merged_sha`, only on a merge step that succeeded, the commit it landed as) and what a person did to a task by
-  hand (`source: event`, `outcome` `closed`, `cancelled` or `unblocked`,
-  `actor`, the reason in `outcome_detail`), each with `task_id`, `task_key`
+  hand (`source: event`, `outcome` `closed`, `cancelled`, `blocked`, `unblocked` or `reopened`,
+  `actor`, the reason in `outcome_detail`), once, each with `task_id`, `task_key`
   and `task_title`. Left out: runs that only keep a record (filing, a
   cancel's run, marking done, the engine's own records) and gate runs no
   person decided. `only=problems` keeps send-backs, failures, merge
@@ -2360,11 +2362,11 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 
 | Path | Holds |
 |---|---|
-| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the left bar or the drawer, the top bar, the side bar), `Bar.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the search), `Path.jsx`, `places.js` (the bar's entries and which one a route selects, as pure functions), `useNavigation.js` (what they are made from) |
+| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (the page of every route), and the frame: `Shell.jsx` (the left bar or the drawer, the top bar, the side bar), `Bar.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the search), `Path.jsx`, `places.js` (the bar's entries and which one a route selects, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `activity`, `machines`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine`, `WithDetails` and `WithOpened` (`docs/guide/dashboard-page-layout.md`) |
 | `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
-| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog and Activity, each a page of its own), `machines/` (Resources: the workers and the shared resources, an administrator's, or narrowed by `?project=` to what one project uses, for anyone in it), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Working copies, Workflow, Notes), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog and Activity, each a page of its own), `machines/` (Resources: the workers and the shared resources, an administrator's, or narrowed by `?project=` to what one project uses, for anyone in it), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Working copies, Workflow, Notes), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (nothing at this address, and what could not be shown) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2382,10 +2384,8 @@ read again every 20 seconds; any page reads again when its tab becomes visible. 
 restart their draft only when the values read differ, so a reload never wipes
 typing.
 
-The entry (`app/main.jsx`) mounts the one application. Routes without a
-rebuilt page render one shared "This page is not built yet" page that links
-nowhere and names the terminal commands (from `docs/MANUAL.md`, listed as
-`cli` on the route) that do the same job. The pre-v7 application was removed
+The entry (`app/main.jsx`) mounts the one application. Every route has a page
+(`app/pages.js`; `App.test.jsx` fails on one without). The pre-v7 application was removed
 on 2026-11-12; what it could do is recorded in
 `docs/design/dashboard-v7/legacy-capabilities.md`.
 `styles/rules.test.js` fails if a stylesheet other than `tokens.css` names a

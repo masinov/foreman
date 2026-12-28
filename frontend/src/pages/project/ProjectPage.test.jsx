@@ -806,11 +806,11 @@ describe("the Activity page", () => {
 
   it("is filtered on the server by part, by who and by a key or a title", async () => {
     const routes = projectRoutes();
-    const who = ["ana", "agent:developer", "foreman"];
-    routes[activityUrl()] = activityPage([happened("engine_started", { actor: "ana" })], { who });
-    routes[activityUrl({ parts: ["sprints"] })] = activityPage([happened("sprint_finished", { sprint_id: "s", sprint_title: "Sprint 55: baseline" })], { who });
-    routes[activityUrl({ parts: ["sprints"], by: "ana" })] = activityPage([], { who });
-    routes[activityUrl({ parts: ["sprints"], by: "ana", q: "FOR-9" })] = activityPage([], { who });
+    routes["GET /api/v1/projects/foreman/activity/who"] = { who: ["ana", "agent:developer", "foreman"] };
+    routes[activityUrl()] = activityPage([happened("engine_started", { actor: "ana" })]);
+    routes[activityUrl({ parts: ["sprints"] })] = activityPage([happened("sprint_finished", { sprint_id: "s", sprint_title: "Sprint 55: baseline" })]);
+    routes[activityUrl({ parts: ["sprints"], by: "ana" })] = activityPage([]);
+    routes[activityUrl({ parts: ["sprints"], by: "ana", q: "FOR-9" })] = activityPage([]);
     const { fetchImpl } = await renderActivity(routes);
     await screen.findByText("Worker started");
     await waitFor(() => expect(document.title).toBe("Foreman, Activity · Foreman"));
@@ -826,6 +826,8 @@ describe("the Activity page", () => {
     expect(await screen.findByText("Nothing matches.")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter activity" }), { target: { value: " FOR-9 " } });
     await waitFor(() => expect(calls(fetchImpl, "GET", activityUrl({ parts: ["sprints"], by: "ana", q: "FOR-9" }).slice(4))).toHaveLength(1));
+    // Who may be chosen is read once, not with each filter.
+    expect(calls(fetchImpl, "GET", "/api/v1/projects/foreman/activity/who")).toHaveLength(1);
   });
 
   it("says when nothing has happened yet", async () => {

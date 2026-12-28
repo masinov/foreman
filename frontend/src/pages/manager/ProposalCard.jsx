@@ -6,7 +6,7 @@ import { confirmProposal, declineProposal, getProposal } from "../../api/proposa
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
-import { proposalHeading, proposalOutcome, proposalRows } from "./proposalWords";
+import { proposalOutcome, proposalRows } from "./proposalWords";
 
 function RowText({ row }) {
   return (
@@ -64,7 +64,7 @@ export function ProposalCard({ proposalId }) {
   const waiting = proposal.state === "proposed";
   return (
     <div className="proposal" data-state={proposal.state}>
-      <p className="proposal__head">{proposalHeading(proposal)}</p>
+      <p className="proposal__head">Proposed change</p>
       <dl className="proposal__rows">
         {proposalRows(proposal).map((row, index) => (
           <React.Fragment key={index}>

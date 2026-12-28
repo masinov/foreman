@@ -27,6 +27,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A title may have two lines: what may be done stands in the middle of them. */
+.sprints > tbody > tr:has(.sprints__move) {
+  align-items: center;
+}
+
 .sprints__move {
   display: inline-flex;
   gap: var(--space-1);

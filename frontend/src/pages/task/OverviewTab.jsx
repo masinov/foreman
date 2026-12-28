@@ -18,6 +18,7 @@ import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, formatSince, formatTokens, formatWhen, humanize, plural, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
+import { severityAndState } from "../shared/findingWords";
 import { finishedByHand } from "../shared/finishWords";
 import { nowWords, waitWords } from "../shared/doingWords";
 import { upperFirst, whereWords } from "../shared/resourceWords";
@@ -65,7 +66,7 @@ function Steps({ task, workflow, checks }) {
       key: "step",
       header: "Step",
       className: "task-steps__step",
-      track: "minmax(var(--steps-step-width), 0.9fr)",
+      track: "minmax(var(--steps-step-width), 0.8fr)",
       render: (row) => <span className={isRun(row) ? undefined : "quiet"}>{row.label}</span>,
     },
     {
@@ -73,7 +74,7 @@ function Steps({ task, workflow, checks }) {
       header: "Result",
       phone: "value",
       className: "task-steps__result",
-      track: "minmax(var(--column-min-width), 0.9fr)",
+      track: "minmax(var(--column-min-width), 0.8fr)",
       render: (row) =>
         row.result.word || row.result.sha ? (
           <span className={resultClass(row)} title={row.result.title || undefined}>
@@ -390,7 +391,7 @@ function findingRefs(projectId, items) {
     name: item.finding_key,
     href: paths.projectFindings(projectId, { finding: item.finding_key }),
     label: item.title,
-    state: `${item.severity}, ${lowerFirst(item.state_words || humanize(item.state))}`,
+    state: severityAndState(item),
     title: item.title,
   }));
 }

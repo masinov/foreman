@@ -183,9 +183,12 @@
 }
 
 .task-filed {
-  flex: 1 0 auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.task-filed:last-child {
+  flex: 1 0 auto;
 }
 
 .task-filed > * + * {
@@ -235,6 +238,21 @@
 /* A place for the tick, once a criterion has one. */
 .criteria--marked > .criteria__item {
   grid-template-columns: var(--criteria-mark-width) minmax(0, 1fr) auto;
+}
+
+/* Where the column is narrow the review's word is under the criterion's. */
+@container page (max-width: 1099px) {
+  .criteria__item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .criteria--marked > .criteria__item {
+    grid-template-columns: var(--criteria-mark-width) minmax(0, 1fr);
+  }
+
+  .criteria__item > .status {
+    grid-column: -2;
+  }
 }
 
 .criteria__item + .criteria__item {
@@ -562,6 +580,22 @@
 
 .task-checks__result .status {
   white-space: normal;
+}
+
+/* Beside an open side bar what was measured or said has a line of its own, under the rest. */
+@container page (max-width: 760px) {
+  .task-checks {
+    --table-columns: 1.2fr 1.6fr 0 auto auto !important;
+  }
+
+  .task-checks th.task-checks__detail {
+    visibility: hidden;
+  }
+
+  .task-checks td.task-checks__detail:not(:empty) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 .task-evidence,
@@ -996,6 +1030,24 @@
 .decision--question .decision__body {
   max-width: var(--text-measure);
   gap: var(--space-1);
+}
+
+/* On a wide page what may be answered is beside the question. */
+@container page (min-width: 1100px) {
+  .decision--question .decision__body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, var(--text-measure)));
+    gap: var(--space-1) var(--space-6);
+    max-width: none;
+  }
+}
+
+.question__asked,
+.question__answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .question__options {

@@ -40,6 +40,7 @@ export function RolesTab({ projectId = null }) {
     <Section
       id="project-roles"
       title="Roles"
+      count={roles.length}
       actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New role</Button> : null}
     >
       {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
@@ -54,7 +55,7 @@ export function RolesTab({ projectId = null }) {
             className: "definition__nowrap",
             render: (role) => (
               <>
-                {role.name}
+                <span className="definition__name">{role.name}</span>
                 {ORIGIN[role.origin] ? <span className="quiet"> {ORIGIN[role.origin]}</span> : null}
               </>
             ),
@@ -62,6 +63,7 @@ export function RolesTab({ projectId = null }) {
           {
             key: "model",
             header: "Model",
+            track: "minmax(max-content, auto)",
             className: "definition__nowrap secondary",
             render: (role) =>
               (role.models?.length ? role.models.join(", then ") : role.model) || (projectId ? "Project default" : "Each project's default"),
@@ -72,12 +74,12 @@ export function RolesTab({ projectId = null }) {
             key: "used",
             phone: "opened",
             header: "Used by",
-            wraps: true,
+            track: "minmax(var(--column-list-width), var(--column-text-width))",
             className: "secondary",
             render: (role) =>
               role.used_by.length ? role.used_by.join(", ") : <span className="quiet">No workflow</span>,
           },
-          { key: "backend", header: "Runs on", className: "definition__nowrap secondary", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
+          { key: "backend", header: "Runs on", track: "minmax(max-content, auto)", className: "definition__nowrap secondary", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
           ...(canEdit
             ? [
               {

@@ -2,7 +2,7 @@ import React from "react";
 
 import { LongText } from "../../ui/LongText";
 import { Mono } from "../../ui/Mono";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { LEVEL_WORDS } from "../task/timelineWords";
 import { GATE, stepLabel } from "../settings/workflowWords";
 import { capWords, gateDecider, leavesTogether, MARK_DONE, MERGE, mergeRequirements, stepBy, stepPathWords } from "./drawingWords";
@@ -142,7 +142,7 @@ export function RequirementsTable({ workflow }) {
       caption="What the merge requires"
       rows={mergeRequirements(workflow)}
       columns={[
-        { key: "fact", header: "A fact", render: (row) => row.fact },
+        { key: "fact", header: "A fact", track: NEAR, render: (row) => row.fact },
         {
           key: "level",
           header: "Established at least as",

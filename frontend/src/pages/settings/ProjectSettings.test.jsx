@@ -101,7 +101,7 @@ describe("General: every field reads its real value", () => {
     await renderGeneral(settingsRoutes({ effective: { policy_rules: { docs: { merge_approval: "auto" } } } }));
     const rules = screen.getByRole("list", { name: "Exception rules" });
     expect(within(rules).getByText("docs")).toBeInTheDocument();
-    expect(within(rules).getByText("Approve merges: Foreman")).toBeInTheDocument();
+    expect(within(rules).getByText("Merges: Foreman")).toBeInTheDocument();
   });
 
   it("says there are no rules, labels or path groups when there are none", async () => {
@@ -289,7 +289,7 @@ describe("General: Save and Discard", () => {
       settingsRoutes({ effective: { policy_rules: { docs: { merge_approval: "auto" }, spike: { triage: "auto" } } } }),
     );
     fetchImpl.routes[SAVE_URL] = settingsPayload();
-    fireEvent.click(screen.getByRole("button", { name: "Remove the docs rule for approve merges" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove the docs rule for merges" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
     expect(saves(fetchImpl)[0].body).toEqual({ settings: { policy_rules: { spike: { triage: "auto" } } } });

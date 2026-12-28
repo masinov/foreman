@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 
-import { ACTIVITY_FILTERS, listActivity } from "../../api/activity";
-import { useDelayedFlag } from "../../api/useResource";
+import { ACTIVITY_FILTERS, listActivity, listActors } from "../../api/activity";
+import { useDelayedFlag, useResource } from "../../api/useResource";
 import { usePagedList } from "../../api/usePagedList";
 import { ControlLine } from "../../ui/ControlLine";
 import { Field } from "../../ui/Field";
@@ -36,11 +36,9 @@ export function ProjectActivity({ projectId }) {
     { pageSize: ACTIVITY_PAGE },
   );
   const placeholder = useDelayedFlag(list.loading && !list.items);
-  // Everyone the project's activity names, whatever the filters: kept while the next list is read.
-  const [known, setKnown] = useState([]);
-  const who = list.meta?.who ?? known;
-  if (who !== known) setKnown(who);
-  const people = who.map((actor) => ({ actor, label: actorWords(actor) })).sort((a, b) => a.label.localeCompare(b.label));
+  // Everyone the project's activity names, whatever the filters: read once, and not with each page.
+  const who = useResource(["activity-who", projectId], (client, options) => listActors(client, projectId, options));
+  const people = (who.data ?? []).map((actor) => ({ actor, label: actorWords(actor) })).sort((a, b) => a.label.localeCompare(b.label));
   const filtered = Boolean(q || by || part.parts.length);
 
   return (

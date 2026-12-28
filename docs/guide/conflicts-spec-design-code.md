@@ -559,3 +559,9 @@ were then.
   the drawing does not show: the first says which conversation it is, the second what is sent with the message. Signing in asks
   for the "Login" where the drawing says "Name": a person's name is another field, and does not sign them in.
   Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-408: every page once more beside its drawing. In Findings and in a project's kept
+  notes who reported it and when are one group at the row's end, as drawn in 06 and 21, so the
+  distance before that group is not held to 320px. A title goes on on a second line where the drawings, whose
+  titles are short, have one. In Shared resources, Roles, Workflows and Accounts the band has its count, as
+  every list has. The New token dialog says that a script's token cannot decide an approval:
+  without it a person learns that from a refusal. Chosen by the developer; the owner may change it.

@@ -101,12 +101,13 @@ describe("the bar", () => {
     expect(within(bar("Workspace")).queryByRole("link", { name: "Resources" })).toBeNull();
   });
 
-  it("asks for the workspace and the session alone", async () => {
+  it("asks for the workspace and the session alone, beside what the page reads", async () => {
     const fetchImpl = createFakeFetch(routes());
     renderApp(`${PROJECT}/activity`, fetchImpl);
     await inBar();
     await screen.findAllByRole("table", { name: /^Activity, / });
     expect([...new Set(fetchImpl.calls.map((call) => call.url))].sort()).toEqual([
+      "/api/v1/projects/foreman/activity/who",
       "/api/v1/projects/foreman/activity?limit=25&offset=0",
       "/api/v1/session",
       "/api/v1/workspace",

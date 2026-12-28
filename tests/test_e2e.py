@@ -274,6 +274,19 @@ class TestTheFrame:
         assert seen.pop("count") >= 5
         assert seen == {"over": [], "end": True, "sideways": False}
 
+    @pytest.mark.parametrize("width", [1920, 1440, 1024])
+    def test_the_frame_s_lines_go_on_in_the_left_bar(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        """The line under the top bar goes on under the wordmark, and one is over the signed-in person (FOR-F477)."""
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
+        expect(page.locator(".bar__foot")).to_be_visible()
+        assert page.evaluate("""() => {
+            const box = (name) => document.querySelector(name).getBoundingClientRect();
+            const line = (name, side) => { const style = getComputedStyle(document.querySelector(name)); return [style[`border${side}Width`], style[`border${side}Color`]].join(" "); };
+            return box(".bar__head").bottom === box(".strip").bottom && box(".bar__head").right >= box(".strip").left - 1
+                && line(".bar__head", "Bottom") === line(".strip", "Bottom") && line(".bar__foot", "Top") === line(".strip", "Bottom");
+        }""")
+
     @pytest.mark.parametrize("width", [1920, 1280, 1024, 761])
     def test_what_is_typed_in_the_search_can_be_read(self, page: Page, live_dashboard_url: str, width: int) -> None:
         """The field gives way to the title down to its icon, and has to take its width back while it is used."""
@@ -453,6 +466,19 @@ class TestNeedsYou:
         "The backlog's remaining work: branches kept current, the command step in the editor, "
         "and the database and CLI by address"
     )
+
+    def test_a_long_question_on_a_phone_does_not_run_over_what_follows(self, page: Page, live_dashboard_url: str) -> None:
+        asked = {
+            "kind": "answer_question", "project_id": _PROJECT_ID, "project_name": "Harbour", "sprint_id": "s", "sprint_title": "A sprint",
+            "task_id": "t1", "task_key": "E2E-1", "task_title": "A task", "since": "2026-11-02T14:02:00Z",
+            "question": {"question": "May the two checks be corrected, and by whom? " * 30, "options": ["Yes", "No"]},
+        }
+        page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": [asked], "total": 1}))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard")
+        words = page.locator(".needs-you").get_by_role("link", name=re.compile("^May the two checks"))
+        expect(words).to_be_visible()
+        assert words.evaluate("(link) => [getComputedStyle(link).overflow, link.clientHeight < 100]") == ["hidden", True]
 
     @pytest.mark.parametrize("width", [390, 660, 760, 1100, 1440])
     @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}"], ids=["workspace", "project"])
@@ -1042,9 +1068,20 @@ class TestBacklogFindingsAndNotes:
                     const boxes = [...range.getClientRects()].filter((box) => box.width);
                     return [Math.min(...boxes.map((box) => box.left)), Math.max(...boxes.map((box) => box.right))];
                 });
-                return words.slice(1, -1).map((at, n) => Math.round(at[0] - words[n][1]));
+                // A kept note ends with who and when, together at the row's end (21-notes.html).
+                const end = table.caption.textContent === "Kept notes" ? words.length - 3 : words.length - 1;
+                return words.slice(1, end).map((at, n) => Math.round(at[0] - words[n][1]));
             })""")
             assert gaps and max(gaps) <= 320, (table, gaps)
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024])
+    def test_a_kept_note_ends_with_who_and_when(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "notes", width)
+        assert page.get_by_role("table", name="Kept notes").evaluate("""(table) => [...table.tBodies[0].rows].every((row) => {
+            const at = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return words.getBoundingClientRect(); };
+            const [who, when] = [...row.cells].slice(-2).map(at), end = row.getBoundingClientRect().right;
+            return end - when.right <= 25 && when.left - who.right <= 120 && when.left > who.right;
+        })""")
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
     def test_the_plan_menu_of_the_opened_task_is_whole(self, page: Page, live_dashboard_url: str, width: int) -> None:
