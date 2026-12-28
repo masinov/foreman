@@ -6,8 +6,12 @@ import {
 } from "../../testing/resourcesFixture"; // prettier-ignore
 import { MEMBER_SESSION } from "../../testing/workspaceFixture";
 
-const LIST = "/dashboard/projects/foreman/resources";
-const STAGING_PAGE = `${LIST}/staging`;
+const RESOURCES = "/dashboard/machines/resources";
+const LIST = `${RESOURCES}?project=foreman`;
+const pageOf = (name) => `${RESOURCES}/${name}?project=foreman`;
+const STAGING_PAGE = pageOf("staging");
+/** The tab beside Waits; the workspace's bar has a Resources of its own. */
+const resourcesTab = () => within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Resources" });
 
 const table = (name = "Resources") => screen.findByRole("table", { name });
 const row = (within_, name) => within(within_).getByRole("link", { name }).closest("tr");
@@ -33,7 +37,7 @@ describe("a project's Resources", () => {
     ); // prettier-ignore
     expect(cells(row(list, "Claude Code steps")).slice(1, 4)).toEqual(["Server", "Foreman", "4"]);
     expect(cells(row(list, "gpu")).slice(1, 4)).toEqual(["Worker box", "Foreman", "2"]);
-    expect(within(list).getByRole("link", { name: "gpu" })).toHaveAttribute("href", `${LIST}/gpu?worker=box`);
+    expect(within(list).getByRole("link", { name: "gpu" })).toHaveAttribute("href", `${RESOURCES}/gpu?worker=box&project=foreman`);
 
     const staging = row(list, "staging");
     const [, , , , held, waiting] = within(staging).getAllByRole("cell");
@@ -43,7 +47,7 @@ describe("a project's Resources", () => {
       expect.stringMatching(/^Another project, since /),
       expect.stringMatching(/^FOR-14 Review, since /),
     ]);
-    await waitFor(() => expect(document.title).toBe("Resources · Foreman · Foreman"));
+    await waitFor(() => expect(document.title).toBe("Resources · Foreman"));
   });
 
   it("names nothing of a hold by another project, and links to nothing", async () => {
@@ -77,15 +81,15 @@ describe("a project's Resources", () => {
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Workers" }));
     expect(screen.getByText("No step has waited for one of these this sprint.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Now" }));
+    fireEvent.click(resourcesTab());
     expect(within(await table()).getByRole("link", { name: "gpu" })).toBeInTheDocument();
   });
 
   it("says no sprint is active instead of that nothing waited", async () => {
     const none = { ...MERGE, waited_this_sprint: null };
-    renderApp(`${LIST}?tab=waits`, createFakeFetch(resourceRoutes({ resources: { resources: [none], uses: [], of_workers: [], caps: [] } })));
+    renderApp(`${LIST}&tab=waits`, createFakeFetch(resourceRoutes({ resources: { resources: [none], uses: [], of_workers: [], caps: [] } })));
     expect(await screen.findByText(/^No sprint is active\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Now" }));
+    fireEvent.click(resourcesTab());
     expect(within(await table()).queryByRole("columnheader", { name: "Waited this sprint" })).toBeNull();
   });
 
@@ -147,12 +151,12 @@ describe("a project's Resources", () => {
     fireEvent.click(screen.getByRole("button", { name: "Workers" }));
     expect(screen.getByRole("button", { name: "Workers" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.getByText(/^No worker that may serve the project offers a resource yet\. One is here once/)).toBeInTheDocument();
+    expect(screen.getByText(/^No worker that may serve the project offers a resource\.$/)).toBeInTheDocument();
   });
 
-  it("says what would be there and how it comes while there is only the merge", async () => {
+  it("lists the merge alone while nothing else is recorded", async () => {
     renderApp(LIST, createFakeFetch(resourceRoutes({ resources: { resources: [MERGE], uses: [], of_workers: [], caps: [] } })));
-    expect(await screen.findByText(/^Nothing else is recorded yet/)).toHaveTextContent("foreman resource add");
+    expect(within(await table()).getAllByRole("row").slice(1).map((tr) => cells(tr)[0])).toEqual(["Merge"]);
   });
 
   it("keeps the keyboard's place when the task it was on gives the resource back", async () => {
@@ -284,7 +288,7 @@ describe("a resource's page", () => {
   });
 
   it("finds a worker's by its worker, where the API takes no note from a person", async () => {
-    renderApp(`${LIST}/gpu?worker=box`, createFakeFetch(resourceRoutes()));
+    renderApp(`${RESOURCES}/gpu?worker=box&project=foreman`, createFakeFetch(resourceRoutes()));
     expect(await screen.findByRole("heading", { level: 1, name: "gpu" })).toBeInTheDocument();
     expect(await screen.findByText(/^No notes yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write a note" })).toBeNull();
@@ -319,7 +323,7 @@ describe("a resource's page", () => {
   });
 
   it("says when there is none of that name", async () => {
-    renderApp(`${LIST}/nothing`, createFakeFetch(resourceRoutes()));
+    renderApp(pageOf("nothing"), createFakeFetch(resourceRoutes()));
     expect(await screen.findByRole("heading", { level: 1, name: "There is no resource nothing here" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to the project’s resources" })).toHaveAttribute("href", LIST);
   });

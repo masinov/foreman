@@ -93,13 +93,13 @@ describe("the Notes tab", () => {
 
     expect(item("FOR-N1")).toHaveTextContent(/^Codex.*Reported wrong, hidden from steps until you decide.*reported wrong by Code reviewer: “It resets when Codex says”/);
     expect(item("FOR-N2")).toHaveTextContent(/^staging.*written in FOR-13 given to 2 steps.*Developer/);
-    expect(within(item("FOR-N2")).getByRole("link", { name: "staging" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/staging");
+    expect(within(item("FOR-N2")).getByRole("link", { name: "staging" })).toHaveAttribute("href", "/dashboard/machines/resources/staging?project=foreman");
     expect(within(item("FOR-N2")).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
     expect(item("FOR-N3")).toHaveTextContent(/^box.*until the finding FOR-F62 is closed/);
     expect(within(item("FOR-N3")).getByRole("link", { name: "FOR-F62" })).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F62");
     expect(item("FOR-N4")).toHaveTextContent(/^Project.*Kept by ana.*given to no step yet.*ana/);
     expect(item("FOR-N5")).toHaveTextContent(/^gpu of box.*kept 5 Dec 2024 until 12 Dec 2024 for every project/);
-    expect(within(item("FOR-N5")).getByRole("link", { name: "gpu" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/gpu?worker=box");
+    expect(within(item("FOR-N5")).getByRole("link", { name: "gpu" })).toHaveAttribute("href", "/dashboard/machines/resources/gpu?worker=box&project=foreman");
   });
 
   it("has the kept notes about machines beside the others, each machine with its own", async () => {

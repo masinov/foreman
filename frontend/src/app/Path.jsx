@@ -13,10 +13,11 @@ import { Link } from "./router";
  * A step shows a name or nothing: an id standing in for a name that has not
  * loaded would flash on screen and then change.
  */
-export function parentOf(route, params, { sprint = null, task = null } = {}) {
+export function parentOf(route, params, { sprint = null, task = null, query = null } = {}) {
   if (route.name === "worker") return { label: "Resources", href: paths.machines() };
-  if (route.name === "machine-resource") return { label: "Resources", href: paths.machinesResources() };
-  if (route.name === "project-resource") return { label: "Resources", href: paths.projectResources(params.projectId) };
+  if (route.name === "machine-resource") {
+    return { label: "Resources", href: paths.machinesResources({ project: query?.get("project") }) };
+  }
   if (route.level === "sprint") return sprint ? { label: "Sprints", href: paths.projectSprints(sprint.project_id) } : null;
   if (route.level !== "task" || !task) return null;
   const here = task.task_key || task.title;

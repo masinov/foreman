@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
@@ -8,14 +8,12 @@ import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { Tabs } from "../../ui/Tabs";
 import { PageHead } from "../../ui/PageHead";
 import { WithDetails } from "../../ui/WithDetails";
 import { Notes } from "../shared/Notes";
-import { isNamed, resourceTitle } from "../shared/resourceWords";
+import { resourceTitle } from "../shared/resourceWords";
 import { OrderTable, ResourceDetails, ResourceTable, Unconfirmed, WaitsTable } from "../shared/ResourceTable";
 
 import "../../styles/resources.css";
@@ -29,37 +27,17 @@ const FILTERS = [
 
 const EMPTY = {
   [PLACES.project]: "The project has no resources of its own.",
-  [PLACES.server]: (
-    <>
-      The project uses none of the server’s resources yet. One is here once it is recorded at the server’s terminal and
-      the project names it, with <Mono>foreman resource use</Mono>.
-    </>
-  ),
-  [PLACES.worker]: (
-    <>
-      No worker that may serve the project offers a resource yet. One is here once it is added at the server’s terminal
-      with <Mono>foreman worker change --resource</Mono>.
-    </>
-  ),
+  [PLACES.server]: "The project uses none of the server’s resources.",
+  [PLACES.worker]: "No worker that may serve the project offers a resource.",
 };
 
 function useProjectResources(projectId) {
   return useResource(["project-resources", projectId], (client, options) => listProjectResources(client, projectId, options));
 }
 
-/**
- * The project's Resources (docs/design/navigation-draft/06): its own, and the
- * server's and the workers' its steps may hold, so that what a project waits
- * for is read in one place. Read only (ADR-0017).
- */
-export function ProjectResources({ projectId }) {
-  const [filter, setFilter] = useState("all");
-  const resources = useProjectResources(projectId);
-  const placeholder = useDelayedFlag(resources.loading && !resources.data);
-  const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
-  const onWaits = useRoute().query.get("tab") === "waits";
-  const href = (resource) => paths.projectResource(projectId, resource);
-  const filters = (
+/** Which of a project's resources are listed, by where they are: `[filter, setFilter]` is the page's. */
+export function PlaceFilter({ filter, onChange }) {
+  return (
     <div className="filter-group" role="group" aria-label="Where">
       {FILTERS.map((entry) => (
         <Button
@@ -68,52 +46,53 @@ export function ProjectResources({ projectId }) {
           small
           className="filter-group__option"
           aria-pressed={entry.key === filter}
-          onClick={() => setFilter(entry.key)}
+          onClick={() => onChange(entry.key)}
         >
           {entry.label}
         </Button>
       ))}
     </div>
   );
+}
 
+/**
+ * The workspace's Resources narrowed to one project: its own, and the server's
+ * and the workers' its steps may hold, so that what it waits for is read in
+ * one place. Read only (ADR-0017). `waits` shows how long each kept its steps
+ * waiting instead of who holds it now.
+ */
+export function ProjectResources({ projectId, filter, waits }) {
+  const resources = useProjectResources(projectId);
+  const placeholder = useDelayedFlag(resources.loading && !resources.data);
+  const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
+  const href = (resource) => paths.projectResource(projectId, resource);
+  if (resources.error && !resources.data) {
+    return (
+      <p className="notice notice--error" role="alert">
+        {resources.error}
+      </p>
+    );
+  }
   return (
-    <Page>
-      <PageHead title="Resources" />
-      <Tabs
-        label="Resources"
-        controls={filters}
-        items={[
-          { href: paths.projectResources(projectId), label: "Now", current: !onWaits },
-          { href: paths.projectResourceWaits(projectId), label: "Waits", current: onWaits },
-        ]}
-      />
-      {resources.error ? (
-        <p className="notice notice--error" role="alert">
-          {resources.error}
-        </p>
-      ) : null}
-      <Section>
-        {onWaits ? (
-          resources.data && <Waits resources={resources.data} shown={shown} href={href} />
-        ) : (
-          <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
-        )}
-      </Section>
-    </Page>
+    <Section>
+      {waits ? (
+        resources.data && <Waits resources={resources.data} shown={shown} href={href} />
+      ) : (
+        <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
+      )}
+    </Section>
   );
 }
 
-/** The tab Now: each resource with who holds it and who waits. */
+/** The tab Resources: each resource with who holds it and who waits. */
 function Now({ resources, shown, filter, placeholder, href }) {
   const unconfirmed = (resources ?? []).filter((resource) => resource.waits_confirmation).length;
-  // The merge is every project's; until something else is recorded, the page says how that comes.
-  const onlyMerge = resources?.every((resource) => resource.built_in);
   return (
     <>
       {unconfirmed ? (
         <p className="notice" role="status">
           {unconfirmed === 1 ? "1 resource an agent reported waits" : `${unconfirmed} resources agents reported wait`} for an owner
-          to confirm, correct or remove the record at the terminal. Open its row to see how. No task waits for this.
+          to confirm.
         </p>
       ) : null}
       {shown.length || placeholder ? (
@@ -125,12 +104,6 @@ function Now({ resources, shown, filter, placeholder, href }) {
         />
       ) : null}
       {resources && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
-      {onlyMerge ? (
-        <p className="empty">
-          Nothing else is recorded yet: a device, a test environment or a licence that tasks share would be here, once it
-          is added at the server’s terminal with <Mono>foreman resource add</Mono> and a workflow step names it in what it needs.
-        </p>
-      ) : null}
     </>
   );
 }
@@ -139,21 +112,13 @@ function Now({ resources, shown, filter, placeholder, href }) {
 function Waits({ resources, shown, href }) {
   // The API says it of every resource, or of none while no sprint is active.
   if (!resources.some((resource) => resource.waited_this_sprint)) {
-    return <p className="empty">No sprint is active. While one is, this shows how long each resource kept its steps waiting.</p>;
+    return <p className="empty">No sprint is active.</p>;
   }
   if (!shown.some((resource) => resource.waited_this_sprint?.waits)) {
     const all = shown.length === resources.length;
     return <p className="empty">No step has waited for {all ? "a resource" : "one of these"} this sprint.</p>;
   }
-  return (
-    <>
-      <WaitsTable resources={shown} href={href} />
-      <p className="quiet resources__note">
-        How long this project’s steps waited since the sprint started, the longest first. A step that waits for two
-        resources at once counts for both.
-      </p>
-    </>
-  );
+  return <WaitsTable resources={shown} href={href} />;
 }
 
 /**
@@ -210,7 +175,7 @@ export function ProjectResource({ projectId, name }) {
         <Notes
           about={{ kind: ABOUT.resource, id: resource.id }}
           title="Notes about this resource"
-          empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
+empty="No notes yet."
           projects={[{ id: projectId, name: project?.name ?? projectId }]}
           projectNames={{ [projectId]: project?.name ?? projectId }}
           writeAbout={writable ? `resource:${resource.name}` : null}

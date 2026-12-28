@@ -91,6 +91,9 @@ const OF_ITS_OWN = "a, button, input, select, textarea, summary, [role=menu]";
 export const BESIDE = "max-content";
 export const REST_BEFORE = "minmax(max-content, 1fr)";
 
+/** For the `track` of a short text among few columns: a share of a wide window would leave it far from what follows. */
+export const NEAR = "minmax(auto, var(--column-near-width))";
+
 const SHARES = "auto";
 const TITLE = "minmax(var(--column-min-width), max-content)";
 const TITLE_AND_REST = "minmax(var(--column-min-width), 1fr)";

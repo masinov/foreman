@@ -1,13 +1,11 @@
 import { DevicePage } from "../pages/account/DevicePage";
 import { SetPasswordPage } from "../pages/account/SetPasswordPage";
 import { KeyPage } from "../pages/find/KeyPage";
-import { MachineResourcePage, MachinesPage, WorkerPage } from "../pages/machines/MachinesPage";
+import { MachineResourcePage, MachinesPage, ProjectResourcesMoved, WorkerPage } from "../pages/machines/MachinesPage";
 import {
   ProjectActivityPage,
   ProjectBacklogPage,
   ProjectPage,
-  ProjectResourcePage,
-  ProjectResourcesPage,
   ProjectSprintsPage,
 } from "../pages/project/ProjectPages";
 import { ProjectNotesMoved, ProjectSettingsPage } from "../pages/settings/SettingsPages";
@@ -40,8 +38,8 @@ export const BUILT_PAGES = {
   "project-findings": ProjectBacklogPage,
   "project-notes": ProjectNotesMoved,
   "project-activity": ProjectActivityPage,
-  "project-resources": ProjectResourcesPage,
-  "project-resource": ProjectResourcePage,
+  "project-resources": ProjectResourcesMoved,
+  "project-resource": ProjectResourcesMoved,
   "project-finished": ProjectSprintsPage,
   "project-settings": ProjectSettingsPage,
   "project-settings-workflow": ProjectSettingsPage,

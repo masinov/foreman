@@ -159,7 +159,8 @@ describe("the top bar", () => {
     ["/dashboard/tasks/t-run", ACTIVE.title, "/dashboard/sprints/sprint-56", "FOR-13"],
     ["/dashboard/machines/workers/box", "Resources", "/dashboard/machines", null],
     ["/dashboard/machines/resources/staging", "Resources", "/dashboard/machines/resources", null],
-    [`${PROJECT}/resources/staging`, "Resources", `${PROJECT}/resources`, null],
+    ["/dashboard/machines/resources/staging?project=foreman", "Resources", "/dashboard/machines/resources?project=foreman", null],
+    [`${PROJECT}/resources/staging`, "Resources", "/dashboard/machines/resources?project=foreman", null],
   ])("has the way to the page that %s is inside", async (address, label, href, here) => {
     renderApp(address, createFakeFetch(routes()));
     await waitFor(() => expect(where()).not.toBeNull());

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp } from "../../testing/fakeApi";
 import { by, GPU, note, resource, resourceRoutes, worker, WORKER_NOTES_URL } from "../../testing/resourcesFixture";
@@ -11,7 +11,7 @@ const row = (table, name) => within(table).getByRole("link", { name }).closest("
 
 beforeEach(() => window.localStorage.clear());
 
-describe("Machines and workers", () => {
+describe("Resources of the workspace", () => {
   it("lists each worker with what it does, what it offers and when it was last heard from", async () => {
     renderApp(PAGE, createFakeFetch(resourceRoutes()));
     const table = await screen.findByRole("table", { name: "Workers" });
@@ -34,10 +34,10 @@ describe("Machines and workers", () => {
     renderApp(PAGE, createFakeFetch(resourceRoutes()));
     const tabs = await screen.findByRole("navigation", { name: "Resources" });
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("Workers");
-    fireEvent.click(within(tabs).getByRole("link", { name: /^Resources of the server and workers/ }));
-    const table = await screen.findByRole("table", { name: "Resources of the server and workers" });
+    fireEvent.click(within(tabs).getByRole("link", { name: /^Shared resources/ }));
+    const table = await screen.findByRole("table", { name: "Shared resources" });
     expect(window.location.pathname).toBe(`${PAGE}/resources`);
-    expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("Resources of the server and workers 4");
+    expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("Shared resources 4");
     const staging = cells(row(table, "staging"));
     expect(staging[4]).toMatch(/^FOR-13 Test in Foreman, since /);
     expect(staging[6]).toBe("Foreman, Other project");
@@ -52,7 +52,7 @@ describe("Machines and workers", () => {
     expect(await screen.findByText(/^No workers yet/)).toHaveTextContent("foreman worker add");
     unmount();
     renderApp(`${PAGE}/resources`, createFakeFetch(resourceRoutes({ workers: [], shared: [] })));
-    expect(await screen.findByText(/^No resources of the server or the workers yet/)).toHaveTextContent("foreman resource add");
+    expect(await screen.findByText(/^No shared resources yet/)).toHaveTextContent("foreman resource add");
   });
 
   it.each([PAGE, `${PAGE}/resources`, `${PAGE}/workers/box`, `${PAGE}/resources/staging`])(
@@ -64,6 +64,56 @@ describe("Machines and workers", () => {
       expect(fetchImpl.calls.filter((call) => /\/v1\/(workers|resources)/.test(call.url))).toEqual([]);
     },
   );
+});
+
+describe("Resources narrowed to a project", () => {
+  const NARROWED = `${PAGE}/resources?project=foreman`;
+  const here = () => window.location.pathname + window.location.search;
+  const tabs = () => within(screen.getByRole("navigation", { name: "Resources" })).getAllByRole("link");
+
+  it.each([
+    ["/dashboard/projects/foreman/resources", NARROWED],
+    ["/dashboard/projects/foreman/resources?tab=waits", `${NARROWED}&tab=waits`],
+    ["/dashboard/projects/foreman/resources/staging", `${PAGE}/resources/staging?project=foreman`],
+    ["/dashboard/projects/foreman/resources/gpu?worker=box", `${PAGE}/resources/gpu?worker=box&project=foreman`],
+  ])("is where %s leads", async (address, place) => {
+    renderApp(address, createFakeFetch(resourceRoutes()));
+    await waitFor(() => expect(here()).toBe(place));
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+  });
+
+  it("is chosen in the row of the tabs, and keeps the tab", async () => {
+    const other = worker("elsewhere", { project_ids: ["other"] });
+    renderApp(PAGE, createFakeFetch(resourceRoutes({ workers: [worker("box"), other] })));
+    const table = await screen.findByRole("table", { name: "Workers" });
+    await within(table).findByText("elsewhere");
+    const choice = screen.getByLabelText("Project");
+    expect(choice.selectedOptions[0]).toHaveTextContent("Every project");
+    fireEvent.change(choice, { target: { value: "foreman" } });
+    await waitFor(() => expect(within(table).queryByText("elsewhere")).toBeNull());
+    expect(here()).toBe(`${PAGE}?project=foreman`);
+    expect(tabs().map((link) => link.textContent)).toEqual(["Workers 1", "Resources", "Waits"]);
+    fireEvent.click(tabs()[1]);
+    expect(await screen.findByRole("table", { name: "Resources" })).toBeInTheDocument();
+    expect(here()).toBe(NARROWED);
+  });
+
+  it("lets a member choose among their projects, and shows what each uses", async () => {
+    const fetchImpl = createFakeFetch({ ...resourceRoutes(), "GET /api/v1/session": MEMBER_SESSION });
+    renderApp(`${PAGE}/resources`, fetchImpl);
+    await screen.findByText(/^Only an administrator sees the server’s workers/);
+    const choice = screen.getByLabelText("Project");
+    expect(choice.selectedOptions[0]).toHaveTextContent("Choose a project");
+    fireEvent.change(choice, { target: { value: "foreman" } });
+    expect(await screen.findByRole("table", { name: "Resources" })).toBeInTheDocument();
+    expect(tabs().map((link) => link.textContent)).toEqual(["Resources", "Waits"]);
+    expect(fetchImpl.calls.filter((call) => /\/v1\/(workers|resources)/.test(call.url))).toEqual([]);
+  });
+
+  it("says when there is no such project", async () => {
+    renderApp(`${PAGE}/resources?project=nope`, createFakeFetch(resourceRoutes()));
+    expect(await screen.findByRole("heading", { name: "There is no project nope" })).toBeInTheDocument();
+  });
 });
 
 describe("a worker's page", () => {
@@ -87,7 +137,7 @@ describe("a worker's page", () => {
     await within(notes).findByText("“Text of OTH-N1”");
     expect(within(notes).getAllByRole("listitem").map((li) => /Text of (\S+)”/.exec(li.textContent)[1])).toEqual(["FOR-N1", "OTH-N1"]);
     expect(within(notes).getAllByRole("listitem")[1]).toHaveTextContent("for Other project only");
-    expect(screen.getByText(/^None recorded/)).toHaveTextContent("foreman worker change idler --resource");
+    expect(screen.getByText(/^None yet/)).toHaveTextContent("foreman worker change idler --resource");
 
     fireEvent.click(within(notes).getByRole("button", { name: "Write a note" }));
     const dialog = screen.getByRole("dialog", { name: "Write a note about this machine" });
@@ -108,7 +158,8 @@ describe("a worker's page", () => {
     expect(cells(row(table, "gpu")).slice(0, 4)).toEqual(["gpu", "Foreman", "2", "Free"]);
     first.unmount();
     const second = renderApp(`${PAGE}/workers/old`, createFakeFetch(resourceRoutes()));
-    expect(await screen.findByText(/^Removed .* its resources went with it\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Removed \d+ \S+.*\.$/)).toBeInTheDocument();
+    expect(screen.getByText("None: they went with the worker.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write a note" })).toBeNull();
     second.unmount();
     renderApp(`${PAGE}/workers/nobody`, createFakeFetch(resourceRoutes()));

@@ -39,8 +39,6 @@ const POLLED = new Set([
   "machines-resources",
   "machine-resource",
   "worker",
-  "project-resources",
-  "project-resource",
 ]);
 
 /** Whether a page reads everything again on the timer. */

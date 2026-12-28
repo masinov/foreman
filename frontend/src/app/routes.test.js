@@ -58,7 +58,11 @@ describe("route table", () => {
     expect(matchRoute(paths.taskChecks("t")).route.name).toBe("task-checks");
     expect(matchRoute(paths.sprintBoard("s")).route.name).toBe("sprint-board");
     expect(matchRoute(paths.setPassword("a/b")).params).toEqual({ secret: "a/b" });
-    expect(paths.projectResource("p", { name: "gpu", worker_name: "box" })).toBe("/dashboard/projects/p/resources/gpu?worker=box");
+    expect(paths.projectResource("p", { name: "gpu", worker_name: "box" })).toBe("/dashboard/machines/resources/gpu?worker=box&project=p");
+    expect(paths.projectResources("p")).toBe("/dashboard/machines/resources?project=p");
+    expect(paths.machinesResources({ project: "p", tab: "waits" })).toBe("/dashboard/machines/resources?project=p&tab=waits");
+    expect(paths.machines("p")).toBe("/dashboard/machines?project=p");
+    expect(paths.machines()).toBe("/dashboard/machines");
     expect(paths.machineResource({ name: "staging", worker_name: null })).toBe("/dashboard/machines/resources/staging");
     expect(paths.device()).toBe("/dashboard/device");
     expect(paths.key("FOR-246")).toBe("/dashboard/FOR-246");

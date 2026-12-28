@@ -19,7 +19,7 @@ import { isPolled, WORKSPACE_POLL_MS } from "./useLiveData";
  * something changed (useLiveData). What no stream tells it, the other
  * projects' figures, is read again on a timer.
  */
-export function useNavigation({ route, params }) {
+export function useNavigation({ route, params, query }) {
   const taskId = route.level === "task" ? params.taskId : null;
   const askedTask = useResource(["task", taskId], (client, options) => getTask(client, taskId, options), {
     enabled: Boolean(taskId),
@@ -78,7 +78,7 @@ export function useNavigation({ route, params }) {
     project,
     places,
     selected: missing ? null : placeOf(route, { task }),
-    parent: parentOf(route, params, { sprint, task }),
+    parent: parentOf(route, params, { sprint, task, query }),
     /** The project the page is in, when it is in one: its id (known first) and its entry. */
     ownProjectId,
     ownProject: own,

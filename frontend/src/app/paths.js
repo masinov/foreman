@@ -4,8 +4,11 @@ export const DASHBOARD = "/dashboard";
 
 const enc = (value) => encodeURIComponent(String(value));
 
-/** Two workers may each have a resource of one name: a worker's is addressed with its worker. */
-const ofWorker = (resource) => (resource.worker_name ? `?worker=${enc(resource.worker_name)}` : "");
+/** `path` with those of `query` that say something. */
+const withQuery = (path, query) => {
+  const text = new URLSearchParams(Object.entries(query).filter(([, value]) => value)).toString();
+  return text ? `${path}?${text}` : path;
+};
 
 export const paths = {
   workspace: () => DASHBOARD,
@@ -14,10 +17,14 @@ export const paths = {
   definitions: () => `${DASHBOARD}/roles-and-workflows`,
   people: () => `${DASHBOARD}/people`,
   // The workers, and the resources of the server and the workers, with a page for each.
-  machines: () => `${DASHBOARD}/machines`,
-  machinesResources: () => `${paths.machines()}/resources`,
+  // `project` narrows either to one project; `tab` is a project's "waits", in
+  // the query and not in the path: a resource may be named "waits".
+  machines: (project = null) => withQuery(`${DASHBOARD}/machines`, { project }),
+  machinesResources: ({ project = null, tab = null } = {}) => withQuery(`${paths.machines()}/resources`, { project, tab }),
   worker: (workerName) => `${paths.machines()}/workers/${enc(workerName)}`,
-  machineResource: (resource) => `${paths.machinesResources()}/${enc(resource.name)}${ofWorker(resource)}`,
+  // Two workers may each have a resource of one name: a worker's is addressed with its worker.
+  machineResource: (resource, project = null) =>
+    withQuery(`${paths.machinesResources()}/${enc(resource.name)}`, { worker: resource.worker_name, project }),
   // The link an administrator gives a person to set their password.
   setPassword: (secret) => `${DASHBOARD}/set-password/${enc(secret)}`,
   // Where a person answers the command line's sign-in (`foreman login`); the
@@ -42,10 +49,9 @@ export const paths = {
     return text ? `${base}?${text}` : base;
   },
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
-  projectResources: (projectId) => `${paths.project(projectId)}/resources`,
-  // A query, not a path: a resource may be named "waits".
-  projectResourceWaits: (projectId) => `${paths.projectResources(projectId)}?tab=waits`,
-  projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,
+  // What the project's steps may hold: the workspace's Resources, narrowed to it.
+  projectResources: (projectId) => paths.machinesResources({ project: projectId }),
+  projectResource: (projectId, resource) => paths.machineResource(resource, projectId),
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
   // With a task, its path is laid over the workflow.
   projectSettingsWorkflow: (projectId, taskId = null) =>

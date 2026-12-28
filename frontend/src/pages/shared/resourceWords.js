@@ -65,10 +65,8 @@ export function stepWords(entry) {
   return entry.kind === "command" ? [step, "one command"].filter(Boolean).join(", ") : step;
 }
 
-/** What a resource is, in one line: what was written of it, and where it is. */
+/** What a person or an agent wrote of a resource, and where it is, in one line. */
 export function aboutWords(resource) {
-  if (resource.built_in) return "One merge of the project at a time.";
-  if (resource.caps_backend) return "How many of its steps run at once on this server, of every project.";
   return [resource.description, resource.location].filter(Boolean).join(", ");
 }
 
