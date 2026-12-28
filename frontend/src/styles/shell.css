@@ -494,14 +494,16 @@
   color: var(--color-text-secondary);
 }
 
-/* A list's name is a word, and one letter of it says nothing. */
-.path__link--short {
-  flex: none;
-  overflow: visible;
-}
+/* A list's name is a word, and one letter of it says nothing. Below that the bar has no room to keep it. */
+@media (min-width: 961px) {
+  .path__link--short {
+    flex: none;
+    overflow: visible;
+  }
 
-.path:has(> .path__link--short) {
-  flex: none;
+  .path:has(> .path__link--short) {
+    flex: none;
+  }
 }
 
 .path__link:hover {
