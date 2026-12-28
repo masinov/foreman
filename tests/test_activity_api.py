@@ -141,6 +141,21 @@ class FeedTests(ActivityCase):
         self.assertEqual((reported["kind"], reported["finding_key"]), ("finding.reported", finding.finding_key))
         self.assertEqual(len(self.feed("/projects/p1/activity?by=ana&part=findings")["items"]), 2)
 
+    def test_what_a_person_does_to_a_task_that_never_ran_is_one_row_with_their_name(self) -> None:
+        self.project("p1")
+        self.sprint("s1", "p1", "Sprint 1", "active", started_at="2026-01-01T00:00:00Z")
+        self.task("t1", "s1", "p1", task_key="P-1")
+        add_signed_in_person(self.db_path, login="ana")
+        person = Mutations(self.store, via="dashboard", actor=person_actor(self.store.get_person_by_login("ana").id))
+        person.block_task(self.store.get_task("t1"), "waits for the design")
+        # The run that holds the block's event is there, and is no row of its own.
+        self.assertEqual([run.agent_backend for run in self.store.list_runs(task_id="t1")], ["dashboard"])
+        body = self.feed("/projects/p1/activity?part=tasks&part=steps")
+        self.assertEqual(
+            [(i["kind"], i["actor"], i["detail"]) for i in body["items"] if i["kind"] != "task_filed"],
+            [("human.task_blocked", "ana", "waits for the design")],
+        )
+
     def test_who_started_a_sprint_is_on_its_row(self) -> None:
         self.project("p1")
         self.sprint("s1", "p1", "Sprint 1")

@@ -79,9 +79,9 @@ class ActivityStore(StoreBase):
             (SELECT d.decided_by FROM human_gate_decisions d WHERE d.run_id = r.id LIMIT 1),
             {fields}->>'merged_by', {fields}->>'answered_by', 'human')"""
         run_params: list[Any] = [
-            *rule.engine_backends, *rule.person_backends, *rule.person_roles, rule.builtin_prefix + "%",
+            *rule.engine_backends, *rule.person_backends, rule.builtin_prefix + "%",
             *rule.task_outcomes, rule.gate_role, rule.answer_role, rule.merge_role,
-            *rule.skip_roles, *rule.skip_outcomes, rule.gate_role, rule.record_role, *rule.record_outcomes,
+            *rule.channel_backends, *rule.skip_roles, *rule.skip_outcomes, rule.gate_role, rule.record_role, *rule.record_outcomes,
         ]
         runs = f"""
             SELECT 'run', r.id, 'run', q.part, r.at, r.project_id, r.sprint_id, r.task_id, NULL,
@@ -91,13 +91,13 @@ class ActivityStore(StoreBase):
                     FROM runs r JOIN tasks t ON t.id = r.task_id) r
             CROSS JOIN LATERAL (SELECT
                 CASE WHEN r.agent_backend IN ({_marks(rule.engine_backends)}) THEN 'foreman'
-                     WHEN r.agent_backend IN ({_marks(rule.person_backends)})
-                          OR r.role_id IN ({_marks(rule.person_roles)}) THEN {person}
+                     WHEN r.agent_backend IN ({_marks(rule.person_backends)}) THEN {person}
                      WHEN r.role_id LIKE %s THEN 'foreman'
                      ELSE 'agent:' || r.role_id END AS actor,
                 CASE WHEN COALESCE(r.outcome, '') IN ({_marks(rule.task_outcomes)}) OR r.role_id IN (%s, %s)
                           OR (r.role_id = %s AND r.outcome = 'success') THEN 'tasks' ELSE 'steps' END AS part) q
-            WHERE r.role_id NOT IN ({_marks(rule.skip_roles)})
+            WHERE r.agent_backend NOT IN ({_marks(rule.channel_backends)})
+              AND r.role_id NOT IN ({_marks(rule.skip_roles)})
               AND COALESCE(r.outcome, '') NOT IN ({_marks(rule.skip_outcomes)})
               AND NOT (r.role_id = %s AND r.agent_backend <> 'human')
               AND NOT (r.role_id = %s AND COALESCE(r.outcome, '') IN ({_marks(rule.record_outcomes)}))

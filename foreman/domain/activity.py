@@ -141,7 +141,10 @@ class FeedRule:
     finding_events: tuple[str, ...]
     engine_backends: tuple[str, ...]
     person_backends: tuple[str, ...]
-    person_roles: tuple[str, ...]
+    #: The surfaces a change comes through. A run by one did nothing: it only
+    #: holds the event of a change made to a task that had not run, and that
+    #: event, or the task filed, is the row.
+    channel_backends: tuple[str, ...]
     builtin_prefix: str
     engine_names: tuple[str, ...]
     #: What was recorded for a person where no name was given: the channel.
@@ -174,8 +177,8 @@ FEED = FeedRule(
         "finding.decision_undone",
     ),
     engine_backends=tuple(sorted(ENGINE_BACKENDS)),
-    person_backends=tuple(sorted(USER_BACKENDS)),
-    person_roles=tuple(sorted(USER_ROLES)),
+    person_backends=("human",),
+    channel_backends=("api", "cli", "dashboard", "engine", "policy", "signal"),
     builtin_prefix=BUILTIN_PREFIX,
     engine_names=("engine", "foreman", "orchestrator", "builtin"),
     unnamed=("", "api", "cli", "dashboard", "human", "unknown"),
