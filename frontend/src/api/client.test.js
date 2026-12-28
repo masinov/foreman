@@ -99,7 +99,7 @@ describe("the /api/v1 client", () => {
     const fetchImpl = async () => new Response("<html>bad gateway</html>", { status: 502 });
     const client = createApiClient({ fetchImpl });
     const error = await client.get("/projects").catch((caught) => caught);
-    expect(error.message).toBe("Foreman answered 502 without saying why.");
+    expect(error.message).toBe("Foreman answered 502 without saying why. Try again.");
   });
 
   it("says so when the server cannot be reached", async () => {

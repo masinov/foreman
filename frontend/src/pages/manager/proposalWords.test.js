@@ -93,8 +93,8 @@ describe("a proposal in words", () => {
   });
 
   it("heads and closes by state", () => {
-    expect(proposalHeading({ state: "proposed" })).toBe("Proposed change. Nothing happens until you confirm.");
-    expect(proposalHeading({ state: "confirmed" })).toBe("Proposed change.");
+    expect(proposalHeading({ state: "proposed" })).toBe("Proposed change");
+    expect(proposalHeading({ state: "confirmed" })).toBe("Proposed change");
     expect(proposalOutcome({ state: "proposed" })).toBeNull();
     expect(proposalOutcome({ state: "confirmed", decided_by: "ada", outcome: { sentence: "Applied 1 operation." } })).toEqual({ tone: "applied", text: "Confirmed by ada. Applied 1 operation." });
     expect(proposalOutcome({ state: "declined", decided_by: null })).toEqual({ tone: "declined", text: "Declined. Nothing was changed." });

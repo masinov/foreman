@@ -162,7 +162,7 @@ describe("signing in", () => {
     expect(screen.getByLabelText(/^Login/)).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "current-password");
     expect(
-      screen.getByText("An administrator makes your account and gives you a link to set your password."),
+      screen.getByText("An administrator makes your account."),
     ).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/token/i);
 

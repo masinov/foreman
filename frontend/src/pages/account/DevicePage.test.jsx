@@ -51,7 +51,7 @@ describe("Signing in the command line", () => {
     const fetchImpl = createFakeFetch(deviceRoutes());
     renderApp(paths.device(DEVICE_CODE), fetchImpl);
     fireEvent.click(await screen.findByRole("button", { name: "Refuse" }));
-    expect(await screen.findByText(/^You refused this sign-in\. The command line is not signed in\./)).toHaveAttribute("role", "status");
+    expect(await screen.findByText(/^Refused: the command line is not signed in\./)).toHaveAttribute("role", "status");
     expect(posts(fetchImpl).map((call) => call.url)).toEqual([`${DEVICE_URL}/deny`]);
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
