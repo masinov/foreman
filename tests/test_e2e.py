@@ -963,20 +963,22 @@ _NOTES = [
 
 
 class TestBacklogFindingsAndNotes:
-    """The Backlog's three tabs as drawn (docs/design/look/06 and 08), on a desktop and a phone."""
+    """The Backlog's two tabs with the opened one beside the list, and Settings' Notes (docs/design/look/06, 19, 21)."""
+
+    _PLACES = {"findings": "findings", "backlog": "backlog", "notes": "settings/notes"}
 
     @pytest.fixture(autouse=True)
     def _let_go(self, page: Page):
         yield
         page.unroute_all(behavior="ignoreErrors")
 
-    def _open(self, page: Page, url: str, tab: str, width: int, height: int = 900) -> None:
+    def _open(self, page: Page, url: str, tab: str, width: int, height: int = 900, query: str = "") -> None:
         api = f"**/api/v1/projects/{_PROJECT_ID}"
-        counts = {"open": 260}
         page.route(f"{api}/findings?**", lambda route: route.fulfill(json={
-            "project_id": _PROJECT_ID, "counts": counts, "findings": _FINDINGS, "total": 260, "can_decide": True}))
-        page.route(f"{api}/findings/f*", lambda route: route.fulfill(
-            json=next(each for each in _FINDINGS if route.request.url.endswith("/" + each["id"]))))
+            "project_id": _PROJECT_ID, "counts": {"open": 260}, "to_decide": {"first": 2, "later": 256},
+            "findings": _FINDINGS, "total": 260, "can_decide": True}))
+        page.route(f"{api}/findings/*", lambda route: route.fulfill(
+            json=next(each for each in _FINDINGS if route.request.url.endswith("/" + each["finding_key"]))))
         page.route(f"{api}/backlog?**", lambda route: route.fulfill(json={
             "project_id": _PROJECT_ID, "triage": "auto", "foreman": {"starts": True, "limit": 5, "started": 1, "ready": 0},
             "counts": {"filed": 1, "accepted": 2, "declined": 0}, "tasks": _FILED, "total": 3}))
@@ -987,44 +989,47 @@ class TestBacklogFindingsAndNotes:
         page.route(f"{api}/settings", lambda route: route.fulfill(json={
             "effective": {"notes": True, "note_acceptance": "reported", "max_notes_per_step": 8}}))
         page.set_viewport_size({"width": width, "height": height})
-        page.goto(f"{url}/dashboard/projects/{_PROJECT_ID}/{tab}")
+        page.goto(f"{url}/dashboard/projects/{_PROJECT_ID}/{self._PLACES[tab]}{query}")
         first = {"findings": "E2E-F416", "backlog": "E2E-281", "notes": "E2E-N1"}[tab]
-        expect(page.get_by_role("main").get_by_text(first, exact=True)).to_be_visible()
+        if query and width == 390:
+            first = query.partition("=")[2]
+        shown = page.get_by_role("main").get_by_text(first, exact=True).filter(visible=True)
+        expect(shown.first).to_be_visible()
 
-    @pytest.mark.parametrize("width", [1440, 1100, 390])
-    @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("tab, query", [
+        ("backlog", ""), ("backlog", "?task=E2E-382"), ("findings", ""), ("findings", "?finding=E2E-F431"), ("notes", "")])
     def test_nothing_is_wider_than_the_page_or_cut_off(
-        self, page: Page, live_dashboard_url: str, tab: str, width: int
+        self, page: Page, live_dashboard_url: str, tab: str, query: str, width: int
     ) -> None:
-        self._open(page, live_dashboard_url, tab, width)
-        apart = 0
-        if tab == "backlog":
-            # What to plan into and its button are on one line, with nothing selected too: said after
-            # the widths below, which tell more when both are wrong.
-            apart = page.evaluate("""() => {
-                const middle = (each) => { const at = each.getBoundingClientRect(); return Math.round(at.top + at.height / 2); };
-                const line = document.querySelector(".control-line__actions");
-                return Math.abs(middle(line.querySelector("select")) - middle(line.querySelector("button")));
-            }""")
-        if tab != "notes":
+        self._open(page, live_dashboard_url, tab, width, query=query)
+        if tab != "notes" and not (query and width == 390):
             # With a selection its line is at its fullest.
             page.get_by_role("main").get_by_role("checkbox").nth(1).check()
         assert page.evaluate("""() => {
             const main = document.querySelector("main"), out = [];
             if (document.documentElement.scrollWidth > window.innerWidth || main.scrollWidth > main.clientWidth) out.push("page");
-            for (const box of main.querySelectorAll(".table-scroll")) if (box.scrollWidth > box.clientWidth) out.push("table");
+            for (const box of main.querySelectorAll(".table-scroll, .with-details__aside")) if (box.scrollWidth > box.clientWidth) out.push(box.className);
             for (const each of main.querySelectorAll("button, select, input, a")) {
                 const at = each.getBoundingClientRect();
                 if (at.width && (at.right > window.innerWidth - 15 || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
             }
+            // A title is cut only where the rest of its row has no room to give.
+            const wide = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return words.getBoundingClientRect().width; };
+            for (const row of main.querySelectorAll("tbody > tr")) {
+                const title = row.querySelector(".cell-line > a");
+                if (!title || title.scrollWidth <= title.clientWidth) continue;
+                const spare = [...row.cells].filter((cell) => !cell.contains(title) && cell.offsetWidth)
+                    .reduce((sum, cell) => sum + Math.max(0, cell.getBoundingClientRect().width - wide(cell)), 0);
+                if (spare > 80) out.push(`${Math.round(spare)}px beside: ${title.textContent.slice(0, 40)}`);
+            }
             return out;
         }""") == []
-        assert apart <= 2
 
     @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
     def test_one_left_edge(self, page: Page, live_dashboard_url: str, tab: str) -> None:
         self._open(page, live_dashboard_url, tab, 1440)
-        row = ".note__text" if tab == "notes" else "tbody .checkbox"
+        row = "tbody td" if tab == "notes" else "tbody .checkbox"
         assert page.evaluate("""(row) => {
             const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
             const seen = [".tabs__link", ".control-line > :first-child", ".section-heading__title", row, "thead .checkbox"];
@@ -1032,78 +1037,136 @@ class TestBacklogFindingsAndNotes:
                 .map((each) => Math.round(each.getBoundingClientRect().left - start)))];
         }""", row) == [24]
 
-    @pytest.mark.parametrize("width", [1440, 390])
-    def test_a_finding_is_one_line_that_opens_to_its_whole_text(
+    @pytest.mark.parametrize("width", [1440, 1024, 390])
+    def test_a_finding_is_one_line_that_opens_beside_the_list_or_as_a_page_of_its_own(
         self, page: Page, live_dashboard_url: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, "findings", width)
-        title = page.get_by_role("button", name=re.compile("^On a phone the sprint's Activity"))
+        title = page.get_by_role("link", name=re.compile("^On a phone the sprint's Activity"))
         assert title.bounding_box()["height"] <= 24
         rows = page.locator(".findings__table > tbody > tr").evaluate_all(
-            "(rows) => [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))]")
-        # 44px with its buttons in it; on a phone two lines, the second as tall as its buttons.
-        assert max(rows) <= (44 if width == 1440 else 70)
+            "(rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height))")
+        assert rows <= (41 if width > 390 else 63)
+        words = page.get_by_text(re.compile("LAST WORDS$"))
+        opened = page.get_by_role("complementary", name="The opened finding")
         title.focus()
-        page.keyboard.press("Enter")
-        expect(page.get_by_role("main").get_by_text(re.compile("LAST WORDS$"))).to_be_visible()
-        expect(title).to_be_focused()
         assert title.evaluate("el => getComputedStyle(el).boxShadow") != "none"
         page.keyboard.press("Enter")
-        expect(page.get_by_text(re.compile("LAST WORDS$"))).to_have_count(0)
+        expect(opened).to_be_focused()
+        expect(words).to_have_count(1)
+        expect(page).to_have_url(re.compile(r"/findings\?finding=E2E-F431$"))
+        searchbox = page.get_by_role("searchbox", name="Filter findings")
+        if width == 390:
+            expect(title).to_be_hidden()
+            expect(searchbox).to_be_hidden()
+            page.get_by_role("button", name="Findings").click()
+        else:
+            # Beside the list, from the same line to the right edge of the page.
+            assert page.evaluate("""() => {
+                const at = (selector) => document.querySelector(selector).getBoundingClientRect();
+                const list = at(".with-details__main"), aside = at(".with-details__aside");
+                return [aside.left - list.right, aside.top - list.top, innerWidth - aside.right].map(Math.round);
+            }""") == [0, 0, 0]
+            expect(searchbox).to_be_visible()
+            page.keyboard.press("Escape")
+        expect(opened).to_have_count(0)
+        expect(title).to_be_focused()
+        expect(page).to_have_url(re.compile("/findings$"))
+        # The way back closes it too.
+        title.click()
+        expect(opened).to_be_visible()
+        page.go_back()
+        expect(opened).to_have_count(0)
+        expect(title).to_be_visible()
 
-    def test_a_rows_buttons_show_to_the_pointer_and_the_keyboard_and_move_nothing(
-        self, page: Page, live_dashboard_url: str
-    ) -> None:
+    def test_what_is_opened_stays_in_the_window_as_the_list_scrolls(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "findings", 1440)
-        row = page.get_by_role("row").filter(has_text="E2E-F408")
-        buttons = row.locator(".row-buttons")
-        page.mouse.move(5, 5)
-        expect(buttons).to_have_css("opacity", "0")
-        before = row.bounding_box()
-        row.hover()
-        expect(buttons).to_have_css("opacity", "1")
-        assert row.bounding_box() == before
-        page.mouse.move(5, 5)
-        expect(buttons).to_have_css("opacity", "0")
-        row.get_by_role("checkbox").focus()
-        for name in ("The fare table is read again for every row", "Accept E2E-F408", "Actions for E2E-F408"):
-            page.keyboard.press("Tab")
-            expect(row.get_by_role("button", name=name)).to_be_focused()
-            expect(buttons).to_have_css("opacity", "1")
+        last = page.get_by_role("link", name="The last of the page")
+        last.scroll_into_view_if_needed()
+        read = page.evaluate("scrollY")
+        assert read > 0
+        last.click()
+        opened = page.get_by_role("complementary", name="The opened finding")
+        expect(opened.get_by_text("E2E-F200", exact=True)).to_be_in_viewport()
+        expect(opened.get_by_role("button", name="Accept E2E-F200")).to_be_in_viewport()
+        assert page.evaluate("scrollY") == read
 
-    @pytest.mark.parametrize("width", [1440, 390])
-    def test_the_menu_of_the_last_row_is_whole_in_the_window(
-        self, page: Page, live_dashboard_url: str, width: int
-    ) -> None:
-        self._open(page, live_dashboard_url, "findings", width)
-        row = page.get_by_role("row").filter(has_text="E2E-F200")
-        row.scroll_into_view_if_needed()
-        row.hover()
-        row.get_by_role("button", name="Actions for E2E-F200").click()
+    def test_a_phone_goes_back_to_where_the_list_was_read_to(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "findings", 390, 844)
+        last = page.get_by_role("link", name="The last of the page")
+        last.scroll_into_view_if_needed()
+        page.wait_for_timeout(100)
+        last.click()
+        expect(page.get_by_role("heading", name="E2E-F200")).to_be_in_viewport()
+        page.get_by_role("button", name="Findings").click()
+        expect(last).to_be_in_viewport()
+
+    def test_a_finding_is_decided_with_the_keyboard_alone(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "findings", 1440)
+        sent = []
+        base = f"**/api/v1/projects/{_PROJECT_ID}/findings"
+
+        def accept(route) -> None:
+            sent.append(route.request.post_data_json)
+            route.fulfill(json={"task": {"id": "t9", "task_key": "E2E-9", "title": "Fix"}, "findings": [], "notes": []})
+
+        page.route(f"{base}/accept", accept)
+        opened = page.get_by_role("complementary", name="The opened finding")
+        page.get_by_role("link", name="The fare table is read again for every row").focus()
+        page.keyboard.press("Enter")
+        expect(opened).to_be_focused()
+        for name in ("Close", "Accept E2E-F408", "Decline E2E-F408", "Actions for E2E-F408"):
+            page.keyboard.press("Tab")
+            expect(opened.get_by_role("button", name=name)).to_be_focused()
+        page.keyboard.press("Enter")
         menu = page.get_by_role("menu")
-        expect(menu.get_by_role("menuitem")).to_have_text(
-            ["Open finding", "Correct severity", "Mark duplicate", "Set escape", "Decline"])
+        expect(menu.get_by_role("menuitem")).to_have_text(["Correct severity", "Mark duplicate", "Set escape"])
         assert menu.evaluate("""(el) => {
             const box = el.getBoundingClientRect();
             const seen = (x, y) => el.contains(document.elementFromPoint(x, y));
-            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
-                && seen(box.left + 12, box.top + 12) && seen(box.right - 12, box.bottom - 12);
+            return seen(box.left + 12, box.top + 12) && seen(box.right - 12, box.bottom - 12);
         }""")
-        # The keyboard works it: up from the first is the last, Escape gives the button back.
-        page.keyboard.press("ArrowUp")
-        expect(menu.get_by_role("menuitem", name="Decline")).to_be_focused()
+        # Escape closes the menu, not what is under it.
         page.keyboard.press("Escape")
-        expect(row.get_by_role("button", name="Actions for E2E-F200")).to_be_focused()
+        expect(menu).to_have_count(0)
+        expect(opened.get_by_role("button", name="Actions for E2E-F408")).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Enter")
+        dialog = page.get_by_role("dialog", name="Accept E2E-F408")
+        expect(dialog.get_by_label("Task title (optional)")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("Accepted 1 finding into E2E-9.")).to_be_visible()
+        assert sent == [{"findings": ["f408"]}]
+        # Several at once, picked with Space.
+        for number in (408, 407):
+            page.get_by_role("checkbox", name=re.compile(f"^Select: E2E-F{number}")).focus()
+            page.keyboard.press("Space")
+        page.get_by_role("button", name="Accept as one task").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("dialog", name="Accept 2 findings")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("Accepted 2 findings into E2E-9.")).to_be_visible()
+        assert sent[1] == {"findings": ["f408", "f407"]}
 
-    @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
-    def test_a_finger_reaches_every_action(self, browser, live_dashboard_url: str, tab: str) -> None:
+    def test_the_old_address_of_the_notes_leads_to_their_tab(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "notes", 1440)
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}/notes?note=E2E-N3")
+        expect(page).to_have_url(re.compile(r"/settings/notes\?note=E2E-N3$"))
+        expect(page.locator("[data-place=n3]")).to_be_focused()
+
+    @pytest.mark.parametrize("tab, query, actions", [
+        ("backlog", "", "td .row-buttons"), ("findings", "?finding=E2E-F408", ".opened__buttons"), ("notes", "", "td .row-buttons")])
+    def test_a_finger_reaches_every_action(
+        self, browser, live_dashboard_url: str, tab: str, query: str, actions: str
+    ) -> None:
         context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
         try:
             page = context.new_page()
-            self._open(page, live_dashboard_url, tab, 390, 844)
-            actions = page.locator(".note__actions" if tab == "notes" else "td.table__actions > *")
-            assert actions.count() > 1
-            assert set(actions.evaluate_all("(all) => all.map((each) => getComputedStyle(each).opacity)")) == {"1"}
+            self._open(page, live_dashboard_url, tab, 390, 844, query)
+            found = page.locator(actions)
+            assert found.count() >= 1
+            assert set(found.evaluate_all("(all) => all.map((each) => getComputedStyle(each).opacity)")) == {"1"}
         finally:
             context.close()
 

@@ -30,7 +30,6 @@ export const paths = {
   projectSprints: (projectId) => `${paths.project(projectId)}/sprints`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   // The list with one task opened beside it, by its key.
-  projectBacklogTask: (projectId, taskKey) => `${paths.projectBacklog(projectId)}?task=${enc(taskKey)}`,
   projectFindings: (projectId, filters = null) => {
     const base = `${paths.project(projectId)}/findings`;
     if (!filters) return base;
