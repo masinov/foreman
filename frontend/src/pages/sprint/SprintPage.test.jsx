@@ -481,6 +481,13 @@ describe("the board", () => {
     expect(develop).not.toHaveTextContent("0");
   });
 
+  it("has the latest done task first", async () => {
+    const done = (id, day) => taskPayload(id, `FOR-${day}`, "done", { finished: { how: "merged", by: null, at: new Date(2025, 0, day, 12, 0).toISOString(), sha: null } });
+    await renderBoard(sprintRoutes({ tasks: [done("t7", 7), done("t9", 9), done("t8", 8)] }));
+    const column = await screen.findByRole("region", { name: "Done" });
+    expect(within(column).getAllByRole("link").map((link) => link.textContent)).toEqual(["Title of FOR-9", "Title of FOR-8", "Title of FOR-7"]);
+  });
+
   it("folds and opens a column, and remembers the choice for the project", async () => {
     await renderBoard();
     const queued = await screen.findByRole("region", { name: "To do" });

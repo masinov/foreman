@@ -166,8 +166,8 @@ rest. A menu inside a table floats over the page, so the table's edge never cuts
 
 A sprint's Under way, To do and Done (`pages/sprint/TaskList.jsx`) are three tables whose
 columns begin at the same places: each column they share gives the same `track`, a floor
-from the `--task-*-width` tokens. Under 1100px of page a title there goes on on a second
-line before it is cut.
+from the `--task-*-width` tokens. A title there goes on on a second
+line before it is cut; one under way does only under 1100px of page.
 
 What a task does or waits for is said in one place, `waitWords` and `doingWords`
 (`pages/shared/doingWords.js`); what it waits for of a resource, in `resourceWait`

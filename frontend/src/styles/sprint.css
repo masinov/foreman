@@ -25,9 +25,18 @@
   color: var(--color-text-quiet);
 }
 
-/* Where the list is narrow a title goes on on a second line before it is cut. */
+/* A title goes on on a second line before it is cut. */
+.task-list:not(.under-way) .cell-line > .row-link {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* One under way has its second line for what it does, so its title does only where the list is narrow. */
 @container page (max-width: 1099px) {
-  .task-list .cell-line > .row-link {
+  .task-list.under-way .cell-line > .row-link {
     display: -webkit-box;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -36,8 +45,12 @@
   }
 }
 
+/* A review's finding may have a paragraph for its title: the rest is on its page. */
 .sprint__finding {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--color-text-secondary);
   font-size: var(--font-size-label);
   line-height: var(--line-height-label);
@@ -299,6 +312,10 @@
 }
 
 @media (max-width: 760px) {
+  .task-list:not(.under-way) .cell-line > .row-link {
+    display: inline;
+  }
+
   .task-list__wait {
     max-width: none;
   }

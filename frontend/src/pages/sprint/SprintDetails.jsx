@@ -136,7 +136,7 @@ function SprintFindings({ sprint }) {
               <Figures>{finding.finding_key}</Figures>
               <Status tone={UNDECIDED_FINDING_STATES.has(finding.state) ? "attention" : "idle"}>{humanize(finding.state_words)}</Status>
             </div>
-            <Link className="row-link sprint__finding" href={paths.projectFindings(sprint.project_id, { finding: finding.finding_key })}>
+            <Link className="row-link sprint__finding" href={paths.projectFindings(sprint.project_id, { finding: finding.finding_key })} title={finding.title}>
               {finding.title}
             </Link>
           </li>

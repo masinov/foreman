@@ -196,7 +196,7 @@ class MachineTests(ActivityCase):
         self.run_of("r-now", "t3", "2026-01-03T00:00:00Z", status="running", outcome=None, completed_at=None)
         self.run_of("r-before", "t4", "2026-01-03T01:00:00Z")
         for number, (kind, payload) in enumerate(
-            [("agent.message", {"text": "Reading the store."}), ("agent.file_change", {"tool": "Edit", "path": "a/b.py"}),
+            [("agent.message", {"text": "Reading the store."}), ("agent.file_change", {"tool": "Edit", "path": "/srv/p/.foreman/worktrees/P-3/a/b.py"}),
              ("agent.command", {"command": "pytest"})]
         ):
             self.store.save_event(

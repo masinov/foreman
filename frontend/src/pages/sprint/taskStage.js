@@ -210,6 +210,9 @@ export function stateOf(task, engine = null) {
 
 const FINISHED_AT = (task) => task.finished?.at ?? "";
 
+/** Done tasks, the latest first. */
+const latestFirst = (tasks) => [...tasks].sort((a, b) => FINISHED_AT(b).localeCompare(FINISHED_AT(a)));
+
 /**
  * The parts of the sprint's list: what is under way (what runs first, what waits
  * for a person last), what is to do in the order it runs, what is done, the
@@ -224,7 +227,7 @@ export function listParts(tasks, engine = null) {
   return {
     underWay,
     toDo: tasks.filter((task) => task.status === "todo" || task.status === "triage"),
-    done: tasks.filter((task) => task.status === "done").sort((a, b) => FINISHED_AT(b).localeCompare(FINISHED_AT(a))),
+    done: latestFirst(tasks.filter((task) => task.status === "done")),
     cancelled: tasks.filter((task) => task.status === "cancelled"),
   };
 }
@@ -290,6 +293,6 @@ export function boardColumns(tasks, workflow) {
     ...steps.map((step) => ({ key: `step:${step.id}`, label: humanize(step.id), tasks: byKey.get(`step:${step.id}`) })),
   ];
   if (elsewhere.length > 0) columns.push({ key: "elsewhere", label: "Elsewhere", tasks: elsewhere });
-  columns.push({ key: "done", label: "Done", tasks: byKey.get("done") });
+  columns.push({ key: "done", label: "Done", tasks: latestFirst(byKey.get("done")) });
   return columns.map((column) => ({ ...column, needsYou: column.tasks.some(needsPerson) }));
 }

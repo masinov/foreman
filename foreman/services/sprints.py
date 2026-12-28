@@ -52,13 +52,22 @@ STREAM_HEARTBEAT_SECONDS = 10.0
 STREAM_POLL_INTERVAL_SECONDS = 0.25
 
 
+#: A task's working copy, which the path an agent's tool names may begin with.
+_WORKING_COPY = re.compile(r"^.*/\.foreman/worktrees/[^/]+/")
+
+
 def told_event(event: Mapping[str, Any]) -> dict[str, Any]:
-    """The last thing a running step did, as a list row is given it: ``{kind, text | tool, path}``."""
+    """The last thing a running step did, as a list row is given it: ``{kind, text | tool, path}``, the path in the repository."""
 
     payload = json.loads(event["payload_json"] or "{}")
     if event["event_type"] == "agent.message":
         return {"kind": "agent.message", "text": str(payload.get("text") or "").strip()[:TOLD_CAP]}
-    return {"kind": event["event_type"], "tool": payload.get("tool"), "path": payload.get("path")}
+    path = payload.get("path")
+    return {
+        "kind": event["event_type"],
+        "tool": payload.get("tool"),
+        "path": _WORKING_COPY.sub("", path) if isinstance(path, str) else None,
+    }
 
 
 #: The lines a change adds and removes, in its evidence's summary (``engine/evidence.py`` ``parse_numstat``).
