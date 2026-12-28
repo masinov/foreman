@@ -86,6 +86,11 @@
   cursor: pointer;
 }
 
+/* Centred by its label, so without the drop a box has beside lines of text. */
+.select-all > .checkbox {
+  top: 0;
+}
+
 /* What was opened from a list, beside it: a finding, a task. */
 .opened__title,
 .opened__text {

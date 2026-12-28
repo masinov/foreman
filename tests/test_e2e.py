@@ -1036,6 +1036,13 @@ class TestBacklogFindingsAndNotes:
             return [...new Set(seen.map((each) => main.querySelector(each)).filter(Boolean)
                 .map((each) => Math.round(each.getBoundingClientRect().left - start)))];
         }""", row) == [24]
+        # Select all stands level with its box.
+        assert page.evaluate("""() => [...document.querySelectorAll(".select-all")].filter((label) => {
+            const words = document.createRange();
+            words.selectNode(label.firstChild);
+            const middle = (box) => box.top + box.height / 2;
+            return Math.abs(middle(words.getBoundingClientRect()) - middle(label.querySelector("input").getBoundingClientRect())) > 1;
+        }).length""") == 0
 
     @pytest.mark.parametrize("width", [1440, 1024, 390])
     def test_a_finding_is_one_line_that_opens_beside_the_list_or_as_a_page_of_its_own(
