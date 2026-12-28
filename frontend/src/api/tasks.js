@@ -56,6 +56,11 @@ export function setTaskResponsible(client, taskId, responsible, options) {
 
 // The decision a person takes at a human gate (plan or merge approval).
 
+/** Move a task not started one place `up` or `down` among its sprint's; answers with their order, `todo_order`. */
+export function reorderTask(client, taskId, direction, options) {
+  return client.post(`${task(taskId)}/order`, { direction }, options);
+}
+
 /** Approve the human gate a task is waiting at. */
 export function approveTask(client, taskId, options) {
   // `options.version` is what the page showed (the task's `gate_version`

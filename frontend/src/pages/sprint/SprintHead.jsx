@@ -10,18 +10,14 @@ import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { LongText } from "../../ui/LongText";
-import { Mono } from "../../ui/Mono";
-import { formatDay, shortSha } from "../../ui/format";
-import { Spend } from "../../ui/Spend";
 import { PageHead } from "../../ui/PageHead";
 import { useToast } from "../../ui/Toast";
-import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
-import { TaskCounts } from "../shared/TaskCounts";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
 import { UnusableDefinitions } from "../shared/UnusableDefinitions";
 import { WorkStatus } from "../shared/WorkStatus";
 import { EditSprintDialog } from "./EditSprintDialog";
+import { StateWords } from "./SprintDetails";
 
 /** A sprint in a sentence: by its title, so a toast says which one. */
 const nameOf = (sprint) => sprint?.title || "the sprint";
@@ -112,74 +108,7 @@ export function sprintActionsFor(sprint) {
   return (sprint.goal || "").trim() ? ["plan", ...block, "cancel", "delete"] : [...block, "cancel", "delete"];
 }
 
-/**
- * The state: "Ready to finish" once an active sprint's every task is done or
- * cancelled, which is on hover (ADR-0037); for a finished sprint the commit its tag marks (spec
- * 6.4, ADR-0036): "Finished 20 Nov at 6f79f4a", the tag's name on hover; or
- * "Finished 20 Nov, not tagged", the reason on hover.
- */
-function StateWords({ sprint }) {
-  const said = stateSentence(sprint);
-  if (sprint.status === SPRINT_STATUSES.active && sprint.ready_to_finish) {
-    return <span title="Every task is done or cancelled.">{said}</span>;
-  }
-  const checkpoint = sprint.status === SPRINT_STATUSES.completed ? sprint.checkpoint : null;
-  if (!checkpoint) return said;
-  if (checkpoint.problem) {
-    return (
-      <span title={checkpoint.problem}>
-        {said}, <span className="tone-failed">not tagged</span>
-      </span>
-    );
-  }
-  return (
-    <span title={`Tagged ${checkpoint.tag}`}>
-      {said} at <Mono>{shortSha(checkpoint.sha)}</Mono>
-    </span>
-  );
-}
-
-function stateSentence(sprint) {
-  const started = formatDay(sprint.started_at);
-  const finished = formatDay(sprint.completed_at);
-  switch (sprint.status) {
-    case SPRINT_STATUSES.active:
-      // Every task done or cancelled: the next move is finishing it (ADR-0037).
-      if (sprint.ready_to_finish) return "Ready to finish";
-      return started ? `Active since ${started}` : "Active";
-    case SPRINT_STATUSES.planned:
-      return "Planned, not started";
-    case SPRINT_STATUSES.completed:
-      return finished ? `Finished ${finished}` : "Finished";
-    case "cancelled":
-      return "Cancelled";
-    default:
-      return sprint.status;
-  }
-}
-
 const isOpen = (sprint) => sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
-
-/** The sprint's facts, a group of its details column. */
-export function SprintDetails({ sprint }) {
-  const totals = sprint.totals ?? {};
-  return (
-    <DetailsGroup id="sprint-details" title="Sprint">
-      <DetailsList
-        rows={[
-          { key: "state", term: "State", value: <StateWords sprint={sprint} /> },
-          // What its work is doing now (ADR-0043), the line the top bar shows.
-          isOpen(sprint) && sprint.work ? { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> } : null,
-          { key: "tasks", term: "Tasks", value: <TaskCounts counts={sprint.task_counts} /> },
-          { key: "spend", term: "Spend", value: <Spend amount={totals.total_cost_usd} tokens={totals.total_token_count} /> },
-          sprint.picks_own_tasks
-            ? { key: "foreman", term: "Started by Foreman", value: `${sprint.started_by_foreman ?? 0} of ${sprint.foreman_limit ?? 0}` }
-            : null,
-        ]}
-      />
-    </DetailsGroup>
-  );
-}
 
 /**
  * The title, what its work is doing or its state, and what may be done: Pause

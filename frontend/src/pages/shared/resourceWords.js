@@ -1,5 +1,5 @@
 import { DECIDERS, PLACES } from "../../api/resources";
-import { formatDuration, humanize, plural } from "../../ui/format";
+import { formatDuration, humanize, ordinal, plural } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
 import { whenSet } from "./workWords";
 
@@ -57,10 +57,7 @@ export function waitedWords(resource) {
 
 /** "1st waiting", "2nd waiting", "11th waiting". */
 export function turnWords(index) {
-  const number = index + 1;
-  const teen = number % 100 >= 11 && number % 100 <= 13;
-  const ending = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[number % 10] ?? "th");
-  return `${number}${ending} waiting`;
+  return `${ordinal(index + 1)} waiting`;
 }
 
 export function stepWords(entry) {
@@ -75,6 +72,15 @@ export function aboutWords(resource) {
   return [resource.description, resource.location].filter(Boolean).join(", ");
 }
 
+/** What the worker records when the spent window named no backend. */
+export const EVERY_BACKEND = "every backend";
+
+/** "Claude Code", "Codex", "Antigravity (agy)", "Every backend", or the name as recorded. */
+export function backendName(backend) {
+  if (backend === EVERY_BACKEND) return "Every backend";
+  return BACKEND_NAMES[backend] ?? backend;
+}
+
 const STEPS_OF = "steps.";
 
 /** The name of a resource a step waits for, as the resource's own page heads it. */
@@ -86,21 +92,40 @@ function waitedName({ name, place, cap }) {
   return name === "merge" && place === PLACES.project ? resourceTitle({ built_in: true }) : name;
 }
 
+const TASK_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+
+/**
+ * What a step waits for, of one resource: another's merge, test run or agent
+ * step where that is what holds it, else who has the resource. Any one of
+ * several holders gives it back.
+ */
+function waitedFor(item) {
+  const name = waitedName(item);
+  const holders = item.held_by ?? [];
+  if (!holders.length) return `for its turn for ${name}`;
+  const keys = holders.every((holder) => TASK_KEY.test(holder));
+  const who = (each) => (holders.length > 1 ? `${holders.slice(0, -1).map(each).join(", ")} or ${each(holders[holders.length - 1])}` : each(holders[0]));
+  const theirs = who((holder) => `${holder}'s`);
+  if (keys && item.cap) return `after ${theirs} ${name.replace(/ steps$/, " step")}`;
+  if (keys && name === resourceTitle({ built_in: true })) return `after ${theirs} merge`;
+  const has = `${who((holder) => holder)}, which ${holders.length > 1 ? "have" : "has"} ${name}`;
+  return keys && item.test_run ? `after ${theirs} test run (${name})` : `after ${has}`;
+}
+
 /**
  * Why a step waits for its resources, from the API's `waits_for_resources`:
- * `{ text, title }`, or null when it waits for none. `text` names each one it
- * could not take, who holds it, and since when the step waits: "staging in use
- * by FOR-258, since 14:06". `title` adds how many may hold a backend's steps.
+ * `{ words, text, title }`, or null when it waits for none. `words` is what it
+ * waits for: "after FOR-258, which has staging", "after FOR-381's merge";
+ * `text` adds since when. `title` says how many may hold a backend's steps.
  */
 export function resourceWait(wait, now = new Date()) {
   if (!wait?.waits_for?.length) return null;
-  const each = wait.waits_for.map((item) =>
-    item.held_by?.length ? `${waitedName(item)} in use by ${item.held_by.join(", ")}` : `${waitedName(item)}: its turn has not come`,
-  );
+  const words = wait.waits_for.map(waitedFor).join("; ");
   const since = whenSet(wait.asked_at, now);
   const caps = wait.waits_for.map((item) => item.cap).filter(Boolean);
   return {
-    text: [each.join("; "), since ? `since ${since}` : ""].filter(Boolean).join(", "),
+    words,
+    text: upperFirst([words, since ? `since ${since}` : ""].filter(Boolean).join(", ")),
     title: [since ? `The step has waited since ${since}.` : "The step waits.", ...caps.map((cap) => `${cap}.`)].join(" "),
   };
 }

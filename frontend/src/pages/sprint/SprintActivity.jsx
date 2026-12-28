@@ -1,17 +1,15 @@
 import React, { useId, useState } from "react";
 
+import { ACTIVITY_KINDS as K } from "../../api/activity";
 import { listSprintActivity } from "../../api/sprints";
 import { useDelayedFlag } from "../../api/useResource";
 import { usePagedList } from "../../api/usePagedList";
-import { paths } from "../../app/paths";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
-import { shortSha } from "../../ui/format";
 import { Section } from "../../ui/Section";
 import { Select } from "../../ui/Select";
-import { ActivityTable } from "../shared/ActivityTable";
-import { byDay } from "../shared/activityDays";
-import { runRole, runTook, stepEvent, whoWord } from "../shared/activityWords";
+import { ActivityDays, ActivityFeed } from "../shared/ActivityFeed";
+import { userName, whoWord } from "../shared/activityWords";
 
 // Design README: activity 25 at a time.
 export const STEPS_PAGE = 25;
@@ -30,22 +28,25 @@ const EMPTY = {
 };
 const EMPTY_BY = "Nothing in this sprint matches these filters.";
 
-const COLUMNS = { keyHeader: "Key", subjectHeader: "Task", numbers: ["took", "spend"] };
+// What a person did to a task by hand, as the project's Activity names it.
+const BY_HAND = {
+  closed: K.taskCompleted,
+  cancelled: K.taskCancelled,
+  unblocked: K.taskUnblocked,
+  "merge corrected": K.mergeCorrected,
+  "accepted a frozen change": K.frozenAccepted,
+  "released from its gate": K.gateReleased,
+};
 
-/** A row of the sprint's activity: the task, what happened to it, who, how long, what it cost. */
-function describe(item) {
-  const by = runRole(item);
+/** A row of the sprint's activity as the project's has it, so that both say one thing in one way. */
+function asActivity(item) {
+  const run = item.source === "run";
   return {
-    at: item.at,
-    subject: { key: item.task_key, title: item.task_title },
-    event: stepEvent(item),
-    by: by.text,
-    byTitle: by.title,
-    commit: item.commit_sha ? shortSha(item.commit_sha) : "",
-    took: runTook(item),
-    spend: item.cost_usd,
-    // A run leads to itself on the task's Activity; what a person did, to the task.
-    href: item.source === "run" ? paths.taskRun(item.task_id, item.id) : paths.task(item.task_id),
+    ...item,
+    kind: run ? item.source : BY_HAND[item.outcome],
+    detail: item.outcome_detail,
+    // A person by name where the record has it; an agent by its role.
+    actor: run && item.who && !LAST.includes(item.who) ? `agent:${item.who}` : item.who === "foreman" ? item.who : userName(item.actor),
   };
 }
 
@@ -78,17 +79,6 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
   );
   const placeholder = useDelayedFlag(list.loading && !list.items);
   const filtered = Boolean(by) || filter.problems;
-  const days = byDay(list.items ?? [], (item) => item.at);
-  const pager = (
-    <ListPager
-      more="Earlier"
-      loading={list.loadingMore}
-      hasMore={list.hasMore}
-      expanded={list.expanded}
-      onMore={() => list.loadMore()}
-      onFewer={list.collapse}
-    />
-  );
 
   return (
     <>
@@ -123,31 +113,26 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
       )}
       {withDetails(
         <>
-          {list.error || placeholder || list.items?.length === 0 ? (
-            <Section>
-              {list.error ? (
-                <p className="notice notice--error" role="alert">
-                  {list.error}
-                </p>
-              ) : null}
-              {placeholder ? <ActivityTable caption="Activity" describe={describe} rowKey={() => ""} placeholderRows={3} {...COLUMNS} /> : null}
-              {list.items?.length === 0 ? <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p> : null}
+          {list.error ? (
+            <p className="notice notice--error" role="alert">
+              {list.error}
+            </p>
+          ) : null}
+          {placeholder ? (
+            <Section label="Activity">
+              <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay />
             </Section>
           ) : null}
-          {days.map((day, index) => (
-            <Section key={day.key} title={day.label}>
-              <ActivityTable
-                caption={filtered ? `Activity, filtered, ${day.label}` : `Activity, ${day.label}`}
-                items={day.items}
-                describe={describe}
-                rowKey={(item) => `${item.source}:${item.id}`}
-                ofOneDay
-                hideHeader={index > 0}
-                {...COLUMNS}
-              />
-              {index === days.length - 1 ? pager : null}
-            </Section>
-          ))}
+          {list.items?.length === 0 ? <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p> : null}
+          {list.items ? <ActivityDays caption={filtered ? "Activity, filtered" : "Activity"} items={list.items.map(asActivity)} /> : null}
+          <ListPager
+            more="Earlier"
+            loading={list.loadingMore}
+            hasMore={list.hasMore}
+            expanded={list.expanded}
+            onMore={() => list.loadMore()}
+            onFewer={list.collapse}
+          />
         </>,
       )}
     </>

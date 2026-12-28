@@ -1,4 +1,4 @@
-import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatNear, formatSince, formatTime, formatTokens, formatWhen, humanize, plural, shortSha } from "./format";
+import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatNear, formatSince, formatTime, formatTokens, formatWhen, humanize, plural, shortSha, formatTook, ordinal } from "./format";
 
 describe("format", () => {
   it("formats amounts, tokens, identifiers and shas", () => {
@@ -104,5 +104,15 @@ describe("how long ago", () => {
     expect(formatSince(ago(24 * 60), now)).toBe("Yesterday");
     expect(formatSince(ago(-3), now)).toBe("now");
     expect(formatSince(null, now)).toBe("");
+  });
+
+  it("numbers a place in an order", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111].map(ordinal)).toEqual(
+      ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "103rd", "111th"],
+    );
+  });
+
+  it("says how long a task took, with seconds only under a minute", () => {
+    expect([null, 400, 42_000, 383_000, 4_320_000].map(formatTook)).toEqual(["", "", "42 s", "6 min", "1 h 12 min"]);
   });
 });

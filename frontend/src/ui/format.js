@@ -26,6 +26,12 @@ export function plural(count, one, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** "1st", "2nd", "11th": a place in an order, counted from 1. */
+export function ordinal(place) {
+  const teen = place % 100 >= 11 && place % 100 <= 13;
+  return `${place}${teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[place % 10] ?? "th")}`;
+}
+
 const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const dayMonthYear = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -121,6 +127,12 @@ export function formatClock(timestamp) {
   if (!timestamp) return "";
   const date = new Date(timestamp);
   return Number.isNaN(date.getTime()) ? "" : clockTime.format(date);
+}
+
+/** How long a step or a task took, in a list: "41 min", and seconds only for less than a minute. Empty for none. */
+export function formatTook(milliseconds) {
+  const seconds = (Number(milliseconds) || 0) / 1000;
+  return seconds >= 1 ? formatDuration(seconds).replace(/^(\d+ min) \d+ s$/, "$1") : "";
 }
 
 /** A count as a person reads it: "1,599". */

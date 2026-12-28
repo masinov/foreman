@@ -4,72 +4,14 @@ import { listSprintTasks } from "../../api/sprints";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
-import { Figures } from "../../ui/Figures";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
-import { Status } from "../../ui/Status";
-import { CellLine, Table } from "../../ui/Table";
-import { formatDay, formatSince } from "../../ui/format";
+import { Table } from "../../ui/Table";
+import { formatDay } from "../../ui/format";
 import { doneWords } from "../shared/progress";
-import { GROUPS, stageOf } from "../sprint/taskStage";
-import { doingWords } from "./doingWords";
+import { underWayColumns } from "../sprint/underWay";
 
 const UNDER_WAY = new Set(["in_progress", "blocked"]);
-
-const columnsOf = (engine) => [
-  {
-    key: "status",
-    phone: "end",
-    header: "Status",
-    track: "max-content",
-    render: (task) => {
-      const stage = stageOf(task, engine);
-      const waitsForPerson = stage.group === GROUPS.needsYou && !task.hold;
-      return (
-        <span title={stage.title || undefined}>
-          <Status tone={waitsForPerson ? "attention" : stage.tone}>{waitsForPerson ? "Needs you" : stage.status}</Status>
-        </span>
-      );
-    },
-  },
-  { key: "key", header: "Key", track: "max-content", render: (task) => <Figures quiet>{task.task_key}</Figures> },
-  {
-    key: "title",
-    phone: "main",
-    header: "Task",
-    track: "minmax(var(--column-min-width), 1fr)",
-    // A task that runs nowhere has the machine's room too.
-    span: (task) => (task.running ? 1 : 2),
-    render: (task) => {
-      const doing = doingWords(task, engine);
-      return (
-        <div className="cell-stack">
-          <CellLine>
-            <Link className="row-link" href={paths.task(task.id)} title={task.title}>
-              {task.title}
-            </Link>
-          </CellLine>
-          {doing ? (
-            <CellLine cutOnPhone className="cell-under">
-              <span className="cell-line__text" title={doing}>
-                {doing}
-              </span>
-            </CellLine>
-          ) : null}
-        </div>
-      );
-    },
-  },
-  // Where its step runs, and nothing while none does.
-  { key: "machine", header: "Machine", track: "max-content", className: "under-way__machine", render: (task) => (task.running ? (task.running.worker ?? "This server") : "") },
-  {
-    key: "since",
-    header: "For",
-    numeric: true,
-    render: (task) => <Figures quiet>{formatSince(task.running?.started_at ?? task.waits_since)}</Figures>,
-  },
-  { key: "spend", header: "Spend", numeric: true, render: (task) => <Spend amount={task.totals?.total_cost_usd ?? task.cost_usd} where="row" quiet /> },
-];
 
 /**
  * The active sprint on its project's Overview (docs/design/look/01-project.html):
@@ -84,7 +26,7 @@ export function TasksUnderWay({ sprint, engine, revision }) {
     if (revision) reload();
   }, [revision, reload]);
   const placeholder = useDelayedFlag(tasks.loading && !tasks.data);
-  const columns = columnsOf(engine);
+  const columns = underWayColumns(engine);
   const underWay = tasks.data?.filter((task) => UNDER_WAY.has(task.status));
   return (
     <Section

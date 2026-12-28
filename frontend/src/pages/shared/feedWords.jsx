@@ -4,7 +4,7 @@ import { ACTIVITY_KINDS } from "../../api/activity";
 import { paths } from "../../app/paths";
 import { Mono } from "../../ui/Mono";
 import { spendWords } from "../../ui/Spend";
-import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
+import { formatTook, humanize, plural, shortSha } from "../../ui/format";
 import { FOREMAN, stepEvent, userName } from "./activityWords";
 import { makerWords } from "./words";
 
@@ -88,9 +88,7 @@ function finishedEvent({ checkpoint }) {
 /** What a step took and cost, or the whole task where it merged: "41 min, $6.30". Seconds are for a step of under a minute. */
 function figuresOf(item) {
   if (item.source !== "run" || item.status === "running") return "";
-  const seconds = (item.duration_ms ?? 0) / 1000;
-  const took = seconds >= 1 ? formatDuration(seconds).replace(/^(\d+ min) \d+ s$/, "$1") : "";
-  return [took, spendWords(item.cost_usd, 0, "row")].filter(Boolean).join(", ");
+  return [formatTook(item.duration_ms), spendWords(item.cost_usd, 0, "row")].filter(Boolean).join(", ");
 }
 
 /** What it is about, and the page of that: a task, a finding or a sprint; the worker and the workspace have none. */

@@ -2,6 +2,7 @@ import { ENGINE_STATES } from "../../api/workspace";
 import { humanize } from "../../ui/format";
 import { finishedByHand } from "../shared/finishWords";
 import { shownCommit } from "../shared/gateVersion";
+import { workerSilent } from "../shared/doingWords";
 import { resourceWait } from "../shared/resourceWords";
 import { whenSet } from "../shared/workWords";
 
@@ -107,6 +108,9 @@ function readStage(task, engine) {
     // A step that waits for its resources has not begun, whatever the engine is on.
     const wait = task.step_running ? null : resourceWait(task.waits_for_resources);
     if (wait) return { tone: "idle", status: "Waiting", step: true, wait, title: wait.text, group: GROUPS.running };
+    // Sent to a worker that has not taken it, or on one that is not heard from.
+    if (task.running?.queued) return { tone: "idle", status: "Waiting", step: true, group: GROUPS.running };
+    if (workerSilent(task.running)) return { tone: "failed", status: "Stopped", step: true, group: GROUPS.running };
     const onIt = engine?.task_id === task.id;
     if (task.step_running || (onIt && engine.state === ENGINE_STATES.running)) {
       return { tone: "running", status: "Running", step: true, group: GROUPS.running };
@@ -197,6 +201,34 @@ export function orderTasks(tasks) {
     .map((entry) => entry.task);
 }
 
+/** The state of a task under way as its row and its card say it: "Needs you" for what waits for a person. */
+export function stateOf(task, engine = null) {
+  const stage = stageOf(task, engine);
+  const needsYou = stage.group === GROUPS.needsYou && !task.hold;
+  return { ...stage, needsYou, tone: needsYou ? "attention" : stage.tone, word: needsYou ? "Needs you" : stage.status };
+}
+
+const FINISHED_AT = (task) => task.finished?.at ?? "";
+
+/**
+ * The parts of the sprint's list: what is under way (what runs first, what waits
+ * for a person last), what is to do in the order it runs, what is done, the
+ * latest first, and what was cancelled.
+ */
+export function listParts(tasks, engine = null) {
+  const underWay = tasks
+    .filter((task) => task.status === "in_progress" || task.status === "blocked")
+    .map((task, index) => ({ task, index, at: { running: 0, idle: 1 }[stateOf(task, engine).tone] ?? 2 }))
+    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .map((entry) => entry.task);
+  return {
+    underWay,
+    toDo: tasks.filter((task) => task.status === "todo" || task.status === "triage"),
+    done: tasks.filter((task) => task.status === "done").sort((a, b) => FINISHED_AT(b).localeCompare(FINISHED_AT(a))),
+    cancelled: tasks.filter((task) => task.status === "cancelled"),
+  };
+}
+
 const GOOD_REVIEWS = new Set(["approve", "approved", "pass", "passed"]);
 
 /**
@@ -230,7 +262,7 @@ export function approvalVersion(task) {
 }
 
 /**
- * The board's columns: Queued first, one per step of the workflow, Done
+ * The board's columns: To do first, one per step of the workflow, Done
  * last. The workflow's own closing step (the one that marks a task done) is
  * the Done column, so it is not repeated. Tasks that are running at a step the
  * workflow does not list go in a last column, "Elsewhere", shown only then.
@@ -254,7 +286,7 @@ export function boardColumns(tasks, workflow) {
   }
 
   const columns = [
-    { key: "queued", label: "Queued", tasks: byKey.get("queued") },
+    { key: "queued", label: "To do", tasks: byKey.get("queued") },
     ...steps.map((step) => ({ key: `step:${step.id}`, label: humanize(step.id), tasks: byKey.get(`step:${step.id}`) })),
   ];
   if (elsewhere.length > 0) columns.push({ key: "elsewhere", label: "Elsewhere", tasks: elsewhere });
