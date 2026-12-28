@@ -94,7 +94,6 @@ export function WorkflowsList() {
             key: "workflow",
             header: "Workflow",
             wraps: true,
-            className: "definition__nowrap",
             render: (workflow) => (
               <>
                 {workflow.name} <span className="quiet">{workflow.id}</span>
