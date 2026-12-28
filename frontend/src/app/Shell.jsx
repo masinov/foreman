@@ -203,7 +203,7 @@ export function Shell({ navigation, toggle = null, side = null, sideOpen = false
           </div>
         </header>
         <div className="shell__body">
-          <main className="page" id="main" tabIndex={-1} ref={mainRef}>
+          <main className={side && sideOpen && !sideOver ? "page page--beside" : "page"} id="main" tabIndex={-1} ref={mainRef}>
             <div className="page-notice" ref={setNotice} />
             <HeadSlots.Provider value={slots}>{children}</HeadSlots.Provider>
           </main>

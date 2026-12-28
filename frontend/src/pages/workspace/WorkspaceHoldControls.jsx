@@ -99,9 +99,8 @@ export function WorkspaceHoldControls({ allowed, projects, block, onChanged, chi
       <ReasonDialog
         open={blocking}
         title="Block every project"
-        effect="Nothing in any project runs until someone unblocks the workspace: running steps finish first. No sprint is finished or started meanwhile."
+        effect="Nothing in any project runs until someone unblocks the workspace. Running steps finish first."
         ask="Why it is blocked"
-        hint="Shown wherever it holds work."
         required
         confirm="Block all"
         doing="Blocking…"

@@ -36,8 +36,8 @@ describe("Setting a password from a link", () => {
     const fetchImpl = createFakeFetch(signedOutRoutes());
     renderApp(paths.setPassword("s3-cret"), fetchImpl);
     expect(screen.getByRole("heading", { level: 1, name: "Set your password" })).toBeInTheDocument();
-    expect(await screen.findByText(/Set the password for Ada Lovelace \(/)).toHaveTextContent(
-      "Set the password for Ada Lovelace (ada).",
+    expect(await screen.findByText(/For Ada Lovelace \(/)).toHaveTextContent(
+      "For Ada Lovelace (ada).",
     );
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByLabelText(/^Repeat password/)).toHaveAttribute("autocomplete", "new-password");
@@ -57,7 +57,7 @@ describe("Setting a password from a link", () => {
   it("refuses in the page a password that is too short or not repeated the same", async () => {
     const fetchImpl = createFakeFetch(signedOutRoutes());
     renderApp(paths.setPassword("s3-cret"), fetchImpl);
-    await screen.findByText(/Set the password for/);
+    await screen.findByText(/^For Ada Lovelace/);
 
     fill("too short");
     expect(screen.getByText("A password is at least 10 characters.")).toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("Setting a password from a link", () => {
   it("sets the password and goes to the workspace, signed in", async () => {
     const fetchImpl = createFakeFetch(signedOutRoutes());
     renderApp(paths.setPassword("s3-cret"), fetchImpl);
-    await screen.findByText(/Set the password for/);
+    await screen.findByText(/^For Ada Lovelace/);
     fill("long enough password");
 
     expect(await screen.findByRole("region", { name: /Needs you/ })).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("Setting a password from a link", () => {
       [`POST ${LINK}`]: reply(400, { error: "A password is at least 12 characters.", code: "invalid_request", field: "password" }),
     });
     renderApp(paths.setPassword("s3-cret"), createFakeFetch(routes));
-    await screen.findByText(/Set the password for/);
+    await screen.findByText(/^For Ada Lovelace/);
     fill("long enough");
     expect(await screen.findByText("A password is at least 12 characters.")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("aria-invalid", "true");
@@ -105,7 +105,7 @@ describe("Setting a password from a link", () => {
 
   it("takes the form away when the link dies before the password is sent", async () => {
     renderApp(paths.setPassword("s3-cret"), createFakeFetch(signedOutRoutes({ [`POST ${LINK}`]: DEAD })));
-    await screen.findByText(/Set the password for/);
+    await screen.findByText(/^For Ada Lovelace/);
     fill("long enough password");
     expect(await screen.findByRole("alert")).toHaveTextContent("This link has been used or has expired.");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Set password" })).toBeNull());

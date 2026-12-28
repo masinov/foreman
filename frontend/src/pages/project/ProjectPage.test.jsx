@@ -646,7 +646,7 @@ describe("the project's sprints", () => {
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/sprints")).toHaveLength(0);
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), { target: { value: "Sprint 59: more" } });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal" }), { target: { value: "It works." } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal (optional)" }), { target: { value: "It works." } });
     fireEvent.click(create);
     expect(await screen.findByRole("status")).toHaveTextContent("Sprint 59: more is planned, last in the queue.");
     expect(screen.queryByRole("dialog")).toBeNull();

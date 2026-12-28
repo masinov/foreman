@@ -58,7 +58,7 @@ function DeclineDialog({ item, onClose, onDeclined }) {
     <ReasonDialog
       open={Boolean(item)}
       title={`Decline ${name}`}
-      effect={item ? `“${item.finding.title}” is marked declined.` : ""}
+      effect={item ? item.finding.title : ""}
       ask="Why it is declined"
       required
       confirm="Decline finding"

@@ -176,12 +176,11 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
   }
 
   const types = TASK_TYPES.includes(taskType) ? TASK_TYPES : [taskType, ...TASK_TYPES];
-  const live = task.status === "in_progress" || task.status === "blocked";
   return (
     <Dialog
       open={open}
       title="Edit task"
-      description={live ? "The change is recorded, and the next agent step reads it." : undefined}
+      description={task.step_running ? "The step that is running does not read the change; the next one does." : undefined}
       onClose={onClose}
       busy={saving}
       className="dialog--wide"
@@ -232,7 +231,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
         />
         <Field
           label="Acceptance criteria"
-          hint="One per line."
+          placeholder="One per line"
           multiline
           value={criteria}
           onChange={(event) => {
@@ -243,7 +242,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
         />
         <Field
           label="Documents it rests on"
-          hint="One per line: a path in the repository, or path#heading (path #heading when the path has a #). A new one must be on the default branch. One already named keeps its commit, also when its heading changes; Mark as read, beside a changed one, stamps the commit now."
+          placeholder="docs/spec.md#heading, one per line"
           multiline
           value={restsOn}
           onChange={(event) => {
@@ -253,8 +252,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           }}
         />
         <Field
-          label="Priority"
-          hint="Higher goes first. 0 is the default."
+          label="Priority (higher goes first)"
           inputMode="numeric"
           value={priority}
           onChange={(event) => {

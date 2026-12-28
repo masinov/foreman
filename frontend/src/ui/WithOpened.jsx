@@ -30,8 +30,9 @@ function useTight(list) {
  * A list and, beside it, the one thing opened from it
  * (docs/design/look/06-findings.html and 19-backlog.html). The page's address
  * says which: `item` is its key there, "" for none, and then the list has the
- * whole width. Where there is no room for both (a phone) what is opened is a
- * page of its own, with `back` (the list's name) leading back to the list.
+ * whole width. Where there is no room for both (a phone), or the side bar has
+ * the place beside the page, what is opened is a page of its own, with `back`
+ * (the list's name) leading back to the list.
  *
  * `opened` is what stands beside the list, an OpenedGroup first; `label` names
  * it. `onClose` takes the item out of the address; Escape does the same. A row
@@ -49,14 +50,26 @@ export function WithOpened({ item, opened, label, back, onClose, children }) {
   const alone = useRef(false);
   const place = useRef(0);
 
-  // Where the list was read to: it is gone from the page while a phone shows what was opened.
+  // Where the list was read to: it is gone from the page while what was opened has the page to itself.
   useLayoutEffect(() => {
-    if (item) return undefined;
     const keep = () => {
-      place.current = window.scrollY;
+      if (!item || getComputedStyle(list.current).display !== "none") place.current = window.scrollY;
     };
     window.addEventListener("scroll", keep, { passive: true });
     return () => window.removeEventListener("scroll", keep);
+  }, [item]);
+
+  // The side bar comes and goes beside the page with something open, and the list with it.
+  useLayoutEffect(() => {
+    if (!item || typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(() => {
+      const now = getComputedStyle(list.current).display === "none";
+      if (now === alone.current) return;
+      alone.current = now;
+      window.scrollTo?.(0, now ? 0 : place.current);
+    });
+    observer.observe(list.current);
+    return () => observer.disconnect();
   }, [item]);
 
   useLayoutEffect(() => {

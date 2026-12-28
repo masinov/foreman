@@ -117,8 +117,7 @@ export function EditSprintDialog({ open, sprint, onClose, onSaved }) {
           data-autofocus
         />
         <Field
-          label="Goal"
-          hint="Optional. What is true when it is finished."
+          label="Goal (optional)"
           multiline
           value={goal}
           onChange={(event) => changeField("goal", event.target.value, setGoal)}

@@ -89,11 +89,6 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
       open={open}
       className="dialog--wide"
       title="Add from backlog"
-      description={
-        foremanStarts
-          ? `Accepted work waiting to be planned. Chosen tasks move into ${sprint.title}.`
-          : `Work waiting in the backlog. Chosen tasks move into ${sprint.title}.`
-      }
       onClose={onClose}
     >
       <form className="dialog__body" onSubmit={submit}>

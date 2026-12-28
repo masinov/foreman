@@ -135,9 +135,8 @@ export function BacklogDecision({ task, onDecided }) {
       <ReasonDialog
         open={declining}
         title={`Decline ${task.task_key || task.title}`}
-        effect={`“${task.title}” stays in the backlog, marked declined. Nothing runs it.`}
-        ask="Why it is declined"
-        hint="Optional. Kept with the task in the backlog."
+        effect={task.title}
+        ask="Why it is declined (optional)"
         required={false}
         confirm="Decline"
         doing="Recording…"

@@ -47,7 +47,7 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
     <Dialog
       open={open}
       title="Plan into a new sprint"
-      description={`${plural(taskCount, "task")}. The sprint goes last in the queue.`}
+      description={plural(taskCount, "task")}
       onClose={onClose}
       busy={saving}
     >

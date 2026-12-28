@@ -45,7 +45,7 @@ function SignInPage({ onSignedIn }) {
       title="Sign in"
       // The button says it, right under the two fields.
       hideTitle
-      foot="An administrator makes your account and gives you a link to set your password."
+      foot="An administrator makes your account."
     >
       <form className="centred-card__form" onSubmit={submit} noValidate>
         <Field

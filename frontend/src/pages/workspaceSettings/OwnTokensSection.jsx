@@ -75,7 +75,7 @@ function NewOwnTokenDialog({ open, onClose, onCreated }) {
     <Dialog
       open={open}
       title="New token"
-      description="A token lets a script act as you."
+      description="Whoever holds the token acts as you."
       onClose={onClose}
       busy={saving}
     >
@@ -142,9 +142,6 @@ function OwnSecretDialog({ token, onClose }) {
             {token.secret}
           </Mono>
           <CopyButton text={token.secret} label="Copy token" />
-          <p className="notice">
-            A script sends it in the header <Mono>Authorization: Bearer &lt;token&gt;</Mono>.
-          </p>
         </div>
       ) : null}
     </Dialog>

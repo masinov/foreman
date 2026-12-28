@@ -8,13 +8,13 @@ import { approveTask } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { usePhone } from "../../app/frame";
-import { Link, useRoute } from "../../app/router";
+import { useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
-import { PageHead } from "../../ui/PageHead";
+import { CouldNotShow } from "../status/CouldNotShow";
 import { WithDetails } from "../../ui/WithDetails";
 import { plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
@@ -101,17 +101,7 @@ export function SprintLayout({ sprintId, view }) {
   }
 
   if (!sprint.data) {
-    return sprint.error ? (
-      <Page>
-        <PageHead title="This sprint could not be shown" />
-        <p className="notice" role="alert">
-          {sprint.error}{" "}
-          <Link className="status-page__link" href={paths.workspace()}>
-            Go to the workspace
-          </Link>
-        </p>
-      </Page>
-    ) : null;
+    return sprint.error ? <CouldNotShow what="This sprint" error={sprint.error} onRetry={sprint.reload} /> : null;
   }
 
   const current = sprint.data;

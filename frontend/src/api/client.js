@@ -1,7 +1,7 @@
 // Every request goes to the versioned API (ADR-0019).
 export const API_BASE = "/api/v1";
 
-const UNREADABLE_RESPONSE = "Foreman answered with something the dashboard could not read.";
+const UNREADABLE_RESPONSE = "Foreman answered with something the dashboard could not read. Load the page again.";
 // Every request that changes something says it comes from the dashboard's own
 // script: a page elsewhere cannot set a header on a request it makes with the
 // person's cookie. The server refuses a write without it.
@@ -58,7 +58,7 @@ function errorFromResponse(response, payload) {
       field: typeof payload.field === "string" ? payload.field : null,
     });
   }
-  return new ApiError(`Foreman answered ${response.status} without saying why.`, {
+  return new ApiError(`Foreman answered ${response.status} without saying why. Try again.`, {
     code: "http_error",
     status: response.status,
   });

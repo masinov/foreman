@@ -569,7 +569,7 @@ describe("edit and the state action", () => {
     await openEdit();
     const dialog = screen.getByRole("dialog", { name: "Edit sprint" });
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Sprint 56: honest engine" } });
-    fireEvent.change(within(dialog).getByLabelText("Goal"), { target: { value: "New goal." } });
+    fireEvent.change(within(dialog).getByLabelText("Goal (optional)"), { target: { value: "New goal." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-56")[0].body).toEqual({ title: "Sprint 56: honest engine", goal: "New goal." }),
@@ -678,7 +678,7 @@ describe("new task in the sprint", () => {
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     fireEvent.click(screen.getByRole("button", { name: "New task" }));
     const dialog = await screen.findByRole("dialog", { name: "New task" });
-    expect(dialog).toHaveTextContent("It goes straight into Sprint 56: engine truthfulness and runs with it.");
+    expect(dialog).not.toHaveAccessibleDescription();
     fireEvent.change(within(dialog).getByLabelText(/Title/), { target: { value: "Tighten the retry" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^(Create|File|Add)/ }));
     await waitFor(() =>

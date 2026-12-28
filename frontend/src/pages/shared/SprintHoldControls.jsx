@@ -84,9 +84,8 @@ export function SprintHoldControls({ sprintId, sprintTitle, work, planned = fals
       <ReasonDialog
         open={blocking}
         title="Block this sprint"
-        effect="Nothing in the sprint runs until someone unblocks it: a running step finishes first. It waits in Needs you."
+        effect="Nothing in the sprint runs until someone unblocks it, and the next sprint does not start. A running step finishes first."
         ask="Why it is blocked"
-        hint="Shown wherever it holds work."
         required
         confirm="Block sprint"
         doing="Blocking…"

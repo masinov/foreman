@@ -17,7 +17,6 @@ export function ReasonDialog({
   title,
   effect,
   ask,
-  hint,
   required = false,
   danger = false,
   cancel = "Keep it as it is",
@@ -63,7 +62,6 @@ export function ReasonDialog({
         {ask ? (
           <Field
             label={ask}
-            hint={hint}
             multiline
             value={text}
             required={required}

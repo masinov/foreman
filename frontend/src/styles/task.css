@@ -14,10 +14,6 @@
   border: 0;
 }
 
-.close-ways .field__label {
-  padding: 0;
-}
-
 .close-ways__way {
   display: flex;
   align-items: baseline;

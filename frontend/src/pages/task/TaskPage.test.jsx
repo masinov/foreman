@@ -147,7 +147,7 @@ describe("the task page header", () => {
     const { fetchImpl } = await renderTask(BASE, routes);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit task" });
-    fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText("Priority (higher goes first)"), { target: { value: "2" } });
     fireEvent.click(await within(dialog).findByRole("button", { name: "Make it wait for other tasks" }));
     const boxes = within(dialog).getAllByRole("checkbox");
     // The task itself is not offered, and finished tasks are not either.
@@ -170,7 +170,7 @@ describe("the task page header", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit task" });
     expect(within(dialog).queryByRole("button", { name: /wait/i })).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "soon" } });
+    fireEvent.change(within(dialog).getByLabelText("Priority (higher goes first)"), { target: { value: "soon" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByText("A whole number. Higher goes first.")).toBeInTheDocument();
     expect(calls(fetchImpl, "PATCH", `/api/v1/tasks/${TASK_ID}`)).toHaveLength(0);
@@ -371,7 +371,7 @@ describe("the decision", () => {
 
     fireEvent.click(within(region).getByRole("button", { name: "Decline" }));
     const dialog = screen.getByRole("dialog", { name: "Decline FOR-14" });
-    fireEvent.change(within(dialog).getByLabelText("Why it is declined"), { target: { value: "Out of scope." } });
+    fireEvent.change(within(dialog).getByLabelText("Why it is declined (optional)"), { target: { value: "Out of scope." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
     expect(await screen.findByText("Declined FOR-14.")).toBeInTheDocument();
     expect(postCalls(fetchImpl, "decline")[0].body).toEqual({ reason: "Out of scope." });
@@ -944,7 +944,7 @@ describe("the task's actions beside its title", () => {
   it.each([
     ["Block", "block", { status: "todo" }, "Why it is blocked", { reason: "Waiting for a key." }, "Blocked FOR-14."],
     ["Reopen", "reopen", { status: "done" }, null, {}, "Reopened FOR-14. It is back in the queue."],
-    ["Decline", "decline", { status: "todo", in_backlog: true }, "Why it is declined", { reason: "Waiting for a key." }, "Declined FOR-14."],
+    ["Decline", "decline", { status: "todo", in_backlog: true }, "Why it is declined (optional)", { reason: "Waiting for a key." }, "Declined FOR-14."],
   ])("%s is confirmed, calls its endpoint, and shows a refusal", async (label, action, fields, ask, body, done) => {
     const routes = taskRoutes({ task: taskDetail(fields) });
     let refuse = true;
@@ -987,7 +987,8 @@ describe("the task's actions beside its title", () => {
 
     it("asks how the task ends, and calls nothing until that is said", async () => {
       const { fetchImpl, dialog } = await openClose();
-      expect(dialog).toHaveAccessibleDescription(/./);
+      expect(within(dialog).getByRole("radio", { name: /^Not needed.*Its worktree is removed/ })).toBeInTheDocument();
+      expect(within(dialog).getByRole("radio", { name: /^Already done.*Foreman tests, reviews and merges nothing/ })).toBeInTheDocument();
       expect(within(dialog).getAllByRole("radio").map((radio) => radio.checked)).toEqual([false, false]);
       expect(within(dialog).queryByLabelText("Why it is done")).toBeNull();
       fireEvent.click(within(dialog).getByRole("button", { name: "Close task" }));

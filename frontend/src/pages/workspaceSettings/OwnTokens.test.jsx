@@ -67,7 +67,7 @@ describe("Your tokens in workspace settings", () => {
     expect(screen.queryByRole("table", { name: "Your tokens" })).toBeNull();
   });
 
-  it("creates a token, shows it once with a copy button and how to use it, and reloads the list", async () => {
+  it("creates a token, shows it once with a copy button and reloads the list", async () => {
     const writeText = vi.fn().mockResolvedValue();
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const made = { ...OWN_TOKEN, id: "pat-3", name: "weekly-export", last_used_at: null };
@@ -82,6 +82,7 @@ describe("Your tokens in workspace settings", () => {
 
     fireEvent.click(within(section()).getByRole("button", { name: "New token" }));
     const form = screen.getByRole("dialog", { name: "New token" });
+    expect(form).toHaveTextContent("Whoever holds the token acts as you.");
     expect(within(form).getByLabelText(/^Days until it expires/)).toHaveValue("90");
     fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
     expect(within(form).getByText("A token needs a name.")).toBeInTheDocument();
@@ -94,7 +95,6 @@ describe("Your tokens in workspace settings", () => {
     expect(posts(fetchImpl)).toEqual([{ method: "POST", url: URL, body: { name: "weekly-export", expires_in_days: 30 } }]);
     expect(within(shown).getByText("fmp_shown-once")).toBeInTheDocument();
     expect(shown).toHaveTextContent("This is the only time the token weekly-export is shown.");
-    expect(shown).toHaveTextContent("Authorization: Bearer <token>");
     fireEvent.click(within(shown).getByRole("button", { name: "Copy token" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("fmp_shown-once"));
 

@@ -157,8 +157,8 @@ export function proposalRows(proposal) {
 
 /** The card's first line: what the person is looking at. */
 export function proposalHeading(proposal) {
-  if (proposal?.state === "proposed") return "Proposed change. Nothing happens until you confirm.";
-  return "Proposed change.";
+  if (proposal?.state === "proposed") return "Proposed change";
+  return "Proposed change";
 }
 
 /**

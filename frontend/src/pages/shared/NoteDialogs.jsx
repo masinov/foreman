@@ -172,7 +172,6 @@ export function FixNoteDialog({ note, onClose, onFixed }) {
     <Dialog
       open={Boolean(note)}
       title={note ? `Make a fix of ${note.note_key}` : "Make a fix"}
-      description="The note is kept until the finding is closed."
       onClose={onClose}
       busy={pending}
     >

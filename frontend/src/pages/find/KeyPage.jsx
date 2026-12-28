@@ -8,6 +8,7 @@ import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { FoundList, placeOfFound } from "../../app/found";
 import { useNavigate } from "../../app/router";
+import { CouldNotShow } from "../status/CouldNotShow";
 import { NotFoundPage } from "../status/NotFoundPage";
 
 import "../../styles/status.css";
@@ -37,11 +38,8 @@ export function KeyPage({ params, placeOf = placeOfFound }) {
   const error = found.error ?? (projects ? null : workspace.error);
   const slow = useDelayedFlag(!items && !error);
   if (error) {
-    return (
-      <p className="notice notice--error" role="alert">
-        {error}
-      </p>
-    );
+    const retry = found.error ? found.reload : workspace.reload;
+    return <CouldNotShow what={params.key.toUpperCase()} error={error} onRetry={retry} />;
   }
   if (!items || place) return slow ? <p className="notice">Looking for {params.key}…</p> : null;
   if (!items.length) return <NotFoundPage />;
@@ -52,7 +50,7 @@ export function KeyPage({ params, placeOf = placeOfFound }) {
       <Section>
         {items.map((item) => (
           <div key={item.id}>
-            <p className="status-page__text" id={`found-in-${item.projectId}`}>
+            <p id={`found-in-${item.projectId}`}>
               {names[item.projectId]}
             </p>
             <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />

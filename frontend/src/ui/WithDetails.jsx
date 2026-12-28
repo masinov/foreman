@@ -22,7 +22,8 @@ function useColumnUnder(root, watched) {
  * A page's main column and, beside it, the details column
  * (docs/design/look/README.md, "Details column"): 300px, or
  * 400px on a wide page. Its line falls from the line above (the tabs') to the
- * end of the page. Below 1100px of page it goes under the main column.
+ * end of the page. Below 1100px of page, and while the side bar is beside the
+ * page, it goes under the main column.
  *
  * `children` are the main column's sections; `details` are DetailsGroups.
  * `label` names the column. `first` is what the column begins with and the

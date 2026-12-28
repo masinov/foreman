@@ -88,7 +88,7 @@ describe("The people page", () => {
     const shown = await screen.findByRole("dialog", { name: "Copy the link now" });
     const link = `${window.location.origin}/dashboard/set-password/s3cret-once`;
     expect(within(shown).getByText(link)).toBeInTheDocument();
-    expect(shown).toHaveTextContent("Give this link to Cy Example");
+    expect(shown).toHaveTextContent("Give it to Cy Example");
     expect(shown).toHaveTextContent("This is the only time it is shown.");
     expect(shown).toHaveTextContent(/It works once, until 12 Nov( \d{4})?, \d\d:\d\d\./);
     expect(posts(fetchImpl)[0].body).toEqual({ login: "cy", name: "Cy Example", is_administrator: false });

@@ -324,6 +324,26 @@ describe("the conversation", () => {
     expect(await within(panel()).findByRole("alert")).toHaveTextContent("The reply stopped before it was finished.");
   });
 
+  it("says when each message was sent, and the day where it changes", async () => {
+    await openAt("/dashboard/projects/foreman", projectRoutes(), {
+      turns: [
+        { ...turn("t1", "user", "Plan the sprint."), created_at: "2026-11-11T10:00:00Z" },
+        { ...turn("t2", "assistant", "Done."), created_at: "2026-11-11T10:05:00Z" },
+        { ...turn("t3", "user", "And the next."), created_at: "2026-11-13T10:00:00Z" },
+      ],
+      has_more: false,
+    });
+    await within(panel()).findByText("And the next.");
+    const times = [...panel().querySelectorAll(".manager__turn time")];
+    expect(times.map((time) => time.getAttribute("datetime"))).toEqual([
+      "2026-11-11T10:00:00Z",
+      "2026-11-11T10:05:00Z",
+      "2026-11-13T10:00:00Z",
+    ]);
+    times.forEach((time) => expect(time.textContent).toMatch(/^\d\d:\d\d$/));
+    expect(panel().querySelectorAll(".manager__day")).toHaveLength(2);
+  });
+
   it("clears the conversation only after a confirmation", async () => {
     const fetchImpl = await openAt("/dashboard/projects/foreman", projectRoutes(), {
       turns: [turn("t1", "user", "Plan the next sprint."), turn("t2", "assistant", "Done.")],
@@ -347,7 +367,7 @@ describe("the conversation", () => {
       "/api/v1/projects/foreman/meta/session",
     ]);
     expect(within(panel()).queryByText("Done.")).toBeNull();
-    expect(within(panel()).getByText(/No conversation yet/)).toBeInTheDocument();
+    expect(within(panel()).getByText("Ask about this project, or ask for a change.")).toBeInTheDocument();
   });
 
   it("shows a reply being written for a message sent elsewhere, and holds the composer until it ends", async () => {
@@ -484,7 +504,7 @@ function proposal(fields = {}) {
 }
 
 function card() {
-  return within(panel()).getByText(/^Proposed change\./).closest(".proposal");
+  return within(panel()).getByText("Proposed change").closest(".proposal");
 }
 
 describe("a proposal in the conversation", () => {
@@ -507,7 +527,7 @@ describe("a proposal in the conversation", () => {
     await stream.push({ type: "text_delta", text: "The two fixes fit one sprint." });
     await stream.push({ type: "proposal", proposal_id: PROPOSAL_ID });
 
-    const proposed = await within(panel()).findByText("Proposed change. Nothing happens until you confirm.");
+    const proposed = await within(panel()).findByText("Proposed change");
     const box = within(proposed.closest(".proposal"));
     const terms = box.getAllByRole("term").map((node) => node.textContent);
     const what = box.getAllByRole("definition").map((node) => node.textContent);
@@ -533,7 +553,7 @@ describe("a proposal in the conversation", () => {
       { turns: [turn("t1", "user", "Plan it."), turn("t2", "assistant", "Here it is.", [{ name: "Bash" }, { proposal_id: PROPOSAL_ID }])], has_more: false },
     );
     fetchImpl.routes[CONFIRM_URL] = proposal({ state: "confirmed", decided_by: "ada", outcome: { sentence: "Applied 2 operations." } });
-    await within(panel()).findByText("Proposed change. Nothing happens until you confirm.");
+    await within(panel()).findByText("Proposed change");
     await waitFor(() => expect(queueLoads(fetchImpl)).toBeGreaterThan(0));
     const before = queueLoads(fetchImpl);
 
@@ -542,7 +562,7 @@ describe("a proposal in the conversation", () => {
     expect(await within(panel()).findByText("Confirmed by ada. Applied 2 operations.")).toBeInTheDocument();
     expect(fetchImpl.calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([`/api/v1/proposals/${PROPOSAL_ID}/confirm`]);
     expect(within(card()).queryByRole("button", { name: "Confirm" })).toBeNull();
-    expect(within(card()).getByText("Proposed change.")).toBeInTheDocument();
+    expect(within(card()).getByText("Proposed change")).toBeInTheDocument();
     await waitFor(() => expect(queueLoads(fetchImpl)).toBeGreaterThan(before));
   });
 
@@ -552,7 +572,7 @@ describe("a proposal in the conversation", () => {
       { turns: [turn("t2", "assistant", "Here it is.", [{ proposal_id: PROPOSAL_ID }])], has_more: false },
     );
     fetchImpl.routes[DECLINE_URL] = proposal({ state: "declined", decided_by: "ada", outcome: { sentence: "Declined. Nothing was changed." } });
-    await within(panel()).findByText("Proposed change. Nothing happens until you confirm.");
+    await within(panel()).findByText("Proposed change");
     fireEvent.click(within(card()).getByRole("button", { name: "Not now" }));
     expect(await within(panel()).findByText("Declined by ada. Nothing was changed.")).toBeInTheDocument();
     expect(fetchImpl.calls.some((call) => call.url.endsWith("/confirm"))).toBe(false);
@@ -565,7 +585,7 @@ describe("a proposal in the conversation", () => {
     );
     const sentence = "Operation 2 of 2 (send a task back with guidance) was refused: Task task-merge is done, not waiting for a user. Nothing was applied.";
     fetchImpl.routes[CONFIRM_URL] = proposal({ state: "failed", decided_by: "ada", outcome: { sentence, failed: { index: 1 } } });
-    await within(panel()).findByText("Proposed change. Nothing happens until you confirm.");
+    await within(panel()).findByText("Proposed change");
     fireEvent.click(within(card()).getByRole("button", { name: "Confirm" }));
     expect(await within(panel()).findByText(`Not applied. ${sentence}`)).toHaveClass("proposal__outcome--failed");
   });
@@ -576,7 +596,7 @@ describe("a proposal in the conversation", () => {
       { turns: [turn("t2", "assistant", "", [{ proposal_id: PROPOSAL_ID }])], has_more: false },
     );
     fetchImpl.routes[CONFIRM_URL] = reply(400, { error: "Proposal prop-1 is already declined by grace.", code: "invalid_request" });
-    await within(panel()).findByText("Proposed change. Nothing happens until you confirm.");
+    await within(panel()).findByText("Proposed change");
     fetchImpl.routes[PROPOSAL_URL] = proposal({ state: "declined", decided_by: "grace" });
     fireEvent.click(within(card()).getByRole("button", { name: "Confirm" }));
     expect(await within(panel()).findByRole("alert")).toHaveTextContent("already declined by grace");

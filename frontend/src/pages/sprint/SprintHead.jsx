@@ -54,9 +54,8 @@ export const SPRINT_ACTIONS = {
     label: "Block sprint",
     title: "Block this sprint",
     effect:
-      "Nothing in the sprint runs until someone unblocks it: a running step finishes first. It is not finished, and the next sprint does not start. It waits in Needs you.",
+      "Nothing in the sprint runs until someone unblocks it, and the next sprint does not start. A running step finishes first.",
     ask: "Why it is blocked",
-    hint: "Shown wherever it holds work.",
     required: true,
     confirm: "Block sprint",
     doing: "Blocking…",
@@ -67,7 +66,7 @@ export const SPRINT_ACTIONS = {
     label: "Plan this sprint",
     title: "Plan this sprint",
     effect:
-      "The manager reads the sprint's goal, the spec and the repository, and proposes the tasks that reach the goal. The proposal appears in the manager's side bar. Who confirms it is this project's \u201cApprove plans\u201d setting.",
+      "The manager proposes the tasks that reach the goal, in its side bar. Who confirms them is this project's \u201cApprove plans\u201d setting.",
     confirm: "Ask the manager",
     doing: "Asking…",
     done: (sprint) => `Asked the manager to plan ${nameOf(sprint)}.`,
@@ -218,7 +217,6 @@ export function SprintHead({ sprint, onChanged }) {
         title={more?.title}
         effect={more?.effect}
         ask={more?.ask}
-        hint={more?.hint}
         required={Boolean(more?.required)}
         danger={Boolean(more?.danger)}
         confirm={more?.confirm}

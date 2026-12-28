@@ -26,6 +26,8 @@ import { OrderTable, ResourceDetails, ResourceTable } from "../shared/ResourceTa
 import { resourceTitle, upperFirst } from "../shared/resourceWords";
 import { sprintStep } from "../shared/words";
 import { whenSet } from "../shared/workWords";
+import { CouldNotShow } from "../status/CouldNotShow";
+import { NothingHere } from "../status/NothingHere";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { PlaceFilter, ProjectResource, ProjectResources } from "./ProjectResources";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
@@ -329,26 +331,9 @@ export function ProjectResourcesMoved({ params }) {
   return null;
 }
 
-function Missing({ what, back, href, error, loaded }) {
-  if (error && !loaded) {
-    return (
-      <p className="notice notice--error" role="alert">
-        {error}
-      </p>
-    );
-  }
-  if (!loaded) return null;
-  return (
-    <Page>
-      <PageHead title={`There is no ${what}`} />
-      <p className="notice">
-        It may have been removed, or the address is wrong.{" "}
-        <Link className="row-link" href={href}>
-          {back}
-        </Link>
-      </p>
-    </Page>
-  );
+function Missing({ what, back, href, error, loaded, onRetry }) {
+  if (loaded) return <NothingHere title={`There is no ${what}`} href={href} back={back} />;
+  return error ? <CouldNotShow what="This page" error={error} onRetry={onRetry} /> : null;
 }
 
 /** /dashboard/machines/workers/{name}: one worker (docs/design/navigation-draft/13). */
@@ -371,7 +356,7 @@ function OneWorker({ name }) {
     enabled: has,
   });
   if (!worker) {
-    return <Missing what={`worker ${name}`} back="Go to the workers" href={paths.machines()} error={workers.error} loaded={Boolean(workers.data)} />;
+    return <Missing what={`worker ${name}`} back="Go to the workers" href={paths.machines()} error={workers.error} onRetry={workers.reload} loaded={Boolean(workers.data)} />;
   }
   const served = worker.project_ids.length ? projects.filter((project) => worker.project_ids.includes(project.id)) : projects;
   const update = updateWords(worker);
@@ -467,6 +452,7 @@ function OneResource({ name }) {
         back="Go to the resources"
         href={paths.machinesResources()}
         error={resources.error}
+        onRetry={resources.reload}
         loaded={Boolean(resources.data)}
       />
     );

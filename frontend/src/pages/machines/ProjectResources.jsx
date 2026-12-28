@@ -2,14 +2,16 @@ import React from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
+import { useRoute } from "../../app/router";
 import { listProjectResources, PLACES } from "../../api/resources";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
+import { CouldNotShow } from "../status/CouldNotShow";
+import { NothingHere } from "../status/NothingHere";
 import { PageHead } from "../../ui/PageHead";
 import { WithDetails } from "../../ui/WithDetails";
 import { Notes } from "../shared/Notes";
@@ -137,27 +139,11 @@ export function ProjectResource({ projectId, name }) {
   const resource = worker ? named.find((entry) => entry.worker_name === worker) : named.find((entry) => entry.place !== PLACES.worker);
 
   if (resources.error && !resources.data) {
-    return (
-      <Page>
-        <p className="notice notice--error" role="alert">
-          {resources.error}
-        </p>
-      </Page>
-    );
+    return <CouldNotShow what="This page" error={resources.error} onRetry={resources.reload} />;
   }
   if (!resources.data) return null;
   if (!resource) {
-    return (
-      <Page>
-        <PageHead title={`There is no resource ${name} here`} />
-        <p className="notice">
-          It may have been removed, or the project does not use it.{" "}
-          <Link className="row-link" href={paths.projectResources(projectId)}>
-            Go to the project’s resources
-          </Link>
-        </p>
-      </Page>
-    );
+    return <NothingHere title={`There is no resource ${name} here`} href={paths.projectResources(projectId)} back="Go to the project’s resources" />;
   }
   const title = resourceTitle(resource);
   // A note is written about a resource the project names: a worker's, or a

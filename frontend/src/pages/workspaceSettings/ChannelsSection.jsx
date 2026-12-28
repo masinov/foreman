@@ -73,7 +73,6 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add channel"
-      description="What is sent is the project's own setting, Tell me."
       onClose={onClose}
       busy={saving}
     >

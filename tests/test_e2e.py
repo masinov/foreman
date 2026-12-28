@@ -1816,3 +1816,119 @@ class TestAPickedStep:
             "(all) => all.map((el) => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth - 16])"
         ) == [[True, True], [True, True]]
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+class TestTheSideBarAndTheSmallPages:
+    """The side bar beside a page (docs/design/look/17), signing in (18) and the pages that hold one thing."""
+
+    # Where the details column stands: beside the main one, or under it and as wide.
+    _COLUMNS = """() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const main = box(".with-details__main"), aside = box(".with-details__aside");
+        return {
+            beside: aside.left >= main.right - 1 && aside.top < main.bottom,
+            under: aside.top >= main.bottom - 1 && Math.abs(aside.width - main.width) <= 1,
+            sideways: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    }"""
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    @staticmethod
+    def _slid_in(page: Page):
+        slot = page.locator(".manager-slot")
+        expect(slot).to_be_visible()
+        slot.evaluate("el => Promise.allSettled(el.getAnimations({ subtree: true }).map((move) => move.finished))")
+        return slot
+
+    @pytest.mark.parametrize("width", [1920, 1440])
+    @pytest.mark.parametrize(
+        ("path", "bar"),
+        [(f"tasks/{_TASK_BLOCKED_ID}", "Agent"), (f"sprints/{_SPRINT_ID}", "Manager"), (f"projects/{_PROJECT_ID}", "Manager")],
+        ids=["task", "sprint", "project"],
+    )
+    def test_the_details_column_gives_way_to_the_side_bar_and_comes_back(
+        self, page: Page, live_dashboard_url: str, path: str, bar: str, width: int
+    ) -> None:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard/{path}")
+        expect(page.locator(".with-details__aside")).to_be_visible()
+        assert page.evaluate(self._COLUMNS) == {"beside": True, "under": False, "sideways": False}
+        toggle = page.get_by_role("button", name=bar, exact=True)
+        toggle.click()
+        assert self._slid_in(page).bounding_box()["width"] == 380
+        assert page.evaluate(self._COLUMNS) == {"beside": False, "under": True, "sideways": False}
+        page.get_by_role("complementary", name=bar).get_by_role("button", name=re.compile("^Close")).click()
+        expect(page.locator(".manager-slot")).to_have_count(0)
+        assert page.evaluate(self._COLUMNS) == {"beside": True, "under": False, "sideways": False}
+
+    @pytest.mark.parametrize("width", [1920, 1440])
+    def test_an_opened_finding_has_the_page_beside_the_side_bar_and_the_list_comes_back(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        TestBacklogFindingsAndNotes()._open(page, live_dashboard_url, "findings", width, query="?finding=E2E-F408")
+        rows, opened = page.locator(".with-details__main"), page.locator(".with-opened__aside")
+        expect(rows).to_be_visible()
+        page.get_by_role("button", name="Manager", exact=True).click()
+        self._slid_in(page)
+        expect(rows).to_be_hidden()
+        expect(opened).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.get_by_role("button", name="Manager", exact=True).click()
+        expect(rows).to_be_visible()
+        expect(opened).to_be_visible()
+        page.get_by_role("button", name="Manager", exact=True).click()
+        self._slid_in(page)
+        opened.get_by_role("button", name="Findings", exact=True).click()
+        expect(rows).to_be_visible()
+        expect(opened).to_have_count(0)
+
+    @pytest.mark.parametrize("width", [1024, 390])
+    def test_over_the_page_the_side_bar_holds_the_focus_and_gives_it_back(
+        self, page: Page, live_dashboard_url: str, width: int
+    ) -> None:
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        toggle = page.get_by_role("button", name="Manager", exact=True)
+        toggle.click()
+        self._slid_in(page)
+        expect(page.get_by_role("textbox", name="Message to the manager")).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.keyboard.press("Escape")
+        expect(page.locator(".manager-slot")).to_have_count(0)
+        expect(toggle).to_be_focused()
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("where", ["sign in", "set-password/s3cret", "device?code=ABCD-EFGH", "nowhere", "tasks/gone"])
+    def test_a_page_that_holds_one_thing_is_whole_and_in_the_middle(
+        self, page: Page, live_dashboard_url: str, where: str, width: int
+    ) -> None:
+        api = "**/api/v1"
+        page.route(f"{api}/auth/password-links/*", lambda route: route.fulfill(
+            json={"login": "ada", "name": "Ada Lovelace", "has_password": True}))
+        page.route(f"{api}/auth/device/codes/*", lambda route: route.fulfill(json={
+            "user_code": "ABCD-EFGH", "client_name": "foreman on laptop",
+            "created_at": "2026-12-28T06:00:00Z", "expires_at": "2026-12-28T06:10:00Z"}))
+        if where == "sign in":
+            page.route(f"{api}/session", lambda route: route.fulfill(
+                status=401, json={"error": "Sign in first.", "code": "unauthorized"}))
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard/{'' if where == 'sign in' else where}")
+        heading = {
+            "sign in": "Sign in", "set-password/s3cret": "Set your password", "device?code=ABCD-EFGH": "Sign in the command line",
+            "nowhere": "Nothing is at this address", "tasks/gone": "This task could not be shown",
+        }[where]
+        expect(page.get_by_role("heading", level=1, name=heading)).to_be_visible()
+        drawn = page.evaluate("""() => {
+            const card = document.querySelector(".centred-card"), box = card.getBoundingClientRect();
+            const room = card.parentElement.closest("main, body").getBoundingClientRect();
+            return {
+                sideways: document.documentElement.scrollWidth > window.innerWidth,
+                cut: [...card.querySelectorAll(":not(.visually-hidden)")].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).length,
+                middle: Math.abs((box.left + box.right) / 2 - (room.left + room.right) / 2) <= 8,
+            };
+        }""")
+        assert drawn == {"sideways": False, "cut": 0, "middle": True}

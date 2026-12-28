@@ -243,6 +243,7 @@ describe("a resource's page", () => {
     discard.focus();
     fireEvent.click(discard);
     const dialog = screen.getByRole("dialog", { name: "Discard FOR-N1?" });
+    expect(within(dialog).getByRole("button", { name: "Discard" })).toHaveClass("button--confirm-danger");
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
     expect(within(dialog).getByText("A reason is needed.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Why discard it"), { target: { value: "No longer true" } });
