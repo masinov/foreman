@@ -15,7 +15,7 @@ import {
   unblockAll,
   unblockSprint,
 } from "./holds";
-import { ACTIVITY_FILTERS, listActivity } from "./activity";
+import { ACTIVITY_FILTERS, listActivity, listActors } from "./activity";
 import { getDefaultBranch, getSpendSince, listMachines } from "./machines";
 import { listNeedsYou } from "./needsYou";
 import { confirmProposal, declineProposal, getProposal, listProposals } from "./proposals";
@@ -56,9 +56,9 @@ describe("resource modules", () => {
       "GET /api/v1/projects/p/activity?part=tasks&part=steps&by=ana&q=log&limit=25&offset=25": {
         items: [{ kind: "task_filed" }],
         total: 26,
-        who: ["ana", "foreman"],
       },
-      "GET /api/v1/activity?limit=10": { items: [], total: 0, who: [] },
+      "GET /api/v1/projects/p/activity/who": { who: ["ana", "foreman"] },
+      "GET /api/v1/activity?limit=10&count=false": { items: [], total: null },
     });
     const client = testClient(fetchImpl);
     expect(await getWorkspace(client)).toEqual({ projects: [{ id: "p" }], block: null, canHoldAll: true });
@@ -68,9 +68,9 @@ describe("resource modules", () => {
     expect(await listActivity(client, { projectId: "p", parts, by: "ana", q: "log", limit: 25, offset: 25 })).toEqual({
       items: [{ kind: "task_filed" }],
       total: 26,
-      meta: { who: ["ana", "foreman"] },
     });
-    expect(await listActivity(client, { limit: 10 })).toEqual({ items: [], total: 0, meta: { who: [] } });
+    expect(await listActivity(client, { limit: 10, count: false })).toEqual({ items: [], total: null });
+    expect(await listActors(client, "p")).toEqual(["ana", "foreman"]);
   });
 
   it("read the machines, the spend since given moments and the default branch", async () => {

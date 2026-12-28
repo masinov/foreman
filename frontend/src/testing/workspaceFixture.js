@@ -74,8 +74,8 @@ export function stepRan(step, fields = {}) {
 }
 
 /** What GET /activity gives. */
-export function activityPage(items, { total = items.length, who = [...new Set(items.map((item) => item.actor ?? "foreman"))] } = {}) {
-  return { items, total, limit: 25, offset: 0, who };
+export function activityPage(items, { total = items.length } = {}) {
+  return { items, total, limit: 25, offset: 0 };
 }
 
 export const MERGE_ITEM = {
@@ -193,7 +193,7 @@ export const RECENT = [
   happened("engine_paused", { at: on("11-09"), project_id: "other", project_name: "Other project", actor: "ana" }),
 ];
 
-export const RECENT_URL = "GET /api/v1/activity?part=tasks&part=findings&part=sprints&part=holds&part=worker&limit=10";
+export const RECENT_URL = "GET /api/v1/activity?part=tasks&part=findings&part=sprints&part=holds&part=worker&limit=10&count=false";
 
 /** The spend since today and since this week began, on the clock of the test. */
 export const spendUrl = () => `GET /api/v1/spend${queryString({ since: spendMoments() })}`;

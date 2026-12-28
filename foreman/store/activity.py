@@ -149,8 +149,12 @@ class ActivityStore(StoreBase):
         query: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """One page of the activity, newest first, and how many rows match.
+        count: bool = True,
+    ) -> tuple[list[dict[str, Any]], int | None]:
+        """One page of the activity, newest first, and how many rows match (None without ``count``).
+
+        The page and the count are one statement, so the feed is read once;
+        only a page after the last row counts on its own.
 
         ``parts`` keeps the rows of those parts (``domain.activity.PARTS``),
         ``actors`` what one of those did, and ``query`` what is about a task, a
@@ -178,11 +182,10 @@ class ActivityStore(StoreBase):
             LEFT JOIN findings f ON f.id = a.finding_id
             {"WHERE " + " AND ".join(where) if where else ""}
         """
-        total = self._connection.execute(f"WITH feed AS ({feed}) SELECT COUNT(*) AS n {matched}", tuple(params)).fetchone()["n"]
         rows = self._connection.execute(
             f"""
             WITH feed AS ({feed}), page AS (
-                SELECT a.*, t.task_key, t.title AS task_title, f.finding_key, f.title AS finding_title,
+                SELECT a.*, {"COUNT(*) OVER ()" if count else "NULL"} AS matches, t.task_key, t.title AS task_title, f.finding_key, f.title AS finding_title,
                        COALESCE(s.title, a.subject) AS sprint_title
                 {matched} ORDER BY a.at DESC, a.id DESC LIMIT %s OFFSET %s)
             SELECT m.*, p.name AS project_name, {_checkpoint_sql()} AS checkpoint_json
@@ -191,7 +194,12 @@ class ActivityStore(StoreBase):
             """,
             (*params, max(0, int(limit)), max(0, int(offset))),
         ).fetchall()
-        return [dict(row) for row in rows], int(total)
+        if not count:
+            return [dict(row) for row in rows], None
+        if rows or not offset:
+            return [dict(row) for row in rows], int(rows[0]["matches"]) if rows else 0
+        total = self._connection.execute(f"WITH feed AS ({feed}) SELECT COUNT(*) AS n {matched}", tuple(params)).fetchone()["n"]
+        return [], int(total)
 
     def activity_actors(self, rule: FeedRule, *, projects: Sequence[str] | None = None) -> list[str]:
         """Everyone who did something in the projects, as the rows name them."""

@@ -54,6 +54,7 @@ from .errors import NotFoundError, InvalidRequestError
 from ..domain.activity import (
     ENGINE_RECORD_ROLE,
     GATE_ROLE,
+    FEED,
     HAND_EVENTS,
     MERGE_ROLE,
     NOT_STEP_ROLES,
@@ -497,6 +498,7 @@ class TaskReads:
             skip_outcomes=sorted(RECORD_OUTCOMES),
             gate_role=GATE_ROLE,
             hand_events=HAND_EVENTS,
+            channel_backends=FEED.channel_backends,
             problem_outcomes=sorted(PROBLEM_OUTCOMES) if problems else None,
             problem_statuses=sorted(PROBLEM_STATUSES),
             who=WHO,

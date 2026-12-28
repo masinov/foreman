@@ -49,12 +49,17 @@ export const RECENT_PARTS = ["tasks", "findings", "sprints", "holds", "worker"];
 
 /**
  * One page of what happened in a project, or in every project, newest first:
- * `{ items, total, meta: { who } }`. `who` is everyone who did something in it,
- * of whom `by` is one; `q` is a part of a key or a title.
+ * `{ items, total }`. `by` is one of listActors, and `q` a part of a key or a
+ * title. Without `count` nothing is counted, and the total is null.
  */
-export function listActivity(client, { projectId = null, parts = [], by = null, q = "", limit, offset, ...options } = {}) {
+export function listActivity(client, { projectId = null, parts = [], by = null, q = "", limit, offset, count, ...options } = {}) {
   const base = projectId ? `/projects/${segment(projectId)}/activity` : "/activity";
   return client
-    .get(`${base}${queryString({ part: parts, by: by || undefined, q: q || undefined, limit, offset })}`, options)
-    .then((payload) => ({ items: payload?.items ?? [], total: payload?.total ?? 0, meta: { who: payload?.who ?? [] } }));
+    .get(`${base}${queryString({ part: parts, by: by || undefined, q: q || undefined, limit, offset, count })}`, options)
+    .then((payload) => ({ items: payload?.items ?? [], total: payload?.total ?? null }));
+}
+
+/** Everyone who did something in a project, whom its activity can be asked for. */
+export function listActors(client, projectId, options) {
+  return client.get(`/projects/${segment(projectId)}/activity/who`, options).then((payload) => payload?.who ?? []);
 }

@@ -408,9 +408,9 @@ def parallel_tasks_error(settings: ProjectSettings) -> str | None:
     cap = settings.max_live_worktrees
     if settings.parallel_tasks > 1 and cap and settings.parallel_tasks >= cap:
         return (
-            f"parallel_tasks is {settings.parallel_tasks}, at or above max_live_worktrees "
-            f"({cap}): every running task keeps its worktree, so the cap must leave room "
-            f"for one more. Set parallel_tasks below {cap}, or raise max_live_worktrees."
+            f"Tasks at once is {settings.parallel_tasks} and Unfinished working copies {cap}: every "
+            "running task keeps its working copy, and there must be room for one more. "
+            f"Set Tasks at once below {cap}, or raise Unfinished working copies."
         )
     return None
 

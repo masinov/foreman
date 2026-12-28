@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import BaseModel
+
 from ..domain.actors import NAMED_BY_ID
 from ..mutations import THE_FILER
 from ..store import ForemanStore
@@ -50,6 +52,8 @@ def _shown(value: Any, names: ActorNames) -> Any:
         if value.startswith(("person:", "token:")):
             return names.show(value)
         return value
+    if isinstance(value, BaseModel):
+        return _shown(value.model_dump(), names)
     if isinstance(value, dict):
         return {key: _shown(item, names) for key, item in value.items()}
     if isinstance(value, list):
