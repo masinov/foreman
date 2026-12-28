@@ -565,7 +565,7 @@ is refused, and the refusal lists the names it does. A new project, from
 nothing else runs (`docs/guide/several-tasks-at-once.md`, which says how a
 project made before names it). Removing a label from the
 setting edits no task: it keeps the label, and the task page shows it as
-"(unknown)" in the muted `Labels:` line under its title. The dashboard API
+"(unknown)" under Labels in its details. The dashboard API
 returns `labels` and `unknown_labels` on a task and takes `labels` (the whole
 list) when a task is created, filed or edited. Routes read them as the fact
 `label:<name>` (ADR-0041 section 1). A label a person adds
@@ -3071,7 +3071,8 @@ version.
   attached to each by its normalised text and a muted word for who wrote it
   (filed or planner: the first plan that set the criteria, and every plan's
   added list, decide, not the latest plan); a criterion the plan has no check
-  for shows none. A Plan section lists the expected files.
+  for shows none. Beside each is what the latest review said of it, when the
+  review names it. "Files the plan expects" lists the expected files.
 
 **The plan's checks must fail first.** When the project has a
 `chosen_tests_command`, Foreman runs the plan's `test` checks on the planner's

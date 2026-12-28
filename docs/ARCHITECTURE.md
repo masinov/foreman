@@ -2433,8 +2433,13 @@ them to one component and `pageKey` gives them one key, so the head of the
 page stays mounted and is not read again when the tab changes.
 
 The task page (`pages/task/`) reads `GET /tasks/{id}`, `/checks` and
-`/changes` once for its head and decision, whichever tab is open; Overview
-adds the project's workflow (steps and who decides), Timeline
+`/changes` once for its head and decision, whichever tab is open. `GET /tasks/{id}` says
+what the step does now (`running`) and what a waiting one waits for (`waits_for`,
+`waits_for_backend`, `waits_for_resources`, `command_waits_for_resources`) in the same
+words a sprint's row has: both are read by `services/running.py`. Overview
+adds the project's workflow (steps and who decides); `stepRows` in `taskWords.js` makes a
+row of each attempt of a step, and `Criteria.jsx` puts the latest review's word beside each
+criterion it names. Timeline
 `GET /tasks/{id}/timeline` (read only while its tab is open; `timelineWords.js`
 turns its entries into rows and says what the record does not hold, and
 `TimelineRow.jsx`, `TimelineFacts.jsx` and `TimelineGiven.jsx` draw them, a
