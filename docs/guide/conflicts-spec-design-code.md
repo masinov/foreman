@@ -533,3 +533,13 @@ were then.
   runs Now says so and Task has no Status. With the Agent side bar open in a window of up to 1192px
   the side bar covers the page, as on every page, unless the left bar is hidden. Chosen by the
   developer; the owner may change it.
+- 2026-12-28, FOR-405: Backlog, Findings and Notes beside drawings 19, 06 and 21. Left out
+  because Foreman does not have them: a filed task's "Planned in", that a finding was
+  seen in two reviews when only the count of its sightings is kept, and how often a note was given this
+  week and when last. Kept though the drawings do not show it: Decline beside Accept on a task to
+  accept, the filter of Tasks, a Select all in each band, the filter of
+  notes by what they are about, and the kept notes about the project's machines with their
+  actions, in the tab's column at the right (their own place is the machine's page). Tasks has the columns
+  Filed by and Date, which its rows had. Findings shows what waits to be decided; what was
+  decided is one choice of the filter away. Between 761 and 1099px the opened one stays beside the list,
+  where a page's other details go under it. Chosen by the developer; the owner may change it.

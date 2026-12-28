@@ -793,8 +793,8 @@ foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--jso
   `POST /api/v1/projects/<id>/notes/<note>/fix` (`severity`, `title`).
   `POST /api/v1/tasks/<id>/answer` accepts `keep_note` (with optional
   `note_text`, `note_until`, `note_for`, `note_for_all`). In the
-  dashboard, the Backlog page has a **Notes** tab
-  (`/dashboard/projects/<id>/notes`) where a person keeps, fixes, discards and
+  dashboard, the project's Settings have a **Notes** tab
+  (`/dashboard/projects/<id>/settings/notes`) where a person keeps, fixes, discards and
   writes notes; **Needs you** has one line for each project whose agents'
   notes wait to be decided.
 
@@ -834,13 +834,18 @@ is refused on every surface. A title is one line (line breaks become spaces).
 A finding links a task by its key, and any merge of that task after the
 acceptance fixes it.
 
-In the dashboard, the Backlog page (`/dashboard/projects/<id>/backlog`) has
-a **Findings** tab (`/dashboard/projects/<id>/findings`) counting open findings.
-Findings are ordered open first and then by severity, with filters for search,
-state, severity and `Only escapes`; rows expand in place for detail, evidence,
-sightings, duplicates and escape state; actions include reporting, multi-select
-accepting into one new fix task, declining, marking duplicates, correcting
-severity, undoing decisions, setting escapes and recording checks. **Needs
+In the dashboard, the Backlog page has two tabs: **Tasks**
+(`/dashboard/projects/<id>/backlog`), with the work agents filed to accept and the
+accepted work to plan into a sprint, and **Findings**
+(`/dashboard/projects/<id>/findings`). What is picked in either opens beside the
+list, on a phone as a page of its own; the address says which
+(`?task=<key>`, `?finding=<key>`), so it can be linked and the back button closes it.
+Findings shows what waits to be decided, S1 and S2 first, one line for each; the
+filters are search, state (To decide, All states or one), severity and `Only escapes`. The
+opened finding has its detail, evidence, sightings, duplicates and escape state,
+and what a person does with it: accept, decline, correct its severity, mark it a
+duplicate, set its escape, record its check, undo the decision. Several findings
+picked in the list are accepted into one new fix task. **Needs
 you** shows one line per project counting undecided S1 and S2 findings and links
 straight to the tab filtered to them (S3 and S4 never appear in Needs you);
 each task's **Overview** details list findings fixed by and reported on it.

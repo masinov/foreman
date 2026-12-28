@@ -37,6 +37,15 @@ without a rule of its own.
   line and what belongs to them under it. `first` is the group a person needs first (a
   project's Needs you): it begins the column, and is over the main one's sections where
   the column is under them.
+- **`WithOpened`** is a list with what was picked from it in the details column, from the
+  line where the list begins (Backlog's Tasks and Findings). The address says what is
+  open (`?task=`, `?finding=`): a row's title is a `Link` with `keepPlace`, so
+  the back button closes it and the list does not move. It takes the focus to what
+  opened, Escape or Close gives it back to the row (the element with the row's
+  `data-place`). On a phone, and in a page as narrow as one, what is open is a page of its own with a
+  way back. `children(tight)` draws the list; `tight` says that it has less than
+  700px, so it leaves its last columns to the opened one. `OpenedGroup` is a section in it.
+  A list of many rows asks for one line of each, and only the opened one is read whole.
 
 No subtitle, note, hint or tooltip explains the page, a section or a field, unless
 leaving it out would lead to a mistake. A list with nothing in it keeps its one sentence.

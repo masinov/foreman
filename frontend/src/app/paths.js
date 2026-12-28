@@ -29,7 +29,6 @@ export const paths = {
   // Every sprint: the queue, and the finished ones.
   projectSprints: (projectId) => `${paths.project(projectId)}/sprints`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
-  // The list with one task opened beside it, by its key.
   projectFindings: (projectId, filters = null) => {
     const base = `${paths.project(projectId)}/findings`;
     if (!filters) return base;

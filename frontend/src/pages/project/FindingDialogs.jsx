@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
@@ -185,7 +185,8 @@ export function SeverityDialog({ open, projectId, finding, onClose, onCorrected 
   const [severity, setSeverity] = useState("S2");
   const { pending, refusal, setRefusal, submit } = useDialogSubmit();
 
-  useEffect(() => {
+  // Before the dialog takes the focus: a key pressed at once counts from the finding's own severity.
+  useLayoutEffect(() => {
     if (!open || !finding) return;
     setSeverity(finding.severity || "S2");
     setRefusal(null);

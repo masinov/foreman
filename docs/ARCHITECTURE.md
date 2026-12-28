@@ -1794,6 +1794,8 @@ whoever writes. A backlog task is `triage` (filed), `todo` (accepted) or
   carries `carried_from` (`{id, title}` of the sprint it was moved back from,
   from the latest `human.task_unplanned` event, or null), read for the whole
   page in one statement by `OverviewStore.backlog_unplanned_origins`.
+  A filed task carries `filed_from` (`{task_id, task_key, title}` of the task it was filed
+  while working on, or null), read the same way by `OverviewStore.backlog_filed_from`.
 - `foreman/api/routers/backlog.py`: `GET` and `POST
   /projects/{id}/backlog`, `POST /projects/{id}/backlog/plan`,
   `POST /tasks/{id}/decline`, `POST /tasks/{id}/unplan`.
@@ -1850,7 +1852,10 @@ task key). Only the decision is stored; the state is worked out.
 - `foreman/services/findings.py` — the one read shared by `GET
   /projects/{id}/findings[/{finding}]` and `foreman finding list|show
   --json`, in a fixed number of queries per list; `findings_of_tasks()` names
-  a task's findings in the backlog and task reads.
+  a task's findings in the backlog and task reads. With `?brief=true` the API's list
+  leaves out each finding's `detail` and `evidence` (the page reads the opened one
+  whole), and `to_decide` counts over every match what waits: `first` (S1 and S2,
+  `URGENT_SEVERITIES`) and `later`.
 - `foreman/api/routers/findings.py`, `foreman/cli/findings.py` — the routes
   and `foreman finding add|list|show|accept|decline|duplicate|severity|undo|collect`.
 - Agents' and reviews' findings (ADR-0045 section 2): `runner/signals.py`
@@ -1945,9 +1950,9 @@ per project (`FOR-N3`).
   `discard_note` and `fix_note`; `foreman/api/routers/notes.py`,
   `foreman/cli/notes.py`. `waiting_notes()` counts, in one read for every
   project, the notes that wait for a person (`services/workspace.py`: Needs you
-  and the Backlog's counts). In the frontend `pages/shared/NoteRow.jsx` and
+  and the count of the tab Notes). In the frontend `pages/shared/NoteRow.jsx` and
   `useNoteDecisions.jsx` are one note and what a person does with it, for the
-  Backlog's tab (`pages/project/NotesTab.jsx`) and for a worker's or a
+  tab of the project's Settings (`pages/settings/NotesTab.jsx`) and for a worker's or a
   resource's page (`pages/shared/Notes.jsx`). `QuestionMutations.answer_question`,
   `TaskService.answer_question`, `POST /tasks/{id}/answer` and
   `foreman task answer --keep-note` keep an answer as a note in one
@@ -2121,8 +2126,8 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `task_title`, `step` of the task in flight), `active_sprint` (`id`,
   `title`, `task_counts` by status, `needs_you`, `spend_usd`, or null),
   `needs_you`, `backlog` (filed and accepted tasks in the backlog),
-  `backlog_needs_you` (what in it waits for a person: requests to answer, S1 and S2 findings and
-  agents' notes to decide), `notes_to_decide` (those notes alone),
+  `backlog_needs_you` (what in it waits for a person: requests to answer, S1 and S2 findings to
+  decide), `notes_to_decide` (agents' notes to decide, which are in the project's Settings),
   `latest_milestone` (or null) and `last_activity_at` (when a step last ended or a
   milestone happened). Its query count depends on the number of
   projects, never on sprints or tasks.
@@ -2357,9 +2362,9 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 |---|---|
 | `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the left bar or the drawer, the top bar, the side bar), `Bar.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the search), `Path.jsx`, `places.js` (the bar's entries and which one a route selects, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `activity`, `machines`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
-| `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine` and `WithDetails` (`docs/guide/dashboard-page-layout.md`) |
+| `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine`, `WithDetails` and `WithOpened` (`docs/guide/dashboard-page-layout.md`) |
 | `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
-| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Resources: the machines, their workers, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Resources: the machines, their workers, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow, Notes), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2425,10 +2430,10 @@ overtaken, and keeps the result that has the focus in the list when a later
 answer (the backlog's, the slowest) puts closer ones before it; `app/findKeys.js` says which key presses open the field, never one
 made in a field. `/dashboard/<key>` is the route `key` (`pages/find/KeyPage.jsx`):
 it looks the key up the same way and puts the thing's own address in its place.
-A finding is at `.../findings?finding=<key>`, a note at `.../notes?note=<key>`.
+A finding is at `.../findings?finding=<key>`, a note at `.../settings/notes?note=<key>`, a backlog task opened beside the list at `.../backlog?task=<key>`.
 
 The addresses of one thing's tabs (a task's five, a sprint's
-list, board, activity and checks, the project settings' four) are one page: `app/pages.js` maps
+list, board, activity and checks, the project settings' five) are one page: `app/pages.js` maps
 them to one component and `pageKey` gives them one key, so the head of the
 page stays mounted and is not read again when the tab changes.
 

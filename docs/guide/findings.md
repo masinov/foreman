@@ -410,7 +410,9 @@ git check is `repo/escape_checks.py`. Events: `finding.escape_set`,
 The same operations, under the dashboard's credential (a project API token is
 refused, ADR-0013, ADR-0017; errors use ADR-0019's envelope):
 
-- `GET /api/v1/projects/{id}/findings?state=&severity=&q=&limit=&offset=`
+- `GET /api/v1/projects/{id}/findings?state=&severity=&q=&brief=&limit=&offset=`: with
+  `brief=true` without each finding's `detail` and `evidence`; `to_decide` counts, over every
+  match, what waits to be decided: `first` (S1 and S2) and `later`
 - `POST /api/v1/projects/{id}/findings` `{title, severity, detail, evidence, path, task, run_id, commit}`
 - `GET /api/v1/projects/{id}/findings/{finding}`
 - `POST /api/v1/projects/{id}/findings/accept` `{findings: [...], title, labels}`: a

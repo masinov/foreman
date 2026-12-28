@@ -1149,6 +1149,61 @@ class TestBacklogFindingsAndNotes:
         expect(page.get_by_text("Accepted 2 findings into E2E-9.")).to_be_visible()
         assert sent[1] == {"findings": ["f408", "f407"]}
 
+    def test_the_other_decisions_and_planning_with_the_keyboard_alone(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "findings", 1440, query="?finding=E2E-F408")
+        sent = []
+        base = f"**/api/v1/projects/{_PROJECT_ID}"
+
+        def take(route) -> None:
+            sent.append((route.request.url.split(f"{_PROJECT_ID}/")[1], route.request.post_data_json))
+            route.fulfill(json={"finding": _FINDINGS[2], "tasks": [], "notes": []})
+
+        for action in ("findings/*/decline", "findings/*/duplicate", "findings/*/severity", "findings/*/undo", "backlog/plan"):
+            page.route(f"{base}/{action}", take)
+        opened = page.get_by_role("complementary", name="The opened finding")
+
+        def press(name: str, *keys: str) -> None:
+            page.get_by_role("button", name=name, exact=True).focus()
+            for key in keys:
+                page.keyboard.press(key)
+
+        press("Actions for E2E-F408", "Enter", "Enter")
+        dialog = page.get_by_role("dialog", name="Correct severity of E2E-F408")
+        expect(dialog.get_by_role("combobox")).to_be_focused()
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        expect(dialog).to_have_count(0)
+        press("Actions for E2E-F408", "Enter", "ArrowDown", "Enter")
+        dialog = page.get_by_role("dialog", name="Mark E2E-F408 duplicate")
+        expect(dialog.get_by_label("Duplicate of")).to_be_focused()
+        page.keyboard.type("E2E-F407")
+        page.keyboard.press("Enter")
+        expect(dialog).to_have_count(0)
+        press("Decline E2E-F408", "Enter")
+        dialog = page.get_by_role("dialog", name="Decline E2E-F408")
+        expect(dialog.get_by_label("Why it is declined")).to_be_focused()
+        page.keyboard.type("Not so")
+        dialog.get_by_role("button", name="Decline finding").focus()
+        page.keyboard.press("Enter")
+        expect(dialog).to_have_count(0)
+        page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}/findings?state=all&finding=E2E-F404")
+        expect(opened).to_be_visible()
+        press("Undo decision on E2E-F404", "Enter")
+        expect(page.get_by_text("Undid decision on E2E-F404.")).to_be_visible()
+        self._open(page, live_dashboard_url, "backlog", 1440)
+        page.get_by_role("checkbox", name=re.compile("^Select: A note a person keeps")).focus()
+        page.keyboard.press("Space")
+        press("Plan into a sprint", "Enter", "Enter")
+        expect(page.get_by_role("menu")).to_have_count(0)
+        page.wait_for_timeout(100)
+        assert sent == [
+            ("findings/f408/severity", {"severity": "S2"}), ("findings/f408/duplicate", {"of": "E2E-F407"}),
+            ("findings/f408/decline", {"reason": "Not so"}), ("findings/f404/undo", {}),
+            ("backlog/plan", {"task_ids": ["t286"], "sprint_id": "s"}),
+        ]
+
     def test_the_old_address_of_the_notes_leads_to_their_tab(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "notes", 1440)
         page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}/notes?note=E2E-N3")
