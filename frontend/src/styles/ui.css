@@ -1295,10 +1295,12 @@
   }
 }
 
-/* Where the details are under the page a title's column is narrow, and it takes up to four. */
-@media (min-width: 761px) and (max-width: 1099px) {
-  .cell-line--title > a {
-    -webkit-line-clamp: 4;
+/* On a narrow page, or beside a side bar, a title's column is narrow, and it takes up to four. */
+@media (min-width: 761px) {
+  @container page (max-width: 960px) {
+    .cell-line--title > a {
+      -webkit-line-clamp: 4;
+    }
   }
 }
 

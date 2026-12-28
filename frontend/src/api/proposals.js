@@ -1,4 +1,4 @@
-import { queryString, segment } from "./client";
+import { segment } from "./client";
 
 // Proposals: changes the manager proposes; nothing happens until a person
 // confirms (ADR-0022). A proposal is
@@ -9,11 +9,6 @@ import { queryString, segment } from "./client";
 
 export function getProposal(client, proposalId, options) {
   return client.get(`/proposals/${segment(proposalId)}`, options);
-}
-
-/** A page of a project's proposals, newest first: `{ proposals, total }`. */
-export function listProposals(client, projectId, { state, limit, offset } = {}, options) {
-  return client.get(`/projects/${segment(projectId)}/proposals${queryString({ state, limit, offset })}`, options);
 }
 
 /** Apply it as the person confirming. Answers the proposal, `confirmed` or `failed`. */

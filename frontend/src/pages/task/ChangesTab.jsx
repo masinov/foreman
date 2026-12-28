@@ -343,7 +343,7 @@ export function ChangesTab({ task, changes, sawDiff }) {
     },
     {
       key: "lines",
-      phone: "end",
+      phone: "beside",
       header: "Lines changed",
       numeric: true,
       className: "task-files__lines",

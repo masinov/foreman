@@ -177,7 +177,7 @@
   }
 
   /* A question may be a page long, and Answer leads to all of it. */
-  .needs-you__what .row-link {
+  .needs-you .table.needs-you__table .needs-you__what .row-link {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;

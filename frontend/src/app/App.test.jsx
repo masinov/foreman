@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { ROUTES } from "./routes";
 import { PAGES, SIGNED_OUT_PAGES } from "./pages";

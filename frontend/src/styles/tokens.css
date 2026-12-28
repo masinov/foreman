@@ -365,7 +365,7 @@
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
     --board-column-width: 280px;
-    --filter-width: 200px; /* beside its band's title, on the same line */
+    --filter-width: 212px; /* beside its band's title, on the same line */
     --tab-gap: 18px;
     --dialog-top: 48px;
   }
