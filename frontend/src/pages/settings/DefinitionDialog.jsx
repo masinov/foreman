@@ -179,11 +179,7 @@ export function DefinitionDialog({
           {asText ? (
             <Field
               label={`The ${kind} as TOML`}
-              hint={
-                textOnly
-                  ? definition?.reason
-                  : "Saving as text saves this TOML directly; unsaved changes made in the form are not carried over."
-              }
+              hint={textOnly ? definition?.reason : undefined}
               multiline
               className="definition__text"
               spellCheck={false}

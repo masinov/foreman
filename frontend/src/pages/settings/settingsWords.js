@@ -8,18 +8,6 @@ export const DECIDERS = [
   { value: "auto", word: "Foreman" },
 ];
 
-/** Whether a finished sprint gets a checkpoint note. */
-export const NOTE_CHOICES = [
-  { value: "on", word: "Write one" },
-  { value: "off", word: "No note" },
-];
-
-/** Plain on/off choices for generated files (changelog, status/sprint copies). */
-export const ON_OFF_CHOICES = [
-  { value: "on", word: "On" },
-  { value: "off", word: "Off" },
-];
-
 export const decider = (value) => DECIDERS.find((entry) => entry.value === value)?.word ?? humanize(value);
 
 /** The decisions an exception rule can send elsewhere, in the order the page lists them. */
@@ -29,10 +17,12 @@ export const RULE_DECISIONS = [
   { key: "merge_approval", label: "Approve merges" },
 ];
 
-/** The setting that says who answers a gate with this policy, by its name on the page. */
+/** The setting that says who answers a gate with this policy, by its group and its name on the page. */
 export const SETTING_OF_GATE = {
-  ...Object.fromEntries(RULE_DECISIONS.map(({ key, label }) => [key, label])),
-  sprint_completion: "Finish sprints",
+  triage: "Approvals: Requests from agents and other systems",
+  plan_approval: "Approvals: Plans",
+  merge_approval: "Approvals: Merges",
+  sprint_completion: "Approvals: Finishing a sprint",
 };
 
 const NOTIFICATION_WORDS = {
@@ -57,7 +47,8 @@ export function ruleDecisionLabel(decision) {
 
 /** The host-level settings the page shows, with what each is called and says when empty. */
 const MACHINE_ROWS = {
-  worktree_root: { label: "Working copies", empty: "The default, inside the project's .foreman folder" },
+  max_parallel_tasks: { label: "Tasks at once, at most", empty: "Not set" },
+  worktree_root: { label: "Folder of the working copies", empty: "The default, inside the project's .foreman folder" },
   worktree_setup_command: { label: "Set up a working copy with", empty: "Nothing" },
   worktree_link_paths: { label: "Linked into each working copy", empty: "Nothing" },
   context_dir: { label: "Context folder", empty: "The default" },

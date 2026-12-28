@@ -312,8 +312,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
       {backend === "codex" ? (
         <div className="field">
           <span className="field__hint">
-            Run <code>foreman worker check-codex</code> as the worker user to list models. Codex reports tokens only.
-            The dollar limit cannot stop a Codex run.
+            The cost limit cannot stop a Codex run. <code>foreman worker check-codex</code>, run as the worker user, lists its models.
           </span>
           {codexSandbox ? (
             <label className="ticks__label">
@@ -326,9 +325,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
       {backend === "agy" ? (
         <div className="field">
           <span className="field__hint">
-            Run <code>foreman worker check-agy</code> as the worker user to list models. agy reports tokens only.
-            The dollar limit cannot stop an agy run. A sandboxed role, a role with no tools, and a role kept from web
-            search cannot run on agy.
+            The cost limit cannot stop an agy run, and a role that is sandboxed, has no tools or is kept from web search cannot
+            run on agy. <code>foreman worker check-agy</code>, run as the worker user, lists its models.
           </span>
         </div>
       ) : null}
@@ -374,14 +372,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
               value={escalateAfter}
               onChange={(event) => setEscalateAfter(event.target.value)}
             />
-            <span className="field__hint">
-              Cheapest first. The run ended without a result, the review sent it back or the tests failed: that is a failure.
-              After the last model fails that many times, the task waits for a person.
-            </span>
           </>
-        ) : (
-          <span className="field__hint">With one model it never moves up.</span>
-        )}
+        ) : null}
       </div>
 
       <div className="field">
@@ -398,7 +390,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           <Ticks legend="Tools it may use" names={known} chosen={tools} onChange={setTools} />
         ) : (
           <span className="field__hint">
-            {tools.length ? `Keeps the role's tool list: ${tools.join(", ")}. Codex uses the shell for reads.` : "No tools selected."}
+            {tools.length ? `Its tools stay: ${tools.join(", ")}.` : "No tools selected."}
           </span>
         )}
         {!every && known.length > 0 && !tools.length ? (
@@ -453,8 +445,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         </Select>
         {scopeKind === "paths" ? (
           <Field
-            label="Paths it may change"
-            hint="One pattern on each line, relative to the repository, such as docs/** or *.md."
+            label="Paths it may change, one pattern on each line"
+            placeholder="docs/**"
             multiline
             spellCheck={false}
             value={scopePaths}
@@ -462,8 +454,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           />
         ) : null}
         <span className="field__hint">
-          After its step, a commit that changes any other path blocks the task for a person to look at. A role that runs in a
-          sandbox or runs no command changes nothing.
+          A commit that changes a path it may not blocks the task.
         </span>
       </div>
 

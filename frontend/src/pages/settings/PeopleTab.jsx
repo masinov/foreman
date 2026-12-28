@@ -9,13 +9,15 @@ import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
 import { formatDay, humanize } from "../../ui/format";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { Select } from "../../ui/Select";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 
-// What each role may do, in the words of ADR-0050 section 2.
-const ROLE_HINT =
-  "A member works on the project's tasks and sprints. An owner also changes its settings and its people, and approves any task's merge.";
+// What each role may do, where one is given (ADR-0050 section 2).
+const ROLE_WORDS = {
+  [PROJECT_ROLES.member]: "Member: its tasks and sprints",
+  [PROJECT_ROLES.owner]: "Owner: also its settings, its people and any merge",
+};
 
 function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
   const client = useApiClient();
@@ -57,14 +59,12 @@ function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add a person"
-      description="They see this project and can work in it. They need an account first: an administrator makes one on the People page."
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Login"
-          hint="What they sign in with, for example ana."
           value={login}
           onChange={(event) => {
             setLogin(event.target.value);
@@ -82,11 +82,10 @@ function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
           <Select id={roleId} value={role} onChange={(event) => setRole(event.target.value)}>
             {roles.map((option) => (
               <option key={option} value={option}>
-                {humanize(option)}
+                {ROLE_WORDS[option] ?? humanize(option)}
               </option>
             ))}
           </Select>
-          <span className="field__hint">{ROLE_HINT}</span>
         </div>
         {error ? (
           <p className="notice notice--error" role="alert">
@@ -145,6 +144,7 @@ export function PeopleTab({ projectId }) {
     {
       key: "person",
       header: "Person",
+      track: NEAR,
       render: (member) => (
         <span className={member.disabled ? "row-name quiet" : "row-name"}>
           {member.name} <span className="quiet">{member.login}</span>
@@ -155,6 +155,7 @@ export function PeopleTab({ projectId }) {
     {
       key: "role",
       header: "Role",
+      track: NEAR,
       className: "secondary",
       render: (member) =>
         canManage ? (
@@ -226,7 +227,6 @@ export function PeopleTab({ projectId }) {
           columns={columns}
         />
       )}
-      {data ? <p className="notice">{ROLE_HINT} Administrators see and change every project.</p> : null}
 
       <AddMemberDialog
         open={adding}

@@ -57,7 +57,7 @@ function Chosen({ projectId, workflow, effective }) {
         ],
         [
           "Chosen by",
-          rules.length ? `${rules.map(ruleWords).join(" ")} Otherwise ${workflow.id}.` : "The project, for every task that names no other",
+          rules.length ? `${rules.map(ruleWords).join(" ")} Otherwise ${workflow.id}.` : "The project",
         ],
         effective.sprint_workflow
           ? [
@@ -184,9 +184,6 @@ function Requirements({ workflow, enforced }) {
         <p className="notice">The completion guard is off for this project, so a merge is not held to these.</p>
       )}
       <RequirementsTable workflow={workflow} />
-      <p className="wf-about">
-        A person may pass over one of them by an override with a reason. It is then shown as passed over, never as met.
-      </p>
     </>
   );
 }

@@ -53,7 +53,6 @@ export function ChangeWorkflowDialog({ open, projectId, current, onClose, onChan
     <Dialog
       open={open}
       title="Use another workflow"
-      description="Choose the workflow this project runs its tasks through."
       onClose={onClose}
       footer={
         <>

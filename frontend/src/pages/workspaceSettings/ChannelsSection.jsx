@@ -73,19 +73,18 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add channel"
-      description="Foreman sends a JSON message to this address. The project's notification setting decides what is sent."
+      description="What is sent is the project's own setting, Tell me."
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         {projects.length === 0 ? (
-          <p className="notice">There are no projects yet. A channel belongs to a project.</p>
+          <p className="notice">There are no projects yet.</p>
         ) : (
           <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />
         )}
         <Field
           label="Name"
-          hint="For example ops-channel. Each name is used once per project."
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -97,7 +96,7 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
         />
         <Field
           label="Address"
-          hint="An http:// or https:// URL that accepts a POST."
+          placeholder="https://"
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
@@ -107,8 +106,9 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
           required
         />
         <Field
-          label="Signing key variable"
-          hint="Optional. The name of an environment variable on this machine that holds the key each message is signed with. The key itself is never stored."
+          label="Environment variable with the signing key"
+          hint="The variable's name, never the key: what is typed here is stored."
+          placeholder="None"
           value={secretEnv}
           onChange={(event) => setSecretEnv(event.target.value)}
         />

@@ -5,6 +5,8 @@ import { ApiError, errorSentence } from "../../api/client";
 import { getProjectSettings, updateProjectSettings } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
+import { paths } from "../../app/paths";
+import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { useNotice } from "../../ui/Toast";
@@ -14,11 +16,11 @@ import { PolicyRules } from "./PolicyRules";
 import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
+import { ReadOnlyRow, SettingRow, SettingsColumns, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
 import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
-import { DECIDERS, machineRows, NOTE_CHOICES, NOTIFICATIONS, ON_OFF_CHOICES } from "./settingsWords";
+import { DECIDERS, machineRows, NOTIFICATIONS } from "./settingsWords";
 
 function Choice({ options, value, onChange, ...controlProps }) {
   return (
@@ -53,8 +55,24 @@ const REQUESTS = [
 ];
 
 const TASK_PICKING = [
-  { value: "directed", word: "Off" },
-  { value: "autonomous", word: "On" },
+  { value: "directed", word: "Never started" },
+  { value: "autonomous", word: "Started by Foreman" },
+];
+
+// Foreman does more than finish it, and the choice says so.
+const FINISHERS = [
+  { value: "human", word: "A user" },
+  { value: "auto", word: "Foreman, which starts the next" },
+];
+
+const AT_THE_END = [
+  { value: "on", word: "When a sprint finishes" },
+  { value: "off", word: "Never" },
+];
+
+const AT_BOTH_ENDS = [
+  { value: "on", word: "When a sprint starts and finishes" },
+  { value: "off", word: "Never" },
 ];
 
 function MachineValue({ value, empty, code }) {
@@ -207,7 +225,19 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
 
   const effective = settings.effective;
   const repository = useResource(["workspace"], getWorkspace).data?.projects.find((project) => project.id === projectId)?.repo_path;
-  const machine = machineRows(settings.host_level_settings, effective);
+  const host = [
+    repository ? (
+      <ReadOnlyRow key="repository" label="Repository">
+        <Mono>{repository}</Mono>
+      </ReadOnlyRow>
+    ) : null,
+    ...machineRows(settings.host_level_settings, effective).map((entry) => (
+      <ReadOnlyRow key={entry.key} label={entry.label}>
+        <MachineValue value={entry.value} empty={entry.empty} code={entry.code} />
+      </ReadOnlyRow>
+    )),
+  ].filter(Boolean);
+  const half = Math.ceil(host.length / 2);
 
   function row({ key, label, hint, spoken, render }) {
     return (
@@ -227,7 +257,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
   }
 
   /** `empty` is what an empty field means: its placeholder, and said with its unit to who does not see them. */
-  function textRow(key, label, hint, { empty = "", unit = null, ...extra } = {}) {
+  function textRow(key, label, { hint, empty = "", unit = null, ...extra } = {}) {
     return row({
       key,
       label,
@@ -244,121 +274,124 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
       {readOnly ? <p className="notice">{OWNERS_ONLY}</p> : null}
       <form className="page-stack" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
         <fieldset className="page-stack settings__fields" disabled={readOnly}>
-          <SettingsSection id="settings-who" title="Who decides">
-            {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
-            {choiceRow("merge_approval", "Approve merges", DECIDERS, "After tests and review")}
-            {choiceRow("sprint_completion", "Finish sprints", DECIDERS, draft.sprint_completion === "auto"
-              ? "When no task is left. Foreman then starts the next sprint"
-              : "When no task is left. The next sprint then waits until a user starts it")}
-            <SettingRow label="Exceptions" error={errors.policy_rules} group>
-              {(controlProps) => (
-                <PolicyRules
-                  rules={draft.policy_rules}
-                  onChange={(rules) => set("policy_rules", rules)}
-                  describedBy={controlProps["aria-describedby"]}
-                />
-              )}
-            </SettingRow>
-          </SettingsSection>
+          <SettingsColumns>
+            <>
+              <SettingsSection id="settings-approvals" title="Approvals">
+                {choiceRow("plan_approval", "Plans", DECIDERS)}
+                {choiceRow("merge_approval", "Merges", DECIDERS)}
+                {choiceRow("sprint_completion", "Finishing a sprint", FINISHERS)}
+                {choiceRow("task_selection_mode", "Unplanned backlog work", TASK_PICKING)}
+                {draft.task_selection_mode === "autonomous" ? (
+                  <>
+                    {textRow("max_autonomous_tasks", "Unplanned tasks per sprint", { inputMode: "numeric" })}
+                    {choiceRow("triage", "Requests from agents and other systems", REQUESTS)}
+                  </>
+                ) : null}
+                <SettingRow label="Exceptions" error={errors.policy_rules} group>
+                  {(controlProps) => (
+                    <PolicyRules
+                      rules={draft.policy_rules}
+                      onChange={(rules) => set("policy_rules", rules)}
+                      describedBy={controlProps["aria-describedby"]}
+                    />
+                  )}
+                </SettingRow>
+              </SettingsSection>
 
-          <SettingsSection id="settings-pick" title="Task picking">
-            {choiceRow(
-              "task_selection_mode",
-              "Foreman starts backlog work",
-              TASK_PICKING,
-              draft.task_selection_mode === "autonomous"
-                ? "After what you planned, it takes the next task from the backlog"
-                : "It runs only what is planned into the active sprint",
-            )}
-            {draft.task_selection_mode === "autonomous" ? (
-              <>
-                {textRow("max_autonomous_tasks", "At most, per sprint", "Backlog tasks it may start on its own")}
-                {choiceRow("triage", "Requests from agents and other systems", REQUESTS, "Before Foreman may start one")}
-              </>
-            ) : null}
-          </SettingsSection>
+              <SettingsSection id="settings-limits" title="Limits">
+                {textRow("cost_limit_per_task_usd", "Spend per task", { unit: "USD", empty: "No limit", inputMode: "decimal" })}
+                {textRow("cost_limit_per_sprint_usd", "Spend per sprint", { unit: "USD", empty: "No limit", inputMode: "decimal" })}
+                {textRow("time_limit_per_task_ms", "Time per task", { unit: "minutes", empty: "No limit", inputMode: "decimal" })}
+                {textRow("max_step_visits", "Attempts at one step", { inputMode: "numeric" })}
+                {textRow("review_diff_max_chars", "Cut a reviewed change after", { unit: "characters", inputMode: "numeric" })}
+              </SettingsSection>
 
-          <SettingsSection id="settings-limits" title="Limits">
-            {textRow("cost_limit_per_task_usd", "Spend per task", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
-            {textRow("cost_limit_per_sprint_usd", "Spend per sprint", null, { unit: "USD", empty: "No limit", inputMode: "decimal" })}
-            {textRow("time_limit_per_task_ms", "Time per task", null, { unit: "minutes", empty: "No limit", inputMode: "decimal" })}
-            {textRow("max_step_visits", "Attempts at one step", "Then the task is parked", { inputMode: "numeric" })}
-            {textRow("max_live_worktrees", "Tasks in progress at once", "Each has its own working copy", { empty: "No limit", inputMode: "numeric" })}
-          </SettingsSection>
+              <SettingsSection id="settings-models" title="Models">
+                {textRow("default_model", "Agents", { empty: "The runner's default", size: "name" })}
+                {textRow("meta_agent_model", "Manager", { empty: "The runner's default", size: "name" })}
+              </SettingsSection>
 
-          <SettingsSection id="settings-models" title="Models">
-            {textRow("default_model", "Default model", null, { empty: "The runner's default", size: "name" })}
-            {textRow("meta_agent_model", "Manager model", null, { empty: "The runner's default", size: "name" })}
-          </SettingsSection>
+              <SettingsSection id="settings-routing" title="Labels and path groups">
+                <SettingRow label="Labels" error={errors.labels} group>
+                  {(controlProps) => (
+                    <ProjectLabels
+                      labels={draft.labels}
+                      onChange={(value) => set("labels", value)}
+                      describedBy={controlProps["aria-describedby"]}
+                    />
+                  )}
+                </SettingRow>
+                <SettingRow label="Path groups" error={errors.path_groups} group>
+                  {(controlProps) => (
+                    <PathGroups
+                      groups={draft.path_groups}
+                      onChange={(value) => set("path_groups", value)}
+                      describedBy={controlProps["aria-describedby"]}
+                    />
+                  )}
+                </SettingRow>
+              </SettingsSection>
+            </>
+            <>
+              <SettingsSection id="settings-parallel" title="Parallel work">
+                {textRow("parallel_tasks", "Tasks at once", {
+                  unit: effective.max_parallel_tasks ? `at most ${effective.max_parallel_tasks}` : null,
+                  inputMode: "numeric",
+                })}
+                {textRow("max_live_worktrees", "Unfinished working copies", { empty: "No limit", inputMode: "numeric" })}
+              </SettingsSection>
 
-          <SettingsSection id="settings-tests" title="Tests">
-            {textRow(
-              "test_command",
-              "Test command",
-              "JUnit XML reports it writes to $FOREMAN_TEST_REPORT_DIR say how many tests ran",
-              { size: "wide", code: true },
-            )}
-            {textRow(
-              "chosen_tests_command",
-              "Command for chosen tests",
-              "Shows that a planner's checks fail before the work. {tests} stands for the test files, and it writes reports too",
-              { size: "wide", code: true, empty: "Not set: the checks are not run first" },
-            )}
-            {textRow("test_timeout_seconds", "Give up after", null, { unit: "minutes", empty: "Never", inputMode: "decimal" })}
-          </SettingsSection>
+              <SettingsSection
+                id="settings-notify"
+                title="Notifications"
+                actions={<Link className="band-link" href={paths.workspaceSettings()}>Channels</Link>}
+              >
+                {choiceRow("notification", "Tell me", NOTIFICATIONS)}
+              </SettingsSection>
 
-          <SettingsSection id="settings-notify" title="Notifications and history">
-            {choiceRow("notification", "Tell me", NOTIFICATIONS, "Channels are set up in workspace settings")}
-            {textRow("event_retention_days", "Keep events", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
-            {textRow("run_retention_days", "Keep runs", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
-            {textRow("prompt_retention_days", "Keep prompts", null, { unit: "days", empty: "Forever", inputMode: "numeric" })}
-          </SettingsSection>
+              <SettingsSection id="settings-history" title="History">
+                {textRow("event_retention_days", "Delete events after", { unit: "days", empty: "Never", inputMode: "numeric" })}
+                {textRow("run_retention_days", "Delete runs after", { unit: "days", empty: "Never", inputMode: "numeric" })}
+                {textRow("prompt_retention_days", "Delete prompts after", { unit: "days", empty: "Never", inputMode: "numeric" })}
+              </SettingsSection>
 
-          <SettingsSection id="settings-routing" title="Labels and path groups">
-            <SettingRow label="Labels" error={errors.labels} group>
-              {(controlProps) => (
-                <ProjectLabels
-                  labels={draft.labels}
-                  onChange={(value) => set("labels", value)}
-                  describedBy={controlProps["aria-describedby"]}
-                />
-              )}
-            </SettingRow>
-            <SettingRow label="Path groups" error={errors.path_groups} group>
-              {(controlProps) => (
-                <PathGroups
-                  groups={draft.path_groups}
-                  onChange={(value) => set("path_groups", value)}
-                  describedBy={controlProps["aria-describedby"]}
-                />
-              )}
-            </SettingRow>
-          </SettingsSection>
+              <SettingsSection id="settings-repository" title="Repository">
+                {textRow("default_branch", "Merges land on", { size: "name", code: true })}
+                {textRow("spec_path", "Specification file", { empty: "None", size: "wide", code: true })}
+                {textRow("adr_dir", "Number the ADRs in", {
+                  hint: "Renames its new-<slug>.md files and rewrites the index in its README.md",
+                  empty: "No folder",
+                  size: "wide",
+                  code: true,
+                })}
+                {choiceRow("write_checkpoint_notes", "Commit a note to docs/checkpoints", AT_THE_END)}
+                {choiceRow("generate_changelog", "Write CHANGELOG.md", AT_THE_END, "Removes the files in changes/ that it takes in")}
+                {choiceRow(
+                  "generate_copies",
+                  "Write status and sprint copies",
+                  AT_BOTH_ENDS,
+                  "Overwrites docs/STATUS.md, docs/sprints/current.md and docs/sprints/backlog.md",
+                )}
+              </SettingsSection>
+            </>
+          </SettingsColumns>
 
-          <SettingsSection id="settings-advanced" title="Advanced">
-            {textRow("default_branch", "Merges land on", "The branch finished tasks are merged into", { size: "name", code: true })}
-            {textRow("spec_path", "Specification", "A file in the repository that agents are pointed to", { empty: "None", size: "wide", code: true })}
-            {textRow("review_diff_max_chars", "Reviewer reads at most", "A longer change is cut, and the reviewer is told", { unit: "characters", size: "name", inputMode: "numeric" })}
-            {choiceRow(
-              "write_checkpoint_notes",
-              "Checkpoint note",
-              NOTE_CHOICES,
-              "When a sprint is finished, a note of its tasks is committed to docs/checkpoints/ before the sprint is tagged",
-            )}
-            {textRow("adr_dir", "Decisions folder", "ADRs written as new-<slug>.md in this folder are numbered when a task merges, and its README.md index is generated", { empty: "None", size: "wide", code: true })}
-            {choiceRow(
-              "generate_changelog",
-              "Changelog",
-              ON_OFF_CHOICES,
-              "When a sprint is finished, CHANGELOG.md gets a section built from the files in changes/, which are removed, in the same commit",
-            )}
-            {choiceRow(
-              "generate_copies",
-              "Status and sprint copies",
-              ON_OFF_CHOICES,
-              "Foreman writes docs/STATUS.md and docs/sprints/current.md from its database when a sprint starts and when it finishes, with the finished sprint's copy in docs/sprints/archive/ and a copy of the backlog in docs/sprints/backlog.md",
-            )}
-          </SettingsSection>
+          <SettingsSection
+            id="settings-tests"
+            title="Tests"
+            columns={[
+              <React.Fragment key="commands">
+                {textRow("test_command", "Command", { hint: "Write its JUnit XML reports to $FOREMAN_TEST_REPORT_DIR", size: "wide", code: true })}
+                {textRow("chosen_tests_command", "Command for chosen tests", {
+                  hint: "{tests} stands for the test files; write its reports there too",
+                  size: "wide",
+                  code: true,
+                  empty: "None: a plan's checks are not run first",
+                })}
+              </React.Fragment>,
+              textRow("test_timeout_seconds", "Time limit", { unit: "minutes", empty: "No limit", inputMode: "decimal" }),
+            ]}
+          />
         </fieldset>
 
         {readOnly ? null : (
@@ -386,18 +419,8 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
         id="settings-machine"
         title="This machine"
         actions={readOnly ? null : <Mono>foreman config {projectId} --set key=value</Mono>}
-      >
-        {repository ? (
-          <ReadOnlyRow label="Repository">
-            <Mono>{repository}</Mono>
-          </ReadOnlyRow>
-        ) : null}
-        {machine.map((entry) => (
-          <ReadOnlyRow key={entry.key} label={entry.label}>
-            <MachineValue value={entry.value} empty={entry.empty} code={entry.code} />
-          </ReadOnlyRow>
-        ))}
-      </SettingsSection>
+        columns={[host.slice(0, half), host.slice(half)]}
+      />
     </Page>
   );
 }

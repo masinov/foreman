@@ -91,6 +91,7 @@ export const CODECS = {
   cost_limit_per_task_usd: money,
   cost_limit_per_sprint_usd: money,
   time_limit_per_task_ms: minutes(60000),
+  parallel_tasks: { ...whole({ required: true, positive: true }) },
   max_step_visits: { ...whole({ required: true, positive: true }) },
   max_live_worktrees: { ...whole({ zeroIsEmpty: true }), empty: 0 },
   default_model: text,

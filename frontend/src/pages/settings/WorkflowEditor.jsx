@@ -628,8 +628,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
             {step.role === COMMAND ? (
               <>
                 <Field
-                  label="Command"
-                  hint="One line, run in the task's working copy. Put a longer script in a file."
+                  label="Command, on one line"
                   error={fieldErrors[step.key]?.command}
                   className="wf-editor__command"
                   placeholder="e.g. ./venv/bin/ruff check foreman tests"
@@ -641,8 +640,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                   }}
                 />
                 <Field
-                  label="Time limit, seconds"
-                  hint="Empty: 1800 seconds (30 minutes). 0: no limit."
+                  label="Time limit in seconds, 0 for none"
                   error={fieldErrors[step.key]?.timeout_seconds}
                   inputMode="numeric"
                   placeholder="1800"

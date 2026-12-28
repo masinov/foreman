@@ -4,23 +4,46 @@
   margin: 0;
 }
 
+/* Two columns with a line between them, which falls to the end of the longer one. */
+.settings-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.section > .settings-columns {
+  margin-inline: calc(-1 * var(--page-gutter));
+}
+
+.section > .settings-columns > .settings-columns__column {
+  padding-inline: var(--page-gutter);
+}
+
+.settings-columns__column {
+  min-width: 0;
+}
+
+.settings-columns__column + .settings-columns__column {
+  border-left: var(--line-width) solid var(--color-line-frame);
+}
+
+/* A row's line runs from edge to edge of its column (docs/design/look/07-settings.html). */
 .setting-row {
   display: grid;
   grid-template-columns: var(--setting-name-width) minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   align-items: start;
-  padding-block: var(--setting-row-padding);
-  border-bottom: var(--line-width) solid var(--color-line-row);
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding: var(--setting-row-padding) var(--page-gutter);
 }
 
-.setting-row:last-child {
-  border-bottom: 0;
+.setting-row + .setting-row {
+  border-top: var(--line-width) solid var(--color-line-row);
 }
 
 .setting-row__label {
   margin: 0;
   padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
-  color: var(--color-text);
+  color: var(--color-text-secondary);
 }
 
 .setting-row__value {
@@ -35,47 +58,43 @@
   min-height: var(--control-height);
 }
 
-/* The hint stands beside its control while it has room to be read, else under it. */
 .setting-row__control {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .setting-row__control > .select {
-  min-width: var(--setting-number-width);
+  min-width: min(100%, var(--setting-number-width));
   max-width: 100%;
 }
 
-.setting-row__control > .setting-row__hint {
-  flex: 1 1 var(--setting-hint-width);
-  min-width: 0;
-}
-
-/* On the line of the name at the left, and of the control before it. */
-.setting-row__control > .setting-row__hint,
+/* On the line of the name at the left. */
 .setting-row__text {
   padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
 }
 
 .setting-row__input--narrow {
   width: var(--setting-number-width);
+  max-width: 100%;
 }
 
 .setting-row__input--name {
   width: var(--setting-text-width);
+  max-width: 100%;
 }
 
-/* A path or a command: wide enough to read one without scrolling inside the field. */
+/* A path or a command: as wide as its column, to be read without scrolling inside the field. */
 .setting-row__input--wide {
-  width: var(--setting-wide-width);
-  max-width: 100%;
+  width: 100%;
 }
 
 .setting-row__hint {
   color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
 }
 
 .setting-row__error {
@@ -138,14 +157,58 @@
   color: var(--color-text-secondary);
 }
 
+/* Two columns under a table have no line over them yet. */
+.page-stack > .section + .settings-columns > .settings-columns__column > .section:first-child > .section-heading:first-child {
+  min-height: var(--band-height);
+  border-top: var(--line-width) solid var(--color-line-frame);
+}
+
+/* Little room for two: the names give way first, and one group's rows, with commands and paths, take the whole width. */
+@container page (max-width: 960px) {
+  .settings-columns > .settings-columns__column > .section .setting-row {
+    grid-template-columns: var(--setting-name-width-narrow) minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+
+  .section > .settings-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section > .settings-columns > .settings-columns__column + .settings-columns__column {
+    border-top: var(--line-width) solid var(--color-line-row);
+    border-left: 0;
+  }
+}
+
+/* One column where two have no room: the rows go on under one another. */
+@container page (max-width: 760px) {
+  .settings-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-columns__column + .settings-columns__column {
+    border-left: 0;
+  }
+
+  .settings-columns__column + .settings-columns__column > .section:first-child > .section-heading:first-child {
+    border-top: var(--line-width) solid var(--color-line-frame);
+  }
+}
+
+@container page (max-width: 760px) {
+  .settings-columns > .settings-columns__column > .section .setting-row {
+    grid-template-columns: var(--setting-name-width) minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 760px) {
-  .setting-row {
+  .setting-row,
+  .settings-columns > .settings-columns__column > .section .setting-row {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .setting-row__label,
-  .setting-row__text,
-  .setting-row__control > .setting-row__hint {
+  .setting-row__text {
     padding-block: 0;
   }
 

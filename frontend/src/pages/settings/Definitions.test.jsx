@@ -289,7 +289,7 @@ describe("A role's write scope", () => {
       const { fetchImpl, dialog } = await openRole("Code Reviewer", withScope(scope));
       fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
       if (Array.isArray(scope)) {
-        expect(within(dialog).getByLabelText("Paths it may change")).toHaveValue("docs/**\n*.md");
+        expect(within(dialog).getByLabelText(/^Paths it may change/)).toHaveValue("docs/**\n*.md");
       }
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
@@ -305,7 +305,7 @@ describe("A role's write scope", () => {
     fireEvent.change(within(dialog).getByLabelText("Files it may change on the task's branch"), {
       target: { value: "paths" },
     });
-    fireEvent.change(within(dialog).getByLabelText("Paths it may change"), { target: { value: "docs/**\n\n tests/** " } });
+    fireEvent.change(within(dialog).getByLabelText(/^Paths it may change/), { target: { value: "docs/**\n\n tests/** " } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
     expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toEqual(["docs/**", "tests/**"]);
@@ -355,7 +355,6 @@ describe("A role's write scope", () => {
 describe("A role's models and when a step moves up", () => {
   it("has one model that never moves up, and no number to set", async () => {
     const { dialog } = await openRole();
-    expect(within(dialog).getByText("With one model it never moves up.")).toBeInTheDocument();
     expect(within(dialog).queryByLabelText("Failures on one model before it moves up")).toBeNull();
   });
 
@@ -605,15 +604,15 @@ describe("Editing a workflow's steps", () => {
 
   it("adds a command step, saves its command and time limit, and reads them back the same", async () => {
     const { fetchImpl, dialog } = await openSteps();
-    expect(within(dialog).queryByLabelText("Command")).toBeNull();
-    expect(within(dialog).queryByLabelText("Time limit, seconds")).toBeNull();
+    expect(within(dialog).queryByLabelText("Command, on one line")).toBeNull();
+    expect(within(dialog).queryByLabelText("Time limit in seconds, 0 for none")).toBeNull();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
     fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
     fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
 
-    const commandField = within(dialog).getByLabelText("Command");
-    const timeoutField = within(dialog).getByLabelText("Time limit, seconds");
+    const commandField = within(dialog).getByLabelText("Command, on one line");
+    const timeoutField = within(dialog).getByLabelText("Time limit in seconds, 0 for none");
     expect(commandField).toHaveValue("");
     expect(timeoutField).toHaveValue("");
 
@@ -657,11 +656,11 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
     const reopened = await screen.findByRole("dialog", { name: "Standard Development" });
     choose(reopened, "Lint");
-    expect(within(reopened).getByLabelText("Command")).toHaveValue("./venv/bin/ruff check foreman tests");
-    expect(within(reopened).getByLabelText("Time limit, seconds")).toHaveValue("300");
+    expect(within(reopened).getByLabelText("Command, on one line")).toHaveValue("./venv/bin/ruff check foreman tests");
+    expect(within(reopened).getByLabelText("Time limit in seconds, 0 for none")).toHaveValue("300");
 
     // 0 means no limit; clearing the field sends null so the step returns to the default.
-    fireEvent.change(within(reopened).getByLabelText("Time limit, seconds"), { target: { value: "0" } });
+    fireEvent.change(within(reopened).getByLabelText("Time limit in seconds, 0 for none"), { target: { value: "0" } });
     fireEvent.click(within(reopened).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(2));
     expect(sent(fetchImpl, "PUT")[1].body.fields.steps.find((step) => step.id === "lint").timeout_seconds).toBe(0);
@@ -670,7 +669,7 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
     const cleared = await screen.findByRole("dialog", { name: "Standard Development" });
     choose(cleared, "Lint");
-    fireEvent.change(within(cleared).getByLabelText("Time limit, seconds"), { target: { value: "" } });
+    fireEvent.change(within(cleared).getByLabelText("Time limit in seconds, 0 for none"), { target: { value: "" } });
     fireEvent.click(within(cleared).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(3));
     expect(sent(fetchImpl, "PUT")[2].body.fields.steps.find((step) => step.id === "lint").timeout_seconds).toBeNull();
@@ -684,10 +683,10 @@ describe("Editing a workflow's steps", () => {
 
     // Move focus to another step before clicking Save.
     choose(dialog, "Develop");
-    expect(within(dialog).queryByLabelText("Command")).toBeNull();
+    expect(within(dialog).queryByLabelText("Command, on one line")).toBeNull();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    const commandField = await within(dialog).findByLabelText("Command");
+    const commandField = await within(dialog).findByLabelText("Command, on one line");
     const message = within(dialog).getByText("Enter the command this step runs.");
     expect(commandField).toHaveAttribute("aria-invalid", "true");
     expect(commandField.getAttribute("aria-describedby")).toContain(message.id);
@@ -705,11 +704,11 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
     fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
     fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
-    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "make lint" } });
-    fireEvent.change(within(dialog).getByLabelText("Time limit, seconds"), { target: { value: "-5" } });
+    fireEvent.change(within(dialog).getByLabelText("Command, on one line"), { target: { value: "make lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Time limit in seconds, 0 for none"), { target: { value: "-5" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    const timeoutField = within(dialog).getByLabelText("Time limit, seconds");
+    const timeoutField = within(dialog).getByLabelText("Time limit in seconds, 0 for none");
     const timeoutErr = await within(dialog).findByText("Enter a whole number of seconds, or 0 for no limit.");
     expect(timeoutField).toHaveAttribute("aria-invalid", "true");
     expect(timeoutField.getAttribute("aria-describedby")).toContain(timeoutErr.id);
@@ -726,14 +725,14 @@ describe("Editing a workflow's steps", () => {
     const apiErr = await within(dialog).findByText(
       "the workflow: step 'lint': command is one line; put a longer one in a script.",
     );
-    expect(within(dialog).getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
-    expect(within(dialog).getByLabelText("Command").getAttribute("aria-describedby")).toContain(apiErr.id);
+    expect(within(dialog).getByLabelText("Command, on one line")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByLabelText("Command, on one line").getAttribute("aria-describedby")).toContain(apiErr.id);
     expect(within(dialog).queryByRole("alert")).toBeNull();
 
     // Switching Done by away from A command hides the fields and omits command/timeout_seconds.
     fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "developer" } });
-    expect(within(dialog).queryByLabelText("Command")).toBeNull();
-    expect(within(dialog).queryByLabelText("Time limit, seconds")).toBeNull();
+    expect(within(dialog).queryByLabelText("Command, on one line")).toBeNull();
+    expect(within(dialog).queryByLabelText("Time limit in seconds, 0 for none")).toBeNull();
     fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = definitionsPayload();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(2));
@@ -747,8 +746,8 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
     fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
     fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
-    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "ruff check ." } });
-    fireEvent.change(within(dialog).getByLabelText("Time limit, seconds"), { target: { value: "120" } });
+    fireEvent.change(within(dialog).getByLabelText("Command, on one line"), { target: { value: "ruff check ." } });
+    fireEvent.change(within(dialog).getByLabelText("Time limit in seconds, 0 for none"), { target: { value: "120" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add condition" }));
 
     fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = definitionsPayload();
@@ -781,7 +780,7 @@ describe("Definition editor safety and Codex backend support", () => {
     const form = within(dialog);
     fireEvent.change(form.getByLabelText("Runs on"), { target: { value: "codex" } });
     expect(form.getByLabelText("Every tool the agent program has")).not.toBeChecked();
-    expect(form.getByText(/Keeps the role's tool list/)).toBeInTheDocument();
+    expect(form.getByText(/^Its tools stay: Read, Grep, Glob\.$/)).toBeInTheDocument();
     fireEvent.click(form.getByRole("button", { name: "Save" }));
     expect(await form.findByText(/Review and accept open reads/)).toBeInTheDocument();
     fireEvent.click(form.getByLabelText(/I accept open reads/));

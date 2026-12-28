@@ -159,7 +159,7 @@ describe("project settings for a member", () => {
     const spend = await screen.findByLabelText("Spend per sprint");
     expect(await screen.findByText(OWNERS_ONLY)).toBeInTheDocument();
     expect(spend).toBeDisabled();
-    expect(screen.getByLabelText("Approve merges")).toBeDisabled();
+    expect(screen.getByLabelText("Merges")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
     expect(fetchImpl.calls.some((call) => `${call.method} ${call.url}` === SAVE_URL)).toBe(false);
