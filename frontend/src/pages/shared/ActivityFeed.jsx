@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
@@ -10,11 +10,17 @@ import { describeActivity } from "./feedWords";
 
 import "../../styles/activity.css";
 
-/** What happened, why, and what it happened to: one line, cut where the row ends and whole on hover. */
+/**
+ * What happened, why, and what it happened to: one line, cut where the row ends
+ * and whole on hover. On a phone the reason has two lines and the title all it
+ * needs. The rest of the reason is on the page the row leads to; a row that leads
+ * nowhere opens to it.
+ */
 function Happened({ row }) {
+  const [open, setOpen] = useState(false);
   const line = (
     <>
-      <span className={`feed__event tone-${row.tone}`}>
+      <span className={`feed__event tone-${row.tone}${row.why && !open ? " feed__event--why" : ""}`}>
         {row.words}
         {row.why ? `: ${row.why}` : ""}
       </span>{" "}
@@ -23,11 +29,15 @@ function Happened({ row }) {
   );
   const whole = [row.why, row.title].filter(Boolean).join("\n") || undefined;
   return (
-    <CellLine>
+    <CellLine whole={open}>
       {row.href ? (
         <Link className="row-link" href={row.href} title={whole}>
           {line}
         </Link>
+      ) : row.why ? (
+        <button type="button" className="row-link cell-line__text" title={whole} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {line}
+        </button>
       ) : (
         <span className="cell-line__text" title={whole}>
           {line}

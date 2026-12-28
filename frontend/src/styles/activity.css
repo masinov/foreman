@@ -50,6 +50,19 @@
 
 /* On a phone a row is two lines (ui.css): the subject is read whole. */
 @media (max-width: 760px) {
+  /* A reason may be a whole review: two lines of it, and the title under them. */
+  .feed__event--why {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .feed__event--why ~ .feed__about {
+    display: block;
+    margin-left: 0;
+  }
+
   .activity-table__subject-text,
   .activity-table td {
     overflow: visible;

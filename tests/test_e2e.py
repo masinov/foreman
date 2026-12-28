@@ -514,6 +514,49 @@ class TestTheProjectsPages:
         page.wait_for_load_state("networkidle")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
+    @pytest.mark.parametrize("place", ["workspace", "project"])
+    def test_on_a_phone_a_long_reason_has_two_lines_and_the_title_all_of_its_own(
+        self, page: Page, live_dashboard_url: str, place: str
+    ) -> None:
+        title = "The dashboard's Activity on a phone, whose rows are as tall as their two lines"
+        reason = "**S2**: a whole review stood in its row, all of it amber.\n\n" * 35
+
+        def item(number: int, **more: object) -> dict:
+            return {
+                "source": "run", "id": f"r{number}", "kind": "run", "at": f"2026-12-26T2{number}:29:00Z",
+                "project_id": _PROJECT_ID, "project_name": "E2E", "task_id": _TASK_IP_ID, "task_key": f"E2E-{number}",
+                "task_title": title, "step": "review", "role_id": "code_reviewer", "actor": "agent:code_reviewer",
+                "status": "completed", "outcome": "steer", "detail": reason, "duration_ms": 480_000, "cost_usd": 2.6, **more,
+            }
+
+        blocked = {"source": "event", "task_id": None, "task_key": None, "task_title": None, "actor": "ana"}
+        items = [
+            item(3),
+            item(2, outcome="ask"),
+            item(1, outcome="approve", detail=None),
+            item(0, kind="work_blocked", **blocked),
+        ]
+        page.route("**/api/v1/**activity?**", lambda route: route.fulfill(
+            json={"items": items, "total": len(items), "who": ["agent:code_reviewer", "ana"]}))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_dashboard_url}/dashboard{'' if place == 'workspace' else f'/projects/{_PROJECT_ID}/activity'}")
+        rows = page.locator(".feed tbody tr")
+        expect(rows).to_have_count(4)
+        line = 20
+        for index in range(3):
+            row = rows.nth(index)
+            # Two lines of the reason at most, two of the title, one of facts, and the row's padding.
+            assert row.bounding_box()["height"] <= 5 * line + 30
+            assert row.locator(".feed__about").evaluate("(el) => el.scrollHeight <= el.clientHeight + 1 || getComputedStyle(el).display === 'inline'")
+        # A block of the workspace has no page of its own: its row opens to the reason, and closes.
+        block = rows.nth(3)
+        assert block.bounding_box()["height"] <= 3 * line + 30
+        block.get_by_role("button").click()
+        assert block.bounding_box()["height"] > 10 * line
+        block.get_by_role("button").click()
+        assert block.bounding_box()["height"] <= 3 * line + 30
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
     def test_what_needs_a_person_is_first_on_a_phone(self, page: Page, live_dashboard_url: str) -> None:
         page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
         needs = page.locator(".needs-you")

@@ -595,6 +595,14 @@ describe("the project's sprints", () => {
     await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
   });
 
+  it("says there how many of its tasks run and how many wait, as Projects does", async () => {
+    const queue = [{ ...ACTIVE, task_counts: { ...ACTIVE.task_counts, blocked: 0, in_progress: 3 } }];
+    const routes = withWork(projectRoutes({ queue }), "working", { task_key: "FOR-13", step: "develop", step_running: true, running: 2 });
+    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(routes));
+    const table = await screen.findByRole("table", { name: "Active sprint" });
+    expect(await within(table).findByText("1 of 4 done, 2 running, 1 waiting")).toBeInTheDocument();
+  });
+
   it("says Ready to finish there once every task of the active sprint is done or cancelled", async () => {
     renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(projectRoutes({ queue: [{ ...ACTIVE, ready_to_finish: true }] })));
     const table = await screen.findByRole("table", { name: "Active sprint" });
@@ -733,6 +741,23 @@ describe("the Activity page", () => {
     // Where the line is cut, all of it is on hover.
     expect(within(rows[1]).getByRole("link")).toHaveAttribute("title", "waits for the design\nSend triage events");
     expect(within(rows[1]).getByText(/^Blocked/)).toHaveClass("tone-failed");
+  });
+
+  it("says a review's reason without its marks, and opens a reason whose row leads nowhere", async () => {
+    await renderActivity(
+      withItems([
+        stepRan("review", { outcome: "steer", actor: "agent:code_reviewer", detail: "## Findings\n\n- **S2**: `ui.css` cuts\n- #12 is open" }),
+        happened("work_blocked", { part: "holds", sprint_title: null, actor: "ana", detail: "release freeze" }),
+      ]),
+    );
+    const [review, block] = rowsOf(await screen.findByRole("table", { name: /^Activity, / }));
+    expect(review).toHaveTextContent("Sent back: Findings S2: ui.css cuts #12 is open");
+    expect(within(review).getByText(/^Sent back/)).toHaveClass("feed__event--why");
+    const reason = within(block).getByRole("button", { name: /release freeze/ });
+    expect(reason).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(reason);
+    expect(reason).toHaveAttribute("aria-expanded", "true");
+    expect(within(block).getByText(/^Workspace blocked/)).not.toHaveClass("feed__event--why");
   });
 
   it("says a finished sprint's tag, and when it is not tagged", async () => {

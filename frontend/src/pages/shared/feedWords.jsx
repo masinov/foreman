@@ -106,7 +106,13 @@ function aboutOf(item) {
   return { key: "", title: item.sprint_title ?? "", href: null };
 }
 
-const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+/** A text as one line, without the marks of its headings, its lists and its emphasis: a review's reason has them. */
+const oneLine = (text) =>
+  String(text ?? "")
+    .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm, "")
+    .replace(/\*\*|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /**
  * An item of the activity as a row: `{ at, project, key, words, tone, why,

@@ -2159,7 +2159,8 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   which part (`foreman/domain/activity.py`, `FEED`); `services/activity.py` adds a merge's
   commit and a sprint's checkpoint. Every item has `actor`: a person's name, `manager`,
   `agent:<role>`, `foreman`, or `human` where no name was kept (who started a sprint is on its
-  start move). Filters: `part` (`tasks`, `steps`, `findings`, `sprints`, `holds`, `worker`;
+  start move). A run that only holds the event of a change to a task that never ran is no
+  row: the event is. Filters: `part` (`tasks`, `steps`, `findings`, `sprints`, `holds`, `worker`;
   repeatable), `by` (one of the answer's `who`) and `q` (a part of a key or a title).
 - `GET /machines` and `GET /projects/{id}/machines` (`services/machines.py`): this server
   and the enrolled workers that may serve the project, each with the steps it runs now; a

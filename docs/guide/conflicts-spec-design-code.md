@@ -512,4 +512,6 @@ were then.
   is answered with one of its options on Overview and in one's own words on the task. The tasks under way
   show a waiting task's step and what it waits for. Main says "Tests pass" only when the
   last tested commit is the newest one; otherwise it says how many followed. The address of the finished
-  sprints shows the project's Sprints. Chosen by the developer; the owner may change it.
+  sprints shows the project's Sprints. On a phone a reason in Activity has two lines, over the
+  whole title; the rest is on the page the row leads to, and a row that leads nowhere opens to it.
+  Chosen by the developer; the owner may change it.
