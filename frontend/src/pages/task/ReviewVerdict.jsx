@@ -15,7 +15,8 @@ export const SEVERITIES = {
   S4: "a nit",
 };
 
-const STATUSES = {
+/** A review's word on a criterion, by the status its verdict gives. */
+export const REVIEW_STATUSES = {
   verified: { tone: "passed", word: "Verified" },
   not_verified: { tone: "attention", word: "Not verified" },
   judgement: { tone: "idle", word: "Reviewer's judgement" },
@@ -33,7 +34,7 @@ export function reviewVerdict(record) {
   return {
     criteria: criteria.map((entry) => ({
       criterion: text(entry.criterion),
-      status: STATUSES[entry.status] ? entry.status : "not_verified",
+      status: REVIEW_STATUSES[entry.status] ? entry.status : "not_verified",
       evidence: text(entry.evidence),
       // How it was checked (ADR-0041 section 2); a verdict from before has none.
       ran: texts(entry.ran),
@@ -113,7 +114,7 @@ export function ReviewVerdict({ record, confirmed = [] }) {
       {verdict.criteria.length ? (
         <ol className="run-report__criteria" aria-label="Criteria checked">
           {verdict.criteria.map((entry, index) => {
-            const status = STATUSES[entry.status];
+            const status = REVIEW_STATUSES[entry.status];
             return (
               <li key={index} className="run-report__criterion">
                 <p className="run-report__what">

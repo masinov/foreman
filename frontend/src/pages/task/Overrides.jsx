@@ -21,7 +21,6 @@ import {
 
 function GateRow({ gate, value, onChange }) {
   const id = useId();
-  const hintId = useId();
   return (
     <div className="overrides__row">
       <label className="field__label" htmlFor={id}>
@@ -29,7 +28,6 @@ function GateRow({ gate, value, onChange }) {
       </label>
       <Select
         id={id}
-        aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -40,24 +38,13 @@ function GateRow({ gate, value, onChange }) {
           </option>
         ))}
       </Select>
-      <span id={hintId} className="overrides__hint">
-        Overrides Project settings › General › Who decides.
-      </span>
     </div>
   );
 }
 
-/** Where the model a step runs on is set: on its role, or else the project's default. */
-export function modelSettingWords(role) {
-  const models = role?.model_ladder?.length ? role.model_ladder : role?.model ? [role.model] : [];
-  if (role && models.length) return `Overrides Settings › Roles › ${role.name} › Models.`;
-  return "Overrides Project settings › General › Models (the default model).";
-}
-
 /** One of the models the project has configured; a model is added on a role, not here. */
-function StepRow({ step, role, value, models, onChange }) {
+function StepRow({ step, value, models, onChange }) {
   const id = useId();
-  const hintId = useId();
   // What the task already has stays choosable even if no role names it any more.
   const choices = value && !models.includes(value) ? [value, ...models] : models;
   return (
@@ -67,7 +54,6 @@ function StepRow({ step, role, value, models, onChange }) {
       </label>
       <Select
         id={id}
-        aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -78,9 +64,6 @@ function StepRow({ step, role, value, models, onChange }) {
           </option>
         ))}
       </Select>
-      <span id={hintId} className="overrides__hint">
-        {modelSettingWords(role)}
-      </span>
     </div>
   );
 }
@@ -88,7 +71,6 @@ function StepRow({ step, role, value, models, onChange }) {
 /** The model every step starts on among its role's models, when a role lists several. */
 function StartRow({ value, models, onChange }) {
   const id = useId();
-  const hintId = useId();
   const choices = value && !models.includes(value) ? [value, ...models] : models;
   return (
     <div className="overrides__row">
@@ -97,7 +79,6 @@ function StartRow({ value, models, onChange }) {
       </label>
       <Select
         id={id}
-        aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -108,9 +89,6 @@ function StartRow({ value, models, onChange }) {
           </option>
         ))}
       </Select>
-      <span id={hintId} className="overrides__hint">
-        Starts on this model and moves up only after failures.
-      </span>
     </div>
   );
 }
@@ -235,10 +213,7 @@ export function Overrides({ task, workflow, onSaved }) {
   }
 
   return (
-    <DetailsGroup
-      id="task-overrides"
-      title="Overrides for this task"
-    >
+    <DetailsGroup id="task-overrides" title="Overrides for this task">
       <form className="overrides" onSubmit={save} noValidate>
         {gates.map((gate) => (
           <GateRow
@@ -266,7 +241,6 @@ export function Overrides({ task, workflow, onSaved }) {
           <StepRow
             key={step.id}
             step={step}
-            role={(workflow?.roles ?? []).find((role) => role.id === step.role)}
             value={modelValues[step.id] ?? ""}
             models={models}
             onChange={(value) => {

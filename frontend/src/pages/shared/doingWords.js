@@ -107,14 +107,19 @@ export function waitWords(task, engine = null, now = new Date()) {
   return other ? `after ${other}` : "";
 }
 
+/** What a task does now or waits for, without its step: "editing src/seats.ts", "after FOR-381's test run". */
+export function nowWords(task, engine = null, now = new Date()) {
+  const waits = waitWords(task, engine, now);
+  if (waits || !task.running) return waits;
+  // Its agent may wait for a resource to run one command under, while the step goes on.
+  const command = resourceWait(task.command_waits_for_resources, now);
+  return command ? `a command waits ${command.words}` : lastWords(task.running.last);
+}
+
 /** The step a task under way is at and what it does there or waits for: "Test, after FOR-381's test run". */
 export function doingWords(task, engine = null, now = new Date()) {
   const step = task.workflow_current_step ? humanize(task.workflow_current_step) : "";
-  let doing = waitWords(task, engine, now);
-  // Its agent may wait for a resource to run one command under, while the step goes on.
-  const command = task.running && !doing ? resourceWait(task.command_waits_for_resources, now) : null;
-  if (command) doing = `a command waits ${command.words}`;
-  if (task.running && !doing) doing = lastWords(task.running.last);
+  const doing = nowWords(task, engine, now);
   // "Waits for merge approval" names its step.
   return upperFirst([step && doing.toLowerCase().endsWith(step.toLowerCase()) ? "" : step, doing].filter(Boolean).join(", "));
 }

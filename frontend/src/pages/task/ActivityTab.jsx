@@ -238,7 +238,7 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
       label="About this step"
       details={
         data ? (
-          <DetailsGroup className="run-facts">
+          <DetailsGroup className="run-facts" title="Details">
             <DetailsList
               rows={facts.map((fact) => ({
                 key: fact.key,

@@ -2,7 +2,8 @@
 // bullet or number keeps its check on the task page, as the engine matches it.
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import { PlannedCriteria, criterionKey } from "./Plan";
+import { Criteria } from "./Criteria";
+import { criterionKey } from "./Plan";
 import table from "../../testing/criterionKeys.json";
 
 describe("A criterion the planner copied with its bullet", () => {
@@ -13,7 +14,7 @@ describe("A criterion the planner copied with its bullet", () => {
         criteria: [{ criterion, check: "test", how: "tests/test_a.py::test_blank", origin: "filed" }],
         expected_files: [],
       };
-      render(<PlannedCriteria task={{ plan, acceptance_criteria: "- A blank title is refused\n- Another" }} />);
+      render(<Criteria task={{ plan, acceptance_criteria: "- A blank title is refused\n- Another" }} />);
       const items = within(screen.getAllByRole("list")[0]).getAllByRole("listitem").map((li) => li.textContent);
       expect(items[0]).toContain("test_blank");
     },

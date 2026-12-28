@@ -1,6 +1,6 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { holdStage } from "../sprint/taskStage";
-import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
+import { formatDuration, formatSince, humanize, plural, shortSha } from "../../ui/format";
 import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testResultWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
@@ -133,114 +133,145 @@ function sentBackWhy(runs, stepId) {
 
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/**
- * How many times a step was attempted. A gate asks a user (a run that
- * pauses) and is decided (a run that approves or sends back): that is one
- * attempt, not two, so the larger of the two counts.
- */
-function attemptsOf(step, mine) {
-  if (step.role !== HUMAN_GATE) return mine.length;
-  const asked = mine.filter((run) => String(run.outcome || "").toLowerCase() === "paused").length;
-  return Math.max(asked, mine.length - asked);
+const outcomeOf = (run) => String(run.outcome || "").toLowerCase();
+
+/** Whether a run ends the attempt of the one before it: a gate's decision after its pause, the record of the way a route took. */
+function endsAttempt(run, before) {
+  if (before?.workflow_step !== run.workflow_step) return false;
+  if (run.role_id === ORCHESTRATOR) return before.role_id === ROUTE;
+  return run.role_id === HUMAN_GATE && before.role_id === HUMAN_GATE && outcomeOf(before) === "paused";
 }
 
 /**
- * The steps table on Overview: one row per step of the workflow (the step
- * that only marks a task done is left out), from the task's runs.
- * `[{ id, label, stage, result: { tone, word, sha }, by, runs, took, cost, spent }]`.
+ * The runs that are attempts at the workflow's steps, oldest first. The
+ * engine's own records at a step (the route it took after it, a move up its
+ * role's models) are not the step's work: a step is said by its own runs, and by
+ * a record only where it has none, or is a route, whose record says which way it took.
+ */
+function attemptsOf(runs, steps) {
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  const worked = new Set(runs.filter((run) => run.role_id !== ORCHESTRATOR).map((run) => run.workflow_step));
+  const attempts = [];
+  for (const run of runs) {
+    const step = byId.get(run.workflow_step);
+    if (!step) continue;
+    if (run.role_id === ORCHESTRATOR && step.role !== ROUTE && worked.has(step.id)) continue;
+    if (endsAttempt(run, attempts[attempts.length - 1])) attempts.pop();
+    attempts.push(run);
+  }
+  return attempts;
+}
+
+/** What the step the task is at says of it: `{ tone, word, title }`. */
+function hereResult(task, step, engine, runs) {
+  if (task.status === "blocked") {
+    return task.blocked_kind === "gate" || task.blocked_kind === "question" || step.role === HUMAN_GATE
+      ? { tone: "attention", word: "Waiting for you" }
+      : { tone: "failed", word: "Blocked here" };
+  }
+  // The same rule as the task's stage: a user's hold first (ADR-0043),
+  // then Running while a step of it runs, else waiting for its turn.
+  const held = holdStage(task);
+  if (held) return { tone: held.tone, word: `${held.word} here`, title: held.title };
+  if (task.step_running || (engine?.task_id === task.id && engine.state === ENGINE_STATES.running)) return { tone: "running", word: "Running" };
+  const why = sentBackWhy(runs, step.id);
+  const word = task.run_next ? "Runs next" : "Waiting here";
+  const after = engine?.task_key || engine?.task_id;
+  const noWorker = engine && engine.state !== ENGINE_STATES.running;
+  const title = task.run_next ? "" : noWorker ? "No worker runs this project." : after ? `Foreman runs it after ${after}` : "";
+  return { tone: "idle", word: why ? `${word}, ${lowerFirst(why)}` : word, title };
+}
+
+/** How an attempt ended: `{ tone, word, sha }`. `last` says that it is its step's last one. */
+function endedResult(run, step, runs, { checks, last }) {
+  const outcome = stepOutcome(run);
+  // No one looked: the project's setting decided, as its Activity row says.
+  if (outcome.word === "Approved by setting") return outcome;
+  const { tone, word } = runResult(run);
+  // A run records the branch head it finished at. A step "committed" only
+  // when it is a step that writes code (an agent's step that ended done)
+  // and that head is not the one the run before it left, as the Activity
+  // tab says it (`stepOutcome`). A review records the head it reviewed,
+  // which moves when the merge step brings the branch up to date.
+  const before = runs.filter((other) => other.commit_sha && runTime(other) < runTime(run)).pop();
+  if (outcomeOf(run) === "done" && !step.role.startsWith(BUILTIN) && run.commit_sha && run.commit_sha !== before?.commit_sha) {
+    return { tone, word: "Committed", sha: shortSha(run.commit_sha) };
+  }
+  // A merge says the commit it landed as.
+  const branch = checks?.facts?.branch;
+  const landed = mergedByHand(run)
+    ? handMergeCommit(run)
+    : last && step.role === MERGE && tone === "passed" && branch?.state === "merged"
+      ? branch.merged_as
+      : "";
+  if (landed) return { tone, word: `${word} as`, sha: shortSha(landed) };
+  // A test step says how many tests ran, as its Activity row does.
+  return { tone, word: (step.role === TESTS && testResultWords(run.tests, tone === "passed")) || word };
+}
+
+/**
+ * The steps on Overview (docs/design/look/04-task.html): each attempt at a step
+ * in the order they ran, then the steps still ahead. The step that only marks a
+ * task done is left out. `[{ id, label, stage, result: { tone, word, sha }, by,
+ * took, cost }]`.
  *
- * `stage` is where the task is with it: "here", "ended" or "ahead". `sha` is
- * the commit the words end with. `took` and `cost` are the last attempt's, as
- * the result and By are; `spent` is what all its attempts cost.
+ * `stage` is where the task is with it: "here", "ended", "ahead", or "passed"
+ * for a step the task went past without running it. `sha` is the commit the
+ * words end with.
  */
 export function stepRows(task, workflow, engine = null, checks = null) {
+  const all = workflow?.steps ?? [];
+  const steps = all.filter((step) => step.role !== MARK_DONE);
   const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)));
-  const steps = (workflow?.steps ?? []).filter((step) => step.role !== MARK_DONE);
-  return steps.map((step) => {
-    // The engine's own records at a step (the route it took after it, a
-    // move up its role's models) are not the step's work: a step is said by
-    // its own runs, and by a record only where it has none. A route step's
-    // result is the route its record says it took ("Took a route"). Only
-    // its own runs are attempts.
-    const atStep = runs.filter((run) => run.workflow_step === step.id);
-    const own = atStep.filter((run) => run.role_id !== ORCHESTRATOR);
-    const attempts = own.length ? own : atStep;
-    const mine = step.role === ROUTE ? atStep : attempts;
-    const last = mine[mine.length - 1] ?? null;
-    const here = task.workflow_current_step === step.id;
-    let result;
-    let took = "";
-    let cost = null;
-    const stage = here && (task.status === "blocked" || task.status === "in_progress") ? "here" : last ? "ended" : "ahead";
-    if (here && task.status === "blocked" && (task.blocked_kind === "gate" || task.blocked_kind === "question" || step.role === HUMAN_GATE)) {
-      result = { tone: "attention", word: "Waiting for you" };
-    } else if (here && task.status === "blocked") {
-      result = { tone: "failed", word: "Blocked here" };
-    } else if (here && task.status === "in_progress") {
-      // The same rule as the task's stage: a user's hold first (ADR-0043),
-      // then Running while a step of it runs, else waiting for its turn.
-      const onIt = engine?.task_id === task.id;
-      const why = sentBackWhy(runs, step.id);
-      const held = holdStage(task);
-      let word;
-      if (held) result = { tone: held.tone, word: `${held.word} here`, title: held.title };
-      else if (task.step_running || (onIt && engine.state === ENGINE_STATES.running)) result = { tone: "running", word: "Running" };
-      else {
-        word = task.run_next ? "Runs next" : "Waiting here";
-        const after = engine?.task_key || engine?.task_id;
-        const noWorker = engine && engine.state !== ENGINE_STATES.running;
-        const title = task.run_next ? "" : noWorker ? "No worker runs this project." : after ? `Foreman runs it after ${after}` : "";
-        result = { tone: "idle", word: why ? `${word}, ${lowerFirst(why)}` : word, title };
-      }
-    } else if (last && stepOutcome(last).word === "Approved by setting") {
-      // No one looked: the project's setting decided, as its Activity row says.
-      result = stepOutcome(last);
-    } else if (last) {
-      const ended = runResult(last);
-      const { tone } = ended;
-      // A test step says how many tests ran, as its Activity row does.
-      const word = (step.role === TESTS && testResultWords(last.tests, tone === "passed")) || ended.word;
-      // A run records the branch head it finished at. A step "committed" only
-      // when it is a step that writes code (an agent's step that ended done)
-      // and that head is not the one the run before it left, as the Activity
-      // tab says it (`stepOutcome`). A review records the head it reviewed,
-      // which moves when the merge step brings the branch up to date.
-      const before = runs.filter((run) => run.commit_sha && runTime(run) < runTime(last)).pop();
-      const writesCode = String(last.outcome || "").toLowerCase() === "done" && !step.role.startsWith(BUILTIN);
-      const committed =
-        writesCode && last.commit_sha && last.commit_sha !== before?.commit_sha ? shortSha(last.commit_sha) : "";
-      // A step that sent the task back before it passed says so: the last
-      // run alone would hide it.
-      const sentBack = mine.filter((run) => run !== last && SENT_BACK.has(String(run.outcome || "").toLowerCase())).length;
-      const after = sentBack ? `, ${plural(sentBack, "send-back")}` : "";
-      // A merge says the commit it landed as.
-      const branch = checks?.facts?.branch;
-      const landed = mergedByHand(last)
-        ? shortSha(handMergeCommit(last))
-        : step.role === MERGE && tone === "passed" && branch?.state === "merged"
-          ? shortSha(branch.merged_as)
-          : "";
-      result = committed
-        ? { tone, word: "Committed", sha: committed }
-        : landed
-          ? { tone, word: `${word} as`, sha: landed }
-          : { tone, word: `${word}${after}` };
-    } else {
-      result = { tone: "idle", word: "Not reached" };
-    }
-    // What the last attempt took and cost, once it has ended. Under a second is not worth saying.
-    if (last && !(stage === "here" && task.status === "in_progress")) {
-      took = runTook(last);
-      cost = last.cost_usd ?? null;
-    }
-    const spent = mine.reduce((sum, run) => sum + (Number(run.cost_usd) || 0), 0);
+  const attempts = attemptsOf(runs, steps);
+  const underWay = task.status === "blocked" || task.status === "in_progress";
+  const here = underWay ? steps.find((step) => step.id === task.workflow_current_step) : null;
+  const latest = attempts[attempts.length - 1] ?? null;
+  // The last attempt is the one the task is in, unless it ended and its step waits to run again.
+  const inLatest =
+    here && latest?.workflow_step === here.id && (task.status === "blocked" || Boolean(task.hold) || latest.status === "running");
+
+  const row = (step, run, stage, result, key) => {
     // By names the role, the model on hover, as every activity list does.
-    const who = last ? runRole(last, task) : { text: "", title: "" };
-    let by = who.text;
-    if (by === "a user" || (!by && step.role === HUMAN_GATE)) by = "A user";
-    if (!by && step.role.startsWith(BUILTIN)) by = FOREMAN;
-    return { id: step.id, label: humanize(step.id), stage, result, by, byTitle: who.title, runs: attemptsOf(step, attempts), took, cost, spent };
+    const who = run ? runRole(run, task) : { text: "", title: "" };
+    const by = who.text === "a user" || (!who.text && step.role === HUMAN_GATE) ? "A user" : who.text || (step.role.startsWith(BUILTIN) ? FOREMAN : humanize(step.role));
+    const running = run?.status === "running";
+    return {
+      id: key,
+      step: step.id,
+      label: humanize(step.id),
+      stage,
+      result,
+      by,
+      byTitle: who.title,
+      // Under a second is not worth saying.
+      took: !run ? "" : running ? formatSince(run.started_at) : runTook(run),
+      cost: run && !running ? (run.cost_usd ?? null) : null,
+    };
+  };
+
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  const rows = attempts.map((run, index) => {
+    const step = byId.get(run.workflow_step);
+    if (inLatest && run === latest) return row(step, run, "here", hereResult(task, step, engine, runs), step.id);
+    const last = !attempts.slice(index + 1).some((other) => other.workflow_step === step.id);
+    return row(step, run, "ended", endedResult(run, step, runs, { checks, last }), run.id ?? `${step.id}-${index}`);
   });
+  if (here && !inLatest) rows.push(row(here, null, "here", hereResult(task, here, engine, runs), here.id));
+
+  const order = new Map(steps.map((step, index) => [step.id, index]));
+  const closed = task.status === "done" || task.status === "cancelled";
+  const reached = here ? order.get(here.id) : closed ? steps.length : -1;
+  const tried = new Set(rows.map((each) => each.step));
+  steps.forEach((step, index) => {
+    if (index > reached) rows.push(row(step, null, "ahead", { tone: "idle", word: "" }, `ahead-${step.id}`));
+    else if (!tried.has(step.id)) {
+      // Where it would have run: before the first step that comes after it.
+      const next = rows.findIndex((each) => order.get(each.step) > index);
+      rows.splice(next < 0 ? rows.length : next, 0, row(step, null, "passed", { tone: "idle", word: "Not reached" }, `passed-${step.id}`));
+    }
+  });
+  return rows;
 }
 
 // ── Checks: facts and claims ─────────────────────────────────────────────

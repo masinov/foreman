@@ -130,8 +130,7 @@ function Move({ move, visit = null, ended = false, stays = false, why = false })
 /** What a move out names as what its outcome was read from, each with its level, who and the commit: folded, since the facts are in the row. */
 function RestedOn({ visit }) {
   const lines = restedOnLines(visit.move_out);
-  if (!lines) return <p className="timeline__detail">It names no fact it rested on: it was written before moves named them.</p>;
-  if (!lines.length) return <p className="timeline__detail">It names no fact it rested on.</p>;
+  if (!lines?.length) return <p className="timeline__detail">It names no fact it rested on.</p>;
   return (
     <Disclosure
       className="timeline__more"
@@ -254,7 +253,7 @@ function VisitRow({ row, rows, task, ended, atNow }) {
       <Facts visit={visit} />
       {lost ? <p className="timeline__detail">{lost}</p> : null}
       {visit.shares_number ? (
-        <p className="timeline__detail">Another visit of this step has the same number: they were numbered before each had its own.</p>
+        <p className="timeline__detail">Another visit of this step has the same number.</p>
       ) : null}
       <div className="timeline__foot">
         {visit.move_out ? <RestedOn visit={visit} /> : null}

@@ -254,7 +254,7 @@ describe("a task's timeline", () => {
     expect(review).toHaveTextContent("by an override: a person who is not named");
     expect(review).toHaveTextContent("No reason is on record.");
     expect(review).toHaveTextContent("Where the outcome would have led is not on record. It passed over no check.");
-    expect(screen.getByText("The workflow it ran through is not on record.")).toBeInTheDocument();
+    expect(screen.getByText("The workflow it ran through is not on record")).toBeInTheDocument();
   });
 
   it("shows what a move rested on, each with its level, who and the commit", async () => {
@@ -287,14 +287,14 @@ describe("a task's timeline", () => {
     ]);
   });
 
-  it("says that a move names no fact, and that one written before could not", async () => {
+  it("says that a move names no fact", async () => {
     const entries = [
       visit("develop", 1, { move_out: move("develop", "test", "error") }),
       visit("test", 1, { move_out: move("test", "review", "success", { rested_on: null }) }),
     ];
     const { row } = await renderTimeline(timelinePayload(entries));
     expect(within(row("Develop")).getByText("It names no fact it rested on.")).toBeInTheDocument();
-    expect(row("Test")).toHaveTextContent("It names no fact it rested on: it was written before moves named them.");
+    expect(within(row("Test")).getByText("It names no fact it rested on.")).toBeInTheDocument();
   });
 
   it("shows a block, a move and a fact of no visit where they happened", async () => {

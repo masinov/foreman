@@ -103,7 +103,7 @@ export function TaskLayout({ taskId, children }) {
 
   return (
     <Page className="task">
-      <TaskHead task={current} changes={changes.data} checks={checks.data} onChanged={changed} onDeleted={deleted} />
+      <TaskHead task={current} onChanged={changed} onDeleted={deleted} />
       {task.error ? (
         <p className="notice notice--error" role="alert">
           {task.error}

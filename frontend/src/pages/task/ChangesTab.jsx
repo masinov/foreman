@@ -220,29 +220,28 @@ function FileDiff({ taskId, file, head, onBack }) {
   );
 }
 
-/** Which commits are compared, after the number of files. */
+/** Which commits are compared. */
 function Compared({ changes }) {
   const base = changes.base;
   const head = shortSha(changes.head?.sha);
   if (!head || !base?.branch) return null;
   if (changes.merged_as) {
     return (
-      <>
-        , merged into {base.branch} as <Mono>{head}</Mono>
-      </>
+      <p className="task-changes__compared">
+        Merged into {base.branch} as <Mono>{head}</Mono>
+      </p>
     );
   }
   return (
-    <>
-      {" "}
-      at <Mono>{head}</Mono>, against {base.branch}
+    <p className="task-changes__compared">
+      At <Mono>{head}</Mono>, against {base.branch}
       {base.sha ? (
         <>
           {" "}
           at <Mono>{shortSha(base.sha)}</Mono>
         </>
       ) : null}
-    </>
+    </p>
   );
 }
 
@@ -354,11 +353,8 @@ export function ChangesTab({ task, changes, sawDiff }) {
 
   return (
     <div className="task-changes">
-      <Section className="task-changes__files" id="task-files" title="Files" hideTitle ref={listRef}>
-        <p className="task-changes__compared">
-          {plural(data.files.length, "file")}
-          <Compared changes={data} />
-        </p>
+      <Section className="task-changes__files" id="task-files" title="Files" count={data.files.length} ref={listRef}>
+        <Compared changes={data} />
         {offerFolders || here ? <FolderCrumbs dir={here} onPick={setDir} /> : null}
         {offerFolders ? (
           <ul className="folder-list" aria-label="Folders">
