@@ -10,7 +10,7 @@ import { CellLine, Table } from "../../ui/Table";
 import { formatDay } from "../../ui/format";
 import { SprintProgress } from "../shared/progress";
 
-const COLUMNS = [
+const columnsOf = (work) => [
   {
     key: "sprint",
     phone: "main",
@@ -25,7 +25,7 @@ const COLUMNS = [
         </CellLine>
         <CellLine className="cell-under">
           <span className="cell-line__text">
-            <SprintProgress counts={sprint.task_counts} />
+            <SprintProgress counts={sprint.task_counts} running={work?.running} />
           </span>
         </CellLine>
       </div>
@@ -47,11 +47,15 @@ const COLUMNS = [
   },
 ];
 
-/** The sprint under way, in the list of every sprint; one line says that there is none. */
-export function ActiveSprint({ sprints }) {
+/**
+ * The sprint under way, in the list of every sprint; one line says that there is
+ * none. `work` is what the project's work does now (ADR-0043), which is this
+ * sprint's: how many of its tasks have a step running is in it.
+ */
+export function ActiveSprint({ sprints, work = null }) {
   return (
     <Section title="Active sprint">
-      {sprints.length ? <Table caption="Active sprint" columns={COLUMNS} rows={sprints} hideHeader className="sprints" /> : <p className="empty">No sprint is active.</p>}
+      {sprints.length ? <Table caption="Active sprint" columns={columnsOf(work)} rows={sprints} hideHeader className="sprints" /> : <p className="empty">No sprint is active.</p>}
     </Section>
   );
 }

@@ -11,13 +11,13 @@ export function doneWords(counts) {
 /**
  * How far a sprint is and what moves: "3 of 10 done, 2 running, 1 waiting", with
  * what waits for a person in amber. `running` is how many of its tasks have a
- * step running now.
+ * step running now; where that is not known, nothing is said of either.
  */
-export function SprintProgress({ counts, running = 0 }) {
+export function SprintProgress({ counts, running = null }) {
   const done = doneWords(counts);
   if (!done) return describeTaskCounts(counts);
   const needYou = (counts.blocked || 0) + (counts.triage || 0);
-  const waiting = Math.max(0, (counts.in_progress || 0) - running);
+  const waiting = running === null ? 0 : Math.max(0, (counts.in_progress || 0) - running);
   return (
     <>
       {done}

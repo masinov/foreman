@@ -75,13 +75,13 @@ export function ProjectSprintsPage({ params }) {
   const { projectId } = params;
   return (
     <ProjectLayout projectId={projectId} title="Sprints">
-      {({ queue }) => {
+      {({ queue, project }) => {
         const sprints = queue.data?.items ?? [];
         return (
           <>
             {queue.data ? (
               <>
-                <ActiveSprint sprints={sprints.filter(isActive)} />
+                <ActiveSprint sprints={sprints.filter(isActive)} work={project?.work} />
                 <PlannedSprints projectId={projectId} planned={sprints.filter((sprint) => !isActive(sprint))} />
               </>
             ) : null}
