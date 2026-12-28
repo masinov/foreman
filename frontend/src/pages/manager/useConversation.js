@@ -25,6 +25,7 @@ function fromStored(turn) {
     id: turn.id,
     role: turn.role === "user" ? "user" : "assistant",
     text: turn.text || "",
+    at: turn.created_at || null,
     tools: uses.map((use) => use?.name).filter(Boolean),
     proposals: uses.map((use) => use?.proposal_id).filter(Boolean),
     state: uses.some((use) => use?.in_progress) ? "streaming" : uses.some((use) => use?.interrupted) ? "interrupted" : "done",
@@ -37,7 +38,7 @@ function fromStored(turn) {
  * reply that grows as it is written, a failure kept with what had arrived so
  * it can be retried, and clearing the conversation.
  *
- * A turn is `{ key, role, text, tools, proposals, state, error }`, with
+ * A turn is `{ key, role, text, at, tools, proposals, state, error }`, with
  * `proposals` the ids of proposals the manager made in it, and `state` one of
  * `done`, `streaming`, `failed` or `interrupted` (a stored reply that was cut
  * short).
@@ -120,8 +121,9 @@ export function useConversation(projectId, context, { onSettled } = {}) {
       const update = (change) =>
         setTurns((current) => current.map((turn) => (turn.key === replyKey ? { ...turn, ...change(turn) } : turn)));
       const sentKey = `sent-${counter.current}`;
-      const sent = { key: sentKey, local: true, role: "user", text, plan, tools: [], proposals: [], state: "done", error: null };
-      const reply = { key: replyKey, local: true, role: "assistant", text: "", tools: [], proposals: [], state: "streaming", error: null };
+      const at = new Date().toISOString();
+      const sent = { key: sentKey, local: true, role: "user", text, at, plan, tools: [], proposals: [], state: "done", error: null };
+      const reply = { key: replyKey, local: true, role: "assistant", text: "", at, tools: [], proposals: [], state: "streaming", error: null };
       setTurns((current) => [...current.slice(0, current.length - replacing), sent, reply]);
 
       const abort = new AbortController();

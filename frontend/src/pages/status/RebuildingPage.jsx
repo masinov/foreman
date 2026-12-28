@@ -18,10 +18,7 @@ export function RebuildingPage({ route, params }) {
   return (
     <Page>
       <PageHead title="This page is not built yet" />
-      <p className="notice">
-        {route.title} is part of the dashboard rebuild and is not here yet.
-        {commands.length > 0 ? " In a terminal, the same job is done with:" : ""}
-      </p>
+      {commands.length > 0 ? <p className="notice">In a terminal, the same job is done with:</p> : null}
       {commands.length > 0 ? (
         <Section>
         <ul className="status-page__commands" aria-label="Commands">

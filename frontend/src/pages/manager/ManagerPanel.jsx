@@ -3,7 +3,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { wrapTab } from "../../ui/focus";
-import { plural } from "../../ui/format";
+import { dayHeading, dayOf, formatTime, plural } from "../../ui/format";
 import { Markdown } from "../../ui/Markdown";
 import { MoreMenu } from "../../ui/Menu";
 import { PanelHead } from "../shared/PanelHead";
@@ -30,35 +30,40 @@ function Turn({ turn, onRetry, canRetry }) {
   const mine = turn.role === "user";
   return (
     <div className={`manager__turn manager__turn--${turn.role}`}>
-      {/* Where it stands says it to the eye: yours at the right, on a ground of its own. */}
+      {/* The weight of the words says it to the eye. */}
       <span className="visually-hidden">{mine ? "You" : "Manager"}</span>
-      {turn.text || turn.state === "streaming" ? (
-        // Your words and a reply still arriving stay as written (half-written
-        // Markdown would reflow as it grows); a finished reply is formatted.
-        mine || turn.state === "streaming" ? (
-          <p className="manager__text">
-            {turn.text}
-            {turn.state === "streaming" ? <span className="manager__cursor" aria-hidden="true" /> : null}
+      <time className="manager__at" dateTime={turn.at ?? undefined}>
+        {formatTime(turn.at)}
+      </time>
+      <div className="manager__said">
+        {turn.text || turn.state === "streaming" ? (
+          // Your words and a reply still arriving stay as written (half-written
+          // Markdown would reflow as it grows); a finished reply is formatted.
+          mine || turn.state === "streaming" ? (
+            <p className="manager__text">
+              {turn.text}
+              {turn.state === "streaming" ? <span className="manager__cursor" aria-hidden="true" /> : null}
+            </p>
+          ) : (
+            <Markdown text={turn.text} className="manager__text manager__text--formatted" />
+          )
+        ) : null}
+        {turn.tools.length > 0 ? <p className="manager__tools">Ran {toolSummary(turn.tools)}.</p> : null}
+        {(turn.proposals || []).map((proposalId) => (
+          <ProposalCard key={`${proposalId}:${turn.settled || 0}`} proposalId={proposalId} />
+        ))}
+        {turn.state === "interrupted" ? <p className="manager__tools">This reply was cut short.</p> : null}
+        {turn.state === "failed" ? (
+          <p className="manager__failure" role="alert">
+            <span>{turn.error}</span>
+            {canRetry ? (
+              <Button variant="ghost" small onClick={onRetry}>
+                Retry
+              </Button>
+            ) : null}
           </p>
-        ) : (
-          <Markdown text={turn.text} className="manager__text manager__text--formatted" />
-        )
-      ) : null}
-      {turn.tools.length > 0 ? <p className="manager__tools">Ran {toolSummary(turn.tools)}.</p> : null}
-      {(turn.proposals || []).map((proposalId) => (
-        <ProposalCard key={`${proposalId}:${turn.settled || 0}`} proposalId={proposalId} />
-      ))}
-      {turn.state === "interrupted" ? <p className="manager__tools">This reply was cut short.</p> : null}
-      {turn.state === "failed" ? (
-        <p className="manager__failure" role="alert">
-          <span>{turn.error}</span>
-          {canRetry ? (
-            <Button variant="ghost" small onClick={onRetry}>
-              Retry
-            </Button>
-          ) : null}
-        </p>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -214,36 +219,46 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
         ) : null}
         {conversation.loading ? <p className="manager__quiet">Loading the conversation.</p> : null}
         {!conversation.loading && !conversation.loadError && turns.length === 0 ? (
-          <p className="manager__quiet">No conversation yet. Ask about this project, or ask for a change.</p>
+          <p className="manager__quiet">Ask about this project, or ask for a change.</p>
         ) : null}
-        {turns.map((turn, index) => (
-          <Turn key={turn.key} turn={turn} canRetry={index === turns.length - 1 && !streaming} onRetry={conversation.retry} />
-        ))}
+        {turns.map((turn, index) => {
+          const day = dayOf(turn.at);
+          // The times alone would not say that a day went by.
+          const newDay = day && day !== (index ? dayOf(turns[index - 1].at) : dayOf(new Date()));
+          return (
+            <React.Fragment key={turn.key}>
+              {newDay ? <p className="manager__day">{dayHeading(turn.at)}</p> : null}
+              <Turn turn={turn} canRetry={index === turns.length - 1 && !streaming} onRetry={conversation.retry} />
+            </React.Fragment>
+          );
+        })}
       </div>
 
       <form className="manager__composer" onSubmit={submit}>
-        <Field
-          label="Message to the manager"
-          hideLabel
-          multiline
-          rows={2}
-          placeholder="Ask about this project, or ask for a change"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          disabled={!projectId}
-        />
-        <div className="manager__actions">
-          {page ? <span className="manager__where">You are on: {page}</span> : null}
-          <div className="manager__send">
-            {conversation.canStop ? (
-              <Button variant="ghost" small onClick={conversation.stop}>
-                Stop
+        <div className="composer">
+          <Field
+            label="Message to the manager"
+            hideLabel
+            multiline
+            rows={2}
+            placeholder="Message"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            disabled={!projectId}
+          />
+          <div className="manager__actions">
+            {page ? <span className="manager__where">You are on: {page}</span> : null}
+            <div className="manager__send">
+              {conversation.canStop ? (
+                <Button variant="ghost" small onClick={conversation.stop}>
+                  Stop
+                </Button>
+              ) : null}
+              <Button type="submit" small disabled={!draft.trim() || streaming || !projectId}>
+                {streaming ? "Replying" : "Send"}
               </Button>
-            ) : null}
-            <Button type="submit" variant="primary" small disabled={!draft.trim() || streaming || !projectId}>
-              {streaming ? "Replying" : "Send"}
-            </Button>
+            </div>
           </div>
         </div>
       </form>

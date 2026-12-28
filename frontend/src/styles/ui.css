@@ -525,6 +525,42 @@
   }
 }
 
+/* The side bar beside the page takes the details column's place
+   (docs/design/look/17-manager.html), however wide the page still is: the
+   details go under the main column, as where there is no room for them, and
+   what was opened from a list takes the list's. They come back when it closes. */
+.page--beside .with-details {
+  display: block;
+}
+
+.page--beside .with-details__aside {
+  border-left: 0;
+}
+
+.page--beside .with-details__aside > .section--plain:first-child {
+  border-top: var(--line-width) solid var(--color-line-frame);
+}
+
+.page--beside :is(.tabs, .control-line):has(~ .with-opened--open),
+.page--beside .with-details.with-opened--open > .with-details__main,
+.page--beside .with-opened--open .with-opened__close {
+  display: none;
+}
+
+.page--beside .with-details.with-opened--open {
+  display: block;
+}
+
+.page--beside .with-opened__aside.with-details__aside {
+  position: static;
+  max-height: none;
+}
+
+.page--beside .with-opened__back {
+  display: block;
+  padding: var(--space-1) calc(var(--page-gutter) - var(--space-2));
+}
+
 /* The band a section begins with: the name, its count, and at the right what
    may be done or what is known of it. */
 .section-heading {
@@ -552,7 +588,7 @@
 .tabs + .section > .section-heading:first-child,
 .control-line + .section > .section-heading:first-child,
 .section:has(> .section-heading:last-child) + .section > .section-heading:first-child {
-  min-height: calc(var(--band-height) - var(--line-width));
+  min-height: var(--band-height-first);
   border-top: 0;
 }
 
@@ -560,6 +596,10 @@
   .with-details__aside > .section:first-child > .section-heading:first-child {
     border-top: var(--line-width) solid var(--color-line-frame);
   }
+}
+
+.page--beside .with-details:not(.with-opened) > .with-details__aside > .section:first-child > .section-heading:first-child {
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
 /* A dialog has no bands: a group in it has its name alone. */
@@ -1640,6 +1680,12 @@ button.row-link:disabled {
 
 .field__label {
   color: var(--color-text-secondary);
+}
+
+/* Over a group of choices: a legend keeps none of the group's distance itself. */
+legend.field__label {
+  margin-bottom: var(--space-1);
+  padding: 0;
 }
 
 /* Two short fields side by side; one under the other where there is no room. */

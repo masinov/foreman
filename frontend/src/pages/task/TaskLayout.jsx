@@ -4,10 +4,10 @@ import { getTask, getTaskChanges, getTaskChecks } from "../../api/tasks";
 import { useForgetResources, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { onProjectEvent } from "../../app/projectEvents";
-import { Link, useNavigate } from "../../app/router";
+import { useNavigate } from "../../app/router";
 import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
-import { PageHead } from "../../ui/PageHead";
+import { CouldNotShow } from "../status/CouldNotShow";
 import { useToast } from "../../ui/Toast";
 import { BacklogDecision } from "./BacklogDecision";
 import { Decision } from "./Decision";
@@ -78,17 +78,7 @@ export function TaskLayout({ taskId, children }) {
   const seen = useSeenGateVersion(task.data);
 
   if (!task.data) {
-    return task.error ? (
-      <Page>
-        <PageHead title="This task could not be shown" />
-        <p className="notice" role="alert">
-          {task.error}{" "}
-          <Link className="status-page__link" href={paths.workspace()}>
-            Go to the workspace
-          </Link>
-        </p>
-      </Page>
-    ) : null;
+    return task.error ? <CouldNotShow what="This task" error={task.error} onRetry={task.reload} /> : null;
   }
 
   const current = task.data;

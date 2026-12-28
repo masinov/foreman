@@ -181,6 +181,7 @@
   --details-row-padding: 6px;
   --count-gap: 8px;
   --band-height: 38px;
+  --band-height-first: 37px; /* where the line over it is there already */
   --title-row-height: 64px;
   /* How far a table goes past the text of what holds it; a section and a dialog say more. */
   --bleed: 0px;
@@ -280,8 +281,8 @@
 
   /* The side bar on the right */
   --proposal-term-width: 76px;
-  --composer-height: 64px;
-  --message-max-width: 85%;
+  --composer-height: 40px;
+  --message-time-width: 44px;
   --message-gap: 18px;
   --block-cursor-width: 7px;
   --block-cursor-height: 14px;

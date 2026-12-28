@@ -4,14 +4,32 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { CentredCard } from "../../ui/CentredCard";
 
-/** An address that leads to nothing the person can see: what is so, why it may be, and the way out. */
-export function NothingHere({ title, children }) {
+/**
+ * A page with nothing to show: what is so (`title`), what went wrong
+ * (`children`, when something did) and the way out. `first` is a button to
+ * press before leaving.
+ */
+export function NothingHere({ title, first = null, href = paths.workspace(), back = "Go to the workspace", children = null }) {
+  const out = (
+    <Link className={first ? "button button--ordinary" : "button button--primary centred-card__submit"} href={href}>
+      {back}
+    </Link>
+  );
   return (
     <CentredCard title={title}>
-      <p className="centred-card__text">{children}</p>
-      <Link className="button button--primary centred-card__submit" href={paths.workspace()}>
-        Go to the workspace
-      </Link>
+      {children ? (
+        <p className="centred-card__text" role="alert">
+          {children}
+        </p>
+      ) : null}
+      {first ? (
+        <div className="centred-card__actions">
+          {first}
+          {out}
+        </div>
+      ) : (
+        out
+      )}
     </CentredCard>
   );
 }

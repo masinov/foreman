@@ -96,7 +96,7 @@ export function ChangeWorkflowDialog({ open, projectId, current, onClose, onChan
             </p>
             <p>
               Tasks already underway are not moved. A task waiting at a step this workflow does not have cannot
-              continue, so check the active sprint afterwards.
+              continue.
             </p>
           </div>
         ) : null}

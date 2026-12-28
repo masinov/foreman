@@ -21,7 +21,7 @@ export function PeoplePage() {
       <PageHead title="People" />
       {session.data?.is_administrator ? <PeopleSection /> : null}
       {session.data && !session.data.is_administrator ? (
-        <p className="empty">Only an administrator sees and manages the accounts. The people of a project are in its settings.</p>
+        <p className="empty">Only an administrator sees and manages the accounts.</p>
       ) : null}
       {session.error ? (
         <p className="notice notice--error" role="alert">

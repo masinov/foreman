@@ -36,11 +36,7 @@ function CodeForm({ current = "", label = "Continue", onSame }) {
     <form className="centred-card__form" onSubmit={submit} noValidate>
       <Field
         label="Code"
-        hint={
-          <>
-            The code <Mono>foreman login</Mono> shows in your terminal, for example ABCD-EFGH.
-          </>
-        }
+        placeholder="ABCD-EFGH"
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck={false}
@@ -96,7 +92,7 @@ function DeviceRequest({ code }) {
   if (answered === "refused") {
     return (
       <p className="centred-card__text" role="status">
-        You refused this sign-in. The command line is not signed in. You can close this page.
+        Refused: the command line is not signed in. You can close this page.
       </p>
     );
   }

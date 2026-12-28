@@ -22,7 +22,6 @@ export function WaitsFor({ candidates, value, onChange }) {
 
   return (
     <Disclosure summary={value.size ? `Waits for ${plural(value.size, "task")}` : "Make it wait for other tasks"}>
-      <p className="field__hint">It does not start until every task ticked here is done.</p>
       <ul className="choice-list">
         {candidates.map((task) => (
           <li key={task.id}>

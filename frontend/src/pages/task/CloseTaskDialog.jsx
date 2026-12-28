@@ -29,7 +29,6 @@ export const CLOSE_WAYS = [
     confirm: "Mark done",
     doing: "Marking done…",
     ask: "Why it is done",
-    hint: "For example where it was merged. Shown on the task.",
     run: (client, task, reason) => completeTask(client, task.id, reason),
     done: (task) => `Marked ${task.task_key || "the task"} done.`,
   },
@@ -86,7 +85,6 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
     <Dialog
       open={open}
       title="Close this task"
-      description="The task leaves the queue and none of its remaining steps run. It can be reopened."
       onClose={onClose}
       busy={pending}
     >
@@ -119,7 +117,6 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
         {way?.ask ? (
           <Field
             label={way.ask}
-            hint={way.hint}
             multiline
             value={reason}
             required

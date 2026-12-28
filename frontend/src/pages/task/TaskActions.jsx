@@ -82,9 +82,8 @@ export const TASK_ACTIONS = {
     label: "Block",
     title: "Block this task",
     effect:
-      "The task is held until someone unblocks it, and what waits for it waits too. A running step finishes first. It waits in Needs you; Unblock starts its workflow over.",
+      "The task is held until someone unblocks it, and what waits for it waits too. A running step finishes first. Unblock starts its workflow over.",
     ask: "Why it is blocked",
-    hint: "Shown on the task and in Needs you.",
     required: true,
     confirm: "Block task",
     doing: "Blocking…",
@@ -95,7 +94,7 @@ export const TASK_ACTIONS = {
     label: "Split into smaller tasks",
     title: "Split this task",
     effect:
-      "The manager reads the task and the code it touches, and proposes smaller tasks that together do what this one asks, with this one cancelled. You are taken to the sprint, where the proposal appears in the manager's side bar. Who confirms it is this project's “Approve plans” setting.",
+      "The manager proposes smaller tasks that together do what this one asks, with this one cancelled. The proposal is in its side bar. Who confirms it is this project's “Approve plans” setting.",
     confirm: "Ask the manager",
     doing: "Asking…",
     run: async (client, task) => askManager(splitTaskRequest(task)),
@@ -104,10 +103,8 @@ export const TASK_ACTIONS = {
   decline: {
     label: "Decline",
     title: "Decline this task",
-    ask: "Why it is declined",
-    hint: "Optional. Kept with the task in the backlog.",
+    ask: "Why it is declined (optional)",
     required: false,
-    effect: "The task stays in the backlog, marked declined. Nothing runs it.",
     confirm: "Decline task",
     doing: "Declining…",
     run: (client, task, text) => declineTask(client, task.id, { reason: text }),
@@ -267,11 +264,10 @@ export function TaskActions({ task, onDone }) {
         }
         effect={
           chosen === "decline" && task.title
-            ? `“${task.title}” stays in the backlog, marked declined. Nothing runs it.`
+            ? task.title
             : action?.effect
         }
         ask={action?.ask}
-        hint={action?.hint}
         required={action?.required}
         danger={Boolean(action?.danger)}
         confirm={action?.confirm}

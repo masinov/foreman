@@ -242,7 +242,7 @@ export function PeopleTab({ projectId }) {
       <ConfirmDialog
         open={Boolean(removing)}
         title={removing ? `Remove ${removing.name} from this project?` : "Remove person"}
-        description="They stop seeing this project. Their account stays, and their name stays on what they did here."
+        description="They stop seeing this project. Their account stays."
         confirmLabel="Remove"
         busyLabel="Removing…"
         onClose={() => setRemoving(null)}

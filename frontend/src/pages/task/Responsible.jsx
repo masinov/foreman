@@ -60,7 +60,6 @@ function ChangeDialog({ open, task, onClose, onSaved }) {
     <Dialog
       open={open}
       title="Responsible person"
-      description="Who this task is the responsibility of. With nobody named, it is the project's owners'."
       onClose={onClose}
       busy={saving}
     >

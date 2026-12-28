@@ -43,10 +43,8 @@ export function decisionOf(task, checks) {
       sendBack: {
         label: "Decline",
         title: "Decline this task",
-        ask: "Why it is declined",
-        hint: "Optional. Kept with the task in the backlog.",
+        ask: "Why it is declined (optional)",
         required: false,
-        effect: "The task stays in the backlog, marked declined. Nothing runs it.",
       },
     };
   }
@@ -67,9 +65,8 @@ export function decisionOf(task, checks) {
       label: "Send back",
       title: "Send back",
       ask: "Guidance for the agent",
-      hint: "What should change. The developer reads it on its next step.",
       required: true,
-      effect: "The task goes back to the step the workflow names for a refusal, with this guidance.",
+      effect: "The task goes back to the step the workflow names for a refusal.",
     };
     if (task.gate_policy === "merge_approval") {
       return {
@@ -100,9 +97,8 @@ export function decisionOf(task, checks) {
       label: "Send back",
       title: "Send back with guidance",
       ask: "Guidance for the agent",
-      hint: "What should change. The developer reads it on its next step.",
       required: true,
-      effect: "The task goes back to the queue and its workflow starts again from the first step, with this guidance.",
+      effect: "The task goes back to the queue and its workflow starts again from the first step.",
     },
   };
 }

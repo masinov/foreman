@@ -58,7 +58,6 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add a project"
-      description="A project is one repository on this machine. Nothing in it changes until a sprint is started."
       onClose={onClose}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
@@ -74,8 +73,8 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
           data-autofocus
         />
         <Field
-          label="Repository folder"
-          hint="The full path on the machine Foreman runs on, for example /home/you/src/shop."
+          label="Repository folder on Foreman's server"
+          placeholder="/home/you/src/shop"
           value={repoPath}
           onChange={(event) => {
             setRepoPath(event.target.value);
@@ -100,7 +99,6 @@ export function AddProjectDialog({ open, onClose, onAdded }) {
               </option>
             ))}
           </Select>
-          <span className="field__hint">The steps every task goes through. It can be changed in project settings.</span>
         </div>
         {workflows.error ? (
           <p className="notice notice--error" role="alert">

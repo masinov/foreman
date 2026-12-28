@@ -76,35 +76,36 @@ export function TellAgent({ task, running, onSent }) {
       }}
       noValidate
     >
-      {/* The bar's head shows what is running; the label says it where the field is read alone. */}
-      <Field
-        label={running ? `Tell the agent (${humanize(running.step)} is running)` : "Tell the agent"}
-        hideLabel
-        multiline
-        rows={2}
-        placeholder="Tell the agent something for its next step"
-        value={text}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (next) drafts.set(task.id, next);
-          else drafts.delete(task.id);
-          setText(next);
-          if (notice) setNotice(null);
-        }}
-      />
+      <div className="composer">
+        {/* The bar's head shows what is running; the label says it where the field is read alone. */}
+        <Field
+          label={running ? `Tell the agent (${humanize(running.step)} is running)` : "Tell the agent"}
+          hideLabel
+          multiline
+          rows={2}
+          placeholder="Tell the agent something for its next step"
+          value={text}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next) drafts.set(task.id, next);
+            else drafts.delete(task.id);
+            setText(next);
+            if (notice) setNotice(null);
+          }}
+        />
+        <div className="manager__actions">
+          <div className="manager__send">
+            <Button type="submit" small disabled={busy}>
+              {busy ? "Saving…" : "Save for next step"}
+            </Button>
+          </div>
+        </div>
+      </div>
       {notice ? (
         <span className="manager__failure" role="alert">
           {notice.text}
         </span>
       ) : null}
-      <div className="manager__actions">
-        <span className="manager__where">The developer reads this on its next step.</span>
-        <div className="manager__send">
-          <Button type="submit" small disabled={busy}>
-            {busy ? "Saving…" : "Save for next step"}
-          </Button>
-        </div>
-      </div>
     </form>
   );
 }

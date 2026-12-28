@@ -77,15 +77,14 @@ export function SetPasswordPage({ params }) {
     body = (
       <>
         <p className="centred-card__text">
-          Set the password for {who.name} ({who.login}).
+          For {who.name} ({who.login}).
           {who.has_password ? " It replaces the one you have now." : null}
         </p>
         <form className="centred-card__form" onSubmit={submit} noValidate>
           <Field
-            label="Password"
+            label={`Password, at least ${PASSWORD_MIN_LENGTH} characters`}
             type="password"
             autoComplete="new-password"
-            hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
             value={password}
             onChange={(event) => {
               setPassword(event.target.value);

@@ -295,7 +295,6 @@ export function Decision({ task, checks, seen = null, onDecided }) {
         title={decision.sendBack.title}
         effect={decision.sendBack.effect}
         ask={decision.sendBack.ask}
-        hint={decision.sendBack.hint}
         required={decision.sendBack.required}
         confirm={decision.sendBack.label}
         doing="Recording…"

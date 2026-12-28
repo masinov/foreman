@@ -84,7 +84,6 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
     <Dialog
       open={open}
       title="New task"
-      description={sprint ? `It goes straight into ${sprint.title} and runs with it.` : undefined}
       onClose={onClose}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
@@ -130,7 +129,7 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
         />
         <Field
           label="Documents it rests on (optional)"
-          hint="One per line, on the default branch: a path, or path#heading."
+          placeholder="docs/spec.md#heading, one per line"
           multiline
           value={restsOn}
           onChange={(event) => setRestsOn(event.target.value)}

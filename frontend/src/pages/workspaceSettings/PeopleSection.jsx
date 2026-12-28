@@ -57,7 +57,6 @@ function AddPersonDialog({ open, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add a person"
-      description="They see no project until they are added to one."
       onClose={onClose}
       busy={saving}
     >
@@ -123,7 +122,7 @@ function LinkDialog({ issued, onClose }) {
       title="Copy the link now"
       description={
         issued
-          ? `Give this link to ${issued.person.name}: it is where they set their password. This is the only time it is shown.`
+          ? `Give it to ${issued.person.name}. This is the only time it is shown.`
           : ""
       }
       onClose={onClose}
@@ -300,7 +299,7 @@ export function PeopleSection() {
       <ConfirmDialog
         open={Boolean(disabling)}
         title={disabling ? `Disable ${disabling.name}?` : "Disable person"}
-        description="They can no longer sign in, and they are signed out everywhere. Their name stays on what they did. You can enable them again."
+        description="They are signed out everywhere and cannot sign in until you enable them again."
         confirmLabel="Disable"
         busyLabel="Disabling…"
         onClose={() => setDisabling(null)}

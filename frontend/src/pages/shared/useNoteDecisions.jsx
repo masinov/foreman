@@ -66,6 +66,7 @@ export function useNoteDecisions() {
         effect="No step is given it any more. This cannot be undone."
         ask="Why discard it"
         required
+        danger
         confirm="Discard"
         doing="Discarding…"
         run={(reason) => discardNote(client, discarding.project_id, discarding.id, reason)}
