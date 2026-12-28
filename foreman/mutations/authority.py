@@ -63,6 +63,7 @@ REQUIRED: dict[str, str] = {
     "reopen_task": MEMBER,
     "delete_task": MEMBER,
     "edit_task": MEMBER,
+    "reorder_task": MEMBER,
     "restamp_document": MEMBER,
     "record_guidance": MEMBER,
     "add_task": MEMBER,

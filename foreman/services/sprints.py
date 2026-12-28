@@ -6,6 +6,7 @@ from __future__ import annotations
 from ..definitions.sprint_workflow import sprint_workflow_shown
 
 import json
+import re
 from typing import Any, Mapping, Sequence
 
 from ..definitions.task_workflow import open_task_instances
@@ -17,6 +18,8 @@ from ..domain.models import (
     Sprint,
     sprint_ready_to_finish,
 )
+from ..domain.resources import HOLD_KIND_COMMAND
+from ..engine.control import describe_engine
 from ..engine.limits import resolve_project_settings
 from ..engine.selection import pulled_task_ids
 from ..mutations import MutationError
@@ -56,6 +59,17 @@ def told_event(event: Mapping[str, Any]) -> dict[str, Any]:
     if event["event_type"] == "agent.message":
         return {"kind": "agent.message", "text": str(payload.get("text") or "").strip()[:TOLD_CAP]}
     return {"kind": event["event_type"], "tool": payload.get("tool"), "path": payload.get("path")}
+
+
+#: The lines a change adds and removes, in its evidence's summary (``engine/evidence.py`` ``parse_numstat``).
+_LINES_CHANGED = re.compile(r"\+(\d+), -(\d+)$")
+
+
+def _lines_changed(evidence: "Any") -> dict[str, int] | None:
+    """How many lines the task's branch adds and removes, from its completion evidence; None when not on record."""
+
+    found = _LINES_CHANGED.search(evidence.branch_diff_stat or "") if evidence is not None else None
+    return {"added": int(found[1]), "removed": int(found[2])} if found else None
 
 
 def _serialize_task_checks(evidence: "Any") -> dict[str, Any] | None:
@@ -286,6 +300,19 @@ class SprintService(Service):
         now_running = self._now_running(running)
         # What a task whose step waits for its resources waits for (ADR-0051 decision 9).
         waiting = resource_waits(self.store, project_id=sprint.project_id) if sprint else {}
+        # What an agent's own command waits for while its step runs (ADR-0051 decision 10).
+        commands_waiting = (
+            resource_waits(self.store, project_id=sprint.project_id, kind=HOLD_KIND_COMMAND) if running else {}
+        )
+        # The tasks whose next step needs a backend whose usage window is spent.
+        spent = (
+            {
+                step.task.id: {"backend": step.backend, "until": step.wait.until_at}
+                for step in describe_engine(self.store, sprint.project_id, now=self._now()).waiting_steps
+            }
+            if sprint
+            else {}
+        )
         # Why the engine passed over each task that could start (ADR-0053 decision 6).
         passed_over = start_waits(self.store, sprint.project_id) if sprint else {}
         result = []
@@ -293,6 +320,7 @@ class SprintService(Service):
         waits_since = self.store.last_runs_ended(
             [task.id for task in tasks if task.status in ("in_progress", "blocked") and task.id not in running]
         )
+        took = self.store.work_of_tasks([task.id for task in tasks if task.status == "done"])
         for task in tasks:
             metrics = task_totals.get(task.id, {})
             gates = self._gate_steps(task, definitions, instances, project)
@@ -313,8 +341,8 @@ class SprintService(Service):
                     "blocked_reason": task.blocked_reason,
                     "hold": holds.hold(task),
                     "step_running": task.id in running,
-                    # The step that runs now: since when, on which worker
-                    # (none: on the server) and the last thing it did.
+                    # The step that runs now: since when, on which worker (none:
+                    # on the server) or for which it waits, and the last thing it did.
                     "running": now_running.get(task.id),
                     # Since when a task under way that runs nothing waits.
                     "waits_since": waits_since.get(task.id),
@@ -322,6 +350,11 @@ class SprintService(Service):
                     "waits_for": waits_for(self.store, task),
                     # The resources its step waits for, and who holds them.
                     "waits_for_resources": waiting.get(task.id),
+                    # The same of a command its agent runs under a resource.
+                    "command_waits_for_resources": commands_waiting.get(task.id),
+                    # The backend its next step needs, whose usage window is spent,
+                    # and when it is tried again.
+                    "waits_for_backend": spent.get(task.id),
                     # Why the engine did not start it, as it recorded it: the
                     # reason, the tasks it waits for and since when.
                     "start_wait": passed_over.get(task.id) if task.status == "todo" else None,
@@ -344,6 +377,9 @@ class SprintService(Service):
                     "checks": _serialize_task_checks(task.completion_evidence),
                     # How a done task finished, and who: the board and the list say it.
                     "finished": task_finish(self.store, task),
+                    # What a done task's steps took, and the lines its branch changed.
+                    "took_ms": took[task.id][0] if task.id in took else None,
+                    "lines": _lines_changed(task.completion_evidence),
                     "totals": {
                         "total_token_count": metrics.get("total_token_count", 0),
                         "token_usage": metrics.get("token_usage"),
@@ -355,19 +391,35 @@ class SprintService(Service):
         return {"tasks": result}
 
     def _now_running(self, running: dict[str | None, Run]) -> dict[str | None, dict[str, Any]]:
-        """The steps that run, by task id: ``{started_at, worker, last}``."""
+        """The steps that run, by task id: ``{started_at, worker, worker_seen_at, queued, last}``.
+
+        ``worker_seen_at`` is when the worker it runs on was last heard from.
+        ``queued`` is a step sent to a worker that none has taken yet:
+        ``{worker, since}``, the one worker that may take it, or None for any.
+        """
 
         if not running:
             return {}
-        workers = {worker.id: worker.name for worker in self.store.list_workers()}
+        workers = {worker.id: worker for worker in self.store.list_workers()}
         on = {step.task_id: workers.get(step.worker_id or "") for step in self.store.running_worker_steps()}
+        project_ids = {run.project_id for run in running.values()}
+        queued = {
+            step.task_id: step
+            for project_id in project_ids
+            for step in self.store.waiting_worker_steps(project_id)
+            if step.task_id not in on
+        }
         last = self.store.latest_run_events([run.id for run in running.values()], TOLD_EVENTS)
         shown: dict[str | None, dict[str, Any]] = {}
         for task_id, run in running.items():
             event = last.get(run.id)
+            worker, sent = on.get(task_id), queued.get(task_id)
+            pinned = workers.get(sent.pinned_worker_id or "") if sent is not None else None
             shown[task_id] = {
                 "started_at": run.started_at or run.created_at,
-                "worker": on.get(task_id),
+                "worker": worker.name if worker is not None else None,
+                "worker_seen_at": worker.last_seen_at if worker is not None else None,
+                "queued": {"worker": pinned.name if pinned else None, "since": sent.created_at} if sent else None,
                 "last": told_event(event) if event else None,
             }
         return shown

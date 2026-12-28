@@ -325,24 +325,31 @@ def findings_reported_on_tasks(
         (task.project_id, task.task_key): task.id for task in tasks if task.task_key
     }
     reported = store.findings_reported_on_tasks(by_link)
-    flat = [finding for findings in reported.values() for finding in findings]
-    states = store.finding_states(flat) if flat else {}
-    sightings = store.sighting_counts(finding.id for finding in flat) if flat else {}
+    said = _reported(store, [finding for findings in reported.values() for finding in findings])
     return {
-        by_link[link]: [
-            {
-                "id": finding.id,
-                "finding_key": finding.finding_key,
-                "title": finding.title,
-                "severity": finding.severity,
-                "state": states[finding.id],
-                "state_words": STATE_WORDS[states[finding.id]],
-                "source": finding.source,
-                "sightings": sightings.get(finding.id, 0),
-            }
-            for finding in findings
-        ]
-        for link, findings in reported.items()
+        by_link[link]: [said[finding.id] for finding in findings] for link, findings in reported.items()
+    }
+
+
+def _reported(store: ForemanStore, findings: Sequence[Finding]) -> dict[str, dict[str, Any]]:
+    """Each finding as a read of the task or the sprint it was reported in names it, by its id."""
+
+    if not findings:
+        return {}
+    states = store.finding_states(findings)
+    sightings = store.sighting_counts(finding.id for finding in findings)
+    return {
+        finding.id: {
+            "id": finding.id,
+            "finding_key": finding.finding_key,
+            "title": finding.title,
+            "severity": finding.severity,
+            "state": states[finding.id],
+            "state_words": STATE_WORDS[states[finding.id]],
+            "source": finding.source,
+            "sightings": sightings.get(finding.id, 0),
+        }
+        for finding in findings
     }
 
 
@@ -402,6 +409,26 @@ class FindingService(Service):
         fresh = self.store.get_finding(finding.id)
         assert fresh is not None
         return read_finding(self.store, fresh)
+
+    def list_sprint_findings(self, sprint_id: str) -> dict[str, Any]:
+        """The findings reported while the sprint's tasks ran, newest first, each with its state and its task's key."""
+
+        sprint = self._require_sprint(sprint_id)
+        links = {
+            (task.project_id, task.task_key): task
+            for task in self.store.list_tasks(sprint_id=sprint.id)
+            if task.task_key
+        }
+        reported = self.store.findings_reported_on_tasks(links)
+        found = [(finding, links[link]) for link, findings in reported.items() for finding in findings]
+        found.sort(key=lambda item: (item[0].created_at, item[0].id), reverse=True)
+        said = _reported(self.store, [finding for finding, _ in found])
+        return {
+            "findings": [
+                {**said[finding.id], "task_id": task.id, "task_key": task.task_key, "reported_at": finding.created_at}
+                for finding, task in found
+            ]
+        }
 
     def list_findings(
         self,

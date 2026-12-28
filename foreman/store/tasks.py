@@ -367,6 +367,18 @@ class TaskStore(StoreBase):
 
         self._write_immediate(_write)
 
+    def write_task_order(self, places: Sequence[tuple[str, int, int]]) -> None:
+        """Give each task ``(id, priority, order_index)`` its place in its sprint, and write no other column."""
+
+        def _write(connection: Any) -> None:
+            for task_id, priority, order_index in places:
+                connection.execute(
+                    "UPDATE tasks SET priority = %s, order_index = %s WHERE id = %s",
+                    (priority, order_index, task_id),
+                )
+
+        self._write_immediate(_write)
+
     def write_task_change(self, task: Task) -> None:
         """Write a person's change of a task's state (a block, a cancel, a move), and no other column.
 

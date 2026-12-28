@@ -119,12 +119,23 @@ class WorkspaceReader:
     # ── needs you ─────────────────────────────────────────────────────────
 
     def needs_you(
-        self, *, project_id: str | None, limit: int, offset: int
+        self, *, project_id: str | None, limit: int, offset: int, sprint_id: str | None = None
     ) -> dict[str, Any]:
-        """Return one page of what is waiting for a person, newest first."""
+        """Return one page of what is waiting for a person, newest first.
+
+        With ``sprint_id``, what is about that sprint of the project or a task
+        of it: its findings and notes are the project's to decide, and stay out.
+        """
 
         projects = {p.id: p for p in visible_projects(self.store, self._person)}
-        items = self._attention(projects, project_id)
+        if sprint_id is None:
+            items = self._attention(projects, project_id)
+        else:
+            items = [
+                item
+                for item in self._attention(projects, project_id, urgent_findings={}, notes={})
+                if item.sprint_id == sprint_id
+            ]
         items.sort(key=lambda item: (item.since, item.key), reverse=True)
         page = items[offset : offset + limit]
         wanted: set[str] = set()
@@ -607,14 +618,16 @@ class WorkspaceService(Service):
         return {"spend": spend}
 
     def list_needs_you(
-        self, *, project_id: str | None = None, limit: int = 50, offset: int = 0
+        self, *, project_id: str | None = None, sprint_id: str | None = None, limit: int = 50, offset: int = 0
     ) -> dict[str, Any]:
-        """Return what is waiting for a person, newest first, across projects or in one."""
+        """Return what is waiting for a person, newest first, across projects, in one or in one sprint."""
 
-        if project_id is not None:
+        if sprint_id is not None:
+            project_id = self._require_sprint(sprint_id).project_id
+        elif project_id is not None:
             self._require_project(project_id)
         return WorkspaceReader(self.store, now=self._now(), person=self.person).needs_you(
-            project_id=project_id, limit=limit, offset=offset
+            project_id=project_id, sprint_id=sprint_id, limit=limit, offset=offset
         )
 
     def list_milestones(

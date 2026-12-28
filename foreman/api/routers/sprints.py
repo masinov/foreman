@@ -83,6 +83,24 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def list_sprint_tasks(sprint_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.sprints.list_sprint_tasks(sprint_id))
 
+    @router.get("/sprints/{sprint_id}/needs-you")
+    def list_sprint_needs_you(
+        sprint_id: str,
+        limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        """What of the sprint waits for a person: its tasks', and the sprint's own."""
+
+        return with_api(
+            lambda api: api.workspace.list_needs_you(sprint_id=sprint_id, limit=limit, offset=offset)
+        )
+
+    @router.get("/sprints/{sprint_id}/findings")
+    def list_sprint_findings(sprint_id: str) -> dict[str, Any]:
+        """The findings reported while the sprint's tasks ran, with their state now."""
+
+        return with_api(lambda api: api.findings.list_sprint_findings(sprint_id))
+
     @router.post("/sprints/{sprint_id}/tasks")
     def create_task(
         sprint_id: str, body: TaskCreate = Depends(body_as(TaskCreate))

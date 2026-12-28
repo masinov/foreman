@@ -467,6 +467,16 @@ class TaskService(Service):
 
         return self.get_task(task.id)
 
+    def reorder_task(self, task_id: str, *, direction: str) -> dict[str, Any]:
+        """Move a task not started one place up or down among its sprint's; return their order."""
+
+        task = self._require_task(task_id)
+        try:
+            waiting = self._mutations().reorder_task(task, direction)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {"id": task.id, "todo_order": [entry.id for entry in waiting]}
+
     def restamp_document(self, task_id: str, *, path: str, heading: str = "") -> dict[str, Any]:
         """Mark one document the task rests on as read at the default branch's commit now
         (see ``Mutations.restamp_document``); return the task's detail."""
