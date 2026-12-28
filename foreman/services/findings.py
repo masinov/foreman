@@ -19,6 +19,7 @@ from ..domain.findings import (
     SEVERITIES,
     STATE_WORDS,
     UNDECIDED_STATES,
+    URGENT_SEVERITIES,
     Finding,
     TaskLink,
     is_finding_key,
@@ -185,12 +186,16 @@ def read_findings(
     query: str | None = None,
     limit: int | None = FINDINGS_PAGE_LIMIT,
     offset: int = 0,
+    brief: bool = False,
 ) -> dict[str, Any]:
     """One page of a project's findings, open ones first and then by severity, with each one's state.
 
     ``states``, ``severities`` and ``only_escapes`` keep only those; ``query``
     matches part of the title, key or path. ``counts`` is every finding of the
-    project by state, ``total`` the matches before paging.
+    project by state, ``total`` the matches before paging, and ``to_decide``
+    how many of the matches wait for a person: ``first`` the S1 and S2,
+    ``later`` the rest. ``brief`` leaves out each one's ``detail`` and
+    ``evidence``, which are most of a page's size and no list shows.
     """
 
     unknown = sorted(set(states or ()) - set(FINDING_STATES))
@@ -238,10 +243,17 @@ def read_findings(
         )
     )
     page = matches[offset : offset + limit if limit is not None else None]
+    undecided = [finding for finding in matches if all_states[finding.id] in UNDECIDED_STATES]
+    first = sum(finding.severity in URGENT_SEVERITIES for finding in undecided)
+    findings = _serialized(store, page, everything)
+    if brief:
+        for entry in findings:
+            del entry["detail"], entry["evidence"]
     return {
         "project_id": project.id,
         "counts": counts,
-        "findings": _serialized(store, page, everything),
+        "to_decide": {"first": first, "later": len(undecided) - first},
+        "findings": findings,
         "total": len(matches),
     }
 
@@ -440,6 +452,7 @@ class FindingService(Service):
         query: str | None = None,
         limit: int = FINDINGS_PAGE_LIMIT,
         offset: int = 0,
+        brief: bool = False,
     ) -> dict[str, Any]:
         project = self._require_project(project_id)
         try:
@@ -452,6 +465,7 @@ class FindingService(Service):
                 query=query,
                 limit=limit,
                 offset=offset,
+                brief=brief,
             )
         except FindingQueryError as exc:
             raise InvalidRequestError(str(exc)) from exc

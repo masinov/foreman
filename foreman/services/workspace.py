@@ -25,7 +25,7 @@ from ..definitions.layers import ProjectDefinitions, project_definitions
 from ..history.blocks import blocked_kind
 from ..definitions.task_workflow import open_task_instances
 from ..domain.workflow_instances import WorkflowInstance
-from ..domain.findings import UNDECIDED_STATES, Finding, parse_time
+from ..domain.findings import UNDECIDED_STATES, URGENT_SEVERITIES, Finding, parse_time
 from ..domain.holds import LevelBlock
 from ..domain.models import DecisionGate, Project, Task, sprint_ready_to_finish
 from ..engine.control import (
@@ -262,7 +262,7 @@ class WorkspaceReader:
             if states[finding.id] not in UNDECIDED_STATES:
                 continue
             open_counts[finding.project_id] = open_counts.get(finding.project_id, 0) + 1
-            if finding.severity in ("S1", "S2"):
+            if finding.severity in URGENT_SEVERITIES:
                 newest, number = urgent.get(finding.project_id, ("", 0))
                 urgent[finding.project_id] = (max(newest, finding.created_at), number + 1)
                 first = self._first_finding.get(finding.project_id)
@@ -413,11 +413,12 @@ class WorkspaceReader:
         notes = waiting_notes(self.store, list(by_id), now=self._now)
         needs_by_project: dict[str, int] = {}
         needs_by_sprint: dict[str, int] = {}
-        # Of those, what is decided on the backlog's page: how many requests
-        # S1 and S2 findings and notes, not how many lines of Needs you.
+        # Of those, what is decided on the backlog's page: how many requests and
+        # S1 and S2 findings, not how many lines of Needs you. Notes are decided
+        # in the project's settings (owner, 2026-12-27).
         backlog_needs: dict[str, int] = {}
         for item in self._attention(by_id, None, urgent_findings=urgent_findings, notes=notes):
-            if item.kind in ("answer_requests", "decide_findings", "decide_notes"):
+            if item.kind in ("answer_requests", "decide_findings"):
                 backlog_needs[item.project_id] = (
                     backlog_needs.get(item.project_id, 0) + item.count
                 )
