@@ -539,12 +539,14 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
     {
       key: "severity",
       header: <span className="visually-hidden">Severity</span>,
+      track: "max-content",
       className: "findings__severity",
       render: (finding) => <Status tone={severityTone(finding)}>{finding.severity}</Status>,
     },
     {
       key: "key",
       header: "Key",
+      track: "max-content",
       className: "backlog__key",
       render: (finding) => <Figures quiet>{finding.finding_key}</Figures>,
     },

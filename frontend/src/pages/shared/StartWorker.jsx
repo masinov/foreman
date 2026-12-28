@@ -2,6 +2,7 @@ import React from "react";
 
 import { startWorker } from "../../api/engine";
 import { Button } from "../../ui/Button";
+import { HeadNotice } from "../../ui/PageHead";
 import { useHoldAction } from "./useHoldAction";
 
 /**
@@ -20,11 +21,7 @@ export function StartWorker({ projectId, onChanged }) {
       >
         {pending ? "Starting…" : "Start worker"}
       </Button>
-      {notice ? (
-        <p className="notice notice--error hold-controls__notice" role="alert">
-          {notice}
-        </p>
-      ) : null}
+      {notice ? <HeadNotice>{notice}</HeadNotice> : null}
     </>
   );
 }

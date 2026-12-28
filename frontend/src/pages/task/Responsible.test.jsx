@@ -26,7 +26,7 @@ async function renderTask(routes) {
   renderApp(`/dashboard/tasks/${TASK_ID}`, fetchImpl);
   await screen.findByRole("heading", { level: 1, name: TITLE });
   // The engine arrives with the workspace, which says what the person is in the project.
-  await screen.findByRole("button", { name: /^Work: / });
+  await screen.findByRole("button", { name: "Project: Foreman. Change project" });
   const row = screen.getByText("Responsible", { selector: "dt" }).closest("div");
   return { fetchImpl, row };
 }

@@ -72,6 +72,7 @@ export function RolesTab({ projectId = null }) {
             key: "used",
             phone: "opened",
             header: "Used by",
+            wraps: true,
             className: "secondary",
             render: (role) =>
               role.used_by.length ? role.used_by.join(", ") : <span className="quiet">No workflow</span>,

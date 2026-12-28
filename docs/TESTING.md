@@ -434,10 +434,10 @@ The current suite covers:
   not-found, and the terminal commands a route without a page names) and the
   shell: the not-built page naming those commands
   and linking nowhere, `/dashboard/legacy` rendering not-found, anchors,
-  in-app navigation and back; `tree.test.js` for the bar's nodes, their caps
-  and the node nearest to a page; `Frame.test.jsx` for the bar, the path, the
+  in-app navigation and back; `places.test.js` for the bar's entries and,
+  through the whole route table, which one is selected; `Frame.test.jsx` for the bar, the path, the
   switcher and the drawer (`testing/phone.js` gives jsdom a width);
-  `Find.test.jsx` for the find field, its keys and the address of a key alone
+  `Find.test.jsx` for the search, its keys and the address of a key alone
 - `frontend/src/ui/` one test file per primitive (`Choices.test.jsx` holds the
   check box, the radio button, the select and figures)
 - `frontend/src/bundle.test.js` builds the bundle as `foreman dashboard` does and

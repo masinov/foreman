@@ -10,7 +10,7 @@ import { ReadOnlyRow } from "../settings/SettingRow";
 export function MachineSection() {
   const machine = useResource(["machine"], getMachine);
   return (
-    <Section beside id="machine-title" title="This machine" note="Where Foreman keeps its data, and what is running.">
+    <Section id="machine-title" title="This machine">
       {machine.error ? (
         <p className="notice notice--error" role="alert">
           {machine.error}

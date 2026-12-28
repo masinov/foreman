@@ -1,34 +1,5 @@
 /* The projects (docs/design/look/10-workspace.html): two lines a row, the
    second quieter, each cut where its column ends. */
-.table.projects {
-  min-width: var(--projects-table-width);
-  table-layout: fixed;
-}
-
-.projects .projects__project {
-  width: var(--projects-project-share);
-}
-
-.projects .projects__work {
-  width: var(--projects-work-width);
-}
-
-.projects .projects__needs {
-  width: var(--projects-needs-width);
-}
-
-.projects .projects__backlog {
-  width: var(--projects-backlog-width);
-}
-
-.projects .projects__spend {
-  width: var(--projects-spend-width);
-}
-
-.projects .projects__last {
-  width: var(--projects-last-width);
-}
-
 .projects__backlog .row-link {
   color: var(--color-text-secondary);
 }
@@ -39,20 +10,6 @@
 
 .projects__last .row-link {
   color: inherit;
-}
-
-@container page (max-width: 1099px) {
-  .table.projects {
-    min-width: var(--projects-table-width-narrow);
-  }
-
-  .projects .projects__work {
-    width: var(--projects-work-width-narrow);
-  }
-
-  .projects .projects__last {
-    width: var(--projects-last-width-narrow);
-  }
 }
 
 /* On a phone the sprint and the button that opens the row share its second line. */
@@ -66,6 +23,3 @@
   }
 }
 
-.workspace__hold-notice {
-  order: 99;
-}

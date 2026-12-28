@@ -201,7 +201,7 @@ function What({ item }) {
  * `onChanged` runs after a decision, for whatever else on the page counts
  * what waits.
  */
-export function NeedsYou({ projectId = null, note, empty, onChanged }) {
+export function NeedsYou({ projectId = null, empty, onChanged }) {
   const client = useApiClient();
   const navigate = useNavigate();
   const list = usePagedList(
@@ -319,6 +319,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
     {
       key: "action",
       header: "Action",
+      atEnd: true,
       className: "needs-you__action",
       render: (item) => {
         if (item.gate) {
@@ -424,7 +425,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
 
   const headingId = projectId ? `needs-you-${projectId}` : "needs-you-title";
   return (
-    <Section className="needs-you" id={headingId} title="Needs you" count={total} attention note={note}>
+    <Section className="needs-you" id={headingId} title="Needs you" count={total} attention>
       {notice ? (
         <p className="notice notice--error" role="alert">
           {notice.text}

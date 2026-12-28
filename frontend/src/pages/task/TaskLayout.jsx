@@ -7,7 +7,7 @@ import { onProjectEvent } from "../../app/projectEvents";
 import { Link, useNavigate } from "../../app/router";
 import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { useToast } from "../../ui/Toast";
 import { BacklogDecision } from "./BacklogDecision";
 import { Decision } from "./Decision";
@@ -80,7 +80,7 @@ export function TaskLayout({ taskId, children }) {
   if (!task.data) {
     return task.error ? (
       <Page>
-        <TitleBlock title="This task could not be shown" />
+        <PageHead title="This task could not be shown" />
         <p className="notice" role="alert">
           {task.error}{" "}
           <Link className="status-page__link" href={paths.workspace()}>

@@ -4,10 +4,9 @@ import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
-import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Tabs } from "../../ui/Tabs";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 import { GeneralTab } from "./GeneralTab";
@@ -19,9 +18,8 @@ import "../../styles/lists.css";
 import "../../styles/settings.css";
 
 /**
- * Project settings is a page of its own, not a tab of the project: a title,
- * its tabs, and nothing of the project page's head (no engine row, no
- * Needs you). The work and the manager are in the strip.
+ * Project settings is a page of its own, not a tab of the project: a title
+ * and its tabs, and nothing of the project page's (no work, no Needs you).
  */
 function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
   const workspace = useResource(["workspace"], getWorkspace);
@@ -29,17 +27,7 @@ function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
   if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
   return (
     <Page className="settings-page">
-      <TitleBlock
-        title="Project settings"
-        facts={
-          project
-            ? [
-                { key: "name", value: project.name },
-                project.repo_path ? { key: "folder", value: <Mono>{project.repo_path}</Mono> } : null,
-              ]
-            : null
-        }
-      />
+      <PageHead title="Settings" />
       {workspace.error ? (
         <p className="notice notice--error" role="alert">
           {workspace.error}

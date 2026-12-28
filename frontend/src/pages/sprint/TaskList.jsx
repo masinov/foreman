@@ -21,6 +21,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
     {
       key: "key",
       header: "Key",
+      track: "max-content",
       className: "task-list__key",
       render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
     },
@@ -28,7 +29,7 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       key: "title",
       phone: "main",
       header: "Task",
-      className: "task-list__title",
+      fill: true,
       render: (task) => {
         const { wait } = stageOf(task, engine);
         return (

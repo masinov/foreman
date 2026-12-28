@@ -25,7 +25,7 @@ export function RunnersSection() {
   const runners = useResource(["runners"], listRunners);
   const placeholder = useDelayedFlag(runners.loading && !runners.data);
   return (
-    <Section beside id="runners-title" title="Runners" note="The programs that run agents, as Foreman finds them.">
+    <Section id="runners-title" title="Runners">
       {runners.error ? (
         <p className="notice notice--error" role="alert">
           {runners.error}

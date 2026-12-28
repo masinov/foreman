@@ -402,6 +402,7 @@ export function WorkflowTab({ projectId }) {
               {
                 key: "name",
                 header: "Workflow",
+                wraps: true,
                 render: (row) => (
                   <>
                     {row.name} <span className="quiet">{row.id}</span>

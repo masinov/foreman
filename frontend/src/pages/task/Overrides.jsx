@@ -238,7 +238,6 @@ export function Overrides({ task, workflow, onSaved }) {
     <DetailsGroup
       id="task-overrides"
       title="Overrides for this task"
-      note="Empty uses the setting named under each row."
     >
       <form className="overrides" onSubmit={save} noValidate>
         {gates.map((gate) => (

@@ -58,10 +58,10 @@ export function ReadOnlyRow({ label, children, hint }) {
   );
 }
 
-/** A group of rows: its name and a sentence of what they are for at the left, the rows at the right. */
-export function SettingsSection({ id, title, note, children }) {
+/** A group of settings: its band, and a row for each. */
+export function SettingsSection({ id, title, actions, children }) {
   return (
-    <Section beside id={id} title={title} note={note}>
+    <Section id={id} title={title} actions={actions}>
       <dl className="settings-section__rows">{children}</dl>
     </Section>
   );

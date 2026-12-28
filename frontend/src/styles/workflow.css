@@ -238,17 +238,3 @@
     vertical-align: top;
   }
 }
-
-@media (min-width: 761px) {
-  .wf-steps__step {
-    width: var(--wf-step-name-width);
-  }
-
-  .wf-steps__by {
-    width: var(--wf-by-width);
-  }
-
-  .wf-steps__needs {
-    width: var(--wf-needs-width);
-  }
-}

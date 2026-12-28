@@ -2,7 +2,7 @@ import React from "react";
 
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { Mono } from "../../ui/Mono";
 
 import "../../styles/status.css";
@@ -17,12 +17,11 @@ export function RebuildingPage({ route, params }) {
   const commands = route.cli ? route.cli(params) : [];
   return (
     <Page>
-      <TitleBlock
-        title="This page is not built yet"
-        sub={`${route.title} is part of the dashboard rebuild and is not here yet.${
-          commands.length > 0 ? " In a terminal, the same job is done with:" : ""
-        }`}
-      />
+      <PageHead title="This page is not built yet" />
+      <p className="notice">
+        {route.title} is part of the dashboard rebuild and is not here yet.
+        {commands.length > 0 ? " In a terminal, the same job is done with:" : ""}
+      </p>
       {commands.length > 0 ? (
         <Section>
         <ul className="status-page__commands" aria-label="Commands">

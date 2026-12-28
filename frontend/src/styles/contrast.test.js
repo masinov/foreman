@@ -44,11 +44,16 @@ const PAGE = solid("--color-ground");
 /** Every ground words stand on: the solid ones, and the row's shades over the page and over what is raised. */
 const GROUNDS = {
   ground: PAGE,
+  frame: solid("--color-frame"),
+  band: solid("--color-band"),
+  search: solid("--color-search"),
   raised: solid("--color-raised"),
   field: solid("--color-field"),
   popover: solid("--color-popover"),
   code: over(colour("--color-code"), PAGE),
   "an ordinary button under the pointer": solid("--color-ordinary-hover"),
+  "hover on frame": over(colour("--color-hover"), solid("--color-frame")),
+  "selected on frame": over(colour("--color-selected"), solid("--color-frame")),
   "hover on ground": over(colour("--color-hover"), PAGE),
   "selected on ground": over(colour("--color-selected"), PAGE),
   "hover on popover": over(colour("--color-hover"), solid("--color-popover")),
@@ -56,7 +61,7 @@ const GROUNDS = {
 };
 const EVERYWHERE = ["--color-text", "--color-text-secondary", "--color-attention", "--color-running", "--color-danger", "--color-added"];
 /** Quiet text is too dark for the two lighter grounds: there it is the secondary grey (the rule below). */
-const QUIET_ON = ["ground", "raised", "field", "hover on ground"];
+const QUIET_ON = ["ground", "frame", "band", "search", "raised", "field", "hover on frame", "hover on ground"];
 
 describe("contrast", () => {
   it("computes the known extremes", () => {
@@ -84,6 +89,12 @@ describe("contrast", () => {
     expect(on("--color-text-quiet", ground)).toBeLessThan(4.5);
     const kind = name === "--color-added-ground" ? "add" : "del";
     expect(read("./task.css")).toMatch(new RegExp(`\\.diff__line--${kind} > \\.diff__number[^{]*\\{\\s*color: var\\(--color-text-secondary\\)`));
+  });
+
+  it("a page has its three grounds apart: the frame, its own and the band", () => {
+    const [frame, page, band] = ["--color-frame", "--color-ground", "--color-band"].map((name) => luminance(solid(name)));
+    expect(frame).toBeLessThan(page);
+    expect(page).toBeLessThan(band);
   });
 
   it("quiet text turns secondary wherever a rule sets one of the lighter grounds", () => {

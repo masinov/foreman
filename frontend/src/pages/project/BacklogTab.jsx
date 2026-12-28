@@ -235,6 +235,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   const keyColumn = {
     key: "key",
     header: "Key",
+    track: "max-content",
     className: "backlog__key",
     render: (task) => <Figures quiet>{task.task_key || "—"}</Figures>,
   };
@@ -275,12 +276,11 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       render: pick,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Request", className: "backlog__title", render: (task) => <TaskLink task={task} /> },
+    { key: "title", phone: "main", header: "Request", fill: true, render: (task) => <TaskLink task={task} /> },
     ...factColumns,
     {
       key: "action",
       header: actionHeader,
-      className: "backlog__actions",
       actions: true,
       render: (task) => (
         <span className="row-buttons">
@@ -324,9 +324,9 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       render: pick,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Task", className: "backlog__title", render: (task) => <TaskLink task={task} /> },
+    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <TaskLink task={task} /> },
     ...factColumns,
-    { key: "action", header: actionHeader, className: "backlog__actions", actions: true, render: decline },
+    { key: "action", header: actionHeader, actions: true, render: decline },
   ];
 
   const planInto = (

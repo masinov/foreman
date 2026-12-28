@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { blockAll, pauseAll, resumeAll, stopAll, unblockAll } from "../../api/holds";
 import { Button } from "../../ui/Button";
 import { MoreMenu } from "../../ui/Menu";
+import { HeadNotice } from "../../ui/PageHead";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { useHoldAction } from "../shared/useHoldAction";
 import { changedSentence } from "../shared/workWords";
@@ -86,11 +87,7 @@ export function WorkspaceHoldControls({ allowed, projects, block, onChanged, chi
       ) : null}
       {children}
       {more.length ? <MoreMenu label="Every project" disabled={busy} items={more} /> : null}
-      {notice ? (
-        <p className="notice notice--error hold-controls__notice workspace__hold-notice" role="alert">
-          {notice}
-        </p>
-      ) : null}
+      {notice ? <HeadNotice>{notice}</HeadNotice> : null}
       <StopAllDialog
         open={stopping}
         onClose={() => setStopping(false)}

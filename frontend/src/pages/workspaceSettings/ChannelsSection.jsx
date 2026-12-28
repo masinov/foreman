@@ -147,10 +147,8 @@ export function ChannelsSection() {
 
   return (
     <Section
-      beside
       id="channels-title"
       title="Notification channels"
-      note="Where Foreman sends what a project tells you."
       actions={canAdd ? <Button small icon="plus" onClick={() => setAdding(true)}>Add channel</Button> : null}
     >
       {readOnly.size > 0 ? (

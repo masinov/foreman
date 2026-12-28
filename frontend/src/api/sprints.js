@@ -33,16 +33,6 @@ export function listSprintQueue(client, projectId, options) {
   });
 }
 
-/** The sprint that finished last, as a page of one: its `total` is how many have finished. */
-export function latestFinishedSprint(client, projectId, options) {
-  return listProjectSprints(client, projectId, {
-    statuses: [SPRINT_STATUSES.completed],
-    order: "recent",
-    limit: 1,
-    ...options,
-  });
-}
-
 /** Create a planned sprint at the end of the queue. */
 export function createSprint(client, projectId, { title, goal }, options) {
   return client.post(`/projects/${segment(projectId)}/sprints`, { title, goal: goal || null }, options);

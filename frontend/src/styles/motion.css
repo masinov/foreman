@@ -16,13 +16,12 @@ a,
     border-color var(--motion-fast) ease;
 }
 
-.table tbody td {
+.table tbody tr {
   transition: background-color var(--motion-fast) ease;
 }
 
-/* At phone width a row is a block, and its cells have no ground of their own. */
-@media (min-width: 761px) {
-  .table tbody tr.table__row--pickable:hover td {
+@media (hover: hover) {
+  .table > tbody > .table__row--pickable:not(.table__row--selected):hover {
     background-color: var(--color-hover);
   }
 }
@@ -38,8 +37,7 @@ a,
   animation: rise var(--motion-enter) ease-out;
 }
 
-.dialog-backdrop,
-.drawer-backdrop {
+.dialog-backdrop {
   animation: appear var(--motion-enter) ease-out;
 }
 

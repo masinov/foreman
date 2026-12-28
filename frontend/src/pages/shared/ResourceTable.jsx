@@ -2,7 +2,6 @@ import React, { useState } from "react";
 
 import { DECIDERS } from "../../api/resources";
 import { paths } from "../../app/paths";
-import { sprintStep } from "../../app/Path";
 import { usePhone } from "../../app/frame";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
@@ -14,6 +13,7 @@ import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { aboutWords, atOnce, decidedWords, freeWords, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
+import { sprintStep } from "./words";
 import { whenSet } from "./workWords";
 
 /**
@@ -322,12 +322,16 @@ export function usedByWords(resource, projectNames) {
   return resource.used_by_projects.map((id) => projectNames[id] ?? id).join(", ");
 }
 
-/** The details column of a resource's page (docs/design/navigation-draft/14): how many may hold it, who does, who made it. */
+/** The details column of a resource's page (docs/design/navigation-draft/14): where it is, who decides its use, how many may hold it, who does, who made it. */
 export function ResourceDetails({ resource, projectNames = null }) {
+  const about = aboutWords(resource);
   return (
-    <DetailsGroup label="Details">
+    <DetailsGroup title="Resource">
       <DetailsList
         rows={[
+          about ? { key: "about", term: "About", value: about } : null,
+          { key: "where", term: "Where", value: whereWords(resource) },
+          { key: "decides", term: "Who decides", value: decidedWords(resource) },
           { key: "at-once", term: "At once", value: <AtOnce resource={resource} /> },
           {
             key: "held",
@@ -347,26 +351,5 @@ export function ResourceDetails({ resource, projectNames = null }) {
         ]}
       />
     </DetailsGroup>
-  );
-}
-
-/** "Recorded at the server; Foreman decides its use.", after what was written of it. */
-export function ResourceSub({ resource, projectName = "the project" }) {
-  const where = {
-    project: `Recorded at ${projectName}`,
-    server: "Recorded at the server",
-    worker: `Recorded at the worker ${resource.worker_name}`,
-  }[resource.place];
-  const who = {
-    foreman: "Foreman decides its use",
-    manager: `a manager outside decides its use (${resource.manager})`,
-    nobody: "nobody decides its use, so it is not counted",
-  }[resource.decided_by];
-  const about = aboutWords(resource);
-  return (
-    <>
-      {about ? `${/[.!?]$/.test(about) ? about : `${about}.`} ` : ""}
-      {where}; {who}.
-    </>
   );
 }

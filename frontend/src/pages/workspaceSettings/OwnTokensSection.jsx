@@ -179,10 +179,8 @@ export function OwnTokensSection() {
 
   return (
     <Section
-      beside
       id="own-tokens-title"
       title="Your tokens"
-      note="A token acts as you in every project you are in. A script's token cannot decide a gate."
       actions={<Button small icon="plus" onClick={() => setCreating(true)}>New token</Button>}
     >
       {tokens.error ? (

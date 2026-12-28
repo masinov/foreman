@@ -31,3 +31,10 @@ export function describeTaskCounts(counts) {
   }
   return parts.length ? parts.join(", ") : "no tasks";
 }
+
+const NUMBERED = /^(Sprint \d+):/;
+
+/** "Sprint 58" of "Sprint 58: Several tasks at once"; a title without a number is whole. */
+export function sprintStep(title) {
+  return NUMBERED.exec(title ?? "")?.[1] ?? title ?? "";
+}

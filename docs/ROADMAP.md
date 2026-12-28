@@ -130,6 +130,9 @@ alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
   findings (built, FOR-342, without Edit on a kept note); a workflow as a graph with a task's path,
   and a sprint's own (built, FOR-343); finding a thing by its
   key (built, FOR-344). A node appears in the bar only when its page exists.
+- **Changed 2026-12-27 by the owner** (`docs/directions/resources-navigation-and-text.md`):
+  the bar is not a tree. It shows one level at a time, the workspace's pages or one
+  project's, and search is in the top bar (built, FOR-401).
 - **Later, when their data exists:** tests, docs, statistics, and the
   repository's files and history (one node, Repository, not in the bar until
   either is built).

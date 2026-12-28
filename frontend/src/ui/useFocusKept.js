@@ -24,7 +24,7 @@ function placeOf(element, root) {
 export function useFocusKept() {
   const root = useRef(null);
   // Read while rendering on purpose: once React has removed the element, the
-  // document no longer says which one had the focus (as app/Tree.jsx).
+  // document no longer says which one had the focus.
   const active = document.activeElement;
   const held = root.current && active !== root.current && root.current.contains(active) ? { place: placeOf(active, root.current) } : null;
 

@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { cloneElement, useEffect, useMemo, useRef, useState } from "react";
 
 import { wrapTab } from "../ui/focus";
 import { holdPage } from "../ui/holdPage";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
-import { Bar, useOpened } from "./Bar";
+import { HeadSlots } from "../ui/PageHead";
+import { Bar } from "./Bar";
+import { Find } from "./Find";
 import { BAR_HIDDEN_KEY, SideOverContext, usePhone, useSideOver } from "./frame";
 import { asksToFind } from "./findKeys";
 import { Path } from "./Path";
@@ -13,40 +15,33 @@ import { useRememberedFlag } from "./remembered";
 import { Link } from "./router";
 
 /**
- * The frame every page sits in (docs/design/dashboard-v7/README.md, "The
- * frame"): the bar with the tree on the left, the strip over the page (the
- * path, the work, the side bar's toggle), the page, and the side bar's slot.
+ * The frame every page sits in (docs/design/dashboard-v7/README.md, "Second
+ * round"): the bar on the left, the top bar (the path of a page inside
+ * another, the page's title with its state and actions, the search and the side
+ * bar's toggle), the page, and the side bar's slot. The page fills its part of
+ * the top bar through PageHead (HeadSlots).
  *
  * On a wide screen the bar is a column, and hiding it is remembered in this
- * browser. On a phone it is a drawer over the page, opened from the strip, and
+ * browser. On a phone it is a drawer over the page, opened from the top bar, and
  * nothing about it is remembered. `onDrawerOpen` lets the application put the
  * side bar's sheet away first: the two are never open at once.
  *
- * `/` and Ctrl+K go to the find field at the top of the bar. A bar that is
- * hidden is laid over the page for as long as the person is in it, and what is
- * remembered does not change.
+ * `/` and Ctrl+K go to the search from any page.
  */
-export function Shell({
-  route,
-  params,
-  navigation,
-  stripRight = null,
-  side = null,
-  sideOpen = false,
-  sideLabel = "Manager",
-  onDrawerOpen,
-  children,
-}) {
+export function Shell({ navigation, toggle = null, side = null, sideOpen = false, sideLabel = "Manager", onDrawerOpen, children }) {
   const phone = usePhone();
   const [hidden, setHidden] = useRememberedFlag(BAR_HIDDEN_KEY);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [opened, toggle] = useOpened();
   const drawer = phone && drawerOpen && !sideOpen;
-  const [peek, setPeek] = useState(false);
-  const peeking = peek && hidden && !phone;
-  const barShown = phone ? drawer : !hidden || peeking;
-  // Laid over the page, the bar takes no room of it.
-  const sideOver = useSideOver(barShown && !peeking);
+  const barShown = phone ? drawer : !hidden;
+  const sideOver = useSideOver(barShown);
+  const { parent } = navigation;
+
+  // Where the page puts its title, its state and actions, and what went wrong with them.
+  const [title, setTitle] = useState(null);
+  const [acts, setActs] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const slots = useMemo(() => ({ title, acts, notice, phone }), [title, acts, notice, phone]);
 
   const barRef = useRef(null);
   const closeRef = useRef(null);
@@ -77,41 +72,24 @@ export function Shell({
 
   function closeBar(focus = menuRef) {
     focusNext.current = focus;
-    setPeek(false);
     if (phone) setDrawerOpen(false);
     else setHidden(true);
   }
 
-  // What had the focus when a key took it to the find field, to give it back.
+  // What had the focus when a key took it to the search, to give it back.
   const cameFrom = useRef(null);
 
   function goToFind() {
     const active = document.activeElement;
-    cameFrom.current = active && active !== document.body ? active : null;
-    if (barShown) {
-      findRef.current?.focus();
-      return;
-    }
-    focusNext.current = findRef;
-    if (phone) {
-      onDrawerOpen?.();
-      setDrawerOpen(true);
-    } else {
-      setPeek(true);
-    }
+    cameFrom.current = active && active !== document.body && !drawer ? active : null;
+    if (drawer) closeBar(findRef);
+    else findRef.current?.focus();
   }
 
-  /** Escape in the empty find field: back to where the person was. Says whether it was done. */
+  /** Escape in the empty search: back to where the person was. Says whether it was done. */
   function leaveFind() {
-    // The drawer closes on Escape itself.
-    if (drawer) return false;
     const from = cameFrom.current?.isConnected ? cameFrom.current : null;
     cameFrom.current = null;
-    if (peeking) {
-      focusNext.current = from ? { current: from } : menuRef;
-      setPeek(false);
-      return true;
-    }
     from?.focus();
     return Boolean(from);
   }
@@ -132,19 +110,6 @@ export function Shell({
   }, []);
 
   useEffect(() => {
-    if (!peeking) return undefined;
-    function onElsewhere(event) {
-      if (!barRef.current?.contains(event.target)) setPeek(false);
-    }
-    document.addEventListener("mousedown", onElsewhere);
-    document.addEventListener("focusin", onElsewhere);
-    return () => {
-      document.removeEventListener("mousedown", onElsewhere);
-      document.removeEventListener("focusin", onElsewhere);
-    };
-  }, [peeking]);
-
-  useEffect(() => {
     if (!drawer) return undefined;
     function onKeyDown(event) {
       // A list open in the drawer takes the first Escape for itself.
@@ -160,21 +125,18 @@ export function Shell({
     };
   }, [drawer]);
 
+  /** A link of the frame that the application followed; one opened in a new tab changes nothing here. */
+  const followed = (event) => event.defaultPrevented && event.target.closest("a");
+
   function onBarClick(event) {
-    // A choice: a link the application followed. A new tab leaves the drawer.
-    if (!event.defaultPrevented || !event.target.closest("a")) return;
-    if (drawer) {
-      closeBar(mainRef);
-    } else if (peeking) {
-      focusNext.current = mainRef;
-      setPeek(false);
-    } else if (event.target.closest(".find")) {
-      // The list it was chosen from is gone: on to the page.
-      mainRef.current?.focus({ preventScroll: true });
-    }
+    if (drawer && followed(event)) closeBar(mainRef);
   }
 
-  const barKind = drawer ? "bar bar--drawer" : peeking ? "bar bar--over" : "bar";
+  function onFindClick(event) {
+    // The list it was chosen from is gone: on to the page.
+    if (followed(event)) mainRef.current?.focus({ preventScroll: true });
+  }
+
   const asDrawer = drawer
     ? { role: "dialog", "aria-modal": "true", "aria-label": "Menu", onKeyDown: (event) => wrapTab(event, barRef.current) }
     : {};
@@ -184,26 +146,39 @@ export function Shell({
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      {drawer ? <div className="drawer-backdrop" onClick={() => closeBar()} /> : null}
       {barShown ? (
-        <div className={barKind} ref={barRef} onClick={onBarClick} {...asDrawer}>
+        <div className={drawer ? "bar bar--drawer" : "bar"} ref={barRef} onClick={onBarClick} {...asDrawer}>
           <div className="bar__window">
             <Bar
               navigation={navigation}
-              opened={opened}
-              onToggle={toggle}
-              drawer={drawer}
-              onClose={() => closeBar()}
-              closeRef={closeRef}
-              findRef={findRef}
-              onLeaveFind={leaveFind}
+              hideRef={closeRef}
+              onHide={() => closeBar()}
+              drawerHead={
+                drawer ? (
+                  <div className="bar__head">
+                    <button type="button" ref={closeRef} className="strip__menu" aria-label="Close the menu" onClick={() => closeBar()}>
+                      <Icon name="menu" />
+                    </button>
+                    <Link className="bar__home" href={paths.workspace()} aria-label="Foreman">
+                      <Logo />
+                    </Link>
+                    <span className="strip__right">
+                      <button type="button" className="strip__menu" aria-label="Search" onClick={goToFind}>
+                        <Icon name="search" />
+                      </button>
+                      {/* The top bar's keeps the ref: this one goes with the drawer. */}
+                      {toggle ? cloneElement(toggle, { ref: null }) : null}
+                    </span>
+                  </div>
+                ) : null
+              }
             />
           </div>
         </div>
       ) : null}
       <div className="shell__column">
         <header className="strip">
-          {phone || hidden ? (
+          {(phone && !parent) || (!phone && hidden) ? (
             <button
               type="button"
               ref={menuRef}
@@ -214,20 +189,23 @@ export function Shell({
               aria-expanded={barShown}
               onClick={openBar}
             >
-              <Icon name="panel-left" />
+              <Icon name={phone ? "menu" : "panel-left"} />
             </button>
           ) : null}
-          {phone ? (
-            <Link className="strip__home" href={paths.workspace()} aria-label="Foreman">
-              <Logo />
-            </Link>
-          ) : null}
-          <Path route={route} params={params} navigation={navigation} />
-          <div className="strip__right">{stripRight}</div>
+          <Path parent={parent} phone={phone} />
+          <div className="strip__title" ref={setTitle} />
+          <div className="strip__acts" ref={setActs} />
+          <div className="strip__right">
+            <div className="strip__find" onClick={onFindClick}>
+              <Find projects={navigation.projects} project={navigation.project} fieldRef={findRef} onLeave={leaveFind} phone={phone} />
+            </div>
+            {toggle}
+          </div>
         </header>
         <div className="shell__body">
           <main className="page" id="main" tabIndex={-1} ref={mainRef}>
-            {children}
+            <div className="page-notice" ref={setNotice} />
+            <HeadSlots.Provider value={slots}>{children}</HeadSlots.Provider>
           </main>
           {side && sideOpen ? (
             <aside className={sideOver ? "manager-slot manager-slot--over" : "manager-slot"} aria-label={sideLabel} data-open="true">

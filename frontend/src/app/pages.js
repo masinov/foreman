@@ -9,6 +9,7 @@ import {
   ProjectPage,
   ProjectResourcePage,
   ProjectResourcesPage,
+  ProjectSprintsPage,
 } from "../pages/project/ProjectPages";
 import { ProjectSettingsPage } from "../pages/settings/SettingsPages";
 import { SprintPage } from "../pages/sprint/SprintPages";
@@ -35,6 +36,7 @@ export const BUILT_PAGES = {
   worker: WorkerPage,
   device: DevicePage,
   project: ProjectPage,
+  "project-sprints": ProjectSprintsPage,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,
   "project-notes": ProjectBacklogPage,

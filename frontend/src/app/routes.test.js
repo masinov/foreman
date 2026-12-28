@@ -16,6 +16,7 @@ describe("route table", () => {
     ["/dashboard/set-password/s3-cret", "set-password", { secret: "s3-cret" }],
     ["/dashboard/device", "device", {}],
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
+    ["/dashboard/projects/p1/sprints", "project-sprints", { projectId: "p1" }],
     ["/dashboard/projects/p1/backlog", "project-backlog", { projectId: "p1" }],
     ["/dashboard/projects/p1/findings", "project-findings", { projectId: "p1" }],
     ["/dashboard/projects/p1/notes", "project-notes", { projectId: "p1" }],

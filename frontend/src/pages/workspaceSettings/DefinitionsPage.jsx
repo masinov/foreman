@@ -1,7 +1,7 @@
 import React from "react";
 
 import { Page } from "../../ui/Page";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { RolesTab } from "../settings/RolesTab";
 import { WorkflowsList } from "./WorkflowsList";
 
@@ -16,7 +16,7 @@ import "../../styles/workspaceSettings.css";
 export function DefinitionsPage() {
   return (
     <Page className="workspace-settings">
-      <TitleBlock title="Roles and workflows" />
+      <PageHead title="Roles and workflows" />
       <WorkflowsList />
       <RolesTab />
     </Page>

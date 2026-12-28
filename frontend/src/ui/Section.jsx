@@ -3,27 +3,21 @@ import React, { forwardRef, useId } from "react";
 import { SectionHeading } from "./SectionHeading";
 
 /**
- * A part of a page, under a line that runs from edge to edge of it
- * (docs/design/look/README.md, "The idea"). The first one under the tabs has no
- * line of its own: the tabs' line is there.
+ * A part of a page (docs/design/look/README.md, "The second round"). With
+ * `title` it begins with its band, which runs from edge to edge, and takes what
+ * SectionHeading takes (`count`, `attention`, `note`, `actions`, `expanded`,
+ * `onToggle`, `controls`). A table in it reaches the page's edges; whatever
+ * else it holds stands on the page's gutter.
  *
- * With `title` it has a heading, and takes what SectionHeading takes (`count`,
- * `attention`, `note`, `actions`, `expanded`, `onToggle`, `controls`).
  * `hideTitle` keeps the heading for assistive technology only, where the page
  * already says what this is. Without a title it is a plain part of the page (a
  * table right under its tabs), named by `label` if it needs a name. Any other
  * property goes to the element.
- *
- * `beside` puts the heading, its note as a sentence under it, and its actions
- * in a column at the left, and what the section holds at the right of them
- * (a group of settings, docs/design/look/07-settings.html); one under the other
- * where the page is narrow.
  */
 export const Section = forwardRef(function Section(
   {
     title = null,
     hideTitle = false,
-    beside = false,
     id,
     label,
     count,
@@ -59,7 +53,7 @@ export const Section = forwardRef(function Section(
   return (
     <Element
       ref={ref}
-      className={["section", headed || beside ? "" : "section--plain", beside ? "section--beside" : "", className].filter(Boolean).join(" ")}
+      className={["section", headed ? "" : "section--plain", className].filter(Boolean).join(" ")}
       aria-label={title === null ? label : undefined}
       aria-labelledby={title === null ? undefined : headingId}
       {...rest}
@@ -69,17 +63,8 @@ export const Section = forwardRef(function Section(
           {title}
         </h2>
       ) : null}
-      {beside ? (
-        <>
-          <div className="section__aside">{heading}</div>
-          <div className="section__body">{children}</div>
-        </>
-      ) : (
-        <>
-          {heading}
-          {children}
-        </>
-      )}
+      {heading}
+      {children}
     </Element>
   );
 });

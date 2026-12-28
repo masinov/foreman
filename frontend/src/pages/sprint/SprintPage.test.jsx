@@ -49,12 +49,15 @@ async function openEdit() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Edit sprint" }));
 }
 
+/** The top bar, with the sprint's state and what may be done. */
+const topBar = () => within(screen.getByRole("banner"));
+
 describe("the sprint page head", () => {
   it("shows title, goal, state, counts and spend", async () => {
     await renderSprint();
     // The goal under the title, and the details beside the list under their heading.
     expect(within(screen.getByRole("group", { name: "Goal" })).getByText("What the engine records is what happened.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Sprint" })).toBeInTheDocument();
     const summary = screen.getByText("State").closest("dl");
     expect(summary).toHaveTextContent(/State\s*Active since 11 Nov/);
     expect(summary).toHaveTextContent("1 needs you, 1 in progress, 2 to do, 1 done");
@@ -72,12 +75,11 @@ describe("the sprint page head", () => {
     expect(screen.getByText("Started by Foreman").closest("div")).toHaveTextContent("2 of 5");
   });
 
-  it("puts the project and the sprint in the path", async () => {
+  it("has the project's sprints in the path, and its title beside it", async () => {
     await renderSprint();
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    const project = await within(crumbs).findByRole("link", { name: /Foreman/ });
-    expect(project).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(within(crumbs).getByText("Sprint 56")).toHaveAttribute("aria-current", "page");
+    const path = await topBar().findByRole("navigation", { name: "Where you are" });
+    expect(within(path).getByRole("link", { name: "Sprints" })).toHaveAttribute("href", "/dashboard/projects/foreman/sprints");
+    expect(topBar().getByRole("heading", { level: 1, name: "Sprint 56: engine truthfulness" })).toBeInTheDocument();
   });
 });
 
@@ -517,7 +519,7 @@ describe("edit and the state action", () => {
     const routes = sprintRoutes({ sprint: sprintPayload({ status: "planned", started_at: null }) });
     routes["PATCH /api/v1/sprints/sprint-56"] = { id: "sprint-56", status: "active" };
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
-    expect(screen.getByText("Planned, not started")).toBeInTheDocument();
+    expect(topBar().getByText("Planned, not started")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Finish sprint" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Start sprint" }));
     await waitFor(() => expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-56")[0].body).toEqual({ status: "active" }));
@@ -530,14 +532,14 @@ describe("edit and the state action", () => {
     );
     expect(screen.getAllByRole("button", { name: /sprint$/ }).map((button) => button.textContent)).toEqual(["Reopen sprint"]);
     expect(screen.queryByRole("button", { name: "Add from backlog" })).toBeNull();
-    expect(screen.getByText(/Finished 2 Jan 2025/)).toBeInTheDocument();
+    expect(topBar().getByText(/Finished 2 Jan 2025/)).toBeInTheDocument();
   });
 });
 
 describe("an active sprint whose every task is finished", () => {
   it("says in State that it is ready to finish, with Finish sprint beside the title", async () => {
     await renderSprint("/dashboard/sprints/sprint-56", sprintRoutes({ sprint: sprintPayload({ ready_to_finish: true }) }));
-    const details = screen.getByRole("region", { name: "Details" });
+    const details = screen.getByRole("region", { name: "Sprint" });
     expect(details).toHaveTextContent(/State\s*Ready to finish(?!,)/);
     expect(within(details).getByTitle("Every task is done or cancelled.")).toHaveTextContent("Ready to finish");
     expect(screen.getByRole("button", { name: "Finish sprint" })).toBeInTheDocument();
@@ -547,7 +549,7 @@ describe("an active sprint whose every task is finished", () => {
 describe("a finished sprint's checkpoint", () => {
   const finished = (checkpoint) =>
     sprintRoutes({ sprint: sprintPayload({ status: "completed", completed_at: "2025-01-02T10:00:00Z", checkpoint }) });
-  const stateRow = () => within(screen.getByRole("region", { name: "Details" })).getByText("State").closest(".details-list__row");
+  const stateRow = () => within(screen.getByRole("region", { name: "Sprint" })).getByText("State").closest(".details-list__row");
 
   it("says in State which commit the sprint's tag marks, and the tag on hover", async () => {
     await renderSprint(
@@ -557,7 +559,7 @@ describe("a finished sprint's checkpoint", () => {
     expect(stateRow()).toHaveTextContent(/State\s*Finished 2 Jan 2025 at 6332732$/);
     expect(within(stateRow()).getByTitle("Tagged checkpoint-20250102-engine-truthfulness")).toBeInTheDocument();
     // Neither the tag's name nor the note's path is a row of its own.
-    const details = screen.getByRole("region", { name: "Details" });
+    const details = screen.getByRole("region", { name: "Sprint" });
     expect(details).not.toHaveTextContent("checkpoint-20250102");
     expect(details).not.toHaveTextContent("docs/checkpoints");
   });
@@ -761,7 +763,7 @@ describe("the sprint page on a phone", () => {
     expect(screen.queryByText("State")).toBeNull();
     const tabs = () => within(screen.getByRole("navigation", { name: "Sprint" }));
     fireEvent.click(tabs().getByRole("link", { name: "Details" }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Sprint" });
     expect(within(details).getByText("State")).toBeInTheDocument();
     expect(`${window.location.pathname}${window.location.search}`).toBe("/dashboard/sprints/sprint-56?tab=details");
     expect(tabs().getByRole("link", { name: "Details" })).toHaveAttribute("aria-current", "page");
@@ -899,66 +901,6 @@ describe("activity", () => {
   });
 });
 
-describe("the work menu in the strip", () => {
-  function routesWithWork(state, fields = {}) {
-    const routes = sprintRoutes();
-    const payload = workspacePayload();
-    payload.projects[0].work = work(state, fields);
-    routes["GET /api/v1/workspace"] = payload;
-    return routes;
-  }
-
-  it("holds Pause and Stop while a step runs, for the active sprint", async () => {
-    const routes = routesWithWork("working", { task_key: "FOR-13", step: "develop", unfinished: 3, step_running: true });
-    routes["POST /api/v1/sprints/sprint-56/pause"] = { task_keys: ["FOR-13"] };
-    routes["POST /api/v1/sprints/sprint-56/stop"] = { task_keys: ["FOR-13"] };
-    const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
-    const trigger = await screen.findByRole("button", { name: /^Work: Working on FOR-13 Develop/ });
-    fireEvent.click(trigger);
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause", "Stop"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pause" }));
-    await waitFor(() => expect(calls(fetchImpl, "POST", "/api/v1/sprints/sprint-56/pause")).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: /^Work: / }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Stop" }));
-    await waitFor(() => expect(calls(fetchImpl, "POST", "/api/v1/sprints/sprint-56/stop")).toHaveLength(1));
-  });
-
-  it("offers nothing when no sprint is active", async () => {
-    const routes = routesWithWork("not_started");
-    routes["GET /api/v1/workspace"].projects[0].active_sprint = null;
-    await renderSprint("/dashboard/sprints/sprint-56", routes);
-    expect(await screen.findByRole("button", { name: /^Work: Not started/ })).toBeDisabled();
-  });
-
-  it("holds Resume when everything is paused, and Start worker when none runs", async () => {
-    await renderSprint(
-      "/dashboard/sprints/sprint-56",
-      routesWithWork("paused", { paused: 3, unfinished: 3, at: "2026-11-02T14:02:00Z", no_worker: false }),
-    );
-    fireEvent.click(await screen.findByRole("button", { name: /^Work: Paused/ }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Resume"]);
-  });
-
-  it("holds Unblock for a blocked sprint", async () => {
-    await renderSprint(
-      "/dashboard/sprints/sprint-56",
-      routesWithWork("blocked", { scope: "sprint", reason: "design review", at: "2026-11-02T14:02:00Z", unfinished: 2 }),
-    );
-    fireEvent.click(await screen.findByRole("button", { name: /^Work: Blocked/ }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Unblock"]);
-  });
-
-  it("shows the API's sentence when an action is refused", async () => {
-    const routes = routesWithWork("waiting", { unfinished: 2, no_worker: true });
-    routes["POST /api/v1/projects/foreman/agent/start"] = reply(409, { error: "Another engine holds the lock.", code: "conflict" });
-    await renderSprint("/dashboard/sprints/sprint-56", routes);
-    fireEvent.click(await screen.findByRole("button", { name: /^Work: Waiting, no worker/ }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause", "Start worker"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Start worker" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Another engine holds the lock.");
-  });
-});
-
 describe("when the sprint cannot be read", () => {
   it("shows the API's sentence and a way out", async () => {
     const fetchImpl = createFakeFetch({ ...sprintRoutes(), [SPRINT_URL]: reply(404, { error: "Sprint not found: sprint-56", code: "not_found" }) });
@@ -969,22 +911,41 @@ describe("when the sprint cannot be read", () => {
 });
 
 describe("the sprint's own holds (ADR-0043)", () => {
-  it("shows its work in Details and Pause and Stop beside its title", async () => {
+  it("shows its work in the top bar and in Details, with Pause there and Stop under More", async () => {
     const routes = sprintRoutes({
       sprint: sprintPayload({ work: work("working", { task_key: "FOR-13", step: "test", unfinished: 4, step_running: true }) }),
     });
     routes["POST /api/v1/sprints/sprint-56/pause"] = { task_keys: ["FOR-13"] };
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
-    const details = screen.getByRole("region", { name: "Details" });
+    const details = screen.getByRole("region", { name: "Sprint" });
     expect(within(details).getByText("Working on FOR-13 Test")).toBeInTheDocument();
-    const actions = document.querySelector(".title-block__actions");
-    expect([...actions.querySelectorAll(":scope > .hold-controls > button")].map((button) => button.textContent)).toEqual([
-      "Pause",
-      "Stop",
-    ]);
-    fireEvent.click(within(actions).getByRole("button", { name: "Pause" }));
+    expect(topBar().getByText("Working on FOR-13 Test")).toBeInTheDocument();
+    expect(topBar().queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(topBar().getByRole("button", { name: "Pause" }));
     expect(await screen.findByText("Paused FOR-13.")).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/sprints/sprint-56/pause")).toHaveLength(1);
+    routes["POST /api/v1/sprints/sprint-56/stop"] = { task_keys: ["FOR-13"] };
+    fireEvent.click(topBar().getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop" }));
+    expect(await screen.findByText("Stopped FOR-13.")).toBeInTheDocument();
+    expect(calls(fetchImpl, "POST", "/api/v1/sprints/sprint-56/stop")).toHaveLength(1);
+  });
+
+  it("offers Resume when everything is paused", async () => {
+    await renderSprint("/dashboard/sprints/sprint-56", sprintRoutes({ sprint: sprintPayload({ work: work("paused", { paused: 3, unfinished: 3 }) }) }));
+    expect(topBar().getByRole("button", { name: "Resume" })).toBeInTheDocument();
+    expect(topBar().queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(topBar().queryByRole("button", { name: "Start worker" })).toBeNull();
+  });
+
+  it("starts a worker when none runs, and says over the page why it could not", async () => {
+    const routes = sprintRoutes({ sprint: sprintPayload({ work: work("waiting", { unfinished: 2, no_worker: true }) }) });
+    routes["POST /api/v1/projects/foreman/agent/start"] = reply(409, { error: "Another engine holds the lock.", code: "conflict" });
+    await renderSprint("/dashboard/sprints/sprint-56", routes);
+    expect(topBar().getByText("Waiting, no worker")).toBeInTheDocument();
+    fireEvent.click(topBar().getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start worker" }));
+    expect(await within(screen.getByRole("main")).findByRole("alert")).toHaveTextContent("Another engine holds the lock.");
   });
 
   it("is blocked from More, with a reason, and unblocked beside its title", async () => {
@@ -1008,8 +969,7 @@ describe("the sprint's own holds (ADR-0043)", () => {
     blocked["POST /api/v1/sprints/sprint-56/unblock"] = { unblocked: { reason: "design review" } };
     cleanupApp();
     const second = await renderSprint("/dashboard/sprints/sprint-56", blocked);
-    const actions = document.querySelector(".title-block__actions");
-    fireEvent.click(within(actions).getByRole("button", { name: "Unblock" }));
+    fireEvent.click(topBar().getByRole("button", { name: "Unblock" }));
     await waitFor(() => expect(calls(second.fetchImpl, "POST", "/api/v1/sprints/sprint-56/unblock")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("menuitem", { name: "Block sprint" })).toBeNull();

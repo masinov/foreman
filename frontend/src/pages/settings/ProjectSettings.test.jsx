@@ -31,26 +31,18 @@ async function renderGeneral(routes = settingsRoutes()) {
 const saves = (fetchImpl) => fetchImpl.calls.filter((call) => `${call.method} ${call.url}` === SAVE_URL);
 
 describe("the page around project settings", () => {
-  it("is a page of its own: path, four tabs, no work row and no Needs you", async () => {
+  it("is a page of its own: four tabs, no work controls and no Needs you", async () => {
     await renderGeneral();
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    expect(within(crumbs).queryByRole("link", { name: "Workspace" })).toBeNull();
-    expect(await within(crumbs).findByRole("link", { name: /^Foreman/ })).toHaveAttribute(
-      "href",
-      "/dashboard/projects/foreman",
-    );
-    expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
-    expect(await screen.findByText("/srv/foreman", { selector: ".facts *" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "This machine" })).findByText("/srv/foreman")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Project settings" });
     expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES, PEOPLE]);
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("General");
     expect(screen.queryByRole("region", { name: /needs you/i })).toBeNull();
     expect(screen.queryByText(/Needs you/i, { selector: "h2" })).toBeNull();
-    expect(document.querySelector(".work")).toBeNull();
-    // The project's work and the manager are in the strip.
+    // The project's work is on its Overview, and the manager in the top bar.
     const banner = screen.getByRole("banner");
-    expect(await within(banner).findByRole("button", { name: /^Work: / })).toBeInTheDocument();
+    expect(within(banner).queryByRole("button", { name: "Pause" })).toBeNull();
     expect(within(banner).getByRole("button", { name: "Manager" })).toBeInTheDocument();
   });
 
@@ -109,10 +101,8 @@ describe("General: every field reads its real value", () => {
 });
 
 describe("General: what each field says of itself", () => {
-  it("names each group with its sentence, and an empty field says what empty means", async () => {
+  it("says in an empty field what empty means", async () => {
     await renderGeneral();
-    const limits = screen.getByRole("region", { name: "Limits" });
-    expect(limits.querySelector(".section__aside")).toHaveTextContent(/^Limits.+\.$/);
     const spend = screen.getByLabelText("Spend per task");
     fireEvent.change(spend, { target: { value: "" } });
     expect(spend).toHaveAttribute("placeholder", "No limit");
@@ -559,7 +549,7 @@ describe("General: working copies", () => {
     await renderGeneral();
     await within(section()).findByRole("table");
     expect(section()).toHaveTextContent("Working copies 2");
-    expect(section()).toHaveTextContent("of at most 4 at once");
+    expect(section()).toHaveTextContent("at most 4");
     const rows = within(section()).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/task-for-13");
     expect(rows[0]).toHaveTextContent("In use, task in progress");

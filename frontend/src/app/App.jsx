@@ -1,7 +1,5 @@
 import React, { useEffect, useRef } from "react";
 
-import { WorkMenu } from "../pages/shared/WorkMenu";
-import { WorkspaceWorkMenu } from "../pages/shared/WorkspaceWorkMenu";
 import { NotFoundPage } from "../pages/status/NotFoundPage";
 import { RebuildingPage } from "../pages/status/RebuildingPage";
 import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
@@ -16,20 +14,6 @@ import { useNavigation } from "./useNavigation";
 import { ToastProvider } from "../ui/Toast";
 import { Shell } from "./Shell";
 import { SignInGate } from "./SignInGate";
-
-/** The strip's right end: the work of the project, or of the workspace on its pages, and the side bar's toggle. */
-function StripRight({ route, params, projectId, toggle }) {
-  if (route.level === "workspace") return <WorkspaceWorkMenu />;
-  // The menu is there with the page, before a sprint or a task has named its
-  // project: so it shares the frame's request instead of asking again after it.
-  return (
-    <>
-      <WorkMenu projectId={projectId} viewedSprintId={route.level === "sprint" ? params.sprintId : null} />
-      {toggle && projectId ? <span className="strip__divider" aria-hidden="true" /> : null}
-      {toggle}
-    </>
-  );
-}
 
 function titleOf(route, params, { ownProject, sprint, task }) {
   const name = ownProject?.name ?? "";
@@ -108,20 +92,11 @@ function SignedInApp() {
 
   return (
     <Shell
-      route={route}
-      params={params}
       navigation={navigation}
-      stripRight={
-        <StripRight
-          route={route}
-          params={params}
-          projectId={target.projectId}
-          toggle={
-            target.hasManager ? (
-              <ManagerToggle ref={toggleRef} open={panelOpen} word={onTask ? "Agent" : "Manager"} onToggle={() => setPanel(!panelOpen)} />
-            ) : null
-          }
-        />
+      toggle={
+        target.hasManager ? (
+          <ManagerToggle ref={toggleRef} open={panelOpen} word={onTask ? "Agent" : "Manager"} onToggle={() => setPanel(!panelOpen)} />
+        ) : null
       }
       onDrawerOpen={() => target.hasManager && setPanel(false)}
       sideOpen={target.hasManager && panelOpen}

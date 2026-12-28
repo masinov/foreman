@@ -9,9 +9,11 @@ import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
+import { Status } from "../../ui/Status";
 import { MilestoneTable } from "../shared/milestones";
 import { NeedsYou } from "../shared/NeedsYou";
+import { workspaceWorkWords } from "../shared/workWords";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ProjectsTable } from "./ProjectsTable";
 import { WorkspaceHoldControls } from "./WorkspaceHoldControls";
@@ -38,6 +40,7 @@ export function WorkspacePage() {
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const block = workspace.data?.block ?? null;
+  const work = workspaceWorkWords(workspace.data?.projects ?? [], block);
   // Pause, Stop, Resume and Block of every project are an administrator's
   // (ADR-0050): the server says whether the reader may, and the controls it
   // would refuse are not offered.
@@ -45,9 +48,12 @@ export function WorkspacePage() {
 
   return (
     <Page className="workspace">
-      <TitleBlock
+      <PageHead title="Projects" state={workspace.data?.projects.length ? <Status tone={work.tone}>{work.text}</Status> : null} />
+      <NeedsYou empty="Nothing needs you." onChanged={refresh} />
+      <Section
+        id="projects-title"
         title="Projects"
-        sub="Everything Foreman works on, and what waits for you in it."
+        count={workspace.data?.projects.length}
         actions={
           <WorkspaceHoldControls allowed={holdsAll} projects={workspace.data?.projects} block={block} onChanged={refresh}>
             <Button icon="plus" onClick={() => setAdding(true)}>
@@ -55,13 +61,7 @@ export function WorkspacePage() {
             </Button>
           </WorkspaceHoldControls>
         }
-      />
-      <NeedsYou
-        note="across all projects"
-        empty="Nothing needs you. When a task waits for a decision in any project, it appears here."
-        onChanged={refresh}
-      />
-      <Section id="projects-title" title="Projects">
+      >
         {workspace.error ? (
           <p className="notice notice--error" role="alert">
             {workspace.error}
@@ -77,7 +77,7 @@ export function WorkspacePage() {
         ) : null}
         {recentPlaceholder ? <MilestoneTable caption="Recent milestones" showProject placeholderRows={3} /> : null}
         {recent.data && recent.data.items.length === 0 ? (
-          <p className="empty">Nothing has happened yet. Sprints starting and finishing appear here.</p>
+          <p className="empty">Nothing has happened yet.</p>
         ) : null}
         {recent.data && recent.data.items.length > 0 ? (
           <MilestoneTable caption="Recent milestones" items={recent.data.items} showProject />

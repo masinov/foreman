@@ -240,10 +240,8 @@ export function AccessSection() {
 
   return (
     <Section
-      beside
       id="access-title"
       title="Access"
-      note="Who can open this dashboard, and what other systems file work with."
       actions={canCreate ? <Button small icon="plus" onClick={() => setCreating(true)}>New token</Button> : null}
     >
       {readOnly.size > 0 ? (

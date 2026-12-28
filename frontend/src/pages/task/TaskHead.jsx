@@ -3,7 +3,8 @@ import React, { useState } from "react";
 import { Button } from "../../ui/Button";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { Mono } from "../../ui/Mono";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { Facts } from "../../ui/Facts";
+import { TitleRow } from "../../ui/PageHead";
 import { humanize, shortSha } from "../../ui/format";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
@@ -14,8 +15,8 @@ export function headCommit(changes, checks) {
 }
 
 /**
- * Title, its facts (key, type, commit, size of change), Edit and
- * More. The same on all five tabs. `onChanged(sentence)` runs after an edit
+ * Title, its facts (type, commit, size of change), Edit and
+ * More; its key is in the top bar. The same on all five tabs. `onChanged(sentence)` runs after an edit
  * or an action; `onDeleted()` after the task is gone.
  */
 export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
@@ -26,24 +27,8 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
   const labels = (task.labels || []).map((name) => (unknown.has(name) ? `${name} (unknown)` : name));
   return (
     <>
-      <TitleBlock
+      <TitleRow
         title={task.title}
-        facts={[
-          task.task_key ? { key: "key", value: task.task_key } : null,
-          task.task_type ? { key: "type", value: humanize(task.task_type) } : null,
-          // Where the branch is; its name is in Overview's Details, and here until it has a commit.
-          commit
-            ? { key: "commit", icon: "branch", value: <Mono title={task.branch_name || undefined}>{commit}</Mono> }
-            : task.branch_name
-              ? { key: "branch", icon: "branch", value: <Mono>{task.branch_name}</Mono> }
-              : null,
-          totals?.files
-            ? {
-                key: "lines",
-                value: <LinesChanged added={totals.added} removed={totals.deleted} />,
-              }
-            : null,
-        ]}
         actions={
           <>
             <Button icon="edit" onClick={() => setEditing(true)}>
@@ -53,12 +38,29 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
           </>
         }
       >
+        <Facts
+          items={[
+            task.task_type ? { key: "type", value: humanize(task.task_type) } : null,
+            // Where the branch is; its name is in Overview's Details, and here until it has a commit.
+            commit
+              ? { key: "commit", icon: "branch", value: <Mono title={task.branch_name || undefined}>{commit}</Mono> }
+              : task.branch_name
+                ? { key: "branch", icon: "branch", value: <Mono>{task.branch_name}</Mono> }
+                : null,
+            totals?.files
+              ? {
+                  key: "lines",
+                  value: <LinesChanged added={totals.added} removed={totals.deleted} />,
+                }
+              : null,
+          ]}
+        />
         {labels.length ? (
           <p className="task__labels" title="Labels the project names; one marked unknown is no longer named by it.">
             Labels: {labels.join(", ")}
           </p>
         ) : null}
-      </TitleBlock>
+      </TitleRow>
       <EditTaskDialog
         open={editing}
         task={task}

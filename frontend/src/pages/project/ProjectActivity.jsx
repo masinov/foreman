@@ -8,7 +8,7 @@ import { ControlLine } from "../../ui/ControlLine";
 import { ListPager } from "../../ui/ListPager";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { TitleBlock } from "../../ui/TitleBlock";
+import { PageHead } from "../../ui/PageHead";
 import { MilestoneDays, MilestoneTable } from "../shared/milestones";
 
 // Design README: activity 25 at a time.
@@ -40,7 +40,7 @@ export function ProjectActivity({ projectId }) {
 
   return (
     <Page>
-      <TitleBlock title="Activity" sub="What happened to the project’s sprints, its work and its worker." />
+      <PageHead title="Activity" />
       <ControlLine>
         <div className="filter-group" role="group" aria-label="Show">
           {MILESTONE_FILTERS.map((entry) => (

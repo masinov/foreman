@@ -17,12 +17,12 @@ function goBack() {
 }
 
 describe("App routing and shell", () => {
-  it("renders the workspace with the bar, the path and no manager", async () => {
+  it("renders the workspace with the bar, its title and no manager", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     expect(screen.getByRole("link", { name: "Foreman" })).toHaveAttribute("href", "/dashboard");
     const banner = screen.getByRole("banner");
-    const path = within(banner).getByRole("navigation", { name: "Where you are" });
-    expect(within(path).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Workspace"]);
+    expect(within(banner).getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Where you are" })).toBeNull();
     expect(document.querySelector(".manager-slot")).toBeNull();
     expect(within(banner).queryByRole("button", { name: "Manager" })).toBeNull();
     expect(await screen.findByText("FOR-14")).toBeInTheDocument();
@@ -43,11 +43,10 @@ describe("App routing and shell", () => {
     expect(page.innerHTML).not.toMatch(/legacy|previous dashboard/i);
   });
 
-  it("puts project settings below the project in the path", async () => {
+  it("keeps the project in the bar on its settings", async () => {
     renderApp("/dashboard/projects/foreman/settings/workflow", createFakeFetch(settingsRoutes()));
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    expect(await within(crumbs).findByRole("link", { name: /^Foreman/ })).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
+    const bar = await screen.findByRole("navigation", { name: "Foreman" });
+    expect(within(bar).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
   });
 
   it("renders not-found at the old legacy address", () => {
@@ -93,8 +92,8 @@ describe("App routing and shell", () => {
 
   it("sets contextual document titles for project, settings, sprint, and task routes", async () => {
     renderApp("/dashboard/projects/foreman", createFakeFetch(workspaceRoutes()));
-    await screen.findByRole("heading", { level: 1, name: "Foreman" });
-    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await waitFor(() => expect(document.title).toBe("Foreman, Overview · Foreman"));
 
     renderApp("/dashboard/projects/foreman/settings/workflow", createFakeFetch(settingsRoutes()));
     await waitFor(() => expect(document.title).toBe("Foreman settings, Workflow · Foreman"));
@@ -106,7 +105,7 @@ describe("App routing and shell", () => {
     await waitFor(() => expect(document.title).toBe("FOR-14 Make the test step report what happened · Foreman"));
   });
 
-  it("omits steps of the path while sprint and project labels are still loading", async () => {
+  it("has no path until the sprint names its project", async () => {
     let resolveSprint;
     const sprintPromise = new Promise((resolve) => (resolveSprint = resolve));
     const routes = {
@@ -114,11 +113,10 @@ describe("App routing and shell", () => {
       [SPRINT_URL]: () => sprintPromise,
     };
     renderApp("/dashboard/sprints/sprint-56", createFakeFetch(routes));
-    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
-    expect(within(crumbs).queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.queryByRole("navigation", { name: "Where you are" })).toBeNull();
 
     await act(async () => resolveSprint(reply(200, sprintRoutes()[SPRINT_URL])));
-    await waitFor(() => expect(within(crumbs).getAllByRole("listitem")).toHaveLength(2));
+    expect(await screen.findByRole("navigation", { name: "Where you are" })).toHaveTextContent("Sprints");
   });
 });
 
@@ -205,7 +203,7 @@ describe("signing in", () => {
     renderApp("/dashboard", fetchImpl);
     await screen.findByRole("region", { name: /Needs you/ });
     for (const key of Object.keys(routes)) routes[key] = refusal;
-    fireEvent.click(within(screen.getByRole("list", { name: "Workspace" })).getByRole("link", { name: "Settings" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
   });
 
@@ -225,7 +223,7 @@ describe("staying current", () => {
   it("reads a project page again when its stream says something changed, once per burst", async () => {
     const fetchImpl = createFakeFetch(workspaceRoutes());
     renderApp("/dashboard/projects/foreman", fetchImpl);
-    await screen.findByRole("heading", { level: 1, name: "Foreman" });
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
     const source = fetchImpl.EventSource.sources.find((entry) => entry.url === "/api/v1/projects/foreman/stream");
     expect(source).toBeDefined();
     const before = reads(fetchImpl, "/api/v1/workspace");
