@@ -4224,6 +4224,9 @@ filed each task.
 | `GET /api/sprints/{id}/tasks` · `POST` | list / create tasks |
 | `GET /api/sprints/{id}/events` | paginated sprint events |
 | `GET /api/sprints/{id}/activity` | what happened to the sprint's tasks, newest first: runs and what a person did by hand; `only=problems` for send-backs, failures and blocks |
+| `GET /api/sprints/{id}/needs-you` | what waits for a person in the sprint, as the project's |
+| `GET /api/sprints/{id}/findings` | the findings its tasks reported, the latest first, each with its state |
+| `POST /api/tasks/{id}/order` | move a task not started one place `up` or `down` in its sprint's order; past a task of another priority it takes that priority |
 | `GET /api/sprints/{id}/workflow` | the workflow the sprint runs through as pinned, where the sprint is, and its visits |
 | `GET /api/tasks/{id}/workflow` | the workflow the task runs through, at the version it started with |
 | `GET /api/sprints/{id}/stream` | **SSE** live activity (waits on `store.watch_changes()`) |

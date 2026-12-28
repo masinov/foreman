@@ -515,3 +515,11 @@ were then.
   sprints shows the project's Sprints. On a phone a reason in Activity has two lines, over the
   whole title; the rest is on the page the row leads to, and a row that leads nowhere opens to it.
   Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-403: a sprint beside drawings 02 and 03. Left out because Foreman does not
+  have them: how many tests of a run have passed so far, and who is "In charge". The top bar says what the sprint
+  works on, not only "Working", and keeps Finish sprint; Add from backlog and New task stay two buttons. A To do row says what it
+  waits for whatever that is, where the drawing shows only another task. Done rows have the
+  day where it is not today. Cancelled tasks have a list of their own. The card of a task that waits
+  for its merge has its checks and Approve, so that approving stays possible on the board. Under
+  1100px of page Needs you is over the list and the details under it; the drawing at
+  1024px loses the titles. Chosen by the developer; the owner may change it.

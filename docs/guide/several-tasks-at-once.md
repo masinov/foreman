@@ -148,9 +148,9 @@ every resident engine). `foreman board` prints it:
 ```
 
 and `foreman board --json` and the task's API payload carry it as
-`start_wait`. The dashboard shows `new_code`: a line above the sprint's list
-and board, the status "Waiting for engine restart", and a "Waits" row in the
-task's Details. Sprint order is the order tasks start in, not
+`start_wait`. The dashboard says every reason on the task's row in the sprint's
+To do list and on its card ("After FOR-1, same files", "After FOR-1 and a
+restart"), and `new_code` in a "Waits" row in the task's Details too. Sprint order is the order tasks start in, not
 a dependency. Merges are taken one at a time, as the project's `merge`
 resource (FOR-251), in the order tasks reach the merge step; a sprint's
 checkpoint, changelog and copies are committed in the same turn (FOR-258).

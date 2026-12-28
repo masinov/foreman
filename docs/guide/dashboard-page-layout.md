@@ -162,14 +162,30 @@ Put them in a column with `actions`: they show under the pointer, when the keybo
 the row, and always on a phone or a touch screen. One button and a small `MoreMenu` for the
 rest. A menu inside a table floats over the page, so the table's edge never cuts it off.
 
+## Lists that stand under one another
+
+A sprint's Under way, To do and Done (`pages/sprint/TaskList.jsx`) are three tables whose
+columns begin at the same places: each column they share gives the same `track`, a floor
+from the `--task-*-width` tokens. Under 1100px of page a title there goes on on a second
+line before it is cut.
+
+What a task does or waits for is said in one place, `waitWords` and `doingWords`
+(`pages/shared/doingWords.js`); what it waits for of a resource, in `resourceWait`
+(`resourceWords.js`). A new kind of wait gets its words there and a row in
+`doingWords.test.js`, which fails on a reason of `START_WAIT_REASONS` that has none.
+
+Rows whose order a person changes have a button for one place up and one for one place
+down, shown by a button on the band (Change order). The moved row keeps the focus, its new
+place is said in an `aria-live` line, and a button that can do nothing is `aria-disabled`,
+not `disabled`, which would lose the focus.
+
 ## A list by day
 
 `byDay` (`pages/shared/activityDays.js`) groups items by the day in the reader's time
-zone, and `ActivityTable` with `ofOneDay` shows a day's rows with the time alone. Give
+zone, and `ActivityFeed` with `ofOneDay` shows a day's rows with the time alone. Give
 `byDay` every item loaded so far, not a page of them: a day that a page cut then goes on
-under its own heading. `ActivityDays` (`pages/shared/ActivityTable.jsx`) draws both, a
-`Section` for each day without column labels (a project's Activity). A sprint's Activity
-has more columns, so its first day shows their labels.
+under its own heading. `ActivityDays` (`pages/shared/ActivityFeed.jsx`) draws both, a
+`Section` for each day without column labels (a project's Activity and a sprint's).
 
 A task's Activity gives `ActivityTable` `steps`: what happened takes the room and is
 read whole.

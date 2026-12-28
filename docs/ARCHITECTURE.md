@@ -2246,6 +2246,19 @@ over `foreman/repo/git.py`, with typed response models in
   person decided. `only=problems` keeps send-backs, failures, merge
   conflicts, blocks and cancels (`foreman/domain/activity.py`). It is the
   sprint page's Activity.
+- `GET /sprints/{id}/tasks` has for each task what it does and what it waits for:
+  `running` (`started_at`, `worker`, `worker_seen_at`, `last`, and `queued` with `worker`
+  and `since` while no worker has taken the step), `waits_for_resources` and
+  `command_waits_for_resources` (each item with `test_run`, true when the holder runs its
+  tests under it), `waits_for_backend` (`backend`, `until`: a spent usage window),
+  `start_wait`; and for a done one `took_ms` and `lines` (`added`, `removed`).
+- `GET /sprints/{id}/needs-you` is the project's list for one sprint, and
+  `GET /sprints/{id}/findings` (`findings`) what the sprint's tasks reported beside their
+  own work, the latest first, each with its `state` and `state_words`.
+- `POST /tasks/{id}/order` (`direction`: `up` or `down`) moves a task that has not started
+  one place among its sprint's To do tasks and answers the order (`todo_order`, ids). A
+  task moved past one of another priority takes that priority, since a higher one always
+  goes first. A member may do it.
 - `GET /runs/{id}/output` returns the run's `prompt` and `transcript`:
   one entry per recorded event, oldest first, as `{at, kind, text, data}`.
   `data` is what the event recorded (long strings clipped), for the page to
