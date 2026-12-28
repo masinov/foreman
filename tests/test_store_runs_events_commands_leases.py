@@ -137,6 +137,8 @@ def test_a_sprints_activity_page_lists_runs_and_hand_events(seeded: ForemanStore
     from foreman.domain.activity import WhoRule
 
     seeded.save_run(run("r1", created_at=at(1)))
+    # The run that only holds a person's change to a task: its event is the row.
+    seeded.save_run(run("held", created_at=at(1), agent_backend="dashboard"))
     seeded.save_event(event(
         "h1", run_id="r1", task_id="t-p1", event_type="human.task_unplanned", timestamp=at(2),
         payload={"reason": "later", "by": "ana"},
@@ -147,7 +149,8 @@ def test_a_sprints_activity_page_lists_runs_and_hand_events(seeded: ForemanStore
     )
     rows, total, present = seeded.list_sprint_activity_page(
         "s-p1", limit=10, offset=0, skip_roles=("_builtin:skipped",), skip_outcomes=("skipped",),
-        gate_role="gate", hand_events={"human.task_unplanned": "unplanned"}, who=who,
+        gate_role="gate", hand_events={"human.task_unplanned": "unplanned"},
+        channel_backends=("dashboard",), who=who,
     )
     assert total == 2
     assert [row["id"] for row in rows] == ["h1", "r1"]
