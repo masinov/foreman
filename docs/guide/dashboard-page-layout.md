@@ -194,7 +194,10 @@ rest. A menu inside a table floats over the page, so the table's edge never cuts
 A sprint's Under way, To do and Done (`pages/sprint/TaskList.jsx`) are three tables whose
 columns begin at the same places: each column they share gives the same `track`, a floor
 from the `--task-*-width` tokens. A title there goes on on a second
-line before it is cut; one under way does only under 1100px of page.
+line before it is cut (`CellLine` with `title`), and on up to four where the page is at most 960px
+wide, beside a side bar too. `TITLE_FIRST` is the `track` of a title that takes its room before
+the values beside it, `NEAR` that of a short text among few columns, `BESIDE` that of one as wide
+as its words (`ui/Table.jsx`).
 
 What a task does or waits for is said in one place, `waitWords` and `doingWords`
 (`pages/shared/doingWords.js`); what it waits for of a resource, in `resourceWait`
@@ -214,8 +217,8 @@ zone, and `ActivityFeed` with `ofOneDay` shows a day's rows with the time alone.
 under its own heading. `ActivityDays` (`pages/shared/ActivityFeed.jsx`) draws both, a
 `Section` for each day without column labels (a project's Activity and a sprint's).
 
-A task's Activity gives `ActivityTable` `steps`: what happened takes the room and is
-read whole.
+A task's Activity is a table of its own (`pages/task/ActivityTable.jsx`): what happened
+takes the room and is read whole.
 
 ## A list and what it shows, side by side
 

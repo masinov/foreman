@@ -382,9 +382,9 @@ Workspace
   its worker (started, stopped, died), sprint shows what
   happened to each of its tasks, task shows every run and its output. Every
   list is one table, one line per row, with the same columns (owner,
-  2026-11-21; `frontend/src/pages/shared/ActivityTable.jsx`). By names the
+  2026-11-21; `frontend/src/pages/task/ActivityTable.jsx`). By names the
   role ("Developer", "Code reviewer", "Foreman", a user); the model is on
-  hover. A sprint's Activity filters by who (Everyone, each role, Foreman,
+  hover. A sprint's Activity filters by who (Everybody, each role, Foreman,
   Users) and by Problems. How well agents do over many sprints is a
   statistics view, not a line on these pages (owner, 2026-11-21).
 - **A task's Status** (the sprint's task list and the task's Overview,

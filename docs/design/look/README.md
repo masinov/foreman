@@ -38,6 +38,18 @@ primitives and class-based CSS (ADR-0020).
 | `21-notes.html` | A project's Settings, Notes |
 | `22-manager-in-charge.html` | Putting the manager in charge, as a card in its conversation |
 
+**Built, on 2026-12-28** (the sprint of the second round, FOR-401 to FOR-408): `01` to
+`11`, `13` to `16`, `18`, `19` and `21`, and `17` but for what is below. What they show and
+the product has no source for is left out, page by page in
+`docs/guide/conflicts-spec-design-code.md`.
+
+**Waiting for the Resources sprint:** `12` and `20` (Resources has today's workers and
+shared resources in the second round's frame), and the machines' figures (processors, memory,
+GPUs) and the limits in `01`, `07` and `10`.
+
+**Waiting for the manager's sprint:** `22`, and in `17`, `08` and `10` what shows the manager
+in charge of a sprint: its reports, and the projects' Manager column.
+
 `05`, `09`, `13` to `16` and `18` are of the first round: read them for what they
 hold and for their components, and take the frame, the sections and the widths
 from the second round's. `bands.css` holds what the second round's drawings add
