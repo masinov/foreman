@@ -275,7 +275,7 @@ describe("a resource's page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Write the note" }));
     expect(within(dialog).getByText("A note needs its text.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Note"), { target: { value: "When it answers 503, wait." } });
-    fireEvent.change(within(dialog).getByLabelText("Until"), { target: { value: "2026-12-31" } });
+    fireEvent.change(within(dialog).getByLabelText("Last day (optional)"), { target: { value: "2026-12-31" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Write the note" }));
     expect(await screen.findByText("FOR-N9 is written.")).toBeInTheDocument();
     expect(posts(fetchImpl)[0].body).toEqual({

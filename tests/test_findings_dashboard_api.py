@@ -115,6 +115,24 @@ class FindingsDashboardApiTests(unittest.TestCase):
         detail = self.call("GET", f"/projects/p1/findings/{crit_open.finding_key}").json()
         self.assertTrue(detail["can_decide"])
 
+    def test_a_brief_list_leaves_out_the_long_texts_and_counts_what_waits(self) -> None:
+        report = self.person.report_finding
+        report(self.project, title="One", severity="S1", detail="Long.", evidence="Output.")
+        report(self.project, title="Two", severity="S2")
+        report(self.project, title="Three", severity="S3")
+        declined = report(self.project, title="Four", severity="S1").finding
+        self.person.decline_finding(declined, "no")
+
+        full = self.call("GET", "/projects/p1/findings").json()
+        self.assertEqual(full["to_decide"], {"first": 2, "later": 1})
+        self.assertEqual((full["findings"][0]["detail"], full["findings"][0]["evidence"]), ("Long.", "Output."))
+
+        brief = self.call("GET", "/projects/p1/findings?brief=true&severity=S1&limit=1").json()
+        # The counts are of every match, not of the page.
+        self.assertEqual((brief["to_decide"], brief["total"]), ({"first": 1, "later": 0}, 2))
+        full_row = {k: v for k, v in full["findings"][0].items() if k not in ("detail", "evidence")}
+        self.assertEqual(brief["findings"], [full_row])
+
     def test_needs_you_and_workspace_counts_s1_s2_only(self) -> None:
         # S3 and S4 open findings never show in Needs you, but open_findings counts all open.
         self.person.report_finding(self.project, title="Minor wording", severity="S3")

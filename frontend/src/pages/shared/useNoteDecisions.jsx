@@ -63,7 +63,7 @@ export function useNoteDecisions() {
       <ReasonDialog
         open={Boolean(discarding)}
         title={discarding ? `Discard ${discarding.note_key}?` : ""}
-        effect="No step is given it any more. It stays on record, with your reason."
+        effect="No step is given it any more. This cannot be undone."
         ask="Why discard it"
         required
         confirm="Discard"

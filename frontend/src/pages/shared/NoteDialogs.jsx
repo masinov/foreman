@@ -97,14 +97,13 @@ export function WriteNoteDialog({ open, title, subjects, projects, mayKeepForAll
     <Dialog
       open={open}
       title={title}
-      description="One short sentence for whoever works next. It is kept from the start and given to the steps it concerns."
       onClose={onClose}
       busy={pending}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Note"
-          hint="Written as “When …, do …”."
+          placeholder="When …, do …"
           multiline
           required
           maxLength={NOTE_LIMIT}
@@ -119,7 +118,7 @@ export function WriteNoteDialog({ open, title, subjects, projects, mayKeepForAll
         {subjects.length > 1 ? (
           <Choice id="note-about" label="About" value={about.value} onChange={setAboutValue} options={subjects} />
         ) : null}
-        <Field label="Until" hint="Optional: the last day it holds." type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
+        <Field label="Last day (optional)" type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
         {projects.length > 1 ? (
           <Choice
             id="note-project"
@@ -173,14 +172,14 @@ export function FixNoteDialog({ note, onClose, onFixed }) {
     <Dialog
       open={Boolean(note)}
       title={note ? `Make a fix of ${note.note_key}` : "Make a fix"}
-      description="Files a finding from this note. The note is kept until the finding is closed."
+      description="The note is kept until the finding is closed."
       onClose={onClose}
       busy={pending}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Title"
-          hint="Empty: the note's own text."
+          placeholder={note?.text}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           data-autofocus

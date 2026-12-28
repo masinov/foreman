@@ -84,11 +84,7 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
     <Dialog
       open={open}
       title="New task"
-      description={
-        sprint
-          ? `It goes straight into ${sprint.title} and runs with it.`
-          : "It goes to the backlog. It is planned into a sprint from there."
-      }
+      description={sprint ? `It goes straight into ${sprint.title} and runs with it.` : undefined}
       onClose={onClose}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
@@ -120,22 +116,21 @@ export function NewTaskDialog({ projectId, sprint = null, open, onClose, onFiled
           </Select>
         </div>
         <Field
-          label="Description"
-          hint="Optional. What needs doing and why."
+          label="Description (optional)"
           multiline
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
         <Field
-          label="Acceptance criteria"
-          hint="Optional. What is true when it is done."
+          label="Acceptance criteria (optional)"
+          placeholder="One per line"
           multiline
           value={criteria}
           onChange={(event) => setCriteria(event.target.value)}
         />
         <Field
-          label="Documents it rests on"
-          hint="Optional. One per line: a path in the repository, or path#heading (path #heading when the path has a #). Each must be on the default branch."
+          label="Documents it rests on (optional)"
+          hint="One per line, on the default branch: a path, or path#heading."
           multiline
           value={restsOn}
           onChange={(event) => setRestsOn(event.target.value)}

@@ -10,7 +10,7 @@ import {
   ProjectResourcesPage,
   ProjectSprintsPage,
 } from "../pages/project/ProjectPages";
-import { ProjectSettingsPage } from "../pages/settings/SettingsPages";
+import { ProjectNotesMoved, ProjectSettingsPage } from "../pages/settings/SettingsPages";
 import { SprintPage } from "../pages/sprint/SprintPages";
 import { TaskPage } from "../pages/task/TaskPages";
 import { DefinitionsPage } from "../pages/workspaceSettings/DefinitionsPage";
@@ -38,7 +38,7 @@ export const BUILT_PAGES = {
   "project-sprints": ProjectSprintsPage,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,
-  "project-notes": ProjectBacklogPage,
+  "project-notes": ProjectNotesMoved,
   "project-activity": ProjectActivityPage,
   "project-resources": ProjectResourcesPage,
   "project-resource": ProjectResourcePage,
@@ -47,6 +47,7 @@ export const BUILT_PAGES = {
   "project-settings-workflow": ProjectSettingsPage,
   "project-settings-roles": ProjectSettingsPage,
   "project-settings-people": ProjectSettingsPage,
+  "project-settings-notes": ProjectSettingsPage,
   sprint: SprintPage,
   "sprint-board": SprintPage,
   "sprint-activity": SprintPage,
@@ -69,10 +70,10 @@ export const SIGNED_OUT_PAGES = {
 const TAB_OF = {
   "machines-resources": "machines",
   "project-findings": "project-backlog",
-  "project-notes": "project-backlog",
   "project-settings-workflow": "project-settings",
   "project-settings-roles": "project-settings",
   "project-settings-people": "project-settings",
+  "project-settings-notes": "project-settings",
   "sprint-board": "sprint",
   "sprint-activity": "sprint",
   "sprint-checks": "sprint",

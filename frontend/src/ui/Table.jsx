@@ -87,6 +87,10 @@ export function CellLine({ className = "", whole = false, cutOnPhone = false, ch
 // of a menu opened in it, the room around its items too.
 const OF_ITS_OWN = "a, button, input, select, textarea, summary, [role=menu]";
 
+/** For the `track`s of a row that goes on after its date with buttons: who and when stand together, and what is left is before the buttons, at the row's end. */
+export const BESIDE = "max-content";
+export const REST_BEFORE = "minmax(max-content, 1fr)";
+
 const SHARES = "auto";
 const TITLE = "minmax(var(--column-min-width), max-content)";
 const TITLE_AND_REST = "minmax(var(--column-min-width), 1fr)";

@@ -41,9 +41,6 @@ export const paths = {
     const text = query.toString();
     return text ? `${base}?${text}` : base;
   },
-  projectNotes: (projectId) => `${paths.project(projectId)}/notes`,
-  // The list, at one note of it.
-  projectNote: (projectId, noteKey) => `${paths.projectNotes(projectId)}?note=${enc(noteKey)}`,
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
   projectResources: (projectId) => `${paths.project(projectId)}/resources`,
   // A query, not a path: a resource may be named "waits".
@@ -55,6 +52,9 @@ export const paths = {
     `${paths.project(projectId)}/settings/workflow${taskId ? `?task=${enc(taskId)}` : ""}`,
   projectSettingsRoles: (projectId) => `${paths.project(projectId)}/settings/roles`,
   projectSettingsPeople: (projectId) => `${paths.project(projectId)}/settings/people`,
+  projectNotes: (projectId) => `${paths.project(projectId)}/settings/notes`,
+  // The list, at one note of it.
+  projectNote: (projectId, noteKey) => `${paths.projectNotes(projectId)}?note=${enc(noteKey)}`,
   sprint: (sprintId) => `${DASHBOARD}/sprints/${enc(sprintId)}`,
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
   // On a phone, where its details are a tab of their own.

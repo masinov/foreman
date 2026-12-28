@@ -213,6 +213,29 @@ class BacklogApiTests(BacklogCase):
 
         self.assertEqual(entry["carried_from"]["id"], "s2")
 
+    def test_a_task_an_agent_filed_names_the_task_it_was_filed_from(self) -> None:
+        source = Task(id="t-src", sprint_id="s1", project_id="p1", title="The source", task_key="P-90")
+        self.store.save_task(source)
+        engine = Mutations(self.store, via="engine", actor="agent:developer", role="developer")
+        filed = engine.file_task(
+            self.project, title="Found meanwhile", event_payload={"filed_from_task_id": "t-src"}
+        ).task
+        gone = engine.file_task(
+            self.project, title="Its source is gone", event_payload={"filed_from_task_id": "t-gone"}
+        ).task
+        by_hand = Mutations(self.store, via="cli").file_task(self.project, title="A person's").task
+
+        rows = self.request("GET", "/api/v1/projects/p1/backlog").json()["tasks"]
+
+        self.assertEqual(
+            {row["id"]: row["filed_from"] for row in rows},
+            {
+                filed.id: {"task_id": "t-src", "task_key": "P-90", "title": "The source"},
+                gone.id: {"task_id": "t-gone", "task_key": None, "title": None},
+                by_hand.id: None,
+            },
+        )
+
     def test_the_query_count_does_not_grow_with_tasks(self) -> None:
         def count() -> int:
             statements: list[str] = []

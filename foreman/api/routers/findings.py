@@ -43,6 +43,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         q: str | None = None,
         limit: int = Query(default=FINDINGS_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
         offset: int = Query(default=0, ge=0),
+        brief: bool = Query(default=False),
     ) -> dict[str, Any]:
         return with_api(
             lambda api: api.findings.list_findings(
@@ -53,6 +54,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 query=q,
                 limit=limit,
                 offset=offset,
+                brief=brief,
             )
         )
 

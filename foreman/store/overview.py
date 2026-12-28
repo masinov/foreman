@@ -493,6 +493,35 @@ class OverviewStore(StoreBase):
                 origins[row["task_id"]] = {"id": row["sprint_id"], "title": row["sprint_title"]}
         return origins
 
+    def backlog_filed_from(self, task_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Return, by task id, the task an agent worked on when it filed each of ``task_ids``.
+
+        One statement, however many tasks are asked for. A task a person or
+        another system filed has no entry; ``task_key`` and ``title`` are None
+        when the task it was filed from no longer exists.
+        """
+
+        origin = fragments.json_text("e.payload_json", "filed_from_task_id")
+        rows = self._connection.execute(
+            f"""
+            SELECT e.task_id AS task_id, {origin} AS origin_id,
+                   o.task_key AS task_key, o.title AS title
+            FROM events e
+            LEFT JOIN tasks o ON o.id = {origin}
+            WHERE e.task_id = ANY(%s) AND e.event_type = 'backlog.task_filed'
+              AND {origin} IS NOT NULL
+            """,
+            (list(task_ids),),
+        ).fetchall()
+        return {
+            row["task_id"]: {
+                "task_id": row["origin_id"],
+                "task_key": row["task_key"],
+                "title": row["title"],
+            }
+            for row in rows
+        }
+
     # ── what is waiting for a person ──────────────────────────────────────
 
     def list_tasks_awaiting_person(

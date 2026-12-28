@@ -388,7 +388,7 @@ function findingRefs(projectId, items) {
   return items.map((item) => ({
     id: item.id,
     name: item.finding_key,
-    href: paths.projectFindings(projectId, { q: item.finding_key }),
+    href: paths.projectFindings(projectId, { finding: item.finding_key }),
     label: item.title,
     state: `${item.severity}, ${lowerFirst(item.state_words || humanize(item.state))}`,
     title: item.title,

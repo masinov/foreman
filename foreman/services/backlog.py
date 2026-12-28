@@ -52,10 +52,12 @@ def serialize_backlog_task(
     carried_from: dict[str, Any] | None = None,
     findings: list[dict[str, Any]] | None = None,
     people: PeopleShown | None = None,
+    filed_from: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One backlog row; ``carried_from`` is the sprint it was moved back from, if any.
 
-    ``findings`` are the findings accepted into the task (ADR-0045).
+    ``findings`` are the findings accepted into the task (ADR-0045), and
+    ``filed_from`` the task an agent was working on when it filed this one.
     """
 
     return {
@@ -75,6 +77,7 @@ def serialize_backlog_task(
         "created_at": task.created_at,
         "source": task_source(task),
         "carried_from": carried_from,
+        "filed_from": filed_from,
         "findings": list(findings or []),
     }
 
@@ -117,7 +120,8 @@ def read_backlog(
     hand, ``task done --merged``), oldest first, and ``triage`` says
     who accepts filed work in this project (``human`` or ``auto``). Each task's
     ``carried_from`` is ``{"id", "title"}`` of the sprint it was moved back
-    from, or null when it was never planned.
+    from, or null when it was never planned, and its ``filed_from`` the task an
+    agent was working on when it filed it, or null when no agent did.
     """
 
     unknown = sorted(set(states or ()) - set(BACKLOG_STATES))
@@ -136,6 +140,7 @@ def read_backlog(
     backlog = store.get_backlog(project.id)
     origins = store.backlog_unplanned_origins(project.id) if tasks else {}
     found = findings_of_tasks(store, tasks) if tasks else {}
+    filed_from = store.backlog_filed_from([task.id for task in tasks]) if tasks else {}
     people = PeopleShown(store)
     closed = (
         store.list_tasks(sprint_id=backlog.id, statuses=["done"]) if backlog is not None else []
@@ -147,7 +152,9 @@ def read_backlog(
         "foreman": foreman_and_the_backlog(store, project),
         "counts": {state: counts[status] for state, status in BACKLOG_STATES.items()},
         "tasks": [
-            serialize_backlog_task(task, origins.get(task.id), found.get(task.id), people)
+            serialize_backlog_task(
+                task, origins.get(task.id), found.get(task.id), people, filed_from.get(task.id)
+            )
             for task in tasks
         ],
         "total": total,

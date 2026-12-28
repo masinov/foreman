@@ -44,30 +44,8 @@ export function reachWords(note, projectNames) {
   return `for ${own} only`;
 }
 
-/** What binds a note to a step, by what it is about: "that hold it". */
-const STEPS_OF = {
-  [ABOUT.worker]: (note) => ` on ${note.about.name ?? "it"}`,
-  [ABOUT.resource]: () => " that hold it",
-  [ABOUT.backend]: (note) => ` that run on ${backendName(note.about.id)}`,
-};
-
 export function backendName(id) {
   return BACKEND_NAMES[id] ?? id;
-}
-
-/**
- * Which steps it is given to, where a project's notes of every kind are listed:
- * "for this project’s steps that hold it". `onlyKept` is a project whose steps
- * are given no reported note (`note_acceptance`).
- */
-export function stepsWords(note, projectNames, { onlyKept = false } = {}) {
-  // One reported wrong says in its state that no step sees it.
-  if (!isStanding(note) || note.state === NOTE_STATES.reportedWrong) return "";
-  let whose = "this project’s steps";
-  if (note.kept_for_all) whose = "every project’s steps";
-  else if (note.kept_for?.length) whose = `the steps of this project and ${note.kept_for.map((id) => projectNames[id] ?? id).join(", ")}`;
-  const until = onlyKept && note.state !== NOTE_STATES.kept ? ", once it is kept" : "";
-  return `for ${whose}${STEPS_OF[note.about?.kind]?.(note) ?? ""}${until}`;
 }
 
 export function givenWords(note) {

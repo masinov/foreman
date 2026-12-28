@@ -51,7 +51,7 @@ function searched(routes, project, words) {
     const has = (row) => `${row.title} ${row.finding_key}`.toLowerCase().includes(q.toLowerCase());
     const findings = project === "foreman" ? [FINDING].filter(has) : [];
     const text = encodeURIComponent(q);
-    routes[`${API}/projects/${project}/findings?q=${text}&limit=200&offset=0`] = { findings, total: findings.length };
+    routes[`${API}/projects/${project}/findings?q=${text}&brief=true&limit=200&offset=0`] = { findings, total: findings.length };
   }
 }
 
@@ -105,7 +105,7 @@ describe("a key in the find field", () => {
     ["FOR-246", "/dashboard/tasks/t-246"],
     [" for-246 ", "/dashboard/tasks/t-246"],
     ["FOR-F62", `${PROJECT}/findings?finding=FOR-F62`],
-    ["for-n3", `${PROJECT}/notes?note=FOR-N3`],
+    ["for-n3", `${PROJECT}/settings/notes?note=FOR-N3`],
     ["Sprint 5", "/dashboard/sprints/sprint-5"],
   ])("%s and Enter, pressed at once, opens it and leaves the focus on the page", async (key, address) => {
     await open();
@@ -309,7 +309,7 @@ describe("words in the find field", () => {
 describe("the find field's keys", () => {
   it("never take a key typed in a field", async () => {
     await open(`${PROJECT}/findings`, {
-      [`${API}/projects/foreman/findings?limit=50&offset=0`]: { findings: [FINDING], total: 1, can_decide: true },
+      [`${API}/projects/foreman/findings?state=open%2Copen_again&brief=true&limit=50&offset=0`]: { findings: [FINDING], total: 1, can_decide: true },
     });
     const filter = screen.getByRole("searchbox", { name: "Filter findings" });
     for (const element of [filter, screen.getByRole("combobox", { name: "Filter by state" })]) {
@@ -426,26 +426,24 @@ describe("the search where there is little room", () => {
 });
 
 describe("where a found finding or note is shown", () => {
-  it("shows the finding alone, open, and the whole list from there", async () => {
+  it("shows the finding opened beside the list", async () => {
     await open(`${PROJECT}/findings?finding=FOR-F62`, {
-      [`${API}/projects/foreman/findings?limit=50&offset=0`]: { findings: [FINDING, { ...FINDING, id: "f-1", finding_key: "FOR-F1", title: "Another" }], total: 2 },
+      [`${API}/projects/foreman/findings?state=open%2Copen_again&brief=true&limit=50&offset=0`]: {
+        findings: [{ ...FINDING, id: "f-1", finding_key: "FOR-F1", title: "Another" }],
+        total: 1,
+      },
     });
-    expect(await screen.findByRole("button", { name: FINDING.title })).toHaveAttribute("aria-expanded", "true");
-    expect(await screen.findByText("It is lost.")).toBeInTheDocument();
-    const all = screen.getByRole("link", { name: "Show every finding" });
-    act(() => all.focus());
-    fireEvent.click(all);
-    expect(await screen.findByRole("button", { name: "Another" })).toBeInTheDocument();
-    expect(path()).toBe(`${PROJECT}/findings`);
-    expect(screen.getByRole("searchbox", { name: "Filter findings" })).toHaveFocus();
+    // It is there although this page of the list does not have it.
+    expect(await within(screen.getByRole("complementary", { name: "The opened finding" })).findByText("It is lost.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Another" })).toBeInTheDocument();
   });
 
   it("goes to the note's row, and opens the earlier notes for one that has ended", async () => {
-    await open(`${PROJECT}/notes?note=FOR-N3`);
-    const row = (text) => screen.getByText(`“${text}”`).closest("li");
+    await open(`${PROJECT}/settings/notes?note=FOR-N3`);
+    const row = (text) => screen.getByText(text).closest("[data-place]");
     await waitFor(() => expect(row("Merge after ten")).toHaveFocus());
     expect(row("Merge after ten")).toHaveAttribute("aria-current", "true");
-    expect(screen.queryByText("“Old advice”")).toBeNull();
+    expect(screen.queryByText("Old advice")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Machines" }));
     act(() => field().focus());
     type("FOR-N4");
@@ -487,7 +485,7 @@ describe("the address of a key alone", () => {
     ["FOR-246", "/dashboard/tasks/t-246"],
     ["for-246", "/dashboard/tasks/t-246"],
     ["FOR-F62", `${PROJECT}/findings?finding=FOR-F62`],
-    ["FOR-N3", `${PROJECT}/notes?note=FOR-N3`],
+    ["FOR-N3", `${PROJECT}/settings/notes?note=FOR-N3`],
   ])("/dashboard/%s leads to its page, which takes its place in the history", async (key, address) => {
     const before = window.history.length;
     await open(`/dashboard/${key}`);

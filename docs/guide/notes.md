@@ -221,20 +221,23 @@ steps it was given to and the last step), and (on `show`) its decision
 
 ## In the dashboard
 
-- **The Backlog's tab Notes** (`/dashboard/projects/<id>/notes`, beside
-  Findings) lists the project's notes: those that wait for a person first
-  (reported wrong, then reported) with Keep, Make a fix and Discard, then the
-  kept ones with Discard, then, behind a line that opens, what was discarded or
-  has ended. Each says what it is about, who wrote it and in which task, its
-  reason (a finding, a date, who keeps it) and which steps it is given to. The
-  tab says what the project's settings do with notes, shows those about one kind
-  of thing, and has Write a note. Who may not decide sees no action.
+- **The tab Notes of the project's Settings**
+  (`/dashboard/projects/<id>/settings/notes`; the old address
+  `/dashboard/projects/<id>/notes` leads there, with its `?note=<key>`) lists the
+  project's notes: To decide (reported wrong, then reported) with Keep, Make a fix
+  and Discard, then Kept with Discard, then, behind a line that opens, what was
+  discarded or has ended. Each says what it is about, who wrote it and in which
+  task, its reason (a finding, a date, who keeps it) and how many steps it was given
+  to. At the right are the project's settings for notes, and the kept notes about its
+  machines, whose own place is the machine's page. A filter shows the notes about
+  one kind of thing, and Write a note is on the tabs' line. Who may not decide sees
+  no action.
 - **A worker's page and a resource's page** have the notes about it, with the
   same actions (`docs/guide/resources.md`).
-- **What waits is counted** as findings are: one line of Needs you for each
-  project ("N notes to decide", kind `decide_notes`), and each note in the amber
-  counts of the tab (`notes_to_decide` of `GET /workspace`) and of the bar's
-  node Backlog (`backlog_needs_you`). A note whose date passed or whose finding
-  closed has ended and is not counted.
+- **What waits is counted**: one line of Needs you for each project ("N notes to
+  decide", kind `decide_notes`), which leads to the tab, and the tab's amber count
+  (`notes_to_decide` of `GET /workspace`). The bar's count on Backlog
+  (`backlog_needs_you`) does not include notes. A note whose date passed or whose
+  finding closed has ended and is not counted.
 - A note that is tied to a finding has no Make a fix: its finding is that. The
   text of a note is not edited: discard it and write another.

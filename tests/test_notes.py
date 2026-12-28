@@ -601,7 +601,7 @@ class NoteApiTests(NoteStoreCase):
         self.assertEqual((about["w1"]["name"], about["w1"]["worker_name"]), ("lab-1", None))
         self.assertEqual((about["gone"]["name"], about["gone"]["worker_name"]), (None, None))
 
-    def test_notes_that_wait_for_a_person_count_in_needs_you_and_the_backlog(self) -> None:
+    def test_notes_that_wait_for_a_person_count_in_needs_you_and_not_the_backlog(self) -> None:
         def counts() -> tuple[int, int, int]:
             entry = next(p for p in self.call("GET", "/workspace").json()["projects"] if p["id"] == "p1")
             return entry["notes_to_decide"], entry["backlog_needs_you"], entry["needs_you"]
@@ -616,8 +616,8 @@ class NoteApiTests(NoteStoreCase):
         self.note()
         self.note(state=REPORTED_WRONG, wrong_reason="No.", wrong_at="2099-01-01T00:00:00+00:00")
         self.note("p2")
-        # One line of Needs you for the project, two notes to decide on the backlog's page.
-        self.assertEqual(counts(), (2, 2, 1))
+        # One line of Needs you for the project, and nothing on the backlog's page.
+        self.assertEqual(counts(), (2, 0, 1))
         items = {i["project_id"]: i for i in self.call("GET", "/needs-you").json()["items"]}
         self.assertEqual({pid: (i["kind"], i["count"]) for pid, i in items.items()},
                          {"p1": ("decide_notes", 2), "p2": ("decide_notes", 1)})

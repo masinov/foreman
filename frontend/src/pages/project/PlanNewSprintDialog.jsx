@@ -47,14 +47,13 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
     <Dialog
       open={open}
       title="Plan into a new sprint"
-      description={`${plural(taskCount, "task")} will move into it. It is planned last in the queue.`}
+      description={`${plural(taskCount, "task")}. The sprint goes last in the queue.`}
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Title"
-          hint="The sprint number and what it is for."
           value={title}
           onChange={(event) => {
             setTitle(event.target.value);
@@ -65,8 +64,7 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
           data-autofocus
         />
         <Field
-          label="Goal"
-          hint="Optional. What is true when it is finished."
+          label="Goal (optional)"
           multiline
           value={goal}
           onChange={(event) => setGoal(event.target.value)}

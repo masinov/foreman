@@ -439,6 +439,73 @@
   }
 }
 
+/* A list and what was opened from it (ui/WithOpened.jsx): the list has the whole
+   width until something is. The line between them is the list's, so that it falls
+   to the end of the page; what is opened stays in the window and scrolls on its own. */
+.with-details.with-opened:not(.with-opened--open) {
+  display: block;
+}
+
+.with-opened--open > .with-details__main {
+  border-right: var(--line-width) solid var(--color-line-frame);
+}
+
+.with-opened__aside.with-details__aside {
+  position: sticky;
+  top: var(--strip-height);
+  align-self: start;
+  max-height: calc(100vh - var(--strip-height));
+  overflow-y: auto;
+  border-left: 0;
+}
+
+.with-opened > :focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.with-opened > :focus-visible {
+  outline: var(--line-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--line-width));
+}
+
+.with-opened__back {
+  display: none;
+}
+
+.with-opened__close {
+  margin-right: calc(-1 * var(--space-2));
+}
+
+.with-opened__pager {
+  padding-inline: var(--page-gutter);
+}
+
+/* The room a phone has, and no more: one of the two at a time, what is opened as a page of its own. */
+@container page (min-width: 761px) and (max-width: 1099px) {
+  .with-details.with-opened--open {
+    display: grid;
+  }
+}
+
+@container page (max-width: 760px) {
+  .page-stack > :is(.tabs, .control-line):has(~ .with-opened--open),
+  .with-opened--open > .with-details__main,
+  .with-opened--open .with-opened__close {
+    display: none;
+  }
+
+  .with-opened__aside.with-details__aside {
+    position: static;
+    max-height: none;
+  }
+
+  .with-opened__back {
+    display: block;
+    padding: var(--space-1) calc(var(--page-gutter) - var(--space-2));
+  }
+}
+
 @media (max-width: 760px) {
   .title-row__words {
     flex-basis: 100%;
@@ -479,6 +546,7 @@
 .page-stack > .section:first-child > .section-heading:first-child,
 .with-details__main > .section:first-child > .section-heading:first-child,
 .with-details__aside > .section:first-child > .section-heading:first-child,
+.with-opened__aside > .section:nth-child(2) > .section-heading:first-child,
 .tabs + .section > .section-heading:first-child,
 .control-line + .section > .section-heading:first-child,
 .section:has(> .section-heading:last-child) + .section > .section-heading:first-child {
@@ -559,6 +627,7 @@
 /* A band, and the top bar, has small buttons. */
 .section-heading .button,
 .section-heading .menu__trigger--button,
+.opened__buttons .menu__trigger.menu__trigger--button,
 .strip__acts .button,
 .strip__acts .menu__trigger--button {
   height: var(--control-height-small);
@@ -694,6 +763,19 @@
 
 .control-line__filter {
   width: var(--filter-width);
+}
+
+/* Buttons that filter a list, or say which of a few: the one that is on is shaded. */
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.filter-group__option[aria-pressed="true"] {
+  background: var(--color-selected);
+  --color-text-quiet: var(--color-text-secondary);
+  color: var(--color-text);
 }
 
 /* As wide as what was chosen, not as the longest choice. */
@@ -945,7 +1027,7 @@
   }
 
   /* The control that picks every row stays in sight, over the list. */
-  .table--lines > thead:has(> tr > .table__cell--pick) {
+  .table--lines > thead:not(.visually-hidden):has(> tr > .table__cell--pick) {
     position: static;
     display: block;
     width: auto;

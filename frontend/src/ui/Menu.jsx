@@ -21,8 +21,8 @@ import { Icon } from "./Icon";
  * (`divider`). `shortcut` is the key that does the same, shown at the right;
  * the page listens for it.
  *
- * In a table, which scrolls inside itself and would cut the list off, the list
- * floats over the page beside its button, on the side that has room for it.
+ * In a table or beside a list, which scroll inside themselves and would cut the
+ * list off, the list floats over the page beside its button, on the side that has room for it.
  */
 export function Menu({ label, trigger, triggerLabel, items, className = "", triggerClassName = "", caret = true, ...triggerProps }) {
   const [open, setOpen] = useState(false);
@@ -62,7 +62,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   // Before the focus moves into the list: it must be shown by then.
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!open || !list?.showPopover || !rootRef.current.closest(".table-scroll")) return undefined;
+    if (!open || !list?.showPopover || !rootRef.current.closest(".table-scroll, .with-opened__aside")) return undefined;
     list.setAttribute("popover", "manual");
     list.classList.add("menu__list--floating");
     list.showPopover();

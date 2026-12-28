@@ -4,7 +4,7 @@ import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { note, resourceRoutes } from "../../testing/resourcesFixture";
 import { MEMBER_SESSION, workspacePayload } from "../../testing/workspaceFixture";
 
-const PAGE = "/dashboard/projects/foreman/notes";
+const PAGE = "/dashboard/projects/foreman/settings/notes";
 const NOTES_URL = "GET /api/v1/projects/foreman/notes";
 const SETTINGS_URL = "GET /api/v1/projects/foreman/settings";
 const POST = "POST /api/v1/projects/foreman/notes";
@@ -31,7 +31,7 @@ const ALL = [WRONG, REPORTED, TIED, KEPT, SHARED, GONE, ENDED];
 
 function notesRoutes({ notes = ALL, canDecide = true, settings = {}, waiting = 3 } = {}) {
   const workspace = workspacePayload();
-  Object.assign(workspace.projects[0], { backlog: 4, open_findings: 1, backlog_needs_you: waiting, notes_to_decide: waiting });
+  Object.assign(workspace.projects[0], { backlog: 4, open_findings: 1, backlog_needs_you: 0, notes_to_decide: waiting });
   return {
     ...resourceRoutes(),
     "GET /api/v1/workspace": workspace,
@@ -41,8 +41,11 @@ function notesRoutes({ notes = ALL, canDecide = true, settings = {}, waiting = 3
 }
 
 const region = (name) => screen.findByRole("region", { name });
-const keys = (within_) => within(within_).getAllByRole("listitem").map((li) => /Text of (FOR-N\d)/.exec(li.textContent)[1]);
-const item = (key) => screen.getByText(`“Text of ${key}”`).closest("li");
+const keys = (within_) => within(within_).getAllByText(/^“?Text of FOR-N\d”?$/).map((text) => /FOR-N\d/.exec(text.textContent)[0]);
+const text = (key) => screen.getByText(new RegExp(`^“?Text of ${key}”?$`));
+// Its row in the list, or among the machines' notes.
+const item = (key) => text(key).closest("tr, li");
+const mark = (key) => text(key).closest("[data-place]");
 const actions = (key) => within(item(key)).queryAllByRole("button").map((button) => button.textContent);
 const posts = (fetchImpl) => fetchImpl.calls.filter((call) => call.method === "POST");
 
@@ -50,55 +53,68 @@ async function open(options) {
   const routes = notesRoutes(options);
   const fetchImpl = createFakeFetch(routes);
   renderApp(PAGE, fetchImpl);
-  await screen.findByRole("heading", { level: 1, name: "Backlog" });
+  await screen.findByRole("heading", { level: 1, name: "Settings" });
   return { routes, fetchImpl };
 }
 
 beforeEach(() => window.localStorage.clear());
 
 describe("the Notes tab", () => {
-  it("is a tab of the Backlog, and its amber count is what waits", async () => {
+  it("is a tab of the project's Settings, and its amber count is what waits", async () => {
     await open();
-    const tabs = screen.getByRole("navigation", { name: "Backlog, findings and notes" });
+    const tabs = screen.getByRole("navigation", { name: "Project settings" });
     const tab = await within(tabs).findByRole("link", { name: "Notes 3" });
     expect(tab).toHaveAttribute("href", PAGE);
     expect(tab).toHaveAttribute("aria-current", "page");
     expect(within(tab).getByText("3")).toHaveClass("tabs__count--attention");
-    expect(within(tabs).getByText("1")).not.toHaveClass("tabs__count--attention");
-    const node = within(screen.getByRole("navigation", { name: "Foreman" })).getByRole("link", { name: /^Backlog/ });
-    expect(node).toHaveTextContent("3");
-    expect(node).toHaveAttribute("aria-current", "page");
-    await waitFor(() => expect(document.title).toBe("Notes · Foreman · Foreman"));
+    const bar = within(screen.getByRole("navigation", { name: "Foreman" }));
+    expect(bar.getByRole("link", { name: /^Settings/ })).toHaveAttribute("aria-current", "page");
+    expect(bar.getByRole("link", { name: /^Backlog/ })).toHaveTextContent(/^Backlog$/);
+    await waitFor(() => expect(document.title).toBe("Foreman settings, Notes · Foreman"));
+  });
+
+  it.each(["", "?note=FOR-N4"])("is where its old address%s leads, which is not one to go back to", async (query) => {
+    const steps = window.history.length;
+    renderApp(`/dashboard/projects/foreman/notes${query}`, createFakeFetch(notesRoutes()));
+    await region("Kept 2");
+    expect(window.location.pathname + window.location.search).toBe(`${PAGE}${query}`);
+    expect(window.history.length).toBe(steps);
+    if (query) await waitFor(() => expect(mark("FOR-N4")).toHaveFocus());
   });
 
   it("has what waits first with its actions, then the kept, each with what is known of it", async () => {
     await open();
-    expect(keys(await region("Reported, waiting for you 3"))).toEqual(["FOR-N1", "FOR-N2", "FOR-N3"]);
+    expect(keys(await region("To decide 3"))).toEqual(["FOR-N1", "FOR-N2", "FOR-N3"]);
     expect(keys(await region("Kept 2"))).toEqual(["FOR-N4", "FOR-N5"]);
     expect(actions("FOR-N1")).toEqual(["Keep anyway", "Discard"]);
     expect(actions("FOR-N2")).toEqual(["Keep", "Make a fix", "Discard"]);
     expect(actions("FOR-N3")).toEqual(["Keep", "Discard"]);
     expect(actions("FOR-N4")).toEqual(["Discard"]);
 
-    expect(item("FOR-N1")).toHaveTextContent("Reported wrong, hidden from steps until you decide");
-    expect(item("FOR-N1")).toHaveTextContent(/about the backend Codex .*reported wrong by Code reviewer: “It resets when Codex says”/);
-    expect(item("FOR-N2")).toHaveTextContent("Reported by an agent, not kept");
-    expect(item("FOR-N2")).toHaveTextContent(
-      /about the resource staging by Developer in FOR-13, .* for this project’s steps that hold it given to 2 steps/,
-    );
+    expect(item("FOR-N1")).toHaveTextContent(/^Codex.*Reported wrong, hidden from steps until you decide.*reported wrong by Code reviewer: “It resets when Codex says”/);
+    expect(item("FOR-N2")).toHaveTextContent(/^staging.*written in FOR-13 given to 2 steps.*Developer/);
     expect(within(item("FOR-N2")).getByRole("link", { name: "staging" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/staging");
     expect(within(item("FOR-N2")).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/t-FOR-13");
-    expect(item("FOR-N3")).toHaveTextContent(/about the machine box .* until the finding FOR-F62 is closed for this project’s steps on box/);
-    expect(within(item("FOR-N3")).getByRole("link", { name: "FOR-F62" })).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F62");
-    expect(item("FOR-N4")).toHaveTextContent(/Kept by ana.*about the project by ana, .* for this project’s steps given to no step yet/);
-    expect(item("FOR-N5")).toHaveTextContent(/about the resource gpu of box .* kept 5 Dec 2024 until 12 Dec 2024 for every project’s steps that hold it/);
+    expect(item("FOR-N3")).toHaveTextContent(/^box.*until the finding FOR-F62 is closed/);
+    expect(within(item("FOR-N3")).getByRole("link", { name: "FOR-F62" })).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F62");
+    expect(item("FOR-N4")).toHaveTextContent(/^Project.*Kept by ana.*given to no step yet.*ana/);
+    expect(item("FOR-N5")).toHaveTextContent(/^gpu of box.*kept 5 Dec 2024 until 12 Dec 2024 for every project/);
     expect(within(item("FOR-N5")).getByRole("link", { name: "gpu" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources/gpu?worker=box");
+  });
+
+  it("has the kept notes about machines beside the others, each machine with its own", async () => {
+    const kept = note("FOR-N8", { about: BOX, state: "kept", kept_by: "ana" });
+    await open({ notes: [KEPT, kept] });
+    expect(keys(await region("Kept 1"))).toEqual(["FOR-N4"]);
+    expect(keys(await region("Machines’ notes 1"))).toEqual(["FOR-N8"]);
+    expect(within(await region("box")).getByRole("link", { name: "box" })).toHaveAttribute("href", "/dashboard/machines/workers/box");
+    expect(actions("FOR-N8")).toEqual(["Discard"]);
   });
 
   it("keeps what was discarded or has ended behind a line that opens, with nothing to do", async () => {
     await open();
-    const line = await screen.findByRole("button", { name: "2 earlier notes, discarded or ended, kept on record" });
-    expect(screen.queryByText("“Text of FOR-N6”")).toBeNull();
+    const line = await screen.findByRole("button", { name: "2 earlier notes, discarded or ended" });
+    expect(screen.queryByText("Text of FOR-N6")).toBeNull();
     fireEvent.click(line);
     expect(item("FOR-N6")).toHaveTextContent(/Discarded by ana.*discarded: “No longer true”/);
     expect(item("FOR-N7")).toHaveTextContent("Ended");
@@ -107,7 +123,7 @@ describe("the Notes tab", () => {
 
   it("offers nothing to a person who may not decide", async () => {
     await open({ canDecide: false });
-    await region("Reported, waiting for a person 3");
+    await region("To decide 3");
     for (const key of ["FOR-N1", "FOR-N2", "FOR-N3", "FOR-N4", "FOR-N5"]) expect(actions(key)).toEqual([]);
     expect(screen.queryByRole("button", { name: "Write a note" })).toBeNull();
   });
@@ -118,7 +134,7 @@ describe("the Notes tab", () => {
     expect(await screen.findByRole("link", { name: "box" })).toHaveAttribute("href", "/dashboard/machines/workers/box");
     unmount();
     renderApp(PAGE, createFakeFetch({ ...routes, "GET /api/v1/session": MEMBER_SESSION }));
-    await screen.findByText("“Text of FOR-N3”");
+    await screen.findByText("Text of FOR-N3");
     expect(screen.queryByRole("link", { name: "box" })).toBeNull();
   });
 
@@ -127,24 +143,22 @@ describe("the Notes tab", () => {
     await region("Kept 1");
     fireEvent.click(screen.getByRole("button", { name: "Resources" }));
     expect(screen.getByRole("button", { name: "Resources" })).toHaveAttribute("aria-pressed", "true");
-    expect(await region("Reported, waiting for you 1")).toBeInTheDocument();
-    expect(screen.queryByText("“Text of FOR-N4”")).toBeNull();
+    expect(await region("To decide 1")).toBeInTheDocument();
+    expect(screen.queryByText("Text of FOR-N4")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Machines" }));
     expect(screen.getByText("No note is about a machine.")).toBeInTheDocument();
   });
 
   it("says what the project's settings do with notes", async () => {
     await open({ settings: { note_acceptance: "kept", max_notes_per_step: 3 } });
-    expect(await screen.findByText("kept notes only, up to 3")).toBeInTheDocument();
-    expect(screen.getByText(/^given to no step until a person keeps them/)).toBeInTheDocument();
-    await screen.findByText("“Text of FOR-N2”");
-    expect(item("FOR-N2")).toHaveTextContent("for this project’s steps that hold it, once it is kept");
+    const given = await region("Given to steps");
+    expect(given).toHaveTextContent("NotesOnMost per step3Reported notesNot until kept note_acceptance");
   });
 
   it("says how notes are turned on where they are off", async () => {
     await open({ notes: [], settings: { notes: false }, waiting: 0 });
-    expect(await screen.findByText(/^Notes are off for this project/)).toHaveTextContent("foreman config foreman --set notes=true");
-    expect(screen.getByText(/^No notes yet\./)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Given to steps" })).toHaveTextContent("NotesOff. foreman config foreman --set notes=true");
+    expect(screen.getByText("No notes yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Notes" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -158,13 +172,11 @@ describe("the Notes tab", () => {
     keep.focus();
     fireEvent.click(keep);
     expect(keys(await region("Kept 1"))).toEqual(["FOR-N2"]);
-    expect(item("FOR-N2")).toHaveFocus();
+    expect(mark("FOR-N2")).toHaveFocus();
     expect(screen.getByText("FOR-N2 is kept.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /^Reported/ })).toBeNull();
-    // The tab and the bar's node no longer say that one waits.
+    expect(screen.queryByRole("region", { name: /^To decide/ })).toBeNull();
+    // The tab no longer says that one waits.
     await waitFor(() => expect(screen.getByRole("link", { name: "Notes" })).toBeInTheDocument());
-    const node = within(screen.getByRole("navigation", { name: "Foreman" })).getByRole("link", { name: /^Backlog/ });
-    expect(node).toHaveTextContent(/^Backlog$/);
     expect(posts(fetchImpl).map((call) => call.body)).toEqual([{}]);
   });
 
@@ -181,7 +193,7 @@ describe("the Notes tab", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Make a fix of FOR-N2" })).getByRole("button", { name: "File the finding" }));
     expect(await screen.findByText("FOR-F70 is filed from FOR-N2.")).toBeInTheDocument();
     await region("Kept 2");
-    expect(item("FOR-N2")).toHaveFocus();
+    expect(mark("FOR-N2")).toHaveFocus();
 
     routes[`${POST}/note-FOR-N2/discard`] = () => {
       Object.assign(routes, notesRoutes({ notes: [KEPT, { ...REPORTED, state: "discarded" }], waiting: 0 }));

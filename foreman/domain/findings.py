@@ -56,6 +56,9 @@ STATE_WORDS: dict[str, str] = {
 #: States in which a person may still decide (accept, mark duplicate, decline).
 UNDECIDED_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN})
 
+#: What a person is asked to decide first (ADR-0045 section 6): Needs you names only these.
+URGENT_SEVERITIES = frozenset({"S1", "S2"})
+
 #: States after which a new report of the same defect is a finding that came back.
 RESOLVED_STATES: frozenset[str] = frozenset({FIXED, CLOSED_BY_HAND})
 

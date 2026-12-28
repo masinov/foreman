@@ -31,12 +31,12 @@ async function renderGeneral(routes = settingsRoutes()) {
 const saves = (fetchImpl) => fetchImpl.calls.filter((call) => `${call.method} ${call.url}` === SAVE_URL);
 
 describe("the page around project settings", () => {
-  it("is a page of its own: four tabs, no work controls and no Needs you", async () => {
+  it("is a page of its own: five tabs, no work controls and no Needs you", async () => {
     await renderGeneral();
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(await within(screen.getByRole("region", { name: "This machine" })).findByText("/srv/foreman")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Project settings" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES, PEOPLE]);
+    expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES, PEOPLE, `${GENERAL}/notes`]);
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("General");
     expect(screen.queryByRole("region", { name: /needs you/i })).toBeNull();
     expect(screen.queryByText(/Needs you/i, { selector: "h2" })).toBeNull();
