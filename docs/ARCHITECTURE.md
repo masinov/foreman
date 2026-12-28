@@ -1524,7 +1524,8 @@ Who may see and change a project is decided in two places, and nowhere else:
   people. A test holds that every route's path is known there, or is listed
   as about no one project. Those list only the reader's projects
   (`services/base.py`'s `visible_projects`: the project list, the workspace,
-  what waits for a person, milestones, tokens, channels).
+  what waits for a person, the activity, the machines' steps, the spend, tokens,
+  channels).
 
 The rest: `project_members` (schema version 50, `store/people.py`);
 `mutations/members.py` (adding, changing, removing; the last owner stays);
@@ -2106,10 +2107,10 @@ stored.
 
 ### Views across projects (sprint 58)
 
-Four reads serve the rebuilt dashboard. All sit under `/api/v1` (and the
+These reads serve the dashboard's Projects and a project's pages. All sit under `/api/v1` (and the
 `/api` alias), live in `foreman/api/routers/projects.py` and
 `sprints.py`, and are built by `foreman/services/workspace.py` from the
-grouped reads in `foreman/store/overview.py`. Query parameters are typed; a
+grouped reads in `foreman/store/overview.py`, unless another module is named. Query parameters are typed; a
 bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
 `limit` (1 to 200, default 50) and `offset` (0 or more) and answer with
 `total`, `limit` and `offset`.
@@ -2122,12 +2123,14 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `needs_you`, `backlog` (filed and accepted tasks in the backlog),
   `backlog_needs_you` (what in it waits for a person: requests to answer, S1 and S2 findings and
   agents' notes to decide), `notes_to_decide` (those notes alone),
-  and `latest_milestone` (or null). Its query count depends on the number of
+  `latest_milestone` (or null) and `last_activity_at` (when a step last ended or a
+  milestone happened). Its query count depends on the number of
   projects, never on sprints or tasks.
 - `GET /needs-you` and `GET /projects/{id}/needs-you` return `items`, newest
   first: `kind` (`accept_filed_work`, `approve_plan`, `approve_merge`,
   `unblock`, and one line for a project each, with a `count`: `decide_findings`,
-  `decide_notes`), `project_id`, `project_name`, `sprint_id`, `sprint_title`,
+  `decide_notes`; the findings' line has `finding`, the one to decide first: the most
+  severe, then the oldest), `project_id`, `project_name`, `sprint_id`, `sprint_title`,
   `task_id`, `task_key`, `task_title`, `since`, and for `approve_merge` an
   `evidence` object (`tests_status`: `passed`, `failed`, `not_run`, `stale` or
   `uncommitted`; `tested_sha`, `review_outcome`,
@@ -2149,6 +2152,23 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   (`completed`), which tags it as the sprint page's Finish sprint does. `since` is the end of the task's last run (what parked it),
   or its creation for filed work never run. A constant number of queries
   whatever the number of projects or tasks.
+- `GET /activity` and `GET /projects/{id}/activity` are what the dashboard's Projects
+  and Activity show: the milestones below, the runs of steps, what a person did to a
+  task, tasks filed, findings reported and decided, and plans proposed, newest first.
+  One SQL union (`foreman/store/activity.py`) under one rule of what is listed and in
+  which part (`foreman/domain/activity.py`, `FEED`); `services/activity.py` adds a merge's
+  commit and a sprint's checkpoint. Every item has `actor`: a person's name, `manager`,
+  `agent:<role>`, `foreman`, or `human` where no name was kept (who started a sprint is on its
+  start move). A run that only holds the event of a change to a task that never ran is no
+  row: the event is. Filters: `part` (`tasks`, `steps`, `findings`, `sprints`, `holds`, `worker`;
+  repeatable), `by` (one of the answer's `who`) and `q` (a part of a key or a title).
+- `GET /machines` and `GET /projects/{id}/machines` (`services/machines.py`): this server
+  and the enrolled workers that may serve the project, each with the steps it runs now; a
+  step of a project the reader does not see is there without its name.
+- `GET /projects/{id}/default-branch` (`services/default_branch.py`): the branch and
+  `tests`, the last commit of it that Foreman tested (a merge's or a sprint check's), with
+  how many commits followed; null when there is none.
+- `GET /spend?since=<time>` (repeatable): what the steps that ended since each moment cost.
 - `GET /milestones` and `GET /projects/{id}/milestones` return `milestones`
   filtered by `kind` (repeatable or comma-separated): what happened to a
   project's sprints and its engine, its own level of activity (owner,
@@ -2179,7 +2199,7 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
 - `GET /projects/{id}/sprints` accepts `status` (`active`, `planned`,
   `completed`; repeatable or comma-separated), `q` (case-insensitive part of
   the title, which carries the sprint number, or of the id), `limit` and
-  `offset`, and now also returns `total`. `order` is `queue` (the default,
+  `offset`, and now also returns `total` and, for each sprint, `ready_to_finish`. `order` is `queue` (the default,
   the order sprints run in) or `recent` (latest finished first, then latest
   started; the project page's finished-sprints list). Without parameters it
   returns every sprint as before. The backlog is never among them.
@@ -2322,10 +2342,10 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 | Path | Holds |
 |---|---|
 | `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the left bar or the drawer, the top bar, the side bar), `Bar.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the search), `Path.jsx`, `places.js` (the bar's entries and which one a route selects, as pure functions), `useNavigation.js` (what they are made from) |
-| `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
+| `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `activity`, `machines`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine` and `WithDetails` (`docs/guide/dashboard-page-layout.md`) |
 | `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
-| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Resources: the machines, their workers, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Resources: the machines, their workers, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2357,11 +2377,13 @@ component uses an inline style, or if a page or primitive calls `fetch`.
 another host. `GET /assets/…` tells the browser to keep a file whose name
 carries its digest.
 
-The workspace page reads `GET /workspace`, `GET /needs-you` and
-`GET /milestones`. The project page reads `GET /workspace` for the project and its
-work, and the project's `needs-you`. Needs you, finished sprints and Activity
-page on the server through `usePagedList`; the sprint queue is one unpaged read
-of the active and planned sprints.
+The workspace page reads `GET /workspace`, `GET /needs-you`, `GET /activity`,
+`GET /machines` and `GET /spend`. The project's Overview reads `GET /workspace` for the
+project and its work, its `needs-you`, its sprints (one unpaged read of the active and
+planned ones), the active sprint's tasks, its `machines` and its `default-branch`.
+`pages/shared/useNeedsYou.js` holds what a person may do about each thing that waits, for the
+list on Projects and the cards on Overview. Needs you, finished sprints and Activity
+page on the server through `usePagedList`.
 
 The frame is on every page. `app/useNavigation.js` is the only place that
 loads for it: `GET /workspace` (the projects, what each does, what waits for the

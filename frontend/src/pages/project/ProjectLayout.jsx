@@ -12,14 +12,13 @@ import { NoProjectPage } from "../status/NoProjectPage";
 import { ProjectWorkControls } from "./ProjectWorkControls";
 import { UsageWaits } from "./UsageWaits";
 
-import "../../styles/lists.css";
 import "../../styles/project.css";
 
 /**
  * The frame of the project's Overview and of its Sprints. With `work` the head
  * has the work's status and its controls (ADR-0043), and over the sections
  * stand a spent usage window the worker waits for and what keeps the project
- * from running. `children({ revision, queue, changed })` is what follows;
+ * from running. `children({ revision, queue, project, changed })` is what follows;
  * `revision` grows whenever something changed the project (a hold, an
  * approval), so what is shown can be read again.
  */
@@ -56,13 +55,18 @@ export function ProjectLayout({ projectId, title, work = false, children }) {
           {workspace.error}
         </p>
       ) : null}
+      {queue.error ? (
+        <p className="notice notice--error" role="alert">
+          {queue.error}
+        </p>
+      ) : null}
       {shown?.usage_waits?.length || shown?.work?.unusable ? (
         <Section label="What holds the work">
           <UsageWaits projectId={projectId} waits={shown.usage_waits} onChanged={changed} />
           <UnusableDefinitions projectId={projectId} unusable={shown.work?.unusable} />
         </Section>
       ) : null}
-      {children({ revision, queue, changed })}
+      {children({ revision, queue, project, changed })}
     </Page>
   );
 }

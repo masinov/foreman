@@ -1,61 +1,78 @@
 import React, { useState } from "react";
 
-import { listMilestones, MILESTONE_FILTERS } from "../../api/milestones";
+import { ACTIVITY_FILTERS, listActivity } from "../../api/activity";
 import { useDelayedFlag } from "../../api/useResource";
 import { usePagedList } from "../../api/usePagedList";
-import { Button } from "../../ui/Button";
 import { ControlLine } from "../../ui/ControlLine";
+import { Field } from "../../ui/Field";
 import { ListPager } from "../../ui/ListPager";
+import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
-import { Section } from "../../ui/Section";
 import { PageHead } from "../../ui/PageHead";
-import { MilestoneDays, MilestoneTable } from "../shared/milestones";
+import { Section } from "../../ui/Section";
+import { ActivityDays, ActivityFeed } from "../shared/ActivityFeed";
+import { actorWords } from "../shared/feedWords";
+import { useSettled } from "../shared/useSettled";
 
 // Design README: activity 25 at a time.
 export const ACTIVITY_PAGE = 25;
 
-// What is true when a filter finds nothing, and what would appear.
-const EMPTY = {
-  all: "Nothing has happened yet. Sprints being planned, starting and finishing, pauses and blocks, appear here.",
-  sprints: "No sprint has been planned, started or finished yet.",
-  holds: "Nothing has been paused or blocked yet.",
-  worker: "No worker has run yet.",
-};
+const EVERYBODY = "Everybody";
 
 /**
- * The project's Activity: what happened to the project's sprints, the pauses and
- * blocks put on its work (ADR-0043), and its worker, newest first, a day at a
- * time (docs/design/look/11-activity.html). What happened to a task is on its
- * sprint's page.
+ * The project's Activity (docs/design/look/11-activity.html): what happened to
+ * its sprints, tasks and findings, the pauses and blocks put on its work
+ * (ADR-0043) and its worker, newest first, a day at a time, each with who did
+ * it. It is filtered by a key or a title, by part and by who.
  */
 export function ProjectActivity({ projectId }) {
-  const [filterKey, setFilterKey] = useState("all");
-  const filter = MILESTONE_FILTERS.find((entry) => entry.key === filterKey);
+  const [filter, setFilter] = useState("");
+  const q = useSettled(filter.trim());
+  const [part, setPart] = useState(ACTIVITY_FILTERS[0]);
+  const [by, setBy] = useState(null);
   const list = usePagedList(
-    ["milestones", projectId, filterKey],
-    (client, options) => listMilestones(client, { projectId, kinds: filter.kinds, ...options }),
+    ["activity", projectId, part.key, by, q],
+    (client, options) => listActivity(client, { projectId, parts: part.parts, by, q, ...options }),
     { pageSize: ACTIVITY_PAGE },
   );
   const placeholder = useDelayedFlag(list.loading && !list.items);
+  // Everyone the project's activity names, whatever the filters: kept while the next list is read.
+  const [known, setKnown] = useState([]);
+  const who = list.meta?.who ?? known;
+  if (who !== known) setKnown(who);
+  const people = who.map((actor) => ({ actor, label: actorWords(actor) })).sort((a, b) => a.label.localeCompare(b.label));
+  const filtered = Boolean(q || by || part.parts.length);
 
   return (
     <Page>
       <PageHead title="Activity" />
       <ControlLine>
-        <div className="filter-group" role="group" aria-label="Show">
-          {MILESTONE_FILTERS.map((entry) => (
-            <Button
-              key={entry.key}
-              variant="ghost"
-              small
-              className="filter-group__option"
-              aria-pressed={entry.key === filterKey}
-              onClick={() => setFilterKey(entry.key)}
-            >
-              {entry.label}
-            </Button>
-          ))}
-        </div>
+        <Field
+          label="Filter activity"
+          hideLabel
+          type="search"
+          placeholder="Filter activity"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          className="control-line__filter"
+        />
+        <Menu
+          label="What to show"
+          trigger={part.label}
+          triggerLabel={`What to show: ${part.label}`}
+          triggerClassName="menu__trigger--button"
+          items={ACTIVITY_FILTERS.map((entry) => ({ key: entry.key, label: entry.label, current: entry === part, onSelect: () => setPart(entry) }))}
+        />
+        <Menu
+          label="Whose"
+          trigger={by ? actorWords(by) : EVERYBODY}
+          triggerLabel={`Whose: ${by ? actorWords(by) : EVERYBODY}`}
+          triggerClassName="menu__trigger--button"
+          items={[
+            { key: "everybody", label: EVERYBODY, current: by === null, onSelect: () => setBy(null) },
+            ...people.map(({ actor, label }) => ({ key: actor, label, current: actor === by, onSelect: () => setBy(actor) })),
+          ]}
+        />
       </ControlLine>
       {list.error ? (
         <p className="notice notice--error" role="alert">
@@ -64,11 +81,11 @@ export function ProjectActivity({ projectId }) {
       ) : null}
       {placeholder ? (
         <Section label="Activity">
-          <MilestoneTable caption="Activity" placeholderRows={3} hideHeader />
+          <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay />
         </Section>
       ) : null}
-      {list.items && list.items.length === 0 ? <p className="empty">{EMPTY[filterKey]}</p> : null}
-      {list.items ? <MilestoneDays caption="Activity" items={list.items} /> : null}
+      {list.items?.length === 0 ? <p className="empty">{filtered ? "Nothing matches." : "Nothing has happened yet."}</p> : null}
+      {list.items ? <ActivityDays caption="Activity" items={list.items} /> : null}
       <ListPager
         more="Earlier"
         loading={list.loadingMore}

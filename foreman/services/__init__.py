@@ -7,6 +7,9 @@ process handles, returns plain dicts and raises the errors in ``errors``.
 
 One service per area, each in its own module:
 
+- ``activity``: what happened in the projects, and who did it,
+- ``machines``: the server and its workers, and what each runs now,
+- ``default_branch``: whether a project's default branch passes its tests,
 - ``projects``: projects, their settings and policy,
 - ``engine``: a project's engine and the commands sent to it,
 - ``sprints``: sprints, a sprint's board and activity,
@@ -37,15 +40,18 @@ from datetime import datetime
 from ..engine.control import ServeSpawner
 from ..domain.people import Person
 from ..store import ForemanStore
+from .activity import ActivityService
 from .backlog import BacklogService
 from .base import Service
 from .decision_gates import DecisionGateService
+from .default_branch import DefaultBranchService
 from .definitions import DefinitionService
 from .engine import EngineService
 from .findings import FindingService
 from .notes import NoteService
 from .holds import HoldService
 from .intake import IntakeService
+from .machines import MachineService
 from .members import MemberService
 from .outcomes import OutcomeService
 from .projects import ProjectService
@@ -87,6 +93,9 @@ class Services:
         self.decision_gates = DecisionGateService(store, **clock)
         self.worktrees = WorktreeService(store, **clock)
         self.workspace = WorkspaceService(store, **clock)
+        self.activity = ActivityService(store, **clock)
+        self.machines = MachineService(store, **clock)
+        self.default_branch = DefaultBranchService(store, **clock)
         self.holds = HoldService(store, **clock)
         self.outcomes = OutcomeService(store, **clock)
         self.reports = ReportService(store, **clock)

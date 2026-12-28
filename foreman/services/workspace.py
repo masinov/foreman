@@ -25,7 +25,7 @@ from ..definitions.layers import ProjectDefinitions, project_definitions
 from ..history.blocks import blocked_kind
 from ..definitions.task_workflow import open_task_instances
 from ..domain.workflow_instances import WorkflowInstance
-from ..domain.findings import UNDECIDED_STATES
+from ..domain.findings import UNDECIDED_STATES, Finding, parse_time
 from ..domain.holds import LevelBlock
 from ..domain.models import DecisionGate, Project, Task, sprint_ready_to_finish
 from ..engine.control import (
@@ -38,7 +38,7 @@ from ..store import ForemanStore
 from ..store.overview import MILESTONE_KINDS, MilestoneRow
 from .views import serialize_backend_waits, serialize_level_block
 from .work_status import sprint_work_status
-from ..domain.people import Person
+from ..domain.people import Person, instant_of
 from ..mutations import authority
 from .base import Service, visible_projects
 from .errors import InvalidRequestError
@@ -108,6 +108,8 @@ class WorkspaceReader:
         self._person = person
         self._definitions: dict[str, ProjectDefinitions | None] = {}
         self._instances: dict[str, dict[str, WorkflowInstance]] = {}
+        #: The finding to decide first in each project: the most severe, then the oldest.
+        self._first_finding: dict[str, Finding] = {}
 
     def _role_of(self, project_id: str) -> str | None:
         if self._person is None:
@@ -252,6 +254,9 @@ class WorkspaceReader:
             if finding.severity in ("S1", "S2"):
                 newest, number = urgent.get(finding.project_id, ("", 0))
                 urgent[finding.project_id] = (max(newest, finding.created_at), number + 1)
+                first = self._first_finding.get(finding.project_id)
+                if first is None or (finding.severity, finding.created_at) < (first.severity, first.created_at):
+                    self._first_finding[finding.project_id] = finding
         return urgent, open_counts
 
     def _sprints_ready_to_finish(
@@ -334,6 +339,15 @@ class WorkspaceReader:
             }
         if item.block is not None:
             entry["blocked"] = {"reason": item.block.reason, "by": item.block.set_by}
+        if item.kind == "decide_findings":
+            # The one to decide first, so that it can be decided where it is listed.
+            first = self._first_finding[item.project_id]
+            entry["finding"] = {
+                "id": first.id,
+                "finding_key": first.finding_key,
+                "title": first.title,
+                "severity": first.severity,
+            }
         if item.count:
             entry["count"] = item.count
         if item.task_counts is not None:
@@ -401,6 +415,7 @@ class WorkspaceReader:
                 needs_by_sprint[item.sprint_id] = needs_by_sprint.get(item.sprint_id, 0) + 1
 
         workspace_block = self.store.get_workspace_block()
+        run_ends = self.store.last_run_ends(list(by_id))
         entries = []
         for project in projects:
             engine = describe_engine(self.store, project.id, now=self._now)
@@ -464,6 +479,10 @@ class WorkspaceReader:
                     "latest_milestone": (
                         _serialize_milestone(milestone) if milestone else None
                     ),
+                    # When something last happened in it: a step that ended, or a milestone.
+                    "last_activity_at": _latest(
+                        run_ends.get(project.id), milestone.at if milestone else None
+                    ),
                 }
             )
         return {
@@ -519,6 +538,11 @@ class WorkspaceReader:
         return self.store.sprint_titles(sorted(sprint_ids))
 
 
+def _latest(*moments: str | None) -> str | None:
+    known = [moment for moment in moments if moment]
+    return max(known, key=instant_of) if known else None
+
+
 def foreman_starts_backlog_work(project: Project) -> bool:
     """Whether this project lets Foreman take accepted backlog work on its own (ADR-0028)."""
 
@@ -568,6 +592,19 @@ class WorkspaceService(Service):
         """Return every project's card for the workspace page."""
 
         return WorkspaceReader(self.store, now=self._now(), person=self.person).workspace()
+
+    def spend_since(self, moments: Sequence[str]) -> dict[str, Any]:
+        """What the steps that ended since each moment cost, in the projects the person sees."""
+
+        projects = None
+        if self.person is not None and not self.person.is_administrator:
+            projects = [project.id for project in self._visible_projects()]
+        spend = []
+        for moment in moments:
+            if parse_time(moment) is None:
+                raise InvalidRequestError(f"since: {moment!r} is not a time.")
+            spend.append({"since": moment, "cost_usd": self.store.spend_since(moment, projects=projects)})
+        return {"spend": spend}
 
     def list_needs_you(
         self, *, project_id: str | None = None, limit: int = 50, offset: int = 0

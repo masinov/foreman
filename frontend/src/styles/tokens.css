@@ -168,7 +168,6 @@
   --row-reach: 12px;
   --cell-gap: 16px;
   --column-min-width: 120px;
-  --column-status-width: 108px;
   --column-figure-width: 60px;
   --column-text-width: 380px; /* where a list or a sentence in a row goes on on a second line */
   --placeholder-bar-height: 8px;
@@ -211,12 +210,15 @@
   --toast-manager-clearance: 120px;
   --toast-max-width: 420px;
 
+  /* The projects, and a project's sprints */
+  --project-name-width: 96px;
+  --sprint-figure-width: 84px;
+
   /* Activity lists */
   --activity-time-width: 40px;
-  --activity-project-width: 7rem;
   --activity-key-width: 64px;
+  --activity-detail-width: 150px;
   --activity-event-first-width: 118px;
-  --activity-said-width: 7.5rem;
   --activity-by-width: 100px;
   --activity-by-min-width: 56px;
   --activity-commit-width: 64px;
@@ -316,12 +318,6 @@
 
   /* Widths of particular columns */
   --filed-by-width: 200px;
-  --needs-you-project-width: 160px;
-  --needs-you-project-width-medium: 128px;
-  --needs-you-project-width-narrow: 88px;
-  --needs-you-facts-width: 300px;
-  --needs-you-facts-width-medium: 184px;
-  --needs-you-facts-width-narrow: 104px;
   --task-status-width: 112px;
   --board-column-width: 240px;
   --board-heading-height: 44px;

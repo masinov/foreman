@@ -24,51 +24,45 @@
   color: var(--color-text-quiet);
 }
 
-/* A project's and the workspace's: what happened first, in the text's colour, and
-   what it happened to in the grey beside it. */
-.activity-table--event-first td.activity-table__project,
-.activity-table--event-first td.activity-table__subject,
-.activity-table--event-first td.activity-table__subject .row-link {
-  color: var(--color-text-secondary);
-}
-
-.activity-table--event-first td.activity-table__by {
-  color: var(--color-text-quiet);
-}
-
 /* A task's steps: a short name, and the room for what happened, read whole. */
 .activity-table--steps td.activity-table__event {
   white-space: normal;
 }
 
-/* A title and, in what it leaves of the line, more about what happened. The
-   title is cut only where it fills the column alone. */
-.activity-table__line {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--cell-gap);
-  max-height: var(--line-height-body);
-  overflow: clip;
-  overflow-clip-margin: var(--space-1);
+/* A project's and the workspace's (ActivityFeed.jsx): what happened, and in the
+   grey after it what it happened to; the line is cut where its room ends. */
+.feed__event:is(.tone-idle, .tone-passed) {
+  color: var(--color-text);
 }
 
-.activity-table__line > .activity-table__subject-text {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-/* Where the title leaves it too little to say anything, it goes under the line, out of sight. */
-.activity-table__said {
-  flex: 1 1 var(--activity-said-width);
-  min-width: 0;
-  overflow: hidden;
+.feed__about {
+  margin-left: var(--space-3);
   color: var(--color-text-quiet);
-  text-overflow: ellipsis;
+}
+
+.feed td.feed__project {
+  color: var(--color-text-secondary);
+}
+
+.feed td.feed__by {
+  color: var(--color-text-quiet);
 }
 
 /* On a phone a row is two lines (ui.css): the subject is read whole. */
 @media (max-width: 760px) {
+  /* A reason may be a whole review: two lines of it, and the title under them. */
+  .feed__event--why {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .feed__event--why ~ .feed__about {
+    display: block;
+    margin-left: 0;
+  }
+
   .activity-table__subject-text,
   .activity-table td {
     overflow: visible;

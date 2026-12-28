@@ -1,5 +1,6 @@
 // API answers for the project page, on top of the workspace's.
-import { counts, MERGE_ITEM, milestone, needsYouPage, on, UNBLOCK_ITEM, workspaceRoutes } from "./workspaceFixture";
+import { queryString } from "../api/client";
+import { activityPage, counts, happened, MACHINES, MERGE_ITEM, needsYouPage, on, UNBLOCK_ITEM, workspaceRoutes } from "./workspaceFixture";
 
 export const QUEUE_URL = "GET /api/v1/projects/foreman/sprints?status=active&status=planned&order=queue";
 export const LATEST_FINISHED_URL = "GET /api/v1/projects/foreman/sprints?status=completed&limit=1&order=recent";
@@ -12,9 +13,8 @@ export function finishedUrl({ q = "", offset = 0 } = {}) {
   return `GET /api/v1/projects/foreman/sprints?status=completed${query}&limit=10&offset=${offset}&order=recent`;
 }
 
-export function milestonesUrl({ kinds = [], offset = 0 } = {}) {
-  const query = kinds.map((kind) => `kind=${kind}&`).join("");
-  return `GET /api/v1/projects/foreman/milestones?${query}limit=25&offset=${offset}`;
+export function activityUrl({ parts = [], by = null, q = "", offset = 0 } = {}) {
+  return `GET /api/v1/projects/foreman/activity${queryString({ part: parts, by: by || undefined, q: q || undefined, limit: 25, offset })}`;
 }
 
 export function sprint(id, title, status, fields = {}) {
@@ -42,6 +42,37 @@ export const ACTIVE = sprint("sprint-56", "Sprint 56: engine truthfulness", "act
 
 export const PLANNED = sprint("sprint-57", "Sprint 57: next", "planned", { order_index: 1 });
 
+export const ACTIVE_TASKS_URL = "GET /api/v1/sprints/sprint-56/tasks";
+export const BRANCH_URL = "GET /api/v1/projects/foreman/default-branch";
+
+/** A task of the active sprint, as GET /sprints/{id}/tasks gives it. */
+export function sprintTask(id, fields = {}) {
+  return {
+    id,
+    task_key: id.toUpperCase(),
+    title: `Task ${id}`,
+    status: "todo",
+    workflow_current_step: null,
+    totals: { total_cost_usd: 0 },
+    ...fields,
+  };
+}
+
+/** One task running, one blocked, one queued and one finished. */
+export const ACTIVE_TASKS = [
+  sprintTask("task-x", {
+    task_key: "FOR-13",
+    title: "Say who did it",
+    status: "in_progress",
+    workflow_current_step: "develop",
+    running: { started_at: on("11-11"), worker: null, last: { path: "src/feed.js" } },
+    totals: { total_cost_usd: 1.2 },
+  }),
+  sprintTask("task-stuck", { task_key: "FOR-15", title: "Send triage events", status: "blocked", workflow_current_step: "test", blocked_reason: "Tests failed three times" }),
+  sprintTask("task-next", { task_key: "FOR-16", title: "Queued work" }),
+  sprintTask("task-done", { task_key: "FOR-12", title: "Finished work", status: "done" }),
+];
+
 /** Twelve finished sprints, newest first: Sprint 55 down to Sprint 44. */
 export const FINISHED = Array.from({ length: 12 }, (_, index) =>
   sprint(`sprint-${55 - index}`, `Sprint ${55 - index}: finished work ${index}`, "completed", {
@@ -61,13 +92,13 @@ export function projectRoutes({ queue = [ACTIVE, PLANNED], finished = FINISHED, 
     [FINISHED_SHOWN_URL]: { sprints: finished.slice(0, 5), total: finished.length },
     [finishedUrl()]: page(finished, 0),
     [finishedUrl({ offset: 10 })]: page(finished, 10),
-    [milestonesUrl()]: {
-      milestones: [
-        milestone("sprint_started", { sprint_id: "sprint-56", sprint_title: "Sprint 56: engine truthfulness" }),
-        milestone("engine_stopped", { at: on("11-10"), actor: "ana" }),
-      ],
-      total: 2,
-    },
+    [ACTIVE_TASKS_URL]: { tasks: ACTIVE_TASKS },
+    "GET /api/v1/projects/foreman/machines": { machines: MACHINES },
+    [BRANCH_URL]: { branch: "main", tests: null },
+    [activityUrl()]: activityPage([
+      happened("sprint_started", { sprint_id: "sprint-56", sprint_title: "Sprint 56: engine truthfulness" }),
+      happened("engine_stopped", { at: on("11-10"), actor: "ana" }),
+    ]),
   };
 }
 

@@ -32,7 +32,10 @@ without a rule of its own.
   in a wide window. Its line falls to the end of the page. It goes by the page's
   width, not the window's (below 1100px it is under the main column), so an open
   side bar counts. `DetailsGroup` is a section in it, with its band, and
-  `DetailsList` its rows.
+  `DetailsList` its rows; a list in it is an `aside-list`, a name and its state on a
+  line and what belongs to them under it. `first` is the group a person needs first (a
+  project's Needs you): it begins the column, and is over the main one's sections where
+  the column is under them.
 
 No subtitle, note, hint or tooltip explains the page, a section or a field, unless
 leaving it out would lead to a mistake. A list with nothing in it keeps its one sentence.

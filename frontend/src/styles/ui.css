@@ -670,7 +670,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
   min-height: var(--control-line-height);
   padding: var(--space-1) var(--page-gutter) var(--space-1) var(--page-gutter);
   border-bottom: var(--line-width) solid var(--color-line-frame);
@@ -1203,10 +1203,6 @@ button.row-link {
 button.row-link:disabled {
   color: var(--color-text-quiet);
   cursor: default;
-}
-
-.row-link--strong {
-  font-weight: var(--font-weight-medium);
 }
 
 /* Menu: a button and the list it opens */

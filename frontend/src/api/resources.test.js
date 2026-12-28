@@ -15,7 +15,8 @@ import {
   unblockAll,
   unblockSprint,
 } from "./holds";
-import { listMilestones, MILESTONE_FILTERS } from "./milestones";
+import { ACTIVITY_FILTERS, listActivity } from "./activity";
+import { getDefaultBranch, getSpendSince, listMachines } from "./machines";
 import { listNeedsYou } from "./needsYou";
 import { confirmProposal, declineProposal, getProposal, listProposals } from "./proposals";
 import { createSprint, listProjectSprints } from "./sprints";
@@ -47,27 +48,45 @@ describe("resource modules", () => {
     expect(fetchImpl.calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([{}, {}]);
   });
 
-  it("read the workspace, needs you and milestones", async () => {
+  it("read the workspace, needs you and the activity", async () => {
     const fetchImpl = createFakeFetch({
       "GET /api/v1/workspace": { projects: [{ id: "p" }], can_hold_all: true },
       "GET /api/v1/needs-you?limit=5&offset=0": { items: [{ task_id: "t" }], total: 9 },
       "GET /api/v1/projects/p%201/needs-you?limit=5": { items: [], total: 0 },
-      "GET /api/v1/projects/p/milestones?kind=engine_started&kind=engine_stopped&kind=engine_paused&kind=engine_resumed&kind=engine_lost&limit=25&offset=25": {
-        milestones: [{ kind: "engine_stopped" }],
+      "GET /api/v1/projects/p/activity?part=tasks&part=steps&by=ana&q=log&limit=25&offset=25": {
+        items: [{ kind: "task_filed" }],
         total: 26,
+        who: ["ana", "foreman"],
       },
-      "GET /api/v1/milestones?limit=10": { milestones: [], total: 0 },
+      "GET /api/v1/activity?limit=10": { items: [], total: 0, who: [] },
     });
     const client = testClient(fetchImpl);
     expect(await getWorkspace(client)).toEqual({ projects: [{ id: "p" }], block: null, canHoldAll: true });
     expect(await listNeedsYou(client, { limit: 5, offset: 0 })).toEqual({ items: [{ task_id: "t" }], total: 9 });
     expect(await listNeedsYou(client, { projectId: "p 1", limit: 5 })).toEqual({ items: [], total: 0 });
-    const engine = MILESTONE_FILTERS.find((filter) => filter.key === "worker").kinds;
-    expect(await listMilestones(client, { projectId: "p", kinds: engine, limit: 25, offset: 25 })).toEqual({
-      items: [{ kind: "engine_stopped" }],
+    const { parts } = ACTIVITY_FILTERS.find((filter) => filter.key === "tasks");
+    expect(await listActivity(client, { projectId: "p", parts, by: "ana", q: "log", limit: 25, offset: 25 })).toEqual({
+      items: [{ kind: "task_filed" }],
       total: 26,
+      meta: { who: ["ana", "foreman"] },
     });
-    expect(await listMilestones(client, { limit: 10 })).toEqual({ items: [], total: 0 });
+    expect(await listActivity(client, { limit: 10 })).toEqual({ items: [], total: 0, meta: { who: [] } });
+  });
+
+  it("read the machines, the spend since given moments and the default branch", async () => {
+    const machine = { kind: "server", name: null, steps: [] };
+    const client = testClient(
+      createFakeFetch({
+        "GET /api/v1/machines": { machines: [machine] },
+        "GET /api/v1/projects/p%201/machines": { machines: [] },
+        "GET /api/v1/spend?since=2026-12-28T00%3A00%3A00Z&since=2026-12-22T00%3A00%3A00Z": { spend: [{ cost_usd: 1 }, { cost_usd: 7.5 }] },
+        "GET /api/v1/projects/p%201/default-branch": { branch: "main", tests: null },
+      }),
+    );
+    expect(await listMachines(client)).toEqual([machine]);
+    expect(await listMachines(client, { projectId: "p 1" })).toEqual([]);
+    expect(await getSpendSince(client, ["2026-12-28T00:00:00Z", "2026-12-22T00:00:00Z"])).toEqual([1, 7.5]);
+    expect(await getDefaultBranch(client, "p 1")).toEqual({ branch: "main", tests: null });
   });
 
   it("page, filter and create sprints", async () => {
