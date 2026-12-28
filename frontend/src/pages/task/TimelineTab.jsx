@@ -4,32 +4,19 @@ import { getTaskTimeline } from "../../api/tasks";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
+import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
 import { formatDayTime, humanize, plural } from "../../ui/format";
 import { TimelineRow } from "./TimelineRow";
-import { LEGEND, LEVEL_WORDS, overridesIn, runsApart, runsApartWords, timelineRows } from "./timelineWords";
+import { overridesIn, runsApart, runsApartWords, timelineRows } from "./timelineWords";
 
 import "../../styles/timeline.css";
 
 // A long timeline opens on its last rows, which is where the task is; the
 // ones before them are one press away.
 export const ROWS_SHOWN = 12;
-
-/** The words used before each fact, said once. */
-function Legend() {
-  return (
-    <dl className="timeline__facts" aria-label="Who established a fact">
-      {LEGEND.map(([level, meaning]) => (
-        <div key={level} className="timeline__fact">
-          <dt className="timeline-level">{LEVEL_WORDS[level]}</dt>
-          <dd className="timeline__fact-value">{meaning}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 const CHOSEN_BY = {
   task: "named on the task",
@@ -38,22 +25,17 @@ const CHOSEN_BY = {
   sprint: "the sprint's",
 };
 
-/** The workflow the task runs through, as it was pinned. */
+/** The workflow the task runs through, as it was pinned: in the band. */
 function Pinned({ timeline }) {
-  const { instance, task } = timeline;
-  if (!instance) {
-    return timeline.entries.length ? <p className="timeline__about">The workflow it ran through is not on record.</p> : null;
-  }
+  const { instance } = timeline;
+  if (!instance) return timeline.entries.length ? "The workflow it ran through is not on record" : null;
   const chosen = CHOSEN_BY[instance.chosen_by] ?? (instance.chosen_by ? humanize(instance.chosen_by).toLowerCase() : "");
   return (
-    <p className="timeline__about">
+    <>
       Workflow {instance.workflow_id} <Mono quiet>{String(instance.digest ?? "").slice(0, 7)}</Mono>, pinned {formatDayTime(instance.started_at)}
       {chosen ? `, ${chosen}` : ""}
-      {instance.rule_text ? <> “{instance.rule_text}”</> : null}.{" "}
-      <Link className="timeline__link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
-        See its path on the workflow
-      </Link>
-    </p>
+      {instance.rule_text ? <> “{instance.rule_text}”</> : null}
+    </>
   );
 }
 
@@ -97,7 +79,6 @@ export function TimelineTab({ task, revision }) {
   const placeholder = useDelayedFlag(timeline.loading && !timeline.data);
 
   const listId = useId();
-  const aboutId = useId();
   const [all, setAll] = useState(false);
   // The first row shown when the timeline was first read. A row that arrives
   // later is added at the end; none is taken from the top of what is being read.
@@ -136,52 +117,44 @@ export function TimelineTab({ task, revision }) {
           {timeline.error}
         </p>
       ) : null}
-      {hidden || !rows.length || apart ? (
-        <Section className="timeline__before" label="Before the first row">
-          {rows.length ? null : (
-            <p className="empty">
-              {ran
-                ? "No move or fact of this task is on record."
-                : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
-            </p>
-          )}
-          {rows.length ? null : <Pinned timeline={data} />}
-          {apart}
-          {hidden ? (
-            <button
-              type="button"
-              className="timeline__earlier expander"
-              aria-expanded={all}
-              aria-controls={listId}
-              onClick={() => setAll(!all)}
-            >
-              <Caret direction={all ? "up" : "down"} />
-              {all ? "Show only the latest" : `Show the ${hidden} earlier`}
-              {overrides ? `, with ${plural(overrides, "move")} by a person` : ""}
-            </button>
-          ) : null}
-        </Section>
-      ) : null}
+      <Section
+        id="task-timeline"
+        className="task-timeline"
+        title="Steps"
+        count={rows.length || undefined}
+        note={<Pinned timeline={data} />}
+        actions={
+          <>
+            {hidden ? (
+              <Button small variant="ghost" className="expander" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
+                <Caret direction={all ? "up" : "down"} />
+                {all ? "Show only the latest" : `Show the ${hidden} earlier`}
+                {overrides ? `, with ${plural(overrides, "move")} by a person` : ""}
+              </Button>
+            ) : null}
+            {data.instance ? (
+              <Link className="section-link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
+                See its path on the workflow
+              </Link>
+            ) : null}
+          </>
+        }
+      >
+        {rows.length ? null : (
+          <p className="empty">
+            {ran
+              ? "No move or fact of this task is on record."
+              : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
+          </p>
+        )}
+        {apart}
+      </Section>
       {rows.length ? (
-        <>
-          <ol className="timeline__rows" id={listId} aria-label="Timeline">
-            {shown.map((row) => (
-              <TimelineRow key={row.key} row={row} rows={rows} task={task} ended={ended && row === last} />
-            ))}
-          </ol>
-          <section className="timeline__row timeline__row--about" aria-labelledby={aboutId}>
-            <div className="timeline__at">
-              <h3 className="timeline__step" id={aboutId}>
-                About this timeline
-              </h3>
-            </div>
-            <div className="timeline__what">
-              <Pinned timeline={data} />
-              <Legend />
-              <p className="timeline__detail">A move that names nobody was made by the step, on its outcome.</p>
-            </div>
-          </section>
-        </>
+        <ol className="timeline__rows" id={listId} aria-label="Timeline">
+          {shown.map((row) => (
+            <TimelineRow key={row.key} row={row} rows={rows} task={task} ended={ended && row === last} />
+          ))}
+        </ol>
       ) : null}
     </>
   );

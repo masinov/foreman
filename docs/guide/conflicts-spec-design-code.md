@@ -523,3 +523,13 @@ were then.
   for its merge has its checks and Approve, so that approving stays possible on the board. Under
   1100px of page Needs you is over the list and the details under it; the drawing at
   1024px loses the titles. Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-404: a task beside drawing 04. Left out because Foreman does not have
+  them: how many tests of a run have passed so far, and the processor and memory a step uses. Steps has a row
+  for each attempt, in the order they ran, with its own time and cost, in place of the column
+  Attempts; past twelve rows the earlier ones are folded. The commit, the type, the labels and the
+  lines changed left the title for the group Task at the right, which also keeps what the drawing does not
+  show (the working copy, tokens, who decides). A review's word is beside a criterion only when the review names
+  that criterion in its own words; nothing is matched by its place in the list. While a step
+  runs Now says so and Task has no Status. With the Agent side bar open in a window of up to 1192px
+  the side bar covers the page, as on every page, unless the left bar is hidden. Chosen by the
+  developer; the owner may change it.

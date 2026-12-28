@@ -19,10 +19,10 @@ import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from
 // agent reported line up under each other. A row that is only a sentence takes
 // the columns after it as well.
 const columnsOf = (said) => [
-  { key: "check", phone: "main", header: "Check", track: "var(--checks-check-width)", className: "task-checks__check", render: (row) => row.check },
+  { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 1fr)", className: "task-checks__check", render: (row) => row.check },
   {
     key: "result",
-    track: "var(--checks-result-width)",
+    track: "minmax(var(--checks-result-width), 1fr)",
     phone: "value",
     header: "Result",
     className: "task-checks__result",
@@ -30,8 +30,8 @@ const columnsOf = (said) => [
     span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
-  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
-  { key: "commit", header: "Commit", track: "var(--checks-commit-width)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
+  { key: "detail", header: said, track: "minmax(var(--column-min-width), 2fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
+  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.7fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
   { key: "took", header: "Took", phone: "end", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");
@@ -134,7 +134,6 @@ function factRows(facts) {
           {/* The pass is real, and is not a plain pass: the same command had failed on this commit. */}
           {later.length ? <span className="tone-attention">{later.join(" ")}</span> : null}
           {unstable.length ? <TestList label="Unstable tests" tests={unstable} /> : null}
-          {facts.tests.status === "not_run" ? <span className="quiet">Foreman has not run the tests on this branch.</span> : null}
         </span>
       ),
     },
@@ -257,21 +256,11 @@ function CheckDetails({ task, branch }) {
         }
       : null,
   ].filter(Boolean);
-  return (
-    <>
-      {rows.length ? (
-        <DetailsGroup id="task-check-details" title="Details" hideTitle>
-          <DetailsList rows={rows} />
-        </DetailsGroup>
-      ) : null}
-      <DetailsGroup id="task-check-rests" title="What a check rests on">
-        <p className="secondary">
-          Foreman measured the first table itself, at the commit each row names. The second is what an agent said; how it was checked is in
-          the Timeline.
-        </p>
-      </DetailsGroup>
-    </>
-  );
+  return rows.length ? (
+    <DetailsGroup id="task-check-details" title="Merge">
+      <DetailsList rows={rows} />
+    </DetailsGroup>
+  ) : null;
 }
 
 /**
@@ -298,7 +287,7 @@ export function ChecksTab({ task, checks }) {
         {claims.length ? (
           <Table caption="Reported by an agent" phoneRows="labels" columns={REPORTED} rows={claims} rowKey={(row) => row.key} />
         ) : (
-          <p className="empty">No agent has reported on this task yet, and it has no acceptance criteria to check.</p>
+          <p className="empty">No agent has reported on this task yet.</p>
         )}
       </Section>
       {/* Evidence files are shown where there are some; none says nothing. */}

@@ -3,9 +3,6 @@ import React from "react";
 import { InlineMarkdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
-import { plural } from "../../ui/format";
-
-const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's judgement" };
 
 const ITEM_START = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
@@ -40,51 +37,6 @@ export function criteriaItems(text) {
   return items;
 }
 
-/** Whether the task was planned: the criteria are then listed with their checks. */
-export function planCoversCriteria(task) {
-  return (task.plan?.criteria ?? []).length > 0;
-}
-
-/**
- * The task's own criteria, as filed and as a person or the plan added them,
- * each with its check inline (matched to the plan's by its words, case and
- * punctuation ignored) and, in a muted word, who wrote it. A criterion the
- * plan has no check for shows none; one only the plan has is not shown, for
- * the task does not list it.
- */
-export function PlannedCriteria({ task }) {
-  const checks = new Map();
-  for (const item of task.plan?.criteria ?? []) {
-    const key = criterionKey(item.criterion);
-    // An empty key matches nothing: it would stand for every empty criterion.
-    if (key && !checks.has(key)) checks.set(key, item);
-  }
-  const own = criteriaItems(task.acceptance_criteria);
-  const items = own.length ? own : (task.plan?.criteria ?? []).map((item) => item.criterion);
-  return (
-    <ol className="task-text task-criteria" aria-label="Criteria and their checks">
-      {items.map((text, index) => {
-        const key = criterionKey(text);
-        const item = key ? checks.get(key) : undefined;
-        return (
-          <li key={index}>
-            <div>
-              <InlineMarkdown text={text} />
-              {item ? <span className="quiet"> ({item.origin === "planner" ? "planner" : "filed"})</span> : null}
-            </div>
-            {item ? (
-              <div className="quiet plan-check">
-                {CHECK_WORDS[item.check] ?? item.check}:{" "}
-                {item.check === "judgement" ? <InlineMarkdown text={item.how} /> : <Mono quiet>{item.how}</Mono>}
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 /**
  * The files the planner expects the developer to change, each with why. The
  * criteria and their checks are in the criteria list. Nothing when the task
@@ -93,15 +45,9 @@ export function PlannedCriteria({ task }) {
 export function Plan({ task }) {
   const plan = task.plan;
   if (!plan) return null;
-  const criteria = plan.criteria ?? [];
   const files = plan.expected_files ?? [];
   return (
-    <Section id="task-plan" title="Plan">
-      <p className="secondary">
-        {plural(criteria.length, "criterion", "criteria")}, {plural(criteria.filter((item) => item.check !== "judgement").length, "check")},{" "}
-        {plural(files.length, "expected file")}.
-      </p>
-      <h3 className="run-report__heading">Expected files</h3>
+    <Section id="task-plan" title="Files the plan expects" count={files.length || undefined}>
       {files.length ? (
         <ul className="task-details__list secondary plan-check" aria-label="Expected files">
           {files.map((file) => (

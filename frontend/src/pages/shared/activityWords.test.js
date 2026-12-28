@@ -176,7 +176,7 @@ describe("how a run ended", () => {
 });
 
 describe("a step on Overview", () => {
-  it("says a step passed after sending the task back", () => {
+  it("has a row for each attempt, in the order they ran", () => {
     const workflow = { steps: [{ id: "develop", role: "developer" }, { id: "review", role: "code_reviewer" }] };
     const at = (minute) => `2026-11-20T17:${minute}:00Z`;
     const task = {
@@ -189,9 +189,10 @@ describe("a step on Overview", () => {
         run({ workflow_step: "review", role_id: "code_reviewer", outcome: "approve", started_at: at("55"), duration_ms: 17000 }),
       ],
     };
-    const review = stepRows(task, workflow).find((row) => row.id === "review");
-    expect(review.result).toEqual({ tone: "passed", word: "Approved, 1 send-back" });
-    expect(review.runs).toBe(2);
+    const rows = stepRows(task, workflow);
+    expect(rows.map((row) => row.step)).toEqual(["develop", "review", "develop", "review"]);
+    expect(rows[1].result.word).not.toBe("Approved");
+    expect(rows[3].result).toMatchObject({ tone: "passed", word: "Approved" });
   });
 });
 
@@ -211,11 +212,11 @@ describe("a step on Overview, after the engine took a route", () => {
         model: null,
       }),
     ];
-    const [row] = stepRows({ status: "done", runs }, workflow);
-    expect([row.result.word, row.took, row.by, row.runs]).toEqual(["Done", "1 min", "Developer", 1]);
+    const rows = stepRows({ status: "done", runs }, workflow);
+    expect(rows.map((row) => [row.result.word, row.took, row.by])).toEqual([["Done", "1 min", "Developer"]]);
   });
 
-  it("says a route step took a route, and counts its own runs as its attempts", () => {
+  it("says a route step took a route, and gives the engine's record of it no row", () => {
     const workflow = { steps: [{ id: "route", role: "_builtin:route" }] };
     const runs = [
       run({ id: "r1", role_id: "_builtin:route", agent_backend: "builtin", workflow_step: "route", outcome: "go", started_at: "2026-12-03T10:00:00Z", model: null }),
@@ -230,8 +231,8 @@ describe("a step on Overview, after the engine took a route", () => {
         model: null,
       }),
     ];
-    const [row] = stepRows({ status: "done", runs }, workflow);
-    expect([row.result.word, row.runs]).toEqual(["Took a route", 1]);
+    const rows = stepRows({ status: "done", runs }, workflow);
+    expect(rows.map((row) => row.result.word)).toEqual(["Took a route"]);
   });
 });
 

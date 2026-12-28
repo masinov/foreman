@@ -20,7 +20,8 @@ without a rule of its own.
   page's first line. `children` is what a person wrote about the page (a sprint's
   goal), in the page itself. An action's failure is said with `HeadNotice`.
 - **`TitleRow`** is for a task, whose title is too long for the bar: the bar has its
-  path and key, and the page's first row has the title, its `Facts` and its actions.
+  path and key, and the page's first row has the title and its actions. What is known of
+  the task is in its details column, not under the title.
 - **`Tabs`** draws its line from edge to edge. A tab's `controls` stand at its
   right, or in a row of their own under the line where they do not fit.
 - **`Section`** begins with a band: its `title`, `count` (`attention` when it counts
@@ -98,6 +99,12 @@ belongs to. Say what a column holds, not how wide it is:
 
 A row is as wide as its table and its text stands on the gutter. In a window of 1920px no
 gap between two values is wider than about 320px, except before what stands at the row's end.
+
+With a side bar open a page can be 590px wide in a window of 1200px, and a table is not
+yet two lines there. A `track`'s smallest widths must fit that together, or the last columns are cut off.
+
+A command, a log and a diff scroll inside themselves and are never wrapped into a block; a short
+command in a sentence is a word of it. A long text somebody wrote folds (`LongText`).
 
 ## A table on a phone
 

@@ -1,10 +1,3 @@
-/* The task's labels: one muted line under its facts, no chips. */
-.task__labels {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-text-quiet);
-}
-
 .task__action-refusal {
   flex-basis: 100%;
   margin: 0;
@@ -114,8 +107,18 @@
 }
 
 /* A result is a sentence, wherever its colour comes from. */
-.task-steps__result .status {
+.task-steps__result .status,
+.task-details__status .status {
   white-space: normal;
+}
+
+/* A short command is a word of the sentence; a long one is a line that scrolls. */
+.task-checks__detail code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: auto hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .task-text {
@@ -175,6 +178,34 @@
   overflow-wrap: anywhere;
 }
 
+/* The steps over the whole main column; under them the description and the
+   criteria side by side. The line between the two falls to the next section, or to
+   the end of the page. */
+.task-overview > .with-details__main {
+  display: flex;
+  flex-direction: column;
+}
+
+.task-filed {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.task-filed > * + * {
+  border-left: var(--line-width) solid var(--color-line-frame);
+}
+
+@container page (max-width: 760px) {
+  .task-filed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .task-filed > * + * {
+    border-left: 0;
+  }
+}
+
 /* What was filed reads as prose: secondary, and no wider than a line of
    text is comfortable to read. */
 .with-details__main .task-text {
@@ -187,11 +218,47 @@
   margin-top: var(--space-2);
 }
 
-.task-criteria {
-  margin: 0;
-  padding-left: var(--space-5);
-  line-height: var(--line-height-prose);
-  white-space: normal;
+/* A criterion a row: the tick of a verified one, its words, what else the review said. */
+.task-filed > .section > .section-heading + .criteria {
+  margin: 0 calc(-1 * var(--page-gutter));
+}
+
+.criteria {
+  padding: 0;
+  list-style: none;
+}
+
+.criteria__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  padding: var(--criteria-row-padding) var(--page-gutter);
+  color: var(--color-text-secondary);
+}
+
+/* A place for the tick, once a criterion has one. */
+.criteria--marked > .criteria__item {
+  grid-template-columns: var(--criteria-mark-width) minmax(0, 1fr) auto;
+}
+
+.criteria__item + .criteria__item {
+  border-top: var(--line-width) solid var(--color-line-row);
+}
+
+.criteria__item--verified {
+  color: var(--color-text);
+}
+
+.criteria__mark {
+  display: flex;
+  align-items: center;
+  height: var(--line-height-body);
+  color: var(--color-added);
+}
+
+.criteria__words {
+  max-width: var(--text-measure);
+  overflow-wrap: anywhere;
 }
 
 /* Changes: the files hang from the tabs' line and the picked one's diff has the
@@ -209,9 +276,14 @@
   top: var(--strip-height);
   max-height: calc(100vh - var(--strip-height));
   padding-bottom: var(--space-5);
-  border-top: 0;
   overflow-y: auto;
   scroll-margin-top: var(--strip-height);
+}
+
+/* The tabs' line is over both bands. */
+.task-changes__files > .section-heading:first-of-type {
+  min-height: calc(var(--band-height) - var(--line-width));
+  border-top: 0;
 }
 
 .task-changes__compared {
@@ -240,7 +312,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Which file this is: it stays in the window as its diff scrolls. */
+/* The band of the picked file: it stays in the window as its diff scrolls. */
 .task-diff__head {
   position: sticky;
   top: var(--strip-height);
@@ -248,10 +320,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-1) var(--space-3);
-  min-height: var(--control-line-height);
+  min-height: calc(var(--band-height) - var(--line-width));
   padding-inline: var(--page-gutter) calc(var(--page-gutter) - var(--space-2));
   border-bottom: var(--line-width) solid var(--color-line-frame);
-  background: var(--color-ground);
+  background: var(--color-band);
 }
 
 .task-diff__path {
@@ -275,6 +347,12 @@
 
 .task-changes__diff > .diff-scroll {
   padding-top: var(--space-2);
+}
+
+@container page (min-width: 1600px) {
+  .task-changes {
+    grid-template-columns: var(--details-width-wide) minmax(0, 1fr);
+  }
 }
 
 /* No room for the two side by side: the list, then the diff, as tall as the
@@ -555,8 +633,6 @@
   margin: 0;
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* A run's facts, beside its story: label and value rows, then the one
@@ -620,6 +696,15 @@
   align-self: flex-start;
 }
 
+/* A long command and a program's long lines scroll inside themselves. */
+.run-line .long-text__text--output,
+.run-output__text,
+.timeline__command > .long-text > .long-text__text {
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: pre;
+}
+
 /* What a step ran reads at the secondary level; what a program printed is
    quieter; what someone wrote is the text itself. */
 .run-line .run-line__command {
@@ -651,12 +736,6 @@
 
 .overrides__row .field {
   margin: 0;
-}
-
-.overrides__hint {
-  grid-column: 1 / -1;
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
 }
 
 .overrides__actions {

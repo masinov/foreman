@@ -15,13 +15,6 @@ export const LEVEL_WORDS = {
   person_said: "Person said",
 };
 
-export const LEGEND = [
-  ["engine_ran", "the engine ran it and read the result"],
-  ["engine_saw", "seen in the agent's session"],
-  ["agent_said", "an agent's statement or judgement"],
-  ["person_said", "a named person"],
-];
-
 const BUILTIN = "_builtin:";
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];

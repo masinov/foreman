@@ -47,8 +47,9 @@ export function FrozenFiles({ task, onChanged }) {
   return (
     <div className="task-frozen quiet" aria-label="Frozen files">
       <p className="secondary">
-        {plural(files.length, "file")} frozen by {humanize(frozen.step)} at <Mono quiet>{shortCommit(frozen.commit)}</Mono>. A change to one keeps
-        the task from merging until the step that froze it freezes it again, or you accept the change.
+        {plural(files.length, "file")} frozen by {humanize(frozen.step)} at <Mono quiet>{shortCommit(frozen.commit)}</Mono>.
+        {/* What accepting does, where there is a change to accept. */}
+        {canAccept ? ` The task does not merge until you accept the change or ${humanize(frozen.step)} freezes it again.` : ""}
       </p>
       {error ? (
         <p className="notice notice--error" role="alert">

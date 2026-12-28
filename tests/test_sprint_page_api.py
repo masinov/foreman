@@ -44,7 +44,15 @@ class SprintPageCase(WorkspaceApiCase):
 
 
 class WaitTests(SprintPageCase):
-    """What the API says of each kind of wait the engine records."""
+    """What the API says of each kind of wait the engine records, on the sprint's row and on the task."""
+
+    def rows(self) -> dict[str, dict]:
+        rows = super().rows()
+        for tid, row in rows.items():
+            task = self.feed(f"/tasks/{tid}")
+            for key in ("running", "waits_for", "waits_for_resources", "command_waits_for_resources", "waits_for_backend"):
+                self.assertEqual(task[key], row[key], (tid, key))
+        return rows
 
     def staging(self):
         return resources.add_resource(self.store, "staging", project_id="p1", holders=1, host_level=True)

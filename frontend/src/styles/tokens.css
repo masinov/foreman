@@ -341,10 +341,18 @@
   --setting-text-width: 220px;
   --setting-wide-width: 440px;
   --setting-hint-width: 240px;
-  --checks-check-width: 176px;
-  --checks-result-width: 176px;
-  --checks-commit-width: 72px;
-  --checks-took-width: 88px;
+  /* A criterion's tick, and the room over and under its words. */
+  --criteria-mark-width: 16px;
+  --criteria-row-padding: 10px;
+
+  --steps-step-width: 112px;
+  --steps-by-width: 96px;
+  --steps-took-width: 72px;
+  --steps-spend-width: 56px;
+  --checks-check-width: 104px;
+  --checks-result-width: 112px;
+  --checks-commit-width: 64px;
+  --checks-took-width: 76px;
 }
 
 @media (max-width: 760px) {

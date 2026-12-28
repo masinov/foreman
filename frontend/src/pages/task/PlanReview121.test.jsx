@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { PlannedCriteria, planCoversCriteria } from "./Plan";
+import { Criteria } from "./Criteria";
 
 const plan = {
   criteria: [
@@ -12,16 +12,12 @@ const plan = {
 describe("FOR-121 review: the criteria list never hides a criterion", () => {
   it("a criterion a person added after the plan is still shown", () => {
     const task = { plan, acceptance_criteria: "- Duration is reported\n- A person added this later" };
-    if (planCoversCriteria(task)) {
-      render(<PlannedCriteria task={task} />);
-      expect(screen.queryByText(/A person added this later/)).not.toBeNull();
-    }
+    render(<Criteria task={task} />);
+    expect(screen.queryByText(/A person added this later/)).not.toBeNull();
   });
   it("a filed criterion the plan left out is still shown", () => {
     const task = { plan, acceptance_criteria: "- Duration is reported\n- Errors name the file" };
-    if (planCoversCriteria(task)) {
-      render(<PlannedCriteria task={task} />);
-      expect(screen.queryByText(/Errors name the file/)).not.toBeNull();
-    }
+    render(<Criteria task={task} />);
+    expect(screen.queryByText(/Errors name the file/)).not.toBeNull();
   });
 });

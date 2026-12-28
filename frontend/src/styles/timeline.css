@@ -14,19 +14,8 @@
   grid-template-columns: var(--timeline-at-width) minmax(0, 1fr);
 }
 
-.timeline__row + .timeline__row,
-.timeline__rows + .timeline__row,
-.section + .timeline__rows {
+.timeline__row + .timeline__row {
   border-top: var(--line-width) solid var(--color-line-frame);
-}
-
-.section:has(+ .timeline__rows) {
-  padding-bottom: var(--space-2);
-}
-
-/* What explains the timeline comes after it and takes the rest of the page. */
-.timeline__row--about {
-  flex: 1 0 auto;
 }
 
 .timeline__at,
@@ -209,24 +198,21 @@
   color: var(--color-text-secondary);
 }
 
-/* What stands before the first row: the runs of no visit, and the way to the earlier rows. */
-.timeline__before {
-  gap: var(--space-2);
-  padding-block: var(--space-4);
+/* The band of a task's timeline; its rows are under it. */
+.task-timeline:has(+ .timeline__rows):has(> .timeline__about) {
+  padding-bottom: var(--space-3);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
-.timeline__before > .empty {
-  padding: 0;
+/* The line between the two columns falls to the end of the page. */
+.task-timeline + .timeline__rows {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
-.timeline__earlier {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
+.task-timeline + .timeline__rows > :last-child {
+  flex: 1 0 auto;
 }
 
 .timeline__placeholder {

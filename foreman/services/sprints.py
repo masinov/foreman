@@ -5,21 +5,18 @@ from __future__ import annotations
 
 from ..definitions.sprint_workflow import sprint_workflow_shown
 
-import json
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from ..definitions.task_workflow import open_task_instances
 from ..history.blocks import blocked_kind
 from ..domain.models import (
     same_instant,
     TASK_TYPES,
-    Run,
     Sprint,
     sprint_ready_to_finish,
 )
 from ..domain.resources import HOLD_KIND_COMMAND
-from ..engine.control import describe_engine
 from ..engine.limits import resolve_project_settings
 from ..engine.selection import pulled_task_ids
 from ..mutations import MutationError
@@ -28,18 +25,11 @@ from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .task_finish import task_finish
 from .resources import resource_waits
+from .running import backend_waits, now_running
 from .views import HoldReader, serialize_level_block, start_waits, task_source, waits_for
 from .work_status import sprint_work_status
 
 ACTIVITY_EVENT_LIMIT = 50
-
-#: What a list says a running step does now: the agent's own words, or the file
-#: it wrote. A command is often a whole script, and says little in a line.
-TOLD_EVENTS = ("agent.message", "agent.file_change")
-
-#: The most of the agent's words a list is given: it shows one line of them.
-TOLD_CAP = 300
-
 
 STREAM_BATCH_LIMIT = 100
 
@@ -50,24 +40,6 @@ STREAM_HEARTBEAT_SECONDS = 10.0
 # Each tick now costs one data_version() check unless the DB actually changed, so
 # we can poll more responsively without hammering the full sprint-events query.
 STREAM_POLL_INTERVAL_SECONDS = 0.25
-
-
-#: A task's working copy, which the path an agent's tool names may begin with.
-_WORKING_COPY = re.compile(r"^.*/\.foreman/worktrees/[^/]+/")
-
-
-def told_event(event: Mapping[str, Any]) -> dict[str, Any]:
-    """The last thing a running step did, as a list row is given it: ``{kind, text | tool, path}``, the path in the repository."""
-
-    payload = json.loads(event["payload_json"] or "{}")
-    if event["event_type"] == "agent.message":
-        return {"kind": "agent.message", "text": str(payload.get("text") or "").strip()[:TOLD_CAP]}
-    path = payload.get("path")
-    return {
-        "kind": event["event_type"],
-        "tool": payload.get("tool"),
-        "path": _WORKING_COPY.sub("", path) if isinstance(path, str) else None,
-    }
 
 
 #: The lines a change adds and removes, in its evidence's summary (``engine/evidence.py`` ``parse_numstat``).
@@ -306,7 +278,7 @@ class SprintService(Service):
             if sprint
             else {}
         )
-        now_running = self._now_running(running)
+        running_now = now_running(self.store, running)
         # What a task whose step waits for its resources waits for (ADR-0051 decision 9).
         waiting = resource_waits(self.store, project_id=sprint.project_id) if sprint else {}
         # What an agent's own command waits for while its step runs (ADR-0051 decision 10).
@@ -314,14 +286,7 @@ class SprintService(Service):
             resource_waits(self.store, project_id=sprint.project_id, kind=HOLD_KIND_COMMAND) if running else {}
         )
         # The tasks whose next step needs a backend whose usage window is spent.
-        spent = (
-            {
-                step.task.id: {"backend": step.backend, "until": step.wait.until_at}
-                for step in describe_engine(self.store, sprint.project_id, now=self._now()).waiting_steps
-            }
-            if sprint
-            else {}
-        )
+        spent = backend_waits(self.store, sprint.project_id, now=self._now()) if sprint else {}
         # Why the engine passed over each task that could start (ADR-0053 decision 6).
         passed_over = start_waits(self.store, sprint.project_id) if sprint else {}
         result = []
@@ -352,7 +317,7 @@ class SprintService(Service):
                     "step_running": task.id in running,
                     # The step that runs now: since when, on which worker (none:
                     # on the server) or for which it waits, and the last thing it did.
-                    "running": now_running.get(task.id),
+                    "running": running_now.get(task.id),
                     # Since when a task under way that runs nothing waits.
                     "waits_since": waits_since.get(task.id),
                     # The unfinished tasks it waits for, by key ("Waiting for FOR-65").
@@ -398,40 +363,6 @@ class SprintService(Service):
                 }
             )
         return {"tasks": result}
-
-    def _now_running(self, running: dict[str | None, Run]) -> dict[str | None, dict[str, Any]]:
-        """The steps that run, by task id: ``{started_at, worker, worker_seen_at, queued, last}``.
-
-        ``worker_seen_at`` is when the worker it runs on was last heard from.
-        ``queued`` is a step sent to a worker that none has taken yet:
-        ``{worker, since}``, the one worker that may take it, or None for any.
-        """
-
-        if not running:
-            return {}
-        workers = {worker.id: worker for worker in self.store.list_workers()}
-        on = {step.task_id: workers.get(step.worker_id or "") for step in self.store.running_worker_steps()}
-        project_ids = {run.project_id for run in running.values()}
-        queued = {
-            step.task_id: step
-            for project_id in project_ids
-            for step in self.store.waiting_worker_steps(project_id)
-            if step.task_id not in on
-        }
-        last = self.store.latest_run_events([run.id for run in running.values()], TOLD_EVENTS)
-        shown: dict[str | None, dict[str, Any]] = {}
-        for task_id, run in running.items():
-            event = last.get(run.id)
-            worker, sent = on.get(task_id), queued.get(task_id)
-            pinned = workers.get(sent.pinned_worker_id or "") if sent is not None else None
-            shown[task_id] = {
-                "started_at": run.started_at or run.created_at,
-                "worker": worker.name if worker is not None else None,
-                "worker_seen_at": worker.last_seen_at if worker is not None else None,
-                "queued": {"worker": pinned.name if pinned else None, "since": sent.created_at} if sent else None,
-                "last": told_event(event) if event else None,
-            }
-        return shown
 
     def list_sprint_events(
         self,

@@ -54,7 +54,7 @@ export function QuestionDecision({ task, onDecided }) {
         </h2>
         <p className="decision__detail">
           {asked.role_id ? `${humanize(asked.role_id)} asked this` : "An agent asked this"}
-          {asked.step ? ` at ${humanize(asked.step)}` : ""}. Its step goes on with your answer.
+          {asked.step ? ` at ${humanize(asked.step)}` : ""}.
         </p>
         {options.length ? (
           <fieldset className="question__options">
@@ -90,7 +90,6 @@ export function QuestionDecision({ task, onDecided }) {
         ) : null}
         <Field
           label="Or answer in your own words"
-          hint={options.length ? "Alone, or beside an option. Click a chosen option again to clear it." : undefined}
           multiline
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -104,6 +103,11 @@ export function QuestionDecision({ task, onDecided }) {
           <Button variant="primary" type="submit" disabled={pending || !ready}>
             {pending ? "Recording…" : "Answer"}
           </Button>
+          {option !== null ? (
+            <Button variant="ghost" disabled={pending} onClick={() => setOption(null)}>
+              Clear the choice
+            </Button>
+          ) : null}
         </div>
       </form>
     </section>

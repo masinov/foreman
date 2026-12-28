@@ -18,15 +18,45 @@
   white-space: nowrap;
 }
 
+/* A step's name is short: its attempt goes on a second line before it is cut. */
+.activity-table--steps .activity-table__subject-text {
+  white-space: normal;
+}
+
 /* What follows a subject's title (a step's attempt), quieter. */
 .activity-table__note {
   margin-left: var(--space-2);
   color: var(--color-text-quiet);
 }
 
+.activity-table--steps .activity-table__note {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 /* A task's steps: a short name, and the room for what happened, read whole. */
 .activity-table--steps td.activity-table__event {
   white-space: normal;
+}
+
+/* Beside an open side bar the columns are as narrow as their words, and a date
+   and a role take a second line. */
+@container page (max-width: 760px) {
+  .activity-table--steps {
+    --table-columns: 0.9fr 1.3fr 1.4fr 1.2fr auto auto auto !important;
+  }
+
+  .activity-table--steps td {
+    white-space: normal;
+  }
+
+  .activity-table--steps .activity-table__took {
+    white-space: nowrap;
+  }
+
+  .activity-table--steps .activity-table__note {
+    margin-left: 0;
+  }
 }
 
 /* A project's and the workspace's (ActivityFeed.jsx): what happened, and in the

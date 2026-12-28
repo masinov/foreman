@@ -1080,6 +1080,12 @@
     order: 1;
   }
 
+  /* A row with no value yet (a step ahead): what follows stands in its place. */
+  .table.table--labels.table--lines > tbody > tr > .table__cell--value:empty + td {
+    flex: 1 1 0;
+    order: 1;
+  }
+
   .table.table--labels.table--lines > tbody > tr > .table__cell--end {
     order: 1;
     white-space: nowrap;
@@ -1785,6 +1791,12 @@ label > .checkbox {
   -webkit-line-clamp: var(--long-text-lines);
   line-clamp: var(--long-text-lines);
   overflow: hidden;
+}
+
+/* A line clamp counts no line of formatted text, whose blocks are laid out on their own: its height is what folds it. */
+.long-text__text--folded:has(> .markdown) {
+  display: block;
+  max-height: calc(var(--long-text-lines) * var(--line-height-prose));
 }
 
 /* What a program printed: its first lines, quieter than what a person or

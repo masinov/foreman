@@ -54,8 +54,9 @@ function decision() {
 
 /** The facts under the title, each on its own: distance parts them. */
 /** The details column: the task's own facts, how it runs, and what it fixes, reported and made. */
-const detailsColumn = () => screen.findByRole("complementary", { name: "Details and overrides" });
-const taskFacts = () => [...document.querySelector(".title-row .facts").children].map((fact) => fact.textContent.trim());
+const detailsColumn = () => screen.findByRole("complementary", { name: "Now, details and overrides" });
+/** The last row of a step on Overview: where the task is, or its latest attempt. */
+const stepRow = async (label) => within(await screen.findByRole("table", { name: "Steps" })).getAllByText(label).pop().closest("tr");
 
 describe("the task page header", () => {
   it("stays in place when the tab changes: nothing above the tab is drawn or read again", async () => {
@@ -74,9 +75,9 @@ describe("the task page header", () => {
 
   it.each([BASE, `${BASE}/timeline`, `${BASE}/changes`, `${BASE}/checks`, `${BASE}/activity`])("is the same at %s", async (path) => {
     await renderTask(path);
-    await waitFor(() => expect(taskFacts()).toEqual(["Fix", "b232eb1", "+118 −7"]));
-    // The branch is named in Details; here it is on hover of its commit.
-    expect(screen.getByTitle(/foreman\/for-14/)).toHaveTextContent("b232eb1");
+    // The title and its actions: the task's facts are on Overview.
+    expect(screen.getByRole("heading", { level: 1, name: TITLE })).toBeInTheDocument();
+    expect(document.querySelector(".title-row .facts")).toBeNull();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-haspopup", "menu");
     const tabs = screen.getByRole("navigation", { name: "Task" });
@@ -519,6 +520,17 @@ describe("the decision", () => {
       expect(postCalls(fetchImpl, "answer")[0].body).toEqual({ option: null, text: "Neither." });
     });
 
+    it("clears a chosen option with a button too, which is there only while one is chosen", async () => {
+      await renderTask(BASE, taskRoutes({ task: asked() }));
+      const region = await screen.findByRole("region", { name: "Which store holds it?" });
+      expect(within(region).queryByRole("button", { name: "Clear the choice" })).toBeNull();
+      const first = within(region).getAllByRole("radio")[0];
+      fireEvent.click(first);
+      fireEvent.click(within(region).getByRole("button", { name: "Clear the choice" }));
+      expect(first).not.toBeChecked();
+      expect(within(region).queryByRole("button", { name: "Clear the choice" })).toBeNull();
+    });
+
     it("says why when the answer is refused", async () => {
       const routes = taskRoutes({ task: asked() });
       routes[post("answer")] = reply(400, { error: "The question has 2 options: answer with a number from 1 to 2." });
@@ -550,7 +562,7 @@ describe("the decision", () => {
     ["done", { status: "done", workflow_current_step: "done" }],
   ])("is not there when the task is %s", async (_, fields) => {
     await renderTask(BASE, taskRoutes({ task: taskDetail({ awaiting_human_gate: false, gate_policy: null, blocked_kind: null, ...fields }) }));
-    await screen.findByRole("heading", { name: "Steps" });
+    await screen.findByRole("heading", { name: /^Steps/ });
     expect(decision()).toBeNull();
     expect(document.querySelector(".surface")).toBeNull();
   });
@@ -562,7 +574,7 @@ describe("a task left part-way", () => {
     const routes = taskRoutes({ task: taskDetail({ status: "in_progress", workflow_current_step: "develop", ...fields }) });
     const view = await renderTask(BASE, routes);
     await workKnown();
-    const row = within(await screen.findByRole("table", { name: "Steps" })).getByText("Develop").closest("tr");
+    const row = await stepRow("Develop");
     const words = row.querySelectorAll("td")[1].textContent;
     view.unmount();
     return words;
@@ -601,7 +613,7 @@ describe("a task that waits, and one asked to run next", () => {
     routes["GET /api/v1/workspace"] = workspace;
     await renderTask(BASE, routes);
     await workKnown();
-    const row = within(await screen.findByRole("table", { name: "Steps" })).getByText("Develop").closest("tr");
+    const row = await stepRow("Develop");
     return row.querySelectorAll("td");
   }
 
@@ -658,24 +670,60 @@ describe("a task that waits, and one asked to run next", () => {
     ];
     await render({ status: "done", workflow_current_step: "done", runs }, "not_running", null);
     const table = await screen.findByRole("table", { name: "Steps" });
-    // Each step was attempted once, which the table says by having no Attempts.
     expect(within(table).getByText("Merge approval").closest("tr")).toHaveTextContent("Approved");
-    expect(within(table).queryByRole("columnheader", { name: "Attempts" })).toBeNull();
+    expect(within(table).getAllByText("Merge approval")).toHaveLength(1);
   });
 
-  it("counts a step's attempts once one was attempted again, and says what they all cost", async () => {
+  it("gives each attempt of a step a row, in the order they ran, with its own time and cost", async () => {
     const runs = [
       run("r1", "develop", { started_at: at(1), cost_usd: 0.5 }),
-      run("r2", "test", { outcome: "fail", started_at: at(2) }),
+      run("r2", "test", { outcome: "fail", started_at: at(2), cost_usd: 0 }),
       run("r3", "develop", { started_at: at(3), cost_usd: 0.25 }),
     ];
     await render({ status: "in_progress", workflow_current_step: "test", runs }, "running");
     const table = await screen.findByRole("table", { name: "Steps" });
-    expect(within(table).getByRole("columnheader", { name: "Attempts" })).toBeInTheDocument();
-    const row = within(table).getByText("Develop").closest("tr");
-    expect(row.querySelectorAll("td")[3]).toHaveTextContent(/^2$/);
-    expect(row.querySelectorAll("td")[5]).toHaveTextContent("$0.25");
-    expect(within(row).getByTitle("The last attempt; all 2 cost $0.75")).toBeInTheDocument();
+    const rows = within(table).getAllByRole("row").slice(1);
+    const cells = rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+    expect(cells.map(([step]) => step)).toEqual(["Develop", "Test", "Develop", "Test", "Review", "Merge approval", "Merge"]);
+    expect(cells.map((row) => row[4]).slice(0, 3)).toEqual(["$0.50", "", "$0.25"]);
+    expect(cells[1][1]).toMatch(/failed/i);
+    expect(cells[3][1]).toBe("Waiting here");
+    expect(screen.getByRole("region", { name: /^Steps/ })).toHaveTextContent("4 of 7");
+  });
+
+  it("folds the earlier attempts of a long history, and shows them when asked", async () => {
+    const runs = Array.from({ length: 20 }, (_, index) =>
+      run(`r${index}`, index % 2 ? "test" : "develop", { outcome: index % 2 ? "fail" : "done", started_at: `2026-11-11T10:${10 + index}:00Z` }),
+    );
+    await render({ runs }, "running");
+    const table = await screen.findByRole("table", { name: "Steps" });
+    // 20 attempts, where it is, and the four steps ahead.
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 12);
+    fireEvent.click(screen.getByRole("button", { name: "Show the 13 earlier" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 25);
+    fireEvent.click(screen.getByRole("button", { name: "Show only the latest" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 12);
+  });
+});
+
+describe("Now, beside the steps", () => {
+  const running = { started_at: "2026-11-11T10:00:00Z", worker: "bench", worker_seen_at: null, queued: null, last: { path: "src/report.py" } };
+
+  it("is there while a step runs, before the task's details, and says its step once", async () => {
+    const task = taskDetail({ status: "in_progress", workflow_current_step: "develop", awaiting_human_gate: false, blocked_kind: null, step_running: true, running });
+    await renderTask(BASE, taskRoutes({ task }));
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(now).toHaveTextContent(/^Now\s*Develop\s*On\s*bench\s*Started/);
+    expect(now).toHaveTextContent(/Doing\s*Editing src\/report\.py/);
+    const details = screen.getByRole("region", { name: "Task" });
+    expect(now.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(details).queryByText("Status")).toBeNull();
+  });
+
+  it("is not there when no step runs", async () => {
+    await renderTask();
+    await screen.findByRole("region", { name: "Task" });
+    expect(screen.queryByRole("region", { name: "Now" })).toBeNull();
   });
 });
 
@@ -685,7 +733,7 @@ describe("what waits for a task", () => {
       needed_by: [{ id: "t-later", task_key: "FOR-20", title: "Use the new report", status: "todo" }],
     });
     await renderTask(BASE, taskRoutes({ task }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(within(details).getByText("Needed by")).toBeInTheDocument();
     expect(within(details).getByRole("link", { name: "FOR-20 Use the new report" })).toHaveAttribute("href", "/dashboard/tasks/t-later");
   });
@@ -698,7 +746,7 @@ describe("a task closed by hand", () => {
       finished: { how: "closed_by_hand", reason: "Done elsewhere.", by: "alice", at: "2026-11-13T09:00:00Z", sha: null },
     });
     await renderTask(BASE, taskRoutes({ task }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(details).toHaveTextContent(/Marked done\s*By hand by alice on 13 Nov, not checked by Foreman\. Done elsewhere\./);
     expect(details).toHaveTextContent(/Status\s*Done, closed by hand/);
   });
@@ -709,7 +757,7 @@ describe("a task closed by hand", () => {
       finished: { how: "merge_passed_over", reason: "Shipped by the release team.", by: "alice", at: "2026-11-13T09:00:00Z", sha: COMMIT },
     });
     await renderTask(BASE, taskRoutes({ task }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(details).toHaveTextContent(/Not merged\s*Its merge passed over by alice on 13 Nov; not merged\. Shipped by the release team\./);
     expect(details).toHaveTextContent(/Status\s*Done, merge passed over/);
   });
@@ -717,9 +765,9 @@ describe("a task closed by hand", () => {
   it("says nothing for a task the engine finished", async () => {
     const finished = { how: "merged", by: null, at: "2026-11-13T09:00:00Z", sha: COMMIT, reason: null };
     await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "done", finished }) }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(details).not.toHaveTextContent("Marked done");
-    expect(details).toHaveTextContent(/Status\s*Done\s*Sprint/);
+    expect(details).toHaveTextContent(/Status\s*Done\s*Key/);
   });
 });
 
@@ -807,7 +855,7 @@ describe("a task merged by hand", () => {
 
   it("says who merged it and how in Details", async () => {
     await renderTask(BASE, taskRoutes({ task: handMerged() }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(details).toHaveTextContent(/Status\s*Done, merged by hand/);
     expect(details).toHaveTextContent(`MergedBy hand by masis on 12 Nov as b8c0097. ${REASON}`);
   });
@@ -1044,11 +1092,8 @@ describe("the documents a task rests on", () => {
     };
     const acceptance_criteria = "- Duration is reported\n- The wording is plain";
     const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria }) }));
-    const section = (await screen.findByRole("heading", { name: "Plan" })).closest("section");
-    expect(within(section).getByText("2 criteria, 1 check, 1 expected file.")).toBeTruthy();
-    // The checks are in the criteria list, not in a second section repeating them.
-    expect(within(section).queryByRole("list", { name: "Criteria and their checks" })).toBeNull();
-    const checks = screen.getByRole("list", { name: "Criteria and their checks" });
+    const section = await screen.findByRole("region", { name: /^Files the plan expects/ });
+    const checks = screen.getByRole("list", { name: "Criteria" });
     expect(within(checks).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Duration is reported (filed)Test: tests/test_report.py::test_duration",
       "The wording is plain (planner)Reviewer's judgement: Plainness is a reading, not a test.",
@@ -1058,14 +1103,14 @@ describe("the documents a task rests on", () => {
     // Criteria a person changed since the plan are the task's own: each is shown, and the one with no check shows none.
     const edited = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria: "- Something else entirely\n- Duration is reported." }) }));
     await screen.findByText("Something else entirely");
-    const after = screen.getByRole("list", { name: "Criteria and their checks" });
+    const after = screen.getByRole("list", { name: "Criteria" });
     expect(within(after).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Something else entirely",
       "Duration is reported. (filed)Test: tests/test_report.py::test_duration",
     ]);
     edited.unmount();
     await renderTask();
-    expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /^Files the plan expects/ })).toBeNull();
   });
 
   it("lists the files a step froze inside the criteria area, without a section of its own, and marks one a later step changed", async () => {
@@ -1076,9 +1121,10 @@ describe("the documents a task rests on", () => {
       touched: [{ path: "docs/plan.md", step: "develop", commit: "d00d123" + "0".repeat(33) }],
     };
     const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen }) }));
-    const section = (await screen.findByRole("heading", { name: "Acceptance criteria" })).closest("section");
+    const section = (await screen.findByRole("heading", { name: /^Acceptance criteria/ })).closest("section");
     const list = within(section).getByLabelText("Frozen files");
-    expect(within(list).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
+    // What accepting does is said only where there is a change to accept.
+    expect(within(list).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1. The task does not merge until you accept the change or Plan freezes it again.");
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "docs/plan.mdchanged, noticed after DevelopAccept",
       "checks/a.sh",
@@ -1123,15 +1169,16 @@ describe("the documents a task rests on", () => {
     });
   });
 
-  it("shows the task's labels as one muted line, and marks one the project no longer names", async () => {
+  it("shows the task's labels, and marks one the project no longer names", async () => {
     const { unmount } = await renderTask(
       BASE,
       taskRoutes({ task: taskDetail({ labels: ["ui", "needs-docs"], unknown_labels: ["needs-docs"] }) }),
     );
-    expect(await screen.findByText("Labels: ui, needs-docs (unknown)")).toBeInTheDocument();
+    expect((await screen.findByText("Labels")).nextElementSibling).toHaveTextContent("ui, needs-docs (unknown)");
     unmount();
     await renderTask(BASE, taskRoutes({ task: taskDetail({ labels: [], unknown_labels: [] }) }));
-    expect(screen.queryByText(/^Labels:/)).toBeNull();
+    await screen.findByRole("region", { name: "Task" });
+    expect(screen.queryByText("Labels")).toBeNull();
   });
 
   it("says a document changed in a merge since it was named, and shows what changed", async () => {
@@ -1334,7 +1381,7 @@ describe("Overview", () => {
       ["Test", "Passed", "Foreman", "1 min 54 s", "$0.10"],
       ["Review", "Approved", "Code reviewer", "7 s", "$0.10"],
       ["Merge approval", "Waiting for you", "A user", "", ""],
-      ["Merge", "Not reached", "Foreman", "", ""],
+      ["Merge", "", "Foreman", "", ""],
     ]);
     // A commit is in the mono face (FOR-F422); a finished result is plain text, and only what waits has a colour.
     expect(within(table).getByText("b232eb1")).toHaveClass("mono");
@@ -1385,7 +1432,9 @@ describe("Overview", () => {
     expect(within(details).getByRole("link", { name: "Sprint 56: engine truthfulness" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
     expect(details).toHaveTextContent("A user approves merges (project setting)");
     expect(details).not.toHaveTextContent("plans");
-    expect(details).toHaveTextContent(/Branch\s*foreman\/for-14/);
+    expect(details).toHaveTextContent(/Type\s*Fix/);
+    expect(details).toHaveTextContent(/Branch\s*foreman\/for-14 at b232eb1/);
+    await waitFor(() => expect(details).toHaveTextContent(/Changed\s*\+118 −7 in 3 files/));
     // Spend is money; how many steps there were is on Activity.
     expect(details).toHaveTextContent(/Spend\s*\$0\.72/);
     expect(within(details).getByText("$0.72")).toHaveClass("figures");
@@ -1393,9 +1442,9 @@ describe("Overview", () => {
     // What was filed is prose for the wide column, not a fact beside it.
     expect(details).not.toHaveTextContent("It should say how long");
     expect(screen.getByRole("region", { name: "Description" })).toHaveTextContent("It should say how long and what the runner printed.");
-    expect(screen.getByRole("region", { name: "Acceptance criteria" })).toHaveTextContent("The result line is reported");
-    const beside = screen.getByRole("complementary", { name: "Details and overrides" });
-    expect(beside).toContainElement(screen.getByRole("region", { name: "Details" }));
+    expect(screen.getByRole("region", { name: /^Acceptance criteria/ })).toHaveTextContent("The result line is reported");
+    const beside = screen.getByRole("complementary", { name: "Now, details and overrides" });
+    expect(beside).toContainElement(screen.getByRole("region", { name: "Task" }));
     expect(beside).toContainElement(screen.getByRole("heading", { name: "Overrides for this task" }));
   });
 
@@ -1442,7 +1491,7 @@ describe("a task an agent filed", () => {
 
   it("names the task it came from, linked to that task's run", async () => {
     await renderTask(BASE, filed({ task_id: "task-12", task_key: "FOR-12", title: "Parent", run_id: "run-9", exists: true }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     await waitFor(() => expect(details).toHaveTextContent(/Filed by\s*the developer while working on FOR-12 on 10 Nov/));
     expect(within(details).getByRole("link", { name: "FOR-12" })).toHaveAttribute(
       "href",
@@ -1452,7 +1501,7 @@ describe("a task an agent filed", () => {
 
   it("says so when that task no longer exists", async () => {
     await renderTask(BASE, filed({ task_id: "gone", task_key: null, title: null, run_id: "run-9", exists: false }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     await waitFor(() =>
       expect(details).toHaveTextContent(/Filed by\s*the developer while working on a task that no longer exists/),
     );
@@ -1474,7 +1523,7 @@ describe("a merged task", () => {
   it("heads its changes with the commit it landed as", async () => {
     const changes = changesPayload({ merged_as: COMMIT, head: { branch: "foreman/for-14", sha: COMMIT } });
     await renderTask(`${BASE}/changes`, taskRoutes({ task: taskDetail({ status: "done", blocked_kind: null }), changes }));
-    expect(await screen.findByRole("region", { name: "Files" })).toHaveTextContent("3 files, merged into main as b232eb1");
+    expect(await screen.findByRole("region", { name: /^Files/ })).toHaveTextContent(/Files\s*3\s*Merged into main as b232eb1/);
   });
 });
 
@@ -1575,24 +1624,6 @@ describe("Overrides for this task", () => {
     expect(within(start).queryByRole("option", { name: "claude-haiku-5-5" })).toBeNull();
   });
 
-  it("says under each row where the setting it overrides lives", async () => {
-    const routes = taskRoutes({ task: taskDetail() });
-    const workflow = routes["GET /api/v1/projects/foreman/workflow"];
-    routes["GET /api/v1/projects/foreman/workflow"] = {
-      ...workflow,
-      roles: [
-        { id: "developer", name: "Developer", model: "claude-sonnet-5-5", model_ladder: [] },
-        { id: "code_reviewer", name: "Code Reviewer", model: "", model_ladder: [] },
-      ],
-    };
-    const { section } = await overrides(taskDetail(), routes);
-    const hint = (label) => document.getElementById(within(section).getByLabelText(label).getAttribute("aria-describedby"));
-    expect(hint("Who decides merge approval")).toHaveTextContent("Overrides Project settings › General › Who decides.");
-    expect(hint("Model for develop")).toHaveTextContent("Overrides Settings › Roles › Developer › Models.");
-    // A role that names no model runs on the project's default.
-    expect(hint("Model for review")).toHaveTextContent("Overrides Project settings › General › Models (the default model).");
-  });
-
   it("shows the model a task starts on, and takes it away", async () => {
     const task = taskDetail({ executor_overrides: { ladder_start: "claude-opus-5-5" } });
     const { section, fetchImpl } = await overrides(task);
@@ -1641,8 +1672,8 @@ describe("Overrides for this task", () => {
 describe("Changes", () => {
   it("lists the files and shows the first file's diff, marked by sign as well as colour", async () => {
     const { fetchImpl } = await renderTask(`${BASE}/changes`);
-    const list = await screen.findByRole("region", { name: "Files" });
-    expect(list).toHaveTextContent("3 files at b232eb1, against main at aaaaaaa");
+    const list = await screen.findByRole("region", { name: /^Files/ });
+    expect(list).toHaveTextContent(/Files\s*3\s*At b232eb1, against main at aaaaaaa/);
     // The files sit beside the diff, in their own scrolling list.
     expect(document.querySelector(".task-changes__files table")).not.toBeNull();
     expect(document.querySelector(".task-changes__diff")).not.toBeNull();
@@ -1802,7 +1833,6 @@ describe("Changes", () => {
     );
     expect(await screen.findByText("The task has no branch yet.")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Files changed" })).toBeNull();
-    expect(taskFacts()).toEqual(["Fix", "b232eb1"]);
   });
 });
 
@@ -1874,7 +1904,7 @@ describe("Checks", () => {
       const column = await details(taskDetail({ workflow: { id: "development", digest: "d1" } }));
       await waitFor(() => expect(column).toHaveTextContent(/Required\s*Tests, code review/));
       expect(column).toHaveTextContent(/Decides\s*A user approves merges/);
-      expect(column).toHaveTextContent("Foreman measured the first table itself");
+      expect(within(column).getByRole("region", { name: "Merge" })).toBeInTheDocument();
     });
 
     it("does not say what is required by a workflow the task did not start with", async () => {
@@ -2108,7 +2138,7 @@ describe("Checks", () => {
     const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
     expect(facts).toHaveTextContent("Not run");
     expect(screen.queryByRole("table", { name: "Reported by an agent" })).toBeNull();
-    expect(screen.getByText("No agent has reported on this task yet, and it has no acceptance criteria to check.")).toBeInTheDocument();
+    expect(screen.getByText("No agent has reported on this task yet.")).toBeInTheDocument();
   });
 });
 
@@ -2672,7 +2702,7 @@ describe("details beyond the usual", () => {
     };
     const task = taskDetail({ status: "todo", blocked_kind: null, awaiting_human_gate: false, workflow_current_step: null, start_wait });
     await renderTask(BASE, taskRoutes({ task }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     expect(details).toHaveTextContent("Waiting for engine restart");
     expect(details).toHaveTextContent("The engine starts nothing more until FOR-12 ends and it restarts onto new code.");
   });
@@ -2686,7 +2716,7 @@ describe("details beyond the usual", () => {
     };
     const task = taskDetail({ status: "in_progress", blocked_kind: null, awaiting_human_gate: false, workflow_current_step: "test", step_running: false, waits_for_resources });
     await renderTask(BASE, taskRoutes({ task }));
-    const details = await screen.findByRole("region", { name: "Details" });
+    const details = await screen.findByRole("region", { name: "Task" });
     const status = within(details).getByText("Status").closest(".details-list__row");
     expect(status).toHaveTextContent("Waiting Test");
     expect(within(status).getByText("After FOR-258, which has Staging environment, since 14:06")).toBeInTheDocument();
@@ -2716,7 +2746,7 @@ describe("details beyond the usual", () => {
     expect(details).toHaveTextContent("/srv/foreman/.foreman/worktrees/FOR-14");
     expect(details).not.toHaveTextContent("Copy kept");
     expect(details).toHaveTextContent("1.2K in, 34K out, 2.5M cached");
-    // How often each step ran is the Steps table's Attempts column, not a detail.
+    // How often each step ran is the rows of the Steps table, not a detail.
     expect(details).not.toHaveTextContent("Times at each step");
     expect(details).not.toHaveTextContent("Develop 2, Test 1");
   });
