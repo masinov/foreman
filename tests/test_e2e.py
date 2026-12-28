@@ -931,6 +931,7 @@ def _filed(number: int, title: str, state: str, **more: object) -> dict:
 
 _FILED = [
     _filed(281, "Retry the webhook on a timeout", "filed"),
+    _filed(284, "A refund says who asked for it", "filed", created_by="ana"),
     _filed(286, "A note a person keeps is reviewed again after a set time, and is not kept for good", "accepted"),
     _filed(382, "Foreman tells a person when CI fails", "accepted",
            carried_from={"id": "s", "title": "The backlog's remaining work: branches kept current, and the command step"},
@@ -981,7 +982,7 @@ class TestBacklogFindingsAndNotes:
             json=next(each for each in _FINDINGS if route.request.url.endswith("/" + each["finding_key"]))))
         page.route(f"{api}/backlog?**", lambda route: route.fulfill(json={
             "project_id": _PROJECT_ID, "triage": "auto", "foreman": {"starts": True, "limit": 5, "started": 1, "ready": 0},
-            "counts": {"filed": 1, "accepted": 2, "declined": 0}, "tasks": _FILED, "total": 3}))
+            "counts": {"filed": 2, "accepted": 2, "declined": 0}, "tasks": _FILED, "total": 4}))
         page.route(f"{api}/sprints?**", lambda route: route.fulfill(json={"total": 1, "sprints": [
             {"id": "s", "status": "active", "title": "Foreman left alone overnight: what went wrong in use, fixed, and the server run as a service"}]}))
         page.route(f"{api}/notes", lambda route: route.fulfill(json={
@@ -1025,6 +1026,43 @@ class TestBacklogFindingsAndNotes:
             }
             return out;
         }""") == []
+
+    @pytest.mark.parametrize("width", [1920, 1440])
+    @pytest.mark.parametrize("tab, tables", [("backlog", ["To accept", "Backlog"]), ("notes", ["Notes to decide", "Kept notes"])])
+    def test_no_value_stands_far_from_the_one_before_it(
+        self, page: Page, live_dashboard_url: str, tab: str, tables: list[str], width: int
+    ) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        # docs/design/look/README.md: 320px at most, but before what is aligned to the row's end.
+        for table in tables:
+            gaps = page.get_by_role("table", name=table).evaluate("""(table) => [...table.tBodies[0].rows].flatMap((row) => {
+                const words = [...row.cells].map((cell) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(cell);
+                    const boxes = [...range.getClientRects()].filter((box) => box.width);
+                    return [Math.min(...boxes.map((box) => box.left)), Math.max(...boxes.map((box) => box.right))];
+                });
+                return words.slice(1, -1).map((at, n) => Math.round(at[0] - words[n][1]));
+            })""")
+            assert gaps and max(gaps) <= 320, (table, gaps)
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    def test_the_plan_menu_of_the_opened_task_is_whole(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "backlog", width, query="?task=E2E-382")
+        opened = page.get_by_role("complementary", name="The opened task")
+        opened.get_by_role("button", name=re.compile("^Plan ")).click()
+        items = page.get_by_role("menu").get_by_role("menuitem")
+        expect(items).to_have_count(2)
+        # Each is on top from its first letter to its last, not cut at the column's edge.
+        assert items.evaluate_all("""(items) => items.every((item) => {
+            const box = item.getBoundingClientRect(), y = box.top + box.height / 2;
+            return box.left >= 0 && box.right <= innerWidth && [box.left + 4, box.left + box.width / 2, box.right - 4]
+                .every((x) => item.contains(document.elementFromPoint(x, y)));
+        })""")
+        label = items.first.locator(".menu__label")
+        assert label.evaluate("el => el.scrollWidth <= el.clientWidth || getComputedStyle(el).display === 'inline'")
+        items.last.click()
+        expect(page.get_by_role("dialog")).to_be_visible()
 
     @pytest.mark.parametrize("tab", ["backlog", "findings", "notes"])
     def test_one_left_edge(self, page: Page, live_dashboard_url: str, tab: str) -> None:

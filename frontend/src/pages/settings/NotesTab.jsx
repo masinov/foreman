@@ -16,7 +16,7 @@ import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { BESIDE, REST_BEFORE, Table } from "../../ui/Table";
 import { formatNear, plural } from "../../ui/format";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
@@ -199,7 +199,8 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
   const reach = (note) => (note.kept_for_all || note.kept_for?.length ? reachWords(note, projectNames) : "");
   const may = (note) => (canDecide && isStanding(note) ? decide(note) : null);
 
-  const columns = [
+  // Before buttons who and when stand together (`track`); without them the date is at the row's end.
+  const columns = (track) => [
     {
       key: "about",
       header: "About",
@@ -222,13 +223,14 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
         </div>
       ),
     },
-    { key: "by", header: "By", render: (note) => <span className="quiet">{writerWords(note)}</span> },
-    { key: "date", phone: "beside", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
+    { key: "by", track, header: "By", render: (note) => <span className="quiet">{writerWords(note)}</span> },
+    { key: "date", track, phone: "beside", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
   ];
   // What waits has its buttons in sight; any other row shows them as every row does.
   const actions = (inSight) => ({
     key: "actions",
     phone: "end",
+    track: REST_BEFORE,
     header: <span className="visually-hidden">Actions</span>,
     [inSight ? "atEnd" : "actions"]: true,
     render: (note) =>
@@ -239,7 +241,7 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
       ) : null,
   });
   const table = (caption, notes, last = null) => (
-    <Table caption={caption} className="notes__table" hideHeader columns={last ? [...columns, last] : columns} rows={notes} selected={(note) => note.id === namedId} />
+    <Table caption={caption} className="notes__table" hideHeader columns={last ? [...columns(BESIDE), last] : columns()} rows={notes} selected={(note) => note.id === namedId} />
   );
 
   return (

@@ -18,7 +18,7 @@ import { ListPager } from "../../ui/ListPager";
 import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { CellLine, Table } from "../../ui/Table";
+import { BESIDE, CellLine, REST_BEFORE, Table } from "../../ui/Table";
 import { useNotice } from "../../ui/Toast";
 import { WithOpened } from "../../ui/WithOpened";
 import { ReasonDialog } from "../shared/ReasonDialog";
@@ -221,9 +221,10 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           </>
         ),
       },
-      ...(tight ? [] : [byColumn, dateColumn]),
+      ...(tight ? [] : [{ ...byColumn, track: BESIDE }, { ...dateColumn, track: BESIDE }]),
       {
         key: "action",
+        track: tight ? undefined : REST_BEFORE,
         phone: "end",
         header: <span className="visually-hidden">Action</span>,
         atEnd: true,

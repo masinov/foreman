@@ -45,11 +45,16 @@ without a rule of its own.
   `data-place`). On a phone, and in a page as narrow as one, what is open is a page of its own with a
   way back. `children(tight)` draws the list; `tight` says that it has less than
   700px, so it leaves its last columns to the opened one. `OpenedGroup` is a section in it.
+  A menu in it floats over the page (`ui/Menu.jsx`), since the column scrolls and would cut it off.
   A list of many rows asks for one line of each, and only the opened one is read whole.
 
 No subtitle, note, hint or tooltip explains the page, a section or a field, unless
 leaving it out would lead to a mistake. A list with nothing in it keeps its one sentence.
 What Foreman does not know is left out.
+
+In a table whose rows end with buttons after a date, give who and when the `track` `BESIDE`
+and the buttons `REST_BEFORE` (`ui/Table.jsx`): what is left over is then before the
+buttons, at the row's end, and not between who and when.
 
 ## The frame: a new page's place in it
 
