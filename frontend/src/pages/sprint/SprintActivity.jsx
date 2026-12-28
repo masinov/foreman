@@ -45,6 +45,8 @@ function asActivity(item) {
     ...item,
     kind: run ? item.source : BY_HAND[item.outcome],
     detail: item.outcome_detail,
+    // Its own is the commit the run ran on; the feed names the one a merge landed as.
+    commit_sha: item.merged_sha,
     // A person by name where the record has it; an agent by its role.
     actor: run && item.who && !LAST.includes(item.who) ? `agent:${item.who}` : item.who === "foreman" ? item.who : userName(item.actor),
   };

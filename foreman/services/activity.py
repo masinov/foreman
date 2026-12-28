@@ -6,12 +6,10 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from ..domain.activity import FEED, PARTS
+from ..domain.activity import FEED, MERGE_ROLE, PARTS
 from ..domain.actors import person_actor, token_actor
 from .base import Service
 from .errors import InvalidRequestError
-
-_MERGE = "_builtin:merge"
 
 #: How much of a reason a row carries: a line of it is shown, and the rest is on the row's own page.
 _DETAIL_READ = 2000
@@ -58,7 +56,7 @@ class ActivityService(Service):
             limit=limit,
             offset=offset,
         )
-        merges = [row for row in rows if row["role_id"] == _MERGE and row["outcome"] == "success"]
+        merges = [row for row in rows if row["role_id"] == MERGE_ROLE and row["outcome"] == "success"]
         landed = self.store.merges_of_runs([row["id"] for row in merges])
         worked = self.store.work_of_tasks([row["task_id"] for row in merges])
         items = []

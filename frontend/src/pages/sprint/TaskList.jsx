@@ -202,6 +202,9 @@ const CANCELLED = [
   keyColumn,
   titleColumn((task) => <TaskTitle task={task} />),
   typeColumn(TRACKS.type),
+  // Nothing merged: these hold the room they have in the lists above.
+  { key: "lines", header: "Lines", track: TRACKS.machine, render: () => null },
+  { key: "took", header: "Took", numeric: true, track: TRACKS.took, render: () => null },
   { key: "spend", header: "Spend", numeric: true, track: TRACKS.spend, render: (task) => <Spend amount={task.totals?.total_cost_usd} where="row" quiet /> },
 ];
 

@@ -754,11 +754,22 @@ class TestSprintListAndBoard:
         assert edges == [24, 24, 24]
 
     def test_the_lists_stand_under_one_another(self, page: Page, live_dashboard_url: str) -> None:
-        self._open(page, live_dashboard_url, "", 1440)
+        page.set_viewport_size({"width": 1440, "height": 844})
+
+        def of_each(route) -> None:
+            sample = route.fetch().json()["tasks"][0]
+            route.fulfill(json={"tasks": [
+                {**sample, "id": status, "task_key": f"FOR-{at}", "status": status}
+                for at, status in enumerate(["in_progress", "todo", "done", "cancelled"], start=101)
+            ]})
+
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", of_each)
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        expect(page.get_by_role("table", name="Cancelled")).to_be_visible()
         # The key, the title and the type begin at the same place in each list.
         edges = page.locator(".task-list").evaluate_all("""(tables) => tables.map((table) =>
             [1, 2, 3].map((at) => Math.round(table.querySelectorAll("tbody tr:first-child > td")[at].getBoundingClientRect().left)))""")
-        assert len(edges) > 1
+        assert len(edges) == 4
         assert all(each == edges[0] for each in edges), edges
 
     def test_on_a_phone_what_needs_you_is_over_the_list_and_a_row_ends_with_its_state(

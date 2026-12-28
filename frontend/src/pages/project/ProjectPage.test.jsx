@@ -711,7 +711,7 @@ describe("the Activity page", () => {
   it("has a row for each: its key, what happened to what, what it took, and leads to it", async () => {
     await renderActivity(
       withItems([
-        stepRan("merge", { id: "run-7", commit_sha: "7c814c0aa", actor: "foreman", duration_ms: 2_460_000, cost_usd: 6.3 }),
+        stepRan("merge", { id: "run-7", role_id: "_builtin:merge", outcome: "success", commit_sha: "7c814c0aa", actor: "foreman", duration_ms: 2_460_000, cost_usd: 6.3 }),
         happened("human.task_blocked", { part: "tasks", task_id: "task-stuck", task_key: "FOR-15", task_title: "Send triage events", actor: "ana", detail: "waits for\nthe design" }),
         happened("human.task_unblocked", { part: "tasks", task_id: "task-stuck", task_key: "FOR-15", task_title: "Send triage events", actor: "ana", detail: "waits for the design" }),
         happened("finding.accepted", { part: "findings", finding_key: "FOR-F9", finding_title: "A title is cut", actor: "ana" }),

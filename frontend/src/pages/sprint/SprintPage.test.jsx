@@ -193,6 +193,8 @@ describe("the list", () => {
         ],
       }),
     );
+    // Each list has the same columns, so that they stand under one another.
+    expect(rowCells("FOR-3")).toHaveLength(rowCells("FOR-2").length);
     // The latest first, and a cancelled one in a list of its own.
     expect(rowKeys("Done")).toEqual(["FOR-2", "FOR-1"]);
     expect(rowKeys("Cancelled")).toEqual(["FOR-3"]);
@@ -908,6 +910,42 @@ describe("activity", () => {
     expect(cells(rows[3]).slice(2)).toEqual(["Merged Title of FOR-14", "Foreman"]);
     expect(cells(rows[4]).slice(2)).toEqual(["Cancelled: Not needed. Title of FOR-13", "ana"]);
     expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
+  });
+
+  it("says Merged as only of a merge that succeeded, though every run names the commit it ran on", async () => {
+    const head = "12ac73a".padEnd(40, "0");
+    const landed = "c4002b8".padEnd(40, "0");
+    const run = (id, step, fields) => sprintRun(id, "t-merge", step, { commit_sha: head, merged_sha: null, ...fields });
+    const engine = (role) => ({ role_id: `_builtin:${role}`, backend: "builtin", model: null, cost_usd: 0 });
+    const problems = [
+      run("r7", "merge", { ...engine("merge"), outcome: "conflict", outcome_detail: "CONFLICT in ui.css. Aborted." }),
+      run("r5", "review", { role_id: "code_reviewer", outcome: "steer", outcome_detail: "A row reads as merged." }),
+      run("r3", "test", { ...engine("run_tests"), outcome: "failure", outcome_detail: "2 tests failed." }),
+    ];
+    const runs = [
+      run("r9", "merge", { ...engine("merge"), backend: "human", actor: "ada", outcome: "success", merged_sha: landed }),
+      run("r8", "merge", { ...engine("merge"), outcome: "success", outcome_detail: "Merge made by git.", merged_sha: landed }),
+      run("r8b", "merge", { ...engine("merge"), outcome: "success", outcome_detail: "Merge made by git." }),
+      problems[0],
+      run("r6", "review", { role_id: "code_reviewer", outcome: "approve" }),
+      problems[1],
+      run("r4", "test", { ...engine("run_tests"), outcome: "success" }),
+      problems[2],
+      run("r2", "develop", {}),
+    ];
+    const routes = sprintRoutes({ runs });
+    routes[PROBLEM_STEPS_URL] = page(problems);
+    await renderSprint(ACTIVITY, routes);
+    const said = () => within(screen.getByRole("table", { name: /^Activity/ })).getAllByRole("row").slice(1)
+      .map((row) => cells(row)[2].replace(" Title of FOR-14", ""));
+    await screen.findByText("Developed");
+    const stopped = ["Merge conflict: CONFLICT in ui.css.", "Sent back: A row reads as merged.", "Tests failed: 2 tests failed."];
+    expect(said()).toEqual([
+      "Merged by hand as c4002b8", "Merged as c4002b8", "Merged",
+      stopped[0], "Approved", stopped[1], "Tests passed", stopped[2], "Developed",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
+    await waitFor(() => expect(said()).toEqual(stopped));
   });
 
   it("groups its rows by day, each under its name with the time alone", async () => {

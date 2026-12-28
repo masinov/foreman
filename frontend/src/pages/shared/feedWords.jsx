@@ -5,7 +5,7 @@ import { paths } from "../../app/paths";
 import { Mono } from "../../ui/Mono";
 import { spendWords } from "../../ui/Spend";
 import { formatTook, humanize, plural, shortSha } from "../../ui/format";
-import { FOREMAN, stepEvent, userName } from "./activityWords";
+import { FOREMAN, landedMerge, mergedByHand, stepEvent, userName } from "./activityWords";
 import { makerWords } from "./words";
 
 const K = ACTIVITY_KINDS;
@@ -62,10 +62,10 @@ const EVENTS = {
 function runWords(item) {
   const step = humanize(item.step || "step");
   if (item.status === "running") return said(`${step} started`);
-  if (item.commit_sha) {
+  if (item.commit_sha && landedMerge(item)) {
     return said(
       <>
-        Merged as <Mono>{shortSha(item.commit_sha)}</Mono>
+        {mergedByHand(item) ? "Merged by hand as" : "Merged as"} <Mono>{shortSha(item.commit_sha)}</Mono>
       </>,
     );
   }

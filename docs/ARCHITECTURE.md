@@ -2238,7 +2238,8 @@ over `foreman/repo/git.py`, with typed response models in
   `finished_at`, `duration_ms`, `cost_usd`, `tokens`, `token_usage`.
 - `GET /sprints/{id}/activity` pages what happened to a sprint's tasks,
   newest first (`items`, `total`, `limit`, `offset`): each run that did work
-  (`source: run`, with the run's fields) and what a person did to a task by
+  (`source: run`, with the run's fields: `commit_sha` is the commit it ran on, and
+  `merged_sha`, only on a merge step that succeeded, the commit it landed as) and what a person did to a task by
   hand (`source: event`, `outcome` `closed`, `cancelled` or `unblocked`,
   `actor`, the reason in `outcome_detail`), each with `task_id`, `task_key`
   and `task_title`. Left out: runs that only keep a record (filing, a

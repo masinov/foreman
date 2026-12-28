@@ -55,6 +55,7 @@ from ..domain.activity import (
     ENGINE_RECORD_ROLE,
     GATE_ROLE,
     HAND_EVENTS,
+    MERGE_ROLE,
     NOT_STEP_ROLES,
     PROBLEM_OUTCOMES,
     PROBLEM_STATUSES,
@@ -511,6 +512,9 @@ class TaskReads:
             if run is not None
         ]
         actors = run_actors(self.store, by_person)
+        landed = self.store.merges_of_runs(
+            [row["id"] for row in rows if row["role_id"] == MERGE_ROLE and row["outcome"] == "success"]
+        )
         items = []
         for row in rows:
             task = tasks.get(row["task_id"])
@@ -521,6 +525,7 @@ class TaskReads:
                     **row,
                     task_key=task.task_key if task else None,
                     task_title=task.title if task else row["task_id"],
+                    merged_sha=landed.get(row["id"]),
                 )
             )
         return SprintActivity(items=items, total=total, limit=limit, offset=offset, who=present)
