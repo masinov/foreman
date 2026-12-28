@@ -31,8 +31,9 @@ without a rule of its own.
   no band: a table right under its tabs.
 - **`WithDetails`** sets the details column beside the main one: 300px, or 400px
   in a wide window. Its line falls to the end of the page. It goes by the page's
-  width, not the window's (below 1100px it is under the main column), so an open
-  side bar counts. `DetailsGroup` is a section in it, with its band, and
+  width, not the window's (below 1100px it is under the main column). While a side bar
+  stands beside the page (`page--beside` on `main`, set by `Shell`) the column gives way to it
+  at any width: it is under the main one, and beside it again when the side bar closes. `DetailsGroup` is a section in it, with its band, and
   `DetailsList` its rows; a list in it is an `aside-list`, a name and its state on a
   line and what belongs to them under it. `first` is the group a person needs first (a
   project's Needs you): it begins the column, and is over the main one's sections where
@@ -42,8 +43,8 @@ without a rule of its own.
   open (`?task=`, `?finding=`): a row's title is a `Link` with `keepPlace`, so
   the back button closes it and the list does not move. It takes the focus to what
   opened, Escape or Close gives it back to the row (the element with the row's
-  `data-place`). On a phone, and in a page as narrow as one, what is open is a page of its own with a
-  way back. `children(tight)` draws the list; `tight` says that it has less than
+  `data-place`). On a phone, in a page as narrow as one, and beside a side bar, what is open is a page of its own with a
+  way back; the list is where it was read to when the side bar closes. `children(tight)` draws the list; `tight` says that it has less than
   700px, so it leaves its last columns to the opened one. `OpenedGroup` is a section in it.
   A menu in it floats over the page (`ui/Menu.jsx`), since the column scrolls and would cut it off.
   A list of many rows asks for one line of each, and only the opened one is read whole.
@@ -235,12 +236,19 @@ of the page: signing in, setting a password, answering the command line's sign-i
 address with nothing at it. Give its one button or link `centred-card__submit`.
 `app/SignedOutFrame.jsx` puts the wordmark over it for somebody who is not signed in.
 
+Two pages are built on it (`pages/status/`). `NothingHere` has nothing to show: its title says
+what is so, and its one link leads out. `CouldNotShow` is a thing that could not be read: what
+it is, the server's sentence, Try again and the way out. Neither guesses at a reason.
+
 ## The side bar on the right
 
 The Manager's and the Agent's share `styles/manager.css` and `PanelHead`
 (`pages/shared/PanelHead.jsx`): who it is with, about what, a menu and a close button on a
-line as tall as the top bar. What a person said is a bubble at the right, an answer is
-plain text. What goes with the message (the page one is on, when it is read) stands beside
+ground of a band. Beside the page the bar is closed with the sign that opens it; over the
+page (a phone, a narrow window) with a cross, and its head is as tall as the top bar. Each
+message has its time at the left and its words beside it, a person's a weight heavier; a quiet
+line says the day where it changes. A proposal is a card with a line round it. The composer is
+one raised box: the text, and under it what goes with the message (the page one is on) beside
 the button that sends it.
 
 ## Finished rows, and a choice of view
@@ -260,6 +268,12 @@ status in another (`taskStage.js`): use them, and write neither again.
 
 `Dialog` stands `--dialog-top` under the top of the window, over a page that is dimmed and
 can still be read as a place.
+
+It has a `description` only for what a person must know before they answer: what is lost, what
+stops, what cannot be undone, or whose rights are given. It does not say what the dialog is
+for or what a field means. What a field takes is in its label ("Goal (optional)", "Priority
+(higher goes first)") or in its `placeholder`, as an example. The button that does what cannot be
+undone is red (`confirm-danger`).
 
 ## Nothing left over
 

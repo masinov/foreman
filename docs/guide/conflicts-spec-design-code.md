@@ -552,3 +552,10 @@ were then.
   and Repository. Tasks at once is now changed here (`parallel_tasks`), beside the machine's own limit. Resources narrowed to a project
   is a page of the workspace, so the left bar shows the workspace and there is no Manager on it.
   Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-407: the side bars, dialogs and small pages beside drawings 17 and 18. The part about being in
+  charge (17, 22) comes with the manager's own sprint. The page's details are under its main column while a side bar
+  is open, not gone, so nothing is lost; what is opened from Backlog or Findings has the page to itself
+  meanwhile. The head keeps the project's name and the composer "You are on: ...", which
+  the drawing does not show: the first says which conversation it is, the second what is sent with the message. Signing in asks
+  for the "Login" where the drawing says "Name": a person's name is another field, and does not sign them in.
+  Chosen by the developer; the owner may change it.
