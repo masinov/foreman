@@ -109,7 +109,7 @@ belongs to. Say what a column holds, not how wide it is:
 | `numeric` | its figures, at the right |
 | `actions` | the row's buttons |
 | `atEnd` | a button that shows always, at the row's end |
-| `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree |
+| `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree, or `NEAR` for a short text in a table of few columns, whose share of a wide window would leave a gap |
 
 A row is as wide as its table and its text stands on the gutter. In a window of 1920px no
 gap between two values is wider than about 320px, except before what stands at the row's end.
@@ -172,8 +172,13 @@ tabs' line.
 ## A field
 
 A row of settings is a `SettingRow` (`pages/settings/SettingRow.jsx`): the name, the
-field, and the hint or the error, which the field is described by. `UnitInput` shows
-a number's unit after what was typed; the unit is not a part of the value, and a
+field, and the hint or the error, which the field is described by. A name says what its
+field does: rename it rather than explain it. A `hint` is only for what a person would
+otherwise get wrong and be harmed by (what is overwritten or removed, what a command must
+write). A `SettingsSection` is a band with its rows, and `SettingsColumns` puts two columns of
+them side by side; `columns` on a section puts its own rows in two halves. In a page up to
+960px wide the halves are one, and up to 760px the columns are too. `UnitInput` shows
+a number's unit at the field's right end; the unit is not a part of the value, and a
 screen reader gets it as the field's description. What empty means is the
 placeholder. `Select` with `small` and `icon` stands among small buttons.
 

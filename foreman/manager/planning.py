@@ -10,7 +10,7 @@ in an ordinary proposal (ADR-0022):
     replace it.
 
 Who confirms the proposal is the project's ``plan_approval`` policy
-("Approve plans"): a person, or Foreman. Foreman confirms only a proposal
+("Plans" under Approvals): a person, or Foreman. Foreman confirms only a proposal
 that does what was asked and nothing else; any other is left for a person.
 
 There is no planning role and no planning step in a workflow: a task that
@@ -178,7 +178,7 @@ def does_only_what_was_asked(request: PlanningRequest, proposal: Proposal, store
 
 
 def who_approves_plans(project: Project) -> str:
-    """``"human"`` or ``"auto"``: the project's "Approve plans" decision."""
+    """``"human"`` or ``"auto"``: who approves the project's plans."""
 
     return PolicyMatrix.from_settings(project.settings).resolve("plan_approval").value
 
