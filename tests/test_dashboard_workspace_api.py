@@ -290,11 +290,16 @@ class FinishSprintNeedsYouTests(WorkspaceApiCase):
         self.assertEqual(item["task_counts"]["cancelled"], 1)
         p1 = next(p for p in self.get("/api/v1/workspace").json()["projects"] if p["id"] == "p1")
         self.assertEqual(p1["needs_you"], 1)
+        # The project's list of sprints says it too.
+        [listed] = self.get("/api/v1/projects/p1/sprints?status=active").json()["sprints"]
+        self.assertTrue(listed["ready_to_finish"])
 
     def test_not_while_a_task_is_open_nor_where_foreman_finishes_sprints(self) -> None:
         self.seed()
         self.task("t3", "s1", "p1", status="todo")
         self.assertEqual(self.get("/api/v1/projects/p1/needs-you").json()["total"], 0)
+        [listed] = self.get("/api/v1/projects/p1/sprints?status=active").json()["sprints"]
+        self.assertFalse(listed["ready_to_finish"])
 
         # Every task finished again, but Foreman finishes this project's sprints.
         self.task("t3", "s1", "p1", status="done")
@@ -635,7 +640,7 @@ class SprintListTests(WorkspaceApiCase):
         self.assertEqual([t["id"] for t in active["tasks"]], ["t"])
         self.assertEqual(
             set(active), {"id", "project_id", "title", "goal", "status", "order_index", "started_at",
-                          "completed_at", "task_counts", "totals", "tasks"},
+                          "completed_at", "task_counts", "ready_to_finish", "totals", "tasks"},
         )
 
     def test_status_filter_repeated_or_comma_separated(self) -> None:

@@ -132,6 +132,7 @@ class SprintService(Service):
                     **task_counts,
                     "total": sum(task_counts.values()),
                 },
+                "ready_to_finish": sprint_ready_to_finish(sprint.status, task_counts),
                 "totals": self.store.run_totals(sprint_id=sprint.id),
             }
             if sprint.status == "active":
