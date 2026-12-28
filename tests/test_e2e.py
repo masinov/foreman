@@ -1297,11 +1297,14 @@ class TestSettingsWorkflowsAndMachines:
         "workflow": f"{_PROJECT}/settings/workflow",
         "roles": f"{_PROJECT}/settings/roles",
         "members": f"{_PROJECT}/settings/people",
-        "resources": f"{_PROJECT}/resources",
+        "a project's resources": f"{_PROJECT}/resources",
+        "its waits": f"/dashboard/machines/resources?project={_PROJECT_ID}&tab=waits",
+        "its merge": f"/dashboard/machines/resources/merge?project={_PROJECT_ID}",
         "definitions": "/dashboard/roles-and-workflows",
         "people": "/dashboard/people",
         "workspace": "/dashboard/settings",
-        "machines": "/dashboard/machines",
+        "resources": "/dashboard/machines",
+        "shared resources": "/dashboard/machines/resources",
         "a worker": "/dashboard/machines/workers/box",
     }
 
@@ -1314,7 +1317,7 @@ class TestSettingsWorkflowsAndMachines:
         page.wait_for_load_state("networkidle")
         expect(page.get_by_role("main").locator(".section").first).to_be_visible()
 
-    @pytest.mark.parametrize("width", [1440, 1100, 390])
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
     @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
     def test_nothing_is_wider_than_the_page_or_cut_off(
         self, page: Page, live_dashboard_url: str, where: str, width: int
@@ -1323,7 +1326,7 @@ class TestSettingsWorkflowsAndMachines:
         assert page.evaluate("""() => {
             const main = document.querySelector("main"), out = [];
             if (document.documentElement.scrollWidth > window.innerWidth || main.scrollWidth > main.clientWidth) out.push("page");
-            if (window.innerWidth !== 1100) for (const box of main.querySelectorAll(".table-scroll"))
+            for (const box of main.querySelectorAll(".table-scroll"))
                 if (box.scrollWidth > box.clientWidth) out.push("table " + box.querySelector("caption").textContent);
             for (const each of main.querySelectorAll("button, select, input, a")) {
                 const at = each.getBoundingClientRect(), box = each.closest(".table-scroll");
@@ -1338,7 +1341,7 @@ class TestSettingsWorkflowsAndMachines:
     @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
     def test_no_cell_s_text_runs_into_the_next_one(self, page: Page, live_dashboard_url: str, where: str) -> None:
         """A long workflow name was printed over its Steps: the column was limited, its text could not wrap."""
-        for width in (1920, 1440, 1100):
+        for width in (1920, 1440, 1024):
             self._open(page, live_dashboard_url, where, width)
             assert page.evaluate("""() => {
                 const out = [];
@@ -1365,8 +1368,9 @@ class TestSettingsWorkflowsAndMachines:
         assert page.evaluate("""() => {
             const main = document.querySelector("main"), start = main.getBoundingClientRect().left;
             const seen = [...main.querySelectorAll(".tabs")].map((tabs) => tabs.querySelector(".tabs__link"));
-            // The details column has an edge of its own.
-            for (const each of main.querySelectorAll(".section-heading__title")) if (!each.closest("aside")) seen.push(each);
+            // The details column and the second column of the settings have an edge of their own.
+            const apart = "aside, .settings-columns__column + .settings-columns__column";
+            for (const each of main.querySelectorAll(".section-heading__title")) if (!each.closest(apart)) seen.push(each);
             for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines__tab table"))
                 seen.push(table.querySelector("th"), table.querySelector("tbody td"));
             const textAt = (each) => {
@@ -1377,21 +1381,60 @@ class TestSettingsWorkflowsAndMachines:
             return [...new Set(seen.filter(Boolean).map(textAt))];
         }""") == [24]
 
-    def test_the_fields_of_every_group_are_in_one_column(self, page: Page, live_dashboard_url: str) -> None:
-        self._open(page, live_dashboard_url, self.PAGES["general"], 1440)
+    @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
+    def test_no_value_is_far_from_the_one_it_belongs_to(self, page: Page, live_dashboard_url: str, where: str) -> None:
+        """At 1920 a column is not more than 330px after the widest text before it, but for what stands at the row's end."""
+        self._open(page, live_dashboard_url, where, 1920)
+        assert page.evaluate("""() => {
+            const out = [];
+            const right = (cell) => {
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                return range.getBoundingClientRect().right;
+            };
+            for (const table of document.querySelectorAll("main .table")) {
+                const rows = [...table.querySelectorAll(":scope > tbody > tr:not(.table__detail-row)")].map((row) => [...row.cells]);
+                const heads = [...table.querySelectorAll(":scope > thead th")];
+                heads.forEach((head, at) => {
+                    if (!at || at === heads.length - 1) return;
+                    const before = [heads[at - 1], ...rows.map((cells) => cells[at - 1])].filter((cell) => cell?.textContent.trim());
+                    const gap = head.getBoundingClientRect().left - Math.max(...before.map(right));
+                    if (before.length && gap > 330) out.push(`${head.textContent} by ${Math.round(gap)}`);
+                });
+            }
+            return out;
+        }""") == []
+
+    def test_a_project_s_old_resources_address_leads_to_the_workspace_s(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, self.PAGES["a project's resources"], 1440)
+        expect(page).to_have_url(f"{live_dashboard_url}/dashboard/machines/resources?project={_PROJECT_ID}")
+        expect(page.get_by_label("Project", exact=True)).to_have_value(_PROJECT_ID)
+        page.get_by_role("table", name="Resources").get_by_role("link", name="Merge").click()
+        expect(page).to_have_url(f"{live_dashboard_url}/dashboard/machines/resources/merge?project={_PROJECT_ID}")
+        expect(page.get_by_role("button", name="Write a note")).to_be_visible()
+
+    @pytest.mark.parametrize(("width", "names", "fields"), [
+        (1920, [24, 869], [210, 1055]),
+        (1440, [24, 629], [210, 815]),
+        (1024, [24, 421], [166, 210, 563]),
+    ])
+    def test_the_fields_of_every_group_are_in_two_columns(
+        self, page: Page, live_dashboard_url: str, width: int, names: list[int], fields: list[int]
+    ) -> None:
+        self._open(page, live_dashboard_url, self.PAGES["general"], width)
         edges = page.evaluate("""() => {
             const left = (each) => Math.round(each.getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left);
-            const all = (which) => [...new Set([...document.querySelectorAll(which)].map(left))];
+            const all = (which) => [...new Set([...document.querySelectorAll(which)].map(left))].sort((one, other) => one - other);
             return { names: all(".setting-row__label"), fields: all(".setting-row__control > :is(select, input, .unit-input)") };
         }""")
-        assert edges == {"names": [24], "fields": [24 + 216]}
-        # The unit stands in the field after what was typed, and is not a part of it.
+        assert edges == {"names": names, "fields": fields}
+        # The unit stands at the field's end, and is not a part of what was typed.
         limit = page.get_by_label("Time per task")
         limit.fill("40")
         expect(limit).to_have_value("40")
-        over = page.locator(".unit-input", has=limit).locator(".unit-input__over")
-        expect(over).to_have_text("40 minutes")
-        assert over.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        unit = page.locator(".unit-input", has=limit).locator(".unit-input__unit")
+        expect(unit).to_have_text("minutes")
+        assert unit.evaluate("(el) => el.scrollWidth <= el.clientWidth")
 
     def test_an_unsaved_change_is_asked_about_and_can_be_kept(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, self.PAGES["general"], 1440)

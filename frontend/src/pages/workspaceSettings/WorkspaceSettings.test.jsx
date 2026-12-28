@@ -29,7 +29,7 @@ describe("Workspace settings", () => {
     expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Access", "Your tokens", "Notification channels", "Runners", "This machine"]);
+    ).toEqual(["Project tokens", "Your tokens", "Notification channels", "Runners", "Your account", "This machine"]);
     const bar = screen.getByRole("navigation", { name: "Workspace" });
     expect(within(bar).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
     expect(document.title).toBe("Workspace settings · Foreman");
@@ -139,9 +139,9 @@ describe("Workspace settings", () => {
   });
 
   describe("access", () => {
-    it("lists tokens with scopes, dates and last use, and says who identifies people when no provider is set", async () => {
+    it("lists tokens with scopes, dates and last use", async () => {
       await openPage();
-      const access = section("Access");
+      const access = section("Project tokens");
       const tokens = within(within(access).getByRole("table", { name: "API tokens" }));
       const row = tokens.getByText("pagerduty").closest("tr");
       expect(within(row).getByText("intake")).toBeInTheDocument();
@@ -152,29 +152,26 @@ describe("Workspace settings", () => {
       expect(within(revoked).getByText("Never")).toBeInTheDocument();
       expect(within(revoked).getByText("Revoked 5 Nov")).toBeInTheDocument();
       expect(within(revoked).queryByRole("button", { name: /Revoke/ })).toBeNull();
-      expect(within(access).queryByText(/Identity provider/)).toBeNull();
     });
 
-    it("says who is signed in and that accounts are Foreman's own", async () => {
+    it("says who is signed in, whether they administer, and no identity provider when there is none", async () => {
       await openPage();
-      const access = section("Access");
-      expect(within(access).getByText(/You are signed in as Ada Lovelace/)).toHaveTextContent(
-        "You are signed in as Ada Lovelace (ada), an administrator",
-      );
-      expect(
-        within(access).getByText(
-          "Accounts are Foreman's own. An administrator makes one and gives the person a link to set their password.",
-        ),
-      ).toBeInTheDocument();
-      expect(access).not.toHaveTextContent(/dashboard token|no authentication/i);
+      const account = section("Your account");
+      expect(await within(account).findByText("Ada Lovelace")).toHaveTextContent("Ada Lovelace ada");
+      expect(within(account).getByText("Administrator").closest(".setting-row")).toHaveTextContent("Yes");
+      expect(within(account).queryByText("Identity provider")).toBeNull();
     });
 
-    it("does not call a member an administrator", async () => {
-      const session = { ...SESSION, person_id: "person-grace", login: "grace", name: "Grace Hopper", is_administrator: false };
+    it("names the identity provider, and does not call a member an administrator", async () => {
+      const session = {
+        ...SESSION, person_id: "person-grace", login: "grace", name: "Grace Hopper", is_administrator: false,
+        identity_provider: { name: "Example SSO" },
+      }; // prettier-ignore
       renderApp("/dashboard/settings", createFakeFetch(accessRoutes({ session })));
-      const line = await screen.findByText(/You are signed in as Grace Hopper/);
-      expect(line).toHaveTextContent("You are signed in as Grace Hopper (grace)");
-      expect(line).not.toHaveTextContent("Administrator");
+      const account = await screen.findByRole("region", { name: "Your account" });
+      expect(await within(account).findByText("Grace Hopper")).toHaveTextContent("Grace Hopper grace");
+      expect(within(account).getByText("Administrator").closest(".setting-row")).toHaveTextContent("No");
+      expect(within(account).getByText("Identity provider").closest(".setting-row")).toHaveTextContent("Example SSO");
     });
 
     it("says so when there are no tokens", async () => {
@@ -198,7 +195,7 @@ describe("Workspace settings", () => {
       };
       const fetchImpl = await openPage(routes);
 
-      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Project tokens")).getByRole("button", { name: "New token" }));
       const form = screen.getByRole("dialog", { name: "New token" });
       fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
       expect(within(form).getByText("A token needs a name.")).toBeInTheDocument();
@@ -228,14 +225,14 @@ describe("Workspace settings", () => {
       const fetchImpl = await openPage(routes);
       const posted = () => fetchImpl.calls.filter((call) => call.method === "POST").map((call) => call.body);
 
-      const tokens = within(section("Access")).getByRole("table", { name: "API tokens" });
+      const tokens = within(section("Project tokens")).getByRole("table", { name: "API tokens" });
       expect(within(tokens).getByText("pagerduty").closest("tr")).toHaveTextContent("responsible: Ana Example");
       expect(within(tokens).getByText("ci").closest("tr")).not.toHaveTextContent("responsible");
 
       // Left at the project's owners, nothing is sent.
-      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Project tokens")).getByRole("button", { name: "New token" }));
       let form = screen.getByRole("dialog", { name: "New token" });
-      const choice = within(form).getByLabelText("Responsible person");
+      const choice = within(form).getByLabelText("Responsible for the work it files");
       await within(choice).findByRole("option", { name: "Ana Example" });
       expect(choice).toHaveValue("");
       expect(within(choice).getAllByRole("option")[0]).toHaveTextContent("The project's owners");
@@ -244,10 +241,10 @@ describe("Workspace settings", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Done" }));
       expect(posted()).toEqual([{ name: "bot", scopes: ["intake"] }]);
 
-      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Project tokens")).getByRole("button", { name: "New token" }));
       form = screen.getByRole("dialog", { name: "New token" });
       await within(form).findByRole("option", { name: "Ana Example" });
-      fireEvent.change(within(form).getByLabelText("Responsible person"), { target: { value: "person-ana" } });
+      fireEvent.change(within(form).getByLabelText("Responsible for the work it files"), { target: { value: "person-ana" } });
       fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "bot" } });
       fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
       await screen.findByRole("dialog", { name: "Copy the secret now" });
@@ -262,7 +259,7 @@ describe("Workspace settings", () => {
       const routes = accessRoutes();
       routes["POST /api/v1/projects/foreman/tokens"] = { ...TOKEN, secret: "fmn_x" };
       await openPage(routes);
-      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Project tokens")).getByRole("button", { name: "New token" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
       fireEvent.click(screen.getByRole("button", { name: "Create token" }));
       fireEvent.click(await screen.findByRole("button", { name: "Copy secret" }));
@@ -277,7 +274,7 @@ describe("Workspace settings", () => {
         field: "name",
       });
       await openPage(routes);
-      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Project tokens")).getByRole("button", { name: "New token" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
       fireEvent.click(screen.getByRole("button", { name: "Create token" }));
       expect(await screen.findByText("An API token needs a name.")).toBeInTheDocument();
@@ -361,7 +358,7 @@ describe("Workspace settings", () => {
       fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "other" } });
       fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "ops-channel" } });
       fireEvent.change(within(form).getByLabelText("Address"), { target: { value: CHANNEL.target } });
-      fireEvent.change(within(form).getByLabelText("Signing key variable"), { target: { value: "OPS_KEY" } });
+      fireEvent.change(within(form).getByLabelText("Environment variable with the signing key"), { target: { value: "OPS_KEY" } });
       fireEvent.click(within(form).getByRole("button", { name: "Add channel" }));
 
       expect(await screen.findByText(CHANNEL.target)).toBeInTheDocument();

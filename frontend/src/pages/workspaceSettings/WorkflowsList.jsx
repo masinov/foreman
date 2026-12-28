@@ -7,7 +7,7 @@ import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { plural } from "../../ui/format";
 import { BrokenDefinitions } from "../settings/BrokenDefinitions";
 import { DEFAULT_ORIGIN } from "../settings/definitionWords";
@@ -106,6 +106,7 @@ export function WorkflowsList() {
           {
             key: "steps",
             header: "Steps",
+            track: NEAR,
             className: "definition__nowrap",
             render: (workflow) => (
               <Button

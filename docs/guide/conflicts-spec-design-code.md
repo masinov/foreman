@@ -18,7 +18,7 @@ were then.
 
 - Spec 6.3 says an *autonomous* project has its sprints finished by the
   engine. Since 2026-11-19 (owner) that is the project setting
-  `sprint_completion` ("Finish sprints: A user / Foreman"); the autonomy
+  `sprint_completion` ("Finishing a sprint" under Approvals: a user, or Foreman); the autonomy
   level no longer decides it (ADR-0025 amendment).
 
 - Design v7 draws every board column open, and an empty one says "None". On
@@ -543,3 +543,12 @@ were then.
   Filed by and Date, which its rows had. Findings shows what waits to be decided; what was
   decided is one choice of the filter away. Between 761 and 1099px the opened one stays beside the list,
   where a page's other details go under it. Chosen by the developer; the owner may change it.
+- 2026-12-28, FOR-406: the settings and today's machine pages beside drawings 07 and 13. Left
+  out because Foreman does not have them: the group Resources with a tick and the processors of each
+  machine (compute, the next sprint), "Full test runs at once" (it is the number of a resource, changed at the
+  terminal) and a channel for each kind of notice. "A user" stays where the drawing says "A person", as on every
+  page. The settings the drawing does not show are in groups of their own under its groups: Labels
+  and path groups, History, Repository, Working copies and This machine; what was under Advanced is in Limits
+  and Repository. Tasks at once is now changed here (`parallel_tasks`), beside the machine's own limit. Resources narrowed to a project
+  is a page of the workspace, so the left bar shows the workspace and there is no Manager on it.
+  Chosen by the developer; the owner may change it.

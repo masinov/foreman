@@ -354,7 +354,8 @@
 
 /* A table's last row ends its section, as a band ends the one before it. */
 .section:has(> .table-scroll:last-child),
-.section:has(> .section-heading:last-child) {
+.section:has(> .section-heading:last-child),
+.section:has(> :is(.settings-section__rows, .settings-columns):last-child) {
   padding-bottom: 0;
 }
 
@@ -366,7 +367,7 @@
   margin-top: var(--space-2);
 }
 
-.section > .section-heading + .settings-section__rows {
+.section > .section-heading + :is(.settings-section__rows, .settings-columns) {
   margin-top: 0;
 }
 
@@ -547,6 +548,7 @@
 .with-details__main > .section:first-child > .section-heading:first-child,
 .with-details__aside > .section:first-child > .section-heading:first-child,
 .with-opened__aside > .section:nth-child(2) > .section-heading:first-child,
+.settings-columns__column > .section:first-child > .section-heading:first-child,
 .tabs + .section > .section-heading:first-child,
 .control-line + .section > .section-heading:first-child,
 .section:has(> .section-heading:last-child) + .section > .section-heading:first-child {
@@ -1683,29 +1685,27 @@ button.row-link:disabled {
   font-size: var(--font-size-body);
 }
 
-/* The unit follows what is typed; a hidden copy of that keeps its place. */
+/* The unit stands at the field's right end, in room the typed text does not take. */
 .unit-input {
   position: relative;
   display: inline-flex;
   min-width: 0;
+  max-width: 100%;
 }
 
-.unit-input__over {
+.unit-input > .field__input {
+  padding-right: var(--unit-width);
+}
+
+.unit-input__unit {
   position: absolute;
-  inset: 0;
-  padding: 0 calc(var(--control-padding-small) + var(--line-width));
-  overflow: hidden;
-  color: var(--color-text);
+  inset: 0 calc(var(--control-padding-small) + var(--line-width)) 0 auto;
+  color: var(--color-text-quiet);
   line-height: var(--control-height);
-  white-space: pre;
   pointer-events: none;
 }
 
-.unit-input__typed {
-  visibility: hidden;
-}
-
-.unit-input > .field__input:disabled + .unit-input__over {
+.unit-input > .field__input:disabled + .unit-input__unit {
   opacity: var(--opacity-disabled);
 }
 
@@ -2346,7 +2346,7 @@ body:has(.manager-slot--over) .toast-region {
     height: var(--control-height-touch);
   }
 
-  .unit-input__over {
+  .unit-input__unit {
     line-height: var(--control-height-touch);
   }
 

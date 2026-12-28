@@ -3083,7 +3083,7 @@ describe("the resources a task made", () => {
       "A resource of another project ",
     ]);
     expect(within(row).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/dashboard/projects/foreman/resources/bucket",
+      "/dashboard/machines/resources/bucket?project=foreman",
     ]);
   });
 });

@@ -55,15 +55,15 @@ describe("the page around project settings", () => {
 describe("General: every field reads its real value", () => {
   it("shows what the API says each setting is", async () => {
     await renderGeneral();
-    expect(screen.getByLabelText("Approve plans")).toHaveValue("human");
-    expect(screen.getByLabelText("Approve merges")).toHaveValue("auto");
-    expect(screen.getByLabelText("Approve merges").selectedOptions[0]).toHaveTextContent("Foreman");
-    expect(screen.getByLabelText("Foreman starts backlog work")).toHaveValue("directed");
+    expect(screen.getByLabelText("Plans")).toHaveValue("human");
+    expect(screen.getByLabelText("Merges")).toHaveValue("auto");
+    expect(screen.getByLabelText("Merges").selectedOptions[0]).toHaveTextContent("Foreman");
+    expect(screen.getByLabelText("Unplanned backlog work")).toHaveValue("directed");
     // What only matters once Foreman starts backlog work is not asked before.
-    expect(screen.queryByLabelText("At most, per sprint")).toBeNull();
+    expect(screen.queryByLabelText("Unplanned tasks per sprint")).toBeNull();
     expect(screen.queryByLabelText("Requests from agents and other systems")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Foreman starts backlog work"), { target: { value: "autonomous" } });
-    expect(screen.getByLabelText("At most, per sprint")).toHaveValue("5");
+    fireEvent.change(screen.getByLabelText("Unplanned backlog work"), { target: { value: "autonomous" } });
+    expect(screen.getByLabelText("Unplanned tasks per sprint")).toHaveValue("5");
     expect(screen.getByLabelText("Requests from agents and other systems")).toHaveValue("human");
     expect(screen.getByLabelText("Requests from agents and other systems").selectedOptions[0]).toHaveTextContent(
       "A user accepts them",
@@ -72,14 +72,24 @@ describe("General: every field reads its real value", () => {
     expect(screen.getByLabelText("Spend per sprint")).toHaveValue("12.5");
     expect(screen.getByLabelText("Time per task")).toHaveValue("");
     expect(screen.getByLabelText("Attempts at one step")).toHaveValue("5");
-    expect(screen.getByLabelText("Tasks in progress at once")).toHaveValue("4");
-    expect(screen.getByLabelText("Default model")).toHaveValue("");
-    expect(screen.getByLabelText("Manager model")).toHaveValue("claude-opus-5-5");
-    expect(screen.getByLabelText("Give up after")).toHaveValue("30");
+    expect(screen.getByLabelText("Unfinished working copies")).toHaveValue("4");
+    expect(screen.getByLabelText("Agents")).toHaveValue("");
+    expect(screen.getByLabelText("Manager")).toHaveValue("claude-opus-5-5");
+    expect(screen.getByLabelText("Time limit")).toHaveValue("30");
     expect(screen.getByLabelText("Tell me")).toHaveValue("attention");
-    expect(screen.getByLabelText("Keep events")).toHaveValue("");
-    expect(screen.getByLabelText("Keep runs")).toHaveValue("30");
-    expect(screen.getByLabelText("Keep prompts")).toHaveValue("");
+    expect(screen.getByLabelText("Delete events after")).toHaveValue("");
+    expect(screen.getByLabelText("Delete runs after")).toHaveValue("30");
+    expect(screen.getByLabelText("Delete prompts after")).toHaveValue("");
+  });
+
+  it("says beside a field what a wrong value would do", async () => {
+    await renderGeneral();
+    const says = (label, words) => expect(screen.getByLabelText(label)).toHaveAccessibleDescription(words);
+    says("Number the ADRs in", /Renames its new-<slug>\.md files and rewrites the index/);
+    says("Write CHANGELOG.md", /Removes the files in changes\//);
+    says("Write status and sprint copies", /Overwrites docs\/STATUS\.md/);
+    says("Command", /FOREMAN_TEST_REPORT_DIR/);
+    says("Command for chosen tests", /\{tests\}/);
   });
 
   it("shows a limit in minutes that the API holds in milliseconds", async () => {
@@ -94,9 +104,9 @@ describe("General: every field reads its real value", () => {
     expect(within(rules).getByText("Approve merges: Foreman")).toBeInTheDocument();
   });
 
-  it("says there are no rules when there are none", async () => {
+  it("says there are no rules, labels or path groups when there are none", async () => {
     await renderGeneral();
-    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getAllByText("None")).toHaveLength(3);
   });
 });
 
@@ -110,7 +120,7 @@ describe("General: what each field says of itself", () => {
 
   it("reads a field's unit and its hint to a screen reader", async () => {
     await renderGeneral();
-    expect(screen.getByLabelText("Give up after")).toHaveAccessibleDescription(/minutes/);
+    expect(screen.getByLabelText("Time limit")).toHaveAccessibleDescription(/minutes/);
   });
 });
 
@@ -132,9 +142,9 @@ describe("General: host-level values are read-only", () => {
     const fetchImpl = await renderGeneral(settingsRoutes());
     fetchImpl.routes[SAVE_URL] = settingsPayload();
     const tests = screen.getByRole("region", { name: "Tests" });
-    expect(within(tests).getByLabelText("Test command")).toHaveValue("./venv/bin/python -m unittest");
-    expect(within(tests).getByLabelText("Give up after")).toBeInTheDocument();
-    fireEvent.change(within(tests).getByLabelText("Test command"), { target: { value: "make check" } });
+    expect(within(tests).getByLabelText("Command")).toHaveValue("./venv/bin/python -m unittest");
+    expect(within(tests).getByLabelText("Time limit")).toBeInTheDocument();
+    fireEvent.change(within(tests).getByLabelText("Command"), { target: { value: "make check" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
     expect(saves(fetchImpl)[0].body.settings).toEqual({ test_command: "make check" });
@@ -145,7 +155,7 @@ describe("General: host-level values are read-only", () => {
     fetchImpl.routes[SAVE_URL] = settingsPayload();
     const field = within(screen.getByRole("region", { name: "Tests" })).getByLabelText("Command for chosen tests");
     expect(field).toHaveValue("");
-    expect(field).toHaveAttribute("placeholder", "Not set: the checks are not run first");
+    expect(field).toHaveAttribute("placeholder", "None: a plan's checks are not run first");
     fireEvent.change(field, { target: { value: "pytest {tests}" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
@@ -178,9 +188,9 @@ describe("General: Save and Discard", () => {
   it("turns the checkpoint note on as true, not as the word", async () => {
     const fetchImpl = await renderGeneral();
     fetchImpl.routes[SAVE_URL] = settingsPayload();
-    const advanced = screen.getByRole("region", { name: "Advanced" });
-    const note = within(advanced).getByLabelText("Checkpoint note");
-    expect(note.selectedOptions[0]).toHaveTextContent("No note");
+    const repository = screen.getByRole("region", { name: "Repository" });
+    const note = within(repository).getByLabelText("Commit a note to docs/checkpoints");
+    expect(note.selectedOptions[0]).toHaveTextContent("Never");
     fireEvent.change(note, { target: { value: "on" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
@@ -190,24 +200,36 @@ describe("General: Save and Discard", () => {
   it("lets a user or Foreman finish sprints, beside who approves merges", async () => {
     const fetchImpl = await renderGeneral();
     fetchImpl.routes[SAVE_URL] = settingsPayload();
-    const who = screen.getByRole("region", { name: "Who decides" });
-    expect(within(who).getByLabelText("Finish sprints").selectedOptions[0]).toHaveTextContent("A user");
-    fireEvent.change(within(who).getByLabelText("Finish sprints"), { target: { value: "auto" } });
+    const who = screen.getByRole("region", { name: "Approvals" });
+    expect(within(who).getByLabelText("Finishing a sprint").selectedOptions[0]).toHaveTextContent("A user");
+    fireEvent.change(within(who).getByLabelText("Finishing a sprint"), { target: { value: "auto" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
     expect(saves(fetchImpl)[0].body.settings).toEqual({ sprint_completion: "auto" });
   });
 
+  it("sets how many tasks run at once, beside what this machine allows", async () => {
+    const fetchImpl = await renderGeneral(settingsRoutes({ effective: { parallel_tasks: 2, max_parallel_tasks: 6 } }));
+    fetchImpl.routes[SAVE_URL] = settingsPayload();
+    const field = within(screen.getByRole("region", { name: "Parallel work" })).getByLabelText("Tasks at once");
+    expect(field).toHaveValue("2");
+    expect(field).toHaveAccessibleDescription(/at most 6/);
+    fireEvent.change(field, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
+    expect(saves(fetchImpl)[0].body).toEqual({ settings: { parallel_tasks: 3 } });
+  });
+
   it("sends only what changed, in the units the API stores", async () => {
     const fetchImpl = await renderGeneral();
     fetchImpl.routes[SAVE_URL] = settingsPayload();
-    fireEvent.change(screen.getByLabelText("Approve merges"), { target: { value: "human" } });
+    fireEvent.change(screen.getByLabelText("Merges"), { target: { value: "human" } });
     fireEvent.change(screen.getByLabelText("Spend per task"), { target: { value: "4.5" } });
     fireEvent.change(screen.getByLabelText("Time per task"), { target: { value: "90" } });
-    fireEvent.change(screen.getByLabelText("Give up after"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Time limit"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("Spend per sprint"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Keep runs"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Keep prompts"), { target: { value: "14" } });
+    fireEvent.change(screen.getByLabelText("Delete runs after"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Delete prompts after"), { target: { value: "14" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
     expect(saves(fetchImpl)[0].body).toEqual({
@@ -317,8 +339,8 @@ describe("General: Save and Discard", () => {
 
   it("does not send a value it can see is not a number", async () => {
     const fetchImpl = await renderGeneral();
-    fireEvent.change(screen.getByLabelText("Foreman starts backlog work"), { target: { value: "autonomous" } });
-    fireEvent.change(screen.getByLabelText("At most, per sprint"), { target: { value: "lots" } });
+    fireEvent.change(screen.getByLabelText("Unplanned backlog work"), { target: { value: "autonomous" } });
+    fireEvent.change(screen.getByLabelText("Unplanned tasks per sprint"), { target: { value: "lots" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Enter a whole number.")).toBeInTheDocument();
     expect(saves(fetchImpl)).toHaveLength(0);
@@ -393,7 +415,7 @@ describe("Workflow tab", () => {
       ["Develop", "Developer", "Done to Test", ""],
       ["Test", "./venv/bin/python -m unittest", "Passed to Review, failed to Develop with its output", ""],
       ["Review", "Code reviewer", "Approved to Merge approval, denied or steered to Develop with its output", ""],
-      ["Merge approval", "Foreman, set by Approve merges", "Approved to Merge, denied or steered to Develop with its output", ""],
+      ["Merge approval", "Foreman, set by Approvals: Merges", "Approved to Merge, denied or steered to Develop with its output", ""],
       ["Merge", "Foreman", "Merged to Done, conflict or failed to Develop with its output", "Merge"],
     ]);
   });
@@ -418,7 +440,7 @@ describe("Workflow tab", () => {
     expect(within(table).getByRole("row", { name: /^Develop/ })).not.toHaveTextContent("visits");
   });
 
-  it("names a user at a gate that the project's Who decides setting gives to a user", async () => {
+  it("names a user at a gate that the project's Approvals gives to a user", async () => {
     await renderWorkflow(settingsRoutes({ effective: { merge_approval: "human" } }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
     expect(within(table).getByRole("row", { name: /^Merge approval/ })).toHaveTextContent("A user");
@@ -428,7 +450,7 @@ describe("Workflow tab", () => {
     await renderWorkflow(settingsRoutes({ workflow: LIGHT }));
     const rows = rowsOf(screen.getByRole("table", { name: "Steps of the workflow" }));
     expect(rows.map((row) => row[0])).toEqual(["Draft", "Plan approval", "Ship"]);
-    expect(rows[1][1]).toBe("A user, set by Approve plans");
+    expect(rows[1][1]).toBe("A user, set by Approvals: Plans");
     expect(rows[2][2]).toBe("The last step");
     expect(screen.getByRole("heading", { name: /Light Review/ })).toBeInTheDocument();
     expect(screen.queryByText("Review")).toBeNull();
@@ -507,17 +529,17 @@ describe("Workflow tab", () => {
   });
 });
 
-describe("General: Advanced", () => {
+describe("General: what is rarely changed", () => {
   it("reads the rarely changed values and saves the project's own fields beside its settings", async () => {
     const fetchImpl = await renderGeneral();
     fetchImpl.routes[SAVE_URL] = settingsPayload();
     expect(screen.getByLabelText("Merges land on")).toHaveValue("main");
-    expect(screen.getByLabelText("Reviewer reads at most")).toHaveValue("16000");
+    expect(screen.getByLabelText("Cut a reviewed change after")).toHaveValue("16000");
     expect(screen.queryByLabelText("Criteria judge")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Merges land on"), { target: { value: "develop" } });
-    fireEvent.change(screen.getByLabelText("Specification"), { target: { value: "docs/spec.md" } });
-    fireEvent.change(screen.getByLabelText("Reviewer reads at most"), { target: { value: "120000" } });
+    fireEvent.change(screen.getByLabelText("Specification file"), { target: { value: "docs/spec.md" } });
+    fireEvent.change(screen.getByLabelText("Cut a reviewed change after"), { target: { value: "120000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
     expect(saves(fetchImpl)[0].body).toEqual({
@@ -630,7 +652,7 @@ describe("General: a background refresh", () => {
 describe("General: zero-limit display and unsaved-tab guard", () => {
   it("shows max_live_worktrees 0 as empty because empty means no limit", async () => {
     await renderGeneral(settingsRoutes({ effective: { max_live_worktrees: 0 } }));
-    expect(screen.getByLabelText("Tasks in progress at once")).toHaveValue("");
+    expect(screen.getByLabelText("Unfinished working copies")).toHaveValue("");
   });
 
   it("asks before switching away from General when edits are unsaved", async () => {

@@ -3566,7 +3566,8 @@ Two related knobs:
 - **`Project.autonomy_level`** (`directed` / `supervised` / `autonomous`)
   governs how far the engine advances on its own:
   - **`sprint_completion`** setting (`human` / `auto`; in the dashboard,
-    "Finish sprints: A user / Foreman", beside "Approve merges"). It alone
+    "Finishing a sprint: A user / Foreman, which starts the next", under
+    Approvals). It alone
     decides who finishes a sprint (ADR-0025 amendment); the autonomy level
     no longer does.
   - `human` (the default) — the engine never finishes a sprint. When every
@@ -3589,7 +3590,7 @@ Two related knobs:
     activates the next planned sprint and keeps going; when there is none it
     stops `idle` with the `sprint_resolved` turn.
 - **`task_selection_mode`** setting (`directed` / `autonomous`; in the
-  dashboard, "Foreman starts backlog work: Off / On"): what a person planned
+  dashboard, "Unplanned backlog work: Never started / Started by Foreman"): what a person planned
   into the active sprint always runs first. In `autonomous` mode, when nothing
   planned can run, the engine takes the next accepted backlog task into the
   active sprint itself (higher priority first, then the order filed), up to

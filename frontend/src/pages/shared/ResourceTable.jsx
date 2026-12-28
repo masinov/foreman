@@ -138,7 +138,7 @@ function originRows(resource, projectNames) {
           term: "Reported by",
           value: resource.waits_confirmation ? (
             <>
-              An agent, and not yet confirmed. No step may name it until an owner confirms it at the terminal, with{" "}
+              An agent. No step may name it until an owner confirms it at the terminal with{" "}
               <Mono>
                 foreman resource confirm {resource.name} --project {resource.project_id}
               </Mono>
@@ -168,11 +168,6 @@ function Opened({ resource, projectNames, narrow }) {
   return (
     <div className="resources__opened" id={`resource-${resource.id}`} data-place-of={resource.id}>
       <OrderTable resource={resource} projectNames={projectNames} />
-      {resource.held_by.length + resource.waiting.length === 0 ? (
-        <p className="quiet">
-          {resource.decided_by === "foreman" ? "Nothing holds it now and nothing waits for it." : "Foreman does not count it, so who uses it is not recorded."}
-        </p>
-      ) : null}
       {about ? <p className="quiet resources__about">{about}</p> : null}
       <DetailsList rows={[...(narrow ? countRows(resource, projectNames) : []), ...originRows(resource, projectNames)]} />
     </div>

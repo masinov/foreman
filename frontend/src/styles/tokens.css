@@ -169,6 +169,7 @@
   --cell-gap: 16px;
   --column-min-width: 120px;
   --column-figure-width: 60px;
+  --column-near-width: 300px; /* a short text among few columns */
   --column-text-width: 380px; /* where a list or a sentence in a row goes on on a second line */
   --placeholder-bar-height: 8px;
   --placeholder-bar-width: 60%;
@@ -340,13 +341,13 @@
   --board-scrollbar: 0px;
   --scrollbar-size: 8px;
   --board-column-folded-width: 40px;
-  /* A group of settings: its name and sentence, the name of one, and its fields. */
-  --setting-name-width: 200px;
-  --setting-row-padding: 9px;
-  --setting-number-width: 130px;
+  /* A setting: its name, its field by what it holds, and the room a unit takes in one. */
+  --setting-name-width: 170px;
+  --setting-name-width-narrow: 130px; /* where two columns have little room */
+  --setting-row-padding: 7px;
+  --setting-number-width: 150px;
   --setting-text-width: 220px;
-  --setting-wide-width: 440px;
-  --setting-hint-width: 240px;
+  --unit-width: 80px;
   /* A criterion's tick, and the room over and under its words. */
   --criteria-mark-width: 16px;
   --criteria-row-padding: 10px;

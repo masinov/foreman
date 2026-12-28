@@ -75,14 +75,13 @@ function NewOwnTokenDialog({ open, onClose, onCreated }) {
     <Dialog
       open={open}
       title="New token"
-      description="A token lets a script act as you. Its secret is shown once, when you create it."
+      description="A token lets a script act as you."
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Name"
-          hint="What uses this token, for example nightly-report."
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -94,8 +93,7 @@ function NewOwnTokenDialog({ open, onClose, onCreated }) {
           data-autofocus
         />
         <Field
-          label="Days until it expires"
-          hint={`From 1 to ${MAX_TOKEN_DAYS}.`}
+          label={`Days until it expires, ${MAX_TOKEN_DAYS} at most`}
           inputMode="numeric"
           value={days}
           onChange={(event) => {
@@ -133,7 +131,7 @@ function OwnSecretDialog({ token, onClose }) {
     <Dialog
       open={Boolean(token)}
       title="Copy the token now"
-      description={token ? `This is the only time the token ${token.name} is shown. Foreman keeps only a hash of it.` : ""}
+      description={token ? `This is the only time the token ${token.name} is shown.` : ""}
       onClose={onClose}
       dismissible={false}
       footer={<Button onClick={onClose}>Done</Button>}
@@ -145,8 +143,7 @@ function OwnSecretDialog({ token, onClose }) {
           </Mono>
           <CopyButton text={token.secret} label="Copy token" />
           <p className="notice">
-            A script sends it with every request, in the header <Mono>Authorization: Bearer &lt;token&gt;</Mono>. If it
-            is lost, revoke this token and create another.
+            A script sends it in the header <Mono>Authorization: Bearer &lt;token&gt;</Mono>.
           </p>
         </div>
       ) : null}
@@ -190,7 +187,7 @@ export function OwnTokensSection() {
       ) : null}
       {tokens.data && tokens.data.length === 0 ? (
         <p className="empty">
-          No tokens yet. Create one for a script, or run <Mono>foreman login</Mono> to sign in the command line.
+          No tokens yet.
         </p>
       ) : (
         <Table

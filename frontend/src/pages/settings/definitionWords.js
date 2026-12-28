@@ -75,8 +75,8 @@ export function shortOutcome(role, outcome) {
 }
 
 export const GATE_POLICY = {
-  merge_approval: "“Approve merges” is a user",
-  plan_approval: "“Approve plans” is a user",
+  merge_approval: "“Merges” under Approvals is a user",
+  plan_approval: "“Plans” under Approvals is a user",
 };
 
 /** An id from a name: lower case, underscores, starting with a letter. */

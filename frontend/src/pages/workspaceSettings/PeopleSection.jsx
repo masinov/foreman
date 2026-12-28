@@ -11,7 +11,7 @@ import { MoreMenu } from "../../ui/Menu";
 import { formatDay, formatDayTime } from "../../ui/format";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { Checkbox } from "../../ui/Checkbox";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -57,14 +57,13 @@ function AddPersonDialog({ open, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add a person"
-      description="They get a link to set their own password. They see no project until someone adds them to one."
+      description="They see no project until they are added to one."
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Login"
-          hint="What they type to sign in, for example ana."
           value={login}
           onChange={(event) => {
             setLogin(event.target.value);
@@ -77,7 +76,6 @@ function AddPersonDialog({ open, onClose, onAdded }) {
         />
         <Field
           label="Name"
-          hint="How Foreman shows them, for example Ana Example."
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -125,7 +123,7 @@ function LinkDialog({ issued, onClose }) {
       title="Copy the link now"
       description={
         issued
-          ? `Give this link to ${issued.person.name}: it is where they set their password. This is the only time it is shown. Foreman does not store it.`
+          ? `Give this link to ${issued.person.name}: it is where they set their password. This is the only time it is shown.`
           : ""
       }
       onClose={onClose}
@@ -138,10 +136,7 @@ function LinkDialog({ issued, onClose }) {
             {link}
           </Mono>
           <CopyButton text={link} label="Copy link" />
-          <p className="notice">
-            {until ? `It works once, until ${until}.` : "It works once."} If it is lost or runs out, make a new
-            password link for them.
-          </p>
+          <p className="notice">{until ? `It works once, until ${until}.` : "It works once."}</p>
         </div>
       ) : null}
     </Dialog>
@@ -217,13 +212,14 @@ export function PeopleSection() {
           {
             key: "person",
             header: "Person",
+            track: NEAR,
             render: (person) => (
               <span className={person.disabled ? "row-name quiet" : "row-name"}>
                 {person.name} <span className="quiet">{person.login}</span>
               </span>
             ),
           },
-          { key: "state", header: "State", className: "secondary", render: stateOf },
+          { key: "state", header: "State", track: NEAR, className: "secondary", render: stateOf },
           { key: "added", phone: "opened", header: "Added", className: "secondary", render: (person) => formatDay(person.created_at) },
           {
             key: "actions",

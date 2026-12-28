@@ -63,7 +63,7 @@ describe("Your tokens in workspace settings", () => {
 
   it("says so when there are none", async () => {
     renderApp("/dashboard/settings", createFakeFetch(accessRoutes({ ownTokens: [] })));
-    expect(await screen.findByText(/No tokens yet\. Create one for a script/)).toBeInTheDocument();
+    expect(await screen.findByText("No tokens yet.")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Your tokens" })).toBeNull();
   });
 

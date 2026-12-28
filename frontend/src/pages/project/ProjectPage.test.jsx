@@ -517,7 +517,7 @@ describe("who works for the project, and its default branch", () => {
     const items = within(list).getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["This server1 stepFOR-13 Develop", "gpu-boxFree", "laptopNot seenLast answer on 2 Nov"]);
     expect(within(list).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/task-x");
-    expect(within(list).getByRole("link", { name: "Resources" })).toHaveAttribute("href", "/dashboard/projects/foreman/resources");
+    expect(within(list).getByRole("link", { name: "Resources" })).toHaveAttribute("href", "/dashboard/machines/resources?project=foreman");
   });
 
   const tests = { commit: "7c814c0aa", at: on("11-11"), passed: true, commits_since: 0, counts: null, task_id: "task-done", task_key: "FOR-12", sprint_id: null };

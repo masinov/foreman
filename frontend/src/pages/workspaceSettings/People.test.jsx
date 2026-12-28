@@ -89,7 +89,7 @@ describe("The people page", () => {
     const link = `${window.location.origin}/dashboard/set-password/s3cret-once`;
     expect(within(shown).getByText(link)).toBeInTheDocument();
     expect(shown).toHaveTextContent("Give this link to Cy Example");
-    expect(shown).toHaveTextContent("This is the only time it is shown. Foreman does not store it.");
+    expect(shown).toHaveTextContent("This is the only time it is shown.");
     expect(shown).toHaveTextContent(/It works once, until 12 Nov( \d{4})?, \d\d:\d\d\./);
     expect(posts(fetchImpl)[0].body).toEqual({ login: "cy", name: "Cy Example", is_administrator: false });
     fireEvent.click(within(shown).getByRole("button", { name: "Copy link" }));
@@ -231,7 +231,7 @@ describe("tokens and channels for a member of a project", () => {
 
   it("lists them without the controls only an owner has, and says who has them", async () => {
     await openPage(memberRoutes());
-    const access = section("Access");
+    const access = section("Project tokens");
     expect(await within(access).findByText(/Only an owner of a project or an administrator makes or revokes its tokens/)).toHaveTextContent(
       "You are a member of Foreman, Other project.",
     );
@@ -246,7 +246,7 @@ describe("tokens and channels for a member of a project", () => {
 
   it("keeps them for an owner", async () => {
     await openPage(memberRoutes("owner"));
-    const access = section("Access");
+    const access = section("Project tokens");
     expect(await within(access).findByRole("button", { name: `Revoke ${TOKEN.name}` })).toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "New token" })).toBeInTheDocument();
     expect(within(access).queryByText(/Only an owner/)).toBeNull();

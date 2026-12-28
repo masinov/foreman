@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 
-import { createToken, getSession, listTokens, revokeToken } from "../../api/access";
+import { createToken, listTokens, revokeToken } from "../../api/access";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { canChangeProject, listMembers } from "../../api/people";
@@ -96,13 +96,12 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
     <Dialog
       open={open}
       title="New token"
-      description="A token lets another system file work in one project. Its secret is shown once, when you create it."
       onClose={onClose}
       busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         {projects.length === 0 ? (
-          <p className="notice">There are no projects yet. A token belongs to a project.</p>
+          <p className="notice">There are no projects yet.</p>
         ) : (
           <ProjectSelect
             projects={projects}
@@ -116,7 +115,7 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
         {projectId ? (
           <div className="field">
             <label className="field__label" htmlFor={responsibleId}>
-              Responsible person
+              Responsible for the work it files
             </label>
             <Select
               id={responsibleId}
@@ -130,12 +129,10 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
                 </option>
               ))}
             </Select>
-            <span className="field__hint">Who the work this token files is the responsibility of.</span>
           </div>
         ) : null}
         <Field
           label="Name"
-          hint="What holds this token, for example pagerduty or ci. It is recorded on every task the token files."
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -187,7 +184,7 @@ function SecretDialog({ token, onClose }) {
       open={Boolean(token)}
       title="Copy the secret now"
       description={
-        token ? `This is the only time the secret of ${token.name} is shown. Foreman keeps only a hash of it.` : ""
+        token ? `This is the only time the secret of ${token.name} is shown.` : ""
       }
       onClose={onClose}
       dismissible={false}
@@ -199,33 +196,16 @@ function SecretDialog({ token, onClose }) {
             {token.secret}
           </Mono>
           <CopyButton text={token.secret} label="Copy secret" />
-          <p className="notice">If it is lost, revoke this token and create another.</p>
         </div>
       ) : null}
     </Dialog>
   );
 }
 
-/** Who is signed in on this browser, and where accounts come from. */
-function SignedInAs({ session }) {
-  return (
-    <>
-      <p className="settings-block__line">
-        You are signed in as {session.name} (<span>{session.login}</span>)
-        {session.is_administrator ? <span className="quiet">, an administrator</span> : null}
-      </p>
-      <p className="settings-block__line">
-        Accounts are Foreman's own. An administrator makes one and gives the person a link to set their password.
-      </p>
-    </>
-  );
-}
-
-/** Access: who can open this dashboard and act in it. */
+/** Project tokens: what lets another system file work in one project. */
 export function AccessSection() {
   const client = useApiClient();
   const tokens = useResource(["tokens"], listTokens);
-  const session = useResource(["session"], getSession);
   const workspace = useResource(["workspace"], getWorkspace);
   const placeholder = useDelayedFlag(tokens.loading && !tokens.data);
   const [creating, setCreating] = useState(false);
@@ -241,7 +221,7 @@ export function AccessSection() {
   return (
     <Section
       id="access-title"
-      title="Access"
+      title="Project tokens"
       actions={canCreate ? <Button small icon="plus" onClick={() => setCreating(true)}>New token</Button> : null}
     >
       {readOnly.size > 0 ? (
@@ -260,7 +240,7 @@ export function AccessSection() {
         </p>
       ) : null}
       {tokens.data && tokens.data.tokens.length === 0 ? (
-        <p className="empty">No tokens yet. Create one to let another system file work in a project.</p>
+        <p className="empty">No tokens yet.</p>
       ) : (
         <Table
           caption="API tokens"
@@ -315,10 +295,6 @@ export function AccessSection() {
           ]}
         />
       )}
-      {session.data ? <SignedInAs session={session.data} /> : null}
-      {session.data?.identity_provider ? (
-        <p className="settings-block__line">Identity provider: {session.data.identity_provider.name}</p>
-      ) : null}
 
       <NewTokenDialog
         open={creating}

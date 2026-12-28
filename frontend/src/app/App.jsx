@@ -20,12 +20,11 @@ function titleOf(route, params, { ownProject, sprint, task }) {
   if (route.name === "key") return params.key;
   if (route.name === "worker") return params.workerName;
   if (route.name === "machine-resource") return params.resourceName;
-  if (route.name === "project-resource") return [params.resourceName, name].filter(Boolean).join(" · ");
   if (route.level === "sprint") return sprint?.title || route.title;
   if (route.level === "task") return [task?.task_key, task?.title].filter(Boolean).join(" ") || route.title;
   if (route.level !== "project" || !name) return route.title;
   if (route.title.startsWith("Project settings")) return route.title.replace(/^Project settings\b/, `${name} settings`);
-  if (["project-backlog", "project-findings", "project-resources"].includes(route.name)) {
+  if (["project-backlog", "project-findings"].includes(route.name)) {
     return `${route.title} · ${name}`;
   }
   return route.title.replace(/^Project\b/, name);
@@ -53,10 +52,10 @@ export function App() {
 }
 
 function SignedInApp() {
-  const { route, params } = useRoute();
+  const { route, params, query } = useRoute();
   const [managerOpen, setManagerOpen] = useManagerOpen();
   const [agentOpen, setAgentOpen] = useAgentOpen();
-  const navigation = useNavigation({ route, params });
+  const navigation = useNavigation({ route, params, query });
   const target = managerTarget(route, params, navigation);
   // The side bar is the conversation with whoever works at this level: the
   // manager on a project or a sprint, the task's agents on a task. Each is
@@ -73,7 +72,8 @@ function SignedInApp() {
     toggleRef.current?.focus();
   }
   useEffect(() => onManagerRequest(() => setManagerOpen(true)), [setManagerOpen]);
-  useLiveData({ projectId: target.projectId, poll: isPolled(route.name) });
+  // Resources narrowed to a project follow that project, as its own pages do.
+  useLiveData({ projectId: target.projectId ?? query.get("project"), poll: isPolled(route.name) });
 
   const title = titleOf(route, params, navigation);
   useEffect(() => {

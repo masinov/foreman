@@ -54,7 +54,7 @@ export const ROUTES = [
     cli: () => ["foreman resource list"],
     pattern: "/machines/resources",
     level: "workspace",
-    title: "Resources of the server and workers",
+    title: "Resources",
   },
   {
     name: "machine-resource",
@@ -123,6 +123,7 @@ export const ROUTES = [
     title: "Project, Activity",
   },
   {
+    // Where a project's Resources was until the second round: it leads to the workspace's, narrowed to it.
     name: "project-resources",
     cli: ({ projectId }) => [`foreman resource list --project ${projectId}`],
     pattern: "/projects/:projectId/resources",

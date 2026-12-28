@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useId, useState } from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
@@ -7,14 +7,15 @@ import { useDelayedFlag, useResource } from "../../api/useResource";
 import { listWorkers } from "../../api/workers";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Link, useRoute } from "../../app/router";
+import { Link, useNavigate, useRoute } from "../../app/router";
 import { formatDayTime, humanize, plural } from "../../ui/format";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
+import { Select } from "../../ui/Select";
 import { Status } from "../../ui/Status";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { Tabs } from "../../ui/Tabs";
 import { Facts } from "../../ui/Facts";
 import { PageHead } from "../../ui/PageHead";
@@ -22,9 +23,11 @@ import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { Notes } from "../shared/Notes";
 import { OrderTable, ResourceDetails, ResourceTable } from "../shared/ResourceTable";
-import { isNamed, resourceTitle, upperFirst } from "../shared/resourceWords";
+import { resourceTitle, upperFirst } from "../shared/resourceWords";
 import { sprintStep } from "../shared/words";
 import { whenSet } from "../shared/workWords";
+import { NoProjectPage } from "../status/NoProjectPage";
+import { PlaceFilter, ProjectResource, ProjectResources } from "./ProjectResources";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
 
 import "../../styles/lists.css";
@@ -107,9 +110,7 @@ function WorkersTab({ workers, projectNames, placeholder }) {
   if (workers?.length === 0) {
     return (
       <p className="empty">
-        No workers yet: every step runs on the server itself. A worker is a program on another machine that takes steps
-        from this server; it is here once it is added at the server’s terminal with <Mono>foreman worker add</Mono> and
-        enrolled on its machine.
+        No workers yet: add one at the server’s terminal with <Mono>foreman worker add</Mono>.
       </p>
     );
   }
@@ -137,6 +138,7 @@ function WorkersTab({ workers, projectNames, placeholder }) {
           {
             key: "name",
             header: "Worker",
+            track: NEAR,
             render: (worker) => (
               <Link className="row-link" href={paths.worker(worker.name)} data-place={worker.id}>
                 {worker.name}
@@ -167,15 +169,13 @@ function ResourcesTab({ resources, projectNames, placeholder }) {
   if (resources?.length === 0) {
     return (
       <p className="empty">
-        No resources of the server or the workers yet. A device, a test environment or a licence that projects share is
-        here once it is added at the server’s terminal with <Mono>foreman resource add</Mono>; a project’s own are on its
-        Resources page.
+        No shared resources yet: add one at the server’s terminal with <Mono>foreman resource add</Mono>.
       </p>
     );
   }
   return (
     <ResourceTable
-      caption="Resources of the server and workers"
+      caption="Shared resources"
       resources={resources}
       placeholder={placeholder}
       projectNames={projectNames}
@@ -184,10 +184,11 @@ function ResourcesTab({ resources, projectNames, placeholder }) {
   );
 }
 
+const ADMINISTRATORS = "Only an administrator sees the server’s workers and shared resources.";
+
 /**
- * The workspace's machines are an administrator's to see. Anyone else has no
- * node for them in the bar; at an address of theirs they are told so, and
- * nothing is asked for.
+ * A worker's page and a shared resource's are an administrator's to see. At an
+ * address of theirs anyone else is told so, and nothing is asked for.
  */
 function AdministratorOnly({ title, children }) {
   const session = useResource(["session"], getSession);
@@ -197,7 +198,10 @@ function AdministratorOnly({ title, children }) {
       <PageHead title={title} />
       {session.data ? (
         <p className="empty">
-          Only an administrator sees the server’s workers and resources. Those a project uses are on its Resources page.
+          {ADMINISTRATORS}{" "}
+          <Link className="row-link" href={paths.machinesResources()}>
+            Those a project uses
+          </Link>
         </p>
       ) : null}
       {session.error ? (
@@ -211,48 +215,118 @@ function AdministratorOnly({ title, children }) {
 
 const LISTS = "Resources";
 
-/** /dashboard/machines and /dashboard/machines/resources (docs/design/navigation-draft/07). */
-export function MachinesPage({ routeName }) {
+/** Which project the page is narrowed to, as its address says. An administrator may leave it open. */
+function ProjectChoice({ projects, projectId, mayLeaveOpen, hrefOf }) {
+  const id = useId();
+  const navigate = useNavigate();
   return (
-    <AdministratorOnly title={LISTS}>
-      <Machines tab={routeName} />
-    </AdministratorOnly>
+    <>
+      <label className="visually-hidden" htmlFor={id}>
+        Project
+      </label>
+      <Select id={id} small value={projectId ?? ""} onChange={(event) => navigate(hrefOf(event.target.value || null), { keepPlace: true })}>
+        {mayLeaveOpen || !projectId ? <option value="">{mayLeaveOpen ? "Every project" : "Choose a project"}</option> : null}
+        {projects.map((project) => (
+          <option key={project.id} value={project.id}>
+            {project.name}
+          </option>
+        ))}
+      </Select>
+    </>
   );
 }
 
-function Machines({ tab }) {
-  const workers = useResource(["workers"], listWorkers);
-  const resources = useResource(["shared-resources"], listSharedResources);
-  const projectNames = namesOf(useResource(["workspace"], getWorkspace).data?.projects);
-  const onResources = tab === "machines-resources";
-  const shown = onResources ? resources : workers;
-  const placeholder = useDelayedFlag(shown.loading && !shown.data);
+/**
+ * /dashboard/machines and /dashboard/machines/resources: the workspace's
+ * Resources, as Machines and workers was until compute is built (12-resources).
+ * With `?project=` they are narrowed to that project: the workers that may
+ * serve it, everything its steps may hold, and how long they waited for each
+ * (`?tab=waits`). The workers and the shared resources are an administrator's
+ * to see; anyone else sees those of a project of theirs.
+ */
+export function MachinesPage({ routeName }) {
+  const { query } = useRoute();
+  const projectId = query.get("project");
+  const session = useResource(["session"], getSession);
+  const workspace = useResource(["workspace"], getWorkspace);
+  const administrator = Boolean(session.data?.is_administrator);
+  const projects = workspace.data?.projects ?? [];
+  const projectNames = namesOf(projects);
+  const workers = useResource(["workers"], listWorkers, { enabled: administrator });
+  const shared = useResource(["shared-resources"], listSharedResources, { enabled: administrator && !projectId });
+  const [filter, setFilter] = useState("all");
+
+  const onWorkers = routeName === "machines" && administrator;
+  const onWaits = !onWorkers && Boolean(projectId) && query.get("tab") === "waits";
+  const read = onWorkers ? workers : shared;
+  const placeholder = useDelayedFlag(read.loading && !read.data);
+  if (projectId && workspace.data && !projectNames[projectId]) return <NoProjectPage projectId={projectId} />;
+
   // A removed worker is on record only: its page says so, and no list has it.
-  const present = workers.data?.filter((worker) => !worker.revoked_at) ?? null;
+  const present =
+    workers.data?.filter((worker) => !worker.revoked_at && (!projectId || !worker.project_ids.length || worker.project_ids.includes(projectId))) ??
+    null;
+  let hrefOf = (project) => paths.machinesResources({ project, tab: onWaits && project ? "waits" : null });
+  if (onWorkers) hrefOf = paths.machines;
+  let content = null;
+  if (session.data && !administrator && !projectId) content = <p className="empty">{ADMINISTRATORS}</p>;
+  else if (projectId && !onWorkers && session.data) content = <ProjectResources projectId={projectId} filter={filter} waits={onWaits} />;
+  else if (administrator) {
+    content = (
+      <Section>
+        {onWorkers ? (
+          <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
+        ) : (
+          <ResourcesTab resources={shared.data} projectNames={projectNames} placeholder={placeholder} />
+        )}
+      </Section>
+    );
+  }
+  const error = session.error || (administrator && (onWorkers || !projectId) ? read.error : null);
   return (
     <Page>
       <PageHead title={LISTS} />
       <Tabs
         label={LISTS}
+        controls={
+          <>
+            {projectId && !onWorkers ? <PlaceFilter filter={filter} onChange={setFilter} /> : null}
+            <ProjectChoice projects={projects} projectId={projectId} mayLeaveOpen={administrator} hrefOf={hrefOf} />
+          </>
+        }
         items={[
-          { href: paths.machines(), label: "Workers", count: present?.length },
-          { href: paths.machinesResources(), label: "Resources of the server and workers", count: resources.data?.length },
-        ]}
+          administrator ? { href: paths.machines(projectId), label: "Workers", count: present?.length, current: onWorkers } : null,
+          administrator || projectId
+            ? {
+                href: paths.machinesResources({ project: projectId }),
+                label: projectId ? "Resources" : "Shared resources",
+                count: projectId ? undefined : shared.data?.length,
+                current: !onWorkers && !onWaits,
+              }
+            : null,
+          projectId ? { href: paths.machinesResources({ project: projectId, tab: "waits" }), label: "Waits", current: onWaits } : null,
+        ].filter(Boolean)}
       />
-      {shown.error ? (
+      {error ? (
         <p className="notice notice--error" role="alert">
-          {shown.error}
+          {error}
         </p>
       ) : null}
-      <Section>
-        {onResources ? (
-          <ResourcesTab resources={resources.data} projectNames={projectNames} placeholder={placeholder} />
-        ) : (
-          <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
-        )}
-      </Section>
+      {content}
     </Page>
   );
+}
+
+/** /dashboard/projects/{id}/resources, and one resource of it: where they were. The workspace's Resources, narrowed to the project, take their place. */
+export function ProjectResourcesMoved({ params }) {
+  const navigate = useNavigate();
+  const { query } = useRoute();
+  const { projectId, resourceName: name } = params;
+  const place = name
+    ? paths.projectResource(projectId, { name, worker_name: query.get("worker") })
+    : paths.machinesResources({ project: projectId, tab: query.get("tab") });
+  useEffect(() => navigate(place, { replace: true }), [navigate, place]);
+  return null;
 }
 
 function Missing({ what, back, href, error, loaded }) {
@@ -305,7 +379,7 @@ function OneWorker({ name }) {
     <Page>
       <PageHead title={worker.name} />
       {worker.revoked_at ? (
-        <p className="notice">Removed {formatDayTime(worker.revoked_at)}. It takes no more steps, and its resources went with it.</p>
+        <p className="notice">Removed {formatDayTime(worker.revoked_at)}.</p>
       ) : null}
       <WithDetails
         details={
@@ -331,7 +405,7 @@ function OneWorker({ name }) {
         <Notes
           about={{ kind: ABOUT.worker, id: worker.id }}
           title="Notes about this machine"
-          empty={`No notes yet. An agent leaves one when whoever works on ${worker.name} next should know something${worker.revoked_at ? "" : ", or you write one"}.`}
+          empty="No notes yet."
           projects={served}
           projectNames={projectNames}
           writeAbout={worker.revoked_at ? null : `worker:${worker.name}`}
@@ -348,10 +422,11 @@ function OneWorker({ name }) {
           ) : null}
           {has ? null : (
             <p className="empty">
-              {worker.revoked_at ? "None: they went with the worker." : (
+              {worker.revoked_at ? (
+                "None: they went with the worker."
+              ) : (
                 <>
-                  None recorded. A screen or a GPU of its machine is here once it is added at the server’s terminal with{" "}
-                  <Mono>foreman worker change {worker.name} --resource</Mono>.
+                  None yet: add one at the server’s terminal with <Mono>foreman worker change {worker.name} --resource</Mono>.
                 </>
               )}
             </p>
@@ -362,8 +437,14 @@ function OneWorker({ name }) {
   );
 }
 
-/** /dashboard/machines/resources/{name}: one of the server's, or with `?worker=` a worker's (14). */
+/**
+ * /dashboard/machines/resources/{name}: one of the server's, or with `?worker=`
+ * a worker's (14). With `?project=` it is one a project uses, as whoever works
+ * in the project sees it.
+ */
 export function MachineResourcePage({ params }) {
+  const projectId = useRoute().query.get("project");
+  if (projectId) return <ProjectResource projectId={projectId} name={params.resourceName} />;
   return (
     <AdministratorOnly title={params.resourceName}>
       <OneResource name={params.resourceName} />
@@ -406,7 +487,7 @@ function OneResource({ name }) {
         <Notes
           about={{ kind: ABOUT.resource, id: resource.id }}
           title="Notes about this resource"
-          empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
+          empty="No notes yet."
           projects={using}
           projectNames={projectNames}
           writeAbout={writable ? `resource:${resource.name}` : null}

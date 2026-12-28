@@ -10,7 +10,7 @@ import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Section } from "../../ui/Section";
-import { Table } from "../../ui/Table";
+import { NEAR, Table } from "../../ui/Table";
 import { humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
 import { useCanChangeProject } from "./useCanChangeProject";
@@ -36,7 +36,7 @@ function state(copy) {
 }
 
 const COLUMNS = [
-  { key: "whose", header: "For", render: whose },
+  { key: "whose", header: "For", track: NEAR, render: whose },
   { key: "branch", header: "Branch", wraps: true, phone: "rest", render: (copy) => (copy.branch ? <Mono quiet>{copy.branch}</Mono> : null) },
   { key: "state", header: "State", phone: "end", className: "secondary", render: state },
 ];
@@ -92,7 +92,6 @@ export function WorkingCopies({ projectId }) {
         !canChange ? null : (
         <Button
           disabled={busy || !data || unusedCount === 0}
-          title={data && unusedCount === 0 ? "Every working copy is in use." : undefined}
           onClick={removeUnused}
         >
           {busy ? "Removing…" : "Remove unused"}
@@ -114,7 +113,7 @@ export function WorkingCopies({ projectId }) {
         <Table caption="Working copies" columns={COLUMNS} rows={data.copies} rowKey={(copy) => copy.slug} />
       ) : null}
       {data && data.copies.length === 0 ? (
-        <p className="empty">None yet. The first one is made when a task starts.</p>
+        <p className="empty">None yet.</p>
       ) : null}
     </Section>
   );

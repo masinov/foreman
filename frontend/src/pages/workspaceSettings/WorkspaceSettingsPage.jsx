@@ -4,7 +4,7 @@ import { Page } from "../../ui/Page";
 import { PageHead } from "../../ui/PageHead";
 import { AccessSection } from "./AccessSection";
 import { ChannelsSection } from "./ChannelsSection";
-import { MachineSection } from "./MachineSection";
+import { AccountAndMachine } from "./AccountAndMachine";
 import { OwnTokensSection } from "./OwnTokensSection";
 import { RunnersSection } from "./RunnersSection";
 
@@ -25,7 +25,7 @@ export function WorkspaceSettingsPage() {
       <OwnTokensSection />
       <ChannelsSection />
       <RunnersSection />
-      <MachineSection />
+      <AccountAndMachine />
     </Page>
   );
 }

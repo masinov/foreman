@@ -15,8 +15,7 @@ below), and a project's merges are taken one at a time as its built-in
 `merge` resource (FOR-251, below), and an agent holds one for a single
 command (FOR-250, below), and a backend's steps are capped as a resource
 of the server (FOR-254, below). The dashboard shows them (FOR-341, below): a
-project's on its Resources page, the server's and the workers' under Machines
-and workers. A resource says which task or person made it and how to remove
+project's, the server's and the workers' under Resources. A resource says which task or person made it and how to remove
 it, and a task lists what it made (FOR-366, below). An agent's step reports
 what it made outside the repository, and an owner confirms it (FOR-367,
 below). Not yet: asking for approval before a step makes something in a
@@ -152,8 +151,8 @@ not reported. The shipped developer and planner may send it; a role whose
   ```
 
   A wrong name is corrected by removing the record and adding it again
-  (`foreman resource add ... --made-by-task KEY`). The project's Resources
-  page shows what waits too.
+  (`foreman resource add ... --made-by-task KEY`). Resources, narrowed to the project, shows
+  what waits too.
 - **Until then no step may name it** in `needs` or `label_needs`, nor hold it
   for a command: the refusal says who confirms it, and how.
 - **Refused, and the step goes on:** a report with a field missing or too
@@ -196,9 +195,11 @@ resources.
 
 ## On the dashboard
 
-Both pages read only; a resource is changed at the terminal, as above.
+The pages read only; a resource is changed at the terminal, as above.
 
-- **A project's Resources** (`/dashboard/projects/<id>/resources`) lists its
+- **Resources narrowed to a project** (`/dashboard/machines/resources?project=<id>`;
+  the choice of a project is at the right of the tabs, and the old address
+  `/dashboard/projects/<id>/resources` leads there) lists the project's
   own, the server's it uses, those of the workers that may serve it, and the
   caps on a backend's steps: how many may hold each, who holds it, who waits
   and since when. A row opens to the order, who made the resource and how to
@@ -213,9 +214,10 @@ Both pages read only; a resource is changed at the terminal, as above.
   sprint the task is in now. A wait still open counts up to when its engine
   last asked. A step that waits for two resources counts for both, so the
   times are not to be added up. With no active sprint nothing is shown.
-- **Resources** in the workspace's left bar (`/dashboard/machines`), an administrator's, lists
-  the workers, and in a tab the server's and the workers' resources with whose
-  task holds each. A worker's page has the notes about its machine.
+- **Resources** in the workspace's left bar (`/dashboard/machines`) lists
+  the workers, and in the tab Shared resources the server's and the workers' with whose
+  task holds each. Both are an administrator's; with a project chosen, Workers has only those
+  that may serve it. Anyone else chooses one of their projects and sees what it uses. A worker's page has the notes about its machine.
 
 ## Over the API
 
