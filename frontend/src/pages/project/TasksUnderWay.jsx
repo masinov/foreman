@@ -38,6 +38,8 @@ const columnsOf = (engine) => [
     phone: "main",
     header: "Task",
     track: "minmax(var(--column-min-width), 1fr)",
+    // A task that runs nowhere has the machine's room too.
+    span: (task) => (task.running ? 1 : 2),
     render: (task) => {
       const doing = doingWords(task, engine);
       return (
