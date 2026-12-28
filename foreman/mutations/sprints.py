@@ -132,7 +132,7 @@ class SprintMutations(MutationBase):
                     steps.reopen(project, sprint, actor=who)
                 else:
                     # The sprint's workflow is pinned when it is activated.
-                    steps.start(project, sprint)
+                    steps.start(project, sprint, actor=who)
         except (SprintWorkflowError, SprintMovedMeanwhile) as exc:
             sprint.status = was  # type: ignore[assignment]
             raise MutationError(str(exc)) from exc

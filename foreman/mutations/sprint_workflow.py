@@ -185,13 +185,14 @@ class SprintSteps:
     # ── starting ──────────────────────────────────────────────────────────
 
     def start(
-        self, project: Project, sprint: Sprint, *, reason: str | None = None
+        self, project: Project, sprint: Sprint, *, reason: str | None = None, actor: str | None = None
     ) -> tuple[SprintPlace, WorkflowDefinition]:
         """The sprint's place and workflow; pinned, and put at the first step, when it has none.
 
         Called when a sprint is activated, and by the engine's pass for a
         sprint that was active before sprints ran through a workflow (it is
         adopted: ``reason`` says so). A sprint that has its place keeps it.
+        ``actor`` is the person who started it, kept on the move.
         Raises :class:`SprintWorkflowError` when its workflow cannot be used.
         """
 
@@ -201,7 +202,7 @@ class SprintSteps:
         if place.workflow_current_step is None and sprint.status == "active":
             moves = self.store.transitions(sprint.id, owner_kind="sprint")
             why = reason if not moves else (reason or "the sprint is active again")
-            self._move(project, place, workflow.entry_step, outcome="start", made_by=STEP, reason=why)
+            self._move(project, place, workflow.entry_step, outcome="start", made_by=STEP, actor=actor, reason=why)
             try:
                 self.store.write_sprint_place(place)
             except SprintMovedMeanwhile:

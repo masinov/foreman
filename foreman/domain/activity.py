@@ -110,3 +110,73 @@ STEP_COMMIT_EVENTS: tuple[tuple[str, str], ...] = (
 
 #: Where a test step says how many tests ran: the event, and its field.
 STEP_REPORT_EVENT: tuple[str, str] = ("engine.test_run", "report")
+
+
+# A project's Activity (docs/design/look/11-activity.html): what happened to
+# its sprints, its tasks and its findings, the pauses and blocks put on its
+# work, and its worker. The one who did it is written ``foreman`` for the
+# engine, ``agent:<role>`` for an agent, ``manager`` for the manager, ``human``
+# for a person whose name was not kept, and else as the record names a person.
+
+#: The parts it is filtered by. ``steps`` are the runs that only move a task
+#: on (developed, tested, reviewed); what is decided or lands is ``tasks``.
+PARTS: tuple[str, ...] = ("sprints", "tasks", "steps", "findings", "holds", "worker")
+
+
+@dataclass(frozen=True)
+class FeedRule:
+    """Which rows a project's Activity has, and who the engine and a person are in them."""
+
+    skip_roles: tuple[str, ...]
+    skip_outcomes: tuple[str, ...]
+    gate_role: str
+    answer_role: str
+    merge_role: str
+    #: The engine's own records on a task, and which of them are left out.
+    record_role: str
+    record_outcomes: tuple[str, ...]
+    #: Outcomes of a run that are the task's news and not only a step's.
+    task_outcomes: tuple[str, ...]
+    hand_events: tuple[str, ...]
+    finding_events: tuple[str, ...]
+    engine_backends: tuple[str, ...]
+    person_backends: tuple[str, ...]
+    person_roles: tuple[str, ...]
+    builtin_prefix: str
+    engine_names: tuple[str, ...]
+    #: What was recorded for a person where no name was given: the channel.
+    unnamed: tuple[str, ...]
+
+
+#: The rule every surface uses. Records of a route taken, a document that
+#: changed or files frozen are on the task's own Activity alone.
+FEED = FeedRule(
+    skip_roles=tuple(sorted(RECORD_ROLES | {"_builtin:route"})),
+    skip_outcomes=tuple(sorted(RECORD_OUTCOMES)),
+    gate_role=GATE_ROLE,
+    answer_role="_builtin:answer",
+    merge_role="_builtin:merge",
+    record_role=ENGINE_RECORD_ROLE,
+    record_outcomes=("noted", "success"),
+    task_outcomes=("ask", "blocked"),
+    hand_events=(
+        *HAND_EVENTS,
+        "human.task_accepted",
+        "human.task_blocked",
+        "human.task_declined",
+        "human.task_reopened",
+    ),
+    finding_events=(
+        "finding.reported",
+        "finding.accepted",
+        "finding.declined",
+        "finding.marked_duplicate",
+        "finding.decision_undone",
+    ),
+    engine_backends=tuple(sorted(ENGINE_BACKENDS)),
+    person_backends=tuple(sorted(USER_BACKENDS)),
+    person_roles=tuple(sorted(USER_ROLES)),
+    builtin_prefix=BUILTIN_PREFIX,
+    engine_names=("engine", "foreman", "orchestrator", "builtin"),
+    unnamed=("", "api", "cli", "dashboard", "human", "unknown"),
+)

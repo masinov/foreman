@@ -18,6 +18,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``notifications``: ``NotificationStore``
 - ``proposals``: ``ProposalStore``, the manager's proposals (ADR-0022)
 - ``definitions``: ``DefinitionStore``, a project's own roles and workflows (ADR-0024)
+- ``activity``: ``ActivityStore``, what happened in the projects and who did it
 - ``overview``: ``OverviewStore``, the grouped cross-project reads
 - ``outcomes``: ``OutcomeStore``, the records outcome numbers are computed from (ADR-0034)
 - ``holds``: ``HoldStore``, a user's pauses and blocks (ADR-0043)
@@ -42,6 +43,7 @@ from .leases import LeaseStore
 from .meta import MetaSessionStore
 from .notifications import NotificationStore
 from .outcomes import OutcomeStore
+from .activity import ActivityStore
 from .overview import OverviewStore
 from .people import PeopleStore
 from .workers import WorkerStore
@@ -86,6 +88,7 @@ class ForemanStore(
     NotificationStore,
     ProposalStore,
     DefinitionStore,
+    ActivityStore,
     OverviewStore,
     OutcomeStore,
     HoldStore,

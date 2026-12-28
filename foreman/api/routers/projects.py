@@ -119,6 +119,57 @@ def build_router(ctx: ApiContext) -> APIRouter:
             lambda api: api.workspace.list_needs_you(project_id=project_id, limit=limit, offset=offset)
         )
 
+    @router.get("/activity")
+    def list_activity(
+        part: list[str] = Query(default=[]),
+        by: str | None = None,
+        q: str | None = None,
+        limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        """What happened in every project and who did it, newest first."""
+        return with_api(
+            lambda api: api.activity.list_activity(
+                parts=split_values(part), by=by, query=q, limit=limit, offset=offset
+            )
+        )
+
+    @router.get("/projects/{project_id}/activity")
+    def list_project_activity(
+        project_id: str,
+        part: list[str] = Query(default=[]),
+        by: str | None = None,
+        q: str | None = None,
+        limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        """What happened in one project and who did it, newest first."""
+        return with_api(
+            lambda api: api.activity.list_activity(
+                project_id=project_id, parts=split_values(part), by=by, query=q, limit=limit, offset=offset
+            )
+        )
+
+    @router.get("/machines")
+    def list_machines() -> dict[str, Any]:
+        """This server and its workers, with the steps each runs now."""
+        return with_api(lambda api: api.machines.list_machines())
+
+    @router.get("/projects/{project_id}/machines")
+    def list_project_machines(project_id: str) -> dict[str, Any]:
+        """The machines that may run the project's steps, with those they run now."""
+        return with_api(lambda api: api.machines.list_machines(project_id))
+
+    @router.get("/projects/{project_id}/default-branch")
+    def get_default_branch(project_id: str) -> dict[str, Any]:
+        """Whether the default branch passes its tests, where Foreman knows it."""
+        return with_api(lambda api: api.default_branch.get_default_branch(project_id))
+
+    @router.get("/spend")
+    def get_spend(since: list[str] = Query(default=[])) -> dict[str, Any]:
+        """What the steps that ended since each moment cost, in every project."""
+        return with_api(lambda api: api.workspace.spend_since(since))
+
     @router.get("/milestones")
     def list_milestones(
         kind: list[str] = Query(default=[]),

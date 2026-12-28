@@ -160,6 +160,15 @@ class FactStore(StoreBase):
         ).fetchall()
         return [_row_to_fact(row) for row in rows]
 
+    def latest_facts(self, project_id: str, name: str, *, owner_kind: str, limit: int) -> list[Fact]:
+        """A project's latest facts of one name, of its tasks or of its sprints, newest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM facts WHERE project_id = %s AND name = %s AND owner_kind = %s ORDER BY seq DESC LIMIT %s",
+            (project_id, name, owner_kind, limit),
+        ).fetchall()
+        return [_row_to_fact(row) for row in rows]
+
     def latest_step_given_digests(self, run_id: str) -> tuple[str | None, str | None]:
         """The prompt and fallback digests of ``run_id``'s latest ``step.given`` fact, or ``(None, None)``."""
 

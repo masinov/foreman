@@ -246,6 +246,7 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/people", "/people/{person_id}/reset-password", "/people/{person_id}/disable",
         "/people/{person_id}/enable", "/people/{person_id}/administrator",
         "/projects", "/workspace", "/needs-you", "/milestones", "/tokens",
+        "/activity", "/machines", "/spend",
         "/reports/status", "/reports/projects",
         "/notification-channels",
         "/workspace/pause", "/workspace/stop", "/workspace/resume", "/workspace/block",
