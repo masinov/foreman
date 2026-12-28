@@ -9,7 +9,7 @@ import { Figures } from "../../ui/Figures";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
-import { CellLine, Table } from "../../ui/Table";
+import { CellLine, Table, TITLE_FIRST } from "../../ui/Table";
 import { formatDayTime, formatNear, formatTook, ordinal } from "../../ui/format";
 import { waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
@@ -21,14 +21,15 @@ import { TaskTitle, typeColumn, underWayColumns } from "./underWay";
 const TRACKS = {
   state: "minmax(var(--task-state-width), max-content)",
   key: "minmax(var(--task-key-width), max-content)",
-  type: "var(--task-type-width)",
-  machine: "minmax(var(--task-machine-width), max-content)",
+  // What the titles leave is shared by these two.
+  type: "minmax(var(--task-type-width), 1fr)",
+  machine: "minmax(var(--task-machine-width), 1fr)",
   took: "minmax(var(--task-took-width), max-content)",
   spend: "minmax(var(--task-spend-width), max-content)",
 };
 
 const keyColumn = { key: "key", header: "Key", track: TRACKS.key, render: (task) => <Figures quiet>{task.task_key || "—"}</Figures> };
-const titleColumn = (render) => ({ key: "title", phone: "main", header: "Task", track: "minmax(var(--column-min-width), 1fr)", render });
+const titleColumn = (render) => ({ key: "title", phone: "main", header: "Task", track: TITLE_FIRST, render });
 const hrefOf = (task) => paths.task(task.id);
 
 /**
@@ -105,8 +106,9 @@ function ToDo({ tasks, source, engine, onReordered }) {
     {
       key: "wait",
       header: "Waits for",
-      // As wide as what the other lists have there, so that the types stand under one another.
-      track: ordering ? "max-content" : "minmax(var(--task-wait-width), max-content)",
+      // Over what the other lists have there, so that the types stand under one another.
+      track: TRACKS.machine,
+      span: () => (ordering ? 2 : 3),
       render: (task) => {
         const words = upperFirst(waitWords(task, engine));
         const { tone, title } = stateOf(task, engine);
@@ -119,9 +121,11 @@ function ToDo({ tasks, source, engine, onReordered }) {
         );
       },
     },
+    { key: "took", header: "Took", track: TRACKS.took, render: () => null },
     ordering
       ? {
           key: "order",
+          track: TRACKS.spend,
           phone: "end",
           atEnd: true,
           header: "Order",
@@ -133,8 +137,8 @@ function ToDo({ tasks, source, engine, onReordered }) {
               </span>
             ) : null,
         }
-      : null,
-  ].filter(Boolean);
+      : { key: "spend", header: "Spend", track: TRACKS.spend, render: () => null },
+  ];
 
   return (
     <>
@@ -180,7 +184,7 @@ function ByHand({ task }) {
 const DONE = [
   {
     key: "at",
-    phone: "end",
+    phone: "beside",
     header: "Merged",
     track: TRACKS.state,
     render: (task) => (

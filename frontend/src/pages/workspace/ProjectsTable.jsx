@@ -14,7 +14,7 @@ function SprintCell({ project: p }) {
   const sprint = p.active_sprint;
   return (
     <div className="cell-stack">
-      <CellLine>
+      <CellLine title>
         {sprint ? (
           <Link className="row-link" href={paths.sprint(sprint.id)} title={sprint.title}>
             {sprint.title}
@@ -46,13 +46,14 @@ const COLUMNS = [
       </Link>
     ),
   },
-  { key: "sprint", phone: "rest", header: "Active sprint", fill: true, className: "projects__sprint", render: (p) => <SprintCell project={p} /> },
+  { key: "sprint", phone: "rest", header: "Active sprint", track: "minmax(var(--column-min-width), var(--project-sprint-width))", className: "projects__sprint", render: (p) => <SprintCell project={p} /> },
   // What the project's work is doing now: its active sprint's status line (ADR-0043).
-  { key: "work", phone: "beside", header: "Work", render: (p) => <WorkStatus work={p.work} /> },
+  { key: "work", phone: "beside", header: "Work", track: "minmax(auto, var(--project-work-width))", render: (p) => <WorkStatus work={p.work} /> },
   {
     key: "spend",
     header: "Sprint spend",
     numeric: true,
+    track: "minmax(var(--column-figure-width), 0.6fr)",
     render: (p) => (p.active_sprint ? <Spend amount={p.active_sprint.spend_usd} where="row" quiet /> : ""),
   },
   {
@@ -60,6 +61,7 @@ const COLUMNS = [
     phone: "end",
     header: "Last activity",
     numeric: true,
+    track: "minmax(var(--column-figure-width), 1fr)",
     render: (p) => (p.last_activity_at ? <Figures quiet>{formatNear(p.last_activity_at)}</Figures> : ""),
   },
 ];

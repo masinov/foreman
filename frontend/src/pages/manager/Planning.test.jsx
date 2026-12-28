@@ -35,7 +35,7 @@ describe("Plan this sprint", () => {
     fireEvent.click(await more("Plan this sprint"));
     const dialog = await screen.findByRole("dialog", { name: "Plan this sprint" });
     expect(dialog).toHaveTextContent("proposes the tasks that reach the goal");
-    expect(dialog).toHaveTextContent("Approve plans");
+    expect(dialog).toHaveTextContent("Who confirms them is Plans, under Approvals in this project's settings.");
     // Nothing is asked before the person says so, and the side bar is closed.
     expect(asked(fetchImpl)).toHaveLength(0);
     expect(screen.queryByRole("complementary", { name: "Manager" })).toBeNull();

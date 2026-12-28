@@ -22,7 +22,7 @@ import { narrate } from "./runWords";
 import { DeveloperReport } from "./DeveloperReport";
 import { ReviewVerdict } from "./ReviewVerdict";
 import { RunLine, withDays } from "./RunStory";
-import { ActivityTable } from "../shared/ActivityTable";
+import { ActivityTable } from "./ActivityTable";
 import { runRole, runTook, stepOutcome } from "../shared/activityWords";
 import { attemptOf, stepFacts } from "./stepFacts";
 import { useTaskPulse } from "./useTaskPulse";
@@ -354,7 +354,7 @@ export function ActivityTab({ task, revision }) {
     const by = runRole(run, task);
     return {
       at: run.started_at,
-      subject: { key: null, title: humanize(run.step), note: run.attempt > 1 ? `attempt ${run.attempt}` : "" },
+      subject: { title: humanize(run.step), note: run.attempt > 1 ? `attempt ${run.attempt}` : "" },
       event: { word: result.word, tone: result.tone, why: result.note },
       by: by.text,
       byTitle: by.title,
@@ -390,11 +390,8 @@ export function ActivityTab({ task, revision }) {
             caption="Steps"
             items={items}
             describe={describe}
-            subjectHeader="Step"
-            steps
-            numbers={["commit", "took", "spend"]}
             rowKey={(run) => run.id}
-            onRowClick={(run) => setPicked(run.id)}
+            onPick={(run) => setPicked(run.id)}
             selected={(run) => run === selected}
             arrived={(run) => arrived.has(run.id)}
           />

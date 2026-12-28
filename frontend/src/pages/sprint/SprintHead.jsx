@@ -66,7 +66,7 @@ export const SPRINT_ACTIONS = {
     label: "Plan this sprint",
     title: "Plan this sprint",
     effect:
-      "The manager proposes the tasks that reach the goal, in its side bar. Who confirms them is this project's \u201cApprove plans\u201d setting.",
+      "The manager proposes the tasks that reach the goal, in its side bar. Who confirms them is Plans, under Approvals in this project's settings.",
     confirm: "Ask the manager",
     doing: "Asking…",
     done: (sprint) => `Asked the manager to plan ${nameOf(sprint)}.`,

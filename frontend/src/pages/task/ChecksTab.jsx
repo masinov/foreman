@@ -30,8 +30,8 @@ const columnsOf = (said) => [
     span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
-  { key: "detail", header: said, track: "minmax(var(--column-min-width), 2fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
-  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.7fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
+  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1.4fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
+  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.5fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
   { key: "took", header: "Took", phone: "end", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");
@@ -281,11 +281,11 @@ export function ChecksTab({ task, checks }) {
   return (
     <WithDetails label="About these checks" details={<CheckDetails task={task} branch={data.facts.branch} />}>
       <Section id="task-facts" title="Measured by Foreman">
-        <Table caption="Measured by Foreman" phoneRows="labels" columns={MEASURED} rows={factRows(data.facts)} rowKey={(row) => row.key} />
+        <Table caption="Measured by Foreman" className="task-checks" phoneRows="labels" columns={MEASURED} rows={factRows(data.facts)} rowKey={(row) => row.key} />
       </Section>
       <Section id="task-claims" title="Reported by an agent">
         {claims.length ? (
-          <Table caption="Reported by an agent" phoneRows="labels" columns={REPORTED} rows={claims} rowKey={(row) => row.key} />
+          <Table caption="Reported by an agent" className="task-checks" phoneRows="labels" columns={REPORTED} rows={claims} rowKey={(row) => row.key} />
         ) : (
           <p className="empty">No agent has reported on this task yet.</p>
         )}

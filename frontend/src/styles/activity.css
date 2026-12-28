@@ -1,7 +1,6 @@
-/* Every activity list (pages/shared/ActivityTable.jsx): one line per row, of
-   which the subject gives way first, cut with an ellipsis. */
-.activity-table th,
-.activity-table td {
+/* A task's steps (pages/task/ActivityTable.jsx). A step's name is short: its
+   attempt goes on a second line before it is cut, and what happened is read whole. */
+.activity-table :is(th, td) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -11,50 +10,38 @@
   color: var(--color-text-secondary);
 }
 
+.activity-table td:is(.activity-table__subject, .activity-table__event) {
+  white-space: normal;
+}
+
 .activity-table__subject-text {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* A step's name is short: its attempt goes on a second line before it is cut. */
-.activity-table--steps .activity-table__subject-text {
-  white-space: normal;
-}
-
-/* What follows a subject's title (a step's attempt), quieter. */
+/* What follows a step's name (its attempt), quieter. */
 .activity-table__note {
+  display: inline-block;
   margin-left: var(--space-2);
   color: var(--color-text-quiet);
-}
-
-.activity-table--steps .activity-table__note {
-  display: inline-block;
   white-space: nowrap;
 }
 
-/* A task's steps: a short name, and the room for what happened, read whole. */
-.activity-table--steps td.activity-table__event {
-  white-space: normal;
-}
-
-/* Beside an open side bar the columns are as narrow as their words, and a date
-   and a role take a second line. */
+/* Beside an open side bar the columns are as narrow as their words, and a
+   heading, a date and a role take a second line. */
 @container page (max-width: 760px) {
-  .activity-table--steps {
+  .activity-table {
     --table-columns: 0.9fr 1.3fr 1.4fr 1.2fr auto auto auto !important;
   }
 
-  .activity-table--steps td {
+  .activity-table :is(th, td) {
     white-space: normal;
   }
 
-  .activity-table--steps .activity-table__took {
+  .activity-table .activity-table__took {
     white-space: nowrap;
   }
 
-  .activity-table--steps .activity-table__note {
+  .activity-table__note {
     margin-left: 0;
   }
 }
@@ -93,7 +80,6 @@
     margin-left: 0;
   }
 
-  .activity-table__subject-text,
   .activity-table td {
     overflow: visible;
     white-space: normal;
@@ -102,21 +88,5 @@
   /* Closer together: the second line is one line. */
   .table.activity-table > tbody > tr {
     column-gap: var(--space-2);
-  }
-
-  /* With a key the facts are the most: where they are wider than the line, the
-     role gives way, cut with an ellipsis, and nothing goes to a third line. */
-  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__by {
-    flex: 1 1 0;
-    min-width: var(--activity-by-min-width);
-    max-width: max-content;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__key,
-  .table.activity-table--keyed.table--lines > tbody > tr > .activity-table__took {
-    white-space: nowrap;
   }
 }

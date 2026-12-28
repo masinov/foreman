@@ -176,6 +176,14 @@
     grid-column: 1 / -1;
   }
 
+  /* A question may be a page long, and Answer leads to all of it. */
+  .needs-you__what .row-link {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+  }
+
   .needs-you .table.needs-you__table > tbody > tr > .needs-you__since {
     grid-column: 3;
     grid-row: 1;

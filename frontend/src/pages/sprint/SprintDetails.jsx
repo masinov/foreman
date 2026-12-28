@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { UNDECIDED_FINDING_STATES } from "../../api/findings";
 import { getProjectSettings, getProjectWorkflow } from "../../api/projects";
 import { listSprintFindings, SPRINT_STATUSES } from "../../api/sprints";
 import { useResource } from "../../api/useResource";
@@ -13,8 +12,9 @@ import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
 import { Status } from "../../ui/Status";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
-import { formatDay, formatDayTime, formatMoney, humanize, shortSha } from "../../ui/format";
+import { formatDay, formatDayTime, formatMoney, shortSha } from "../../ui/format";
 import { decider } from "../settings/settingsWords";
+import { severityAndState, severityTone } from "../shared/findingWords";
 import { doneWords } from "../shared/progress";
 import { WorkStatus } from "../shared/WorkStatus";
 
@@ -134,7 +134,7 @@ function SprintFindings({ sprint }) {
           <li key={finding.id} className="aside-list__item">
             <div className="aside-list__line">
               <Figures>{finding.finding_key}</Figures>
-              <Status tone={UNDECIDED_FINDING_STATES.has(finding.state) ? "attention" : "idle"}>{humanize(finding.state_words)}</Status>
+              <Status tone={severityTone(finding)}>{severityAndState(finding)}</Status>
             </div>
             <Link className="row-link sprint__finding" href={paths.projectFindings(sprint.project_id, { finding: finding.finding_key })} title={finding.title}>
               {finding.title}

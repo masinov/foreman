@@ -1284,6 +1284,17 @@
   text-overflow: ellipsis;
 }
 
+/* A title goes on on a second line before it is cut; on a phone it is read whole. */
+@media (min-width: 761px) {
+  .cell-line--title > a {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
 .cell-line--whole {
   white-space: normal;
 }
@@ -1721,11 +1732,6 @@ legend.field__label {
   font-size: var(--font-size-mono);
 }
 
-/* A smaller face on the same baseline would make its line, and the row, taller. */
-.table .mono:not(.cell-line__text) {
-  line-height: 1;
-}
-
 .field__input--code::placeholder {
   font-family: var(--font-sans);
   font-size: var(--font-size-body);
@@ -1925,6 +1931,8 @@ label > .checkbox {
 .long-text__text--folded:has(> .markdown) {
   display: block;
   max-height: calc(var(--long-text-lines) * var(--line-height-prose));
+  /* Paragraphs have space between them, so the fold may fall within a line: it fades out. */
+  mask-image: linear-gradient(to top, transparent, var(--color-text) var(--line-height-prose));
 }
 
 /* What a program printed: its first lines, quieter than what a person or
@@ -1974,14 +1982,17 @@ label > .checkbox {
   font-size: var(--font-size-mono);
 }
 
-/* A smaller face on the same baseline would make its line, and the row, taller. */
-.table .mono:not(.cell-line__text) {
-  line-height: 1;
-}
-
 .markdown strong,
 .markdown__heading {
   font-weight: var(--font-weight-strong);
+}
+
+/* What was said before, by another. */
+.markdown blockquote {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: var(--line-width) solid var(--color-line-drawing);
+  color: var(--color-text-secondary);
 }
 
 .markdown__code {

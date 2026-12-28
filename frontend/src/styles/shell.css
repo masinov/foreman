@@ -54,6 +54,7 @@
   height: var(--strip-height);
   gap: var(--space-3);
   padding: 0 var(--space-3) 0 var(--bar-padding);
+  border-bottom: var(--line-width) solid var(--color-line-frame);
 }
 
 /* The wordmark is the way home. */
@@ -86,7 +87,7 @@
 .bar__scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-2) var(--space-4);
   overflow-y: auto;
 }
 
@@ -117,6 +118,7 @@
   align-items: center;
   height: var(--strip-height);
   padding-inline: var(--space-2);
+  border-top: var(--line-width) solid var(--color-line-frame);
 }
 
 /* The search in the top bar. It gives way to the page's title before anything
@@ -492,6 +494,16 @@
   color: var(--color-text-secondary);
 }
 
+/* A list's name is a word, and one letter of it says nothing. */
+.path__link--short {
+  flex: none;
+  overflow: visible;
+}
+
+.path:has(> .path__link--short) {
+  flex: none;
+}
+
 .path__link:hover {
   color: var(--color-text);
 }
@@ -667,7 +679,6 @@
   .bar__head {
     justify-content: flex-start;
     padding-inline: var(--page-gutter);
-    border-bottom: var(--line-width) solid var(--color-line-frame);
   }
 
   .bar__scroll {

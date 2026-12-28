@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
-import { clearFindingCheck, declineFinding, listFindings, undoFindingDecision } from "../../api/findings";
+import { clearFindingCheck, declineFinding, listFindings, setFindingEscape, undoFindingDecision } from "../../api/findings";
 import { usePagedList } from "../../api/usePagedList";
 import { useDelayedFlag } from "../../api/useResource";
 import { Link, useHrefWith, useNavigate, useRoute } from "../../app/router";
@@ -31,7 +31,7 @@ import {
   SeverityDialog,
 } from "./FindingDialogs";
 import { FindingPanel } from "./FindingPanel";
-import { isUndecided, isUrgent, reporter, severityTone, stateTone, stateWords } from "./findingWords";
+import { isDecidable, isUndecided, isUrgent, reporter, severityTone, stateTone, stateWords } from "../shared/findingWords";
 import { SelectAll } from "./SelectAll";
 
 export const FINDINGS_PAGE = 50;
@@ -61,7 +61,7 @@ const TRACKS = {
   severity: "var(--finding-severity-width)",
   key: "minmax(var(--finding-key-width), max-content)",
   state: "var(--finding-state-width)",
-  by: "minmax(var(--finding-by-width), 1fr)",
+  by: "minmax(var(--finding-by-width), max-content)",
   date: "minmax(var(--finding-date-width), max-content)",
 };
 
@@ -77,6 +77,7 @@ const isTruthyFlag = (value) => value === "1" || value === "true";
 function knownOf(finding) {
   return [
     finding.state === "open_again" ? "Open again" : null,
+    finding.decision === "duplicate" ? "Duplicate" : null,
     finding.escape?.is_escape ? "Escape" : null,
     finding.sightings > 0 ? plural(finding.sightings, "sighting") : null,
   ].filter(Boolean);
@@ -142,7 +143,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   const later = toDecide.filter((finding) => !isUrgent(finding));
   const decided = items.filter((finding) => !isUndecided(finding));
   // Only rows still in the list count as selected: a reload can remove them.
-  const chosen = toDecide.filter((finding) => selected.has(finding.id));
+  const chosen = toDecide.filter((finding) => isDecidable(finding) && selected.has(finding.id));
 
   function select(findings, picked) {
     setSelected((previous) => {
@@ -183,6 +184,11 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         correctSeverity: setRegrading,
         markDuplicate: setDuplicating,
         setEscape: setEditingEscape,
+        clearEscape: (finding) =>
+          act(
+            () => setFindingEscape(client, projectId, finding.id, { clear: ["introduced_by", "missed_by", "missing_check"] }),
+            `Cleared the escape of ${finding.finding_key}.`,
+          ),
         recordCheck: setRecordingCheck,
         clearCheck: (finding) =>
           act(() => clearFindingCheck(client, projectId, finding.id), `Cleared the check recorded for ${finding.finding_key}.`),
@@ -191,10 +197,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
 
   const wanted = opened.toLowerCase();
   const isOpened = (finding) => Boolean(wanted) && [finding.finding_key, finding.id].some((name) => name?.toLowerCase() === wanted);
-
-  // As wide as the longest title of all the lists, so that who reported a finding is beside it and in one line in each.
-  const longest = Math.max(0, ...items.map((finding) => [finding.title, ...knownOf(finding)].join("  ").length));
-  const titleTrack = `minmax(var(--column-min-width), ${longest}ch)`;
 
   const columnsOf = ({ tight, states = false }) =>
     [
@@ -205,7 +207,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
             header: <span className="visually-hidden">Select</span>,
             track: "var(--checkbox-size)",
             render: (finding) =>
-              isUndecided(finding) ? (
+              isDecidable(finding) ? (
                 <Checkbox
                   aria-label={`Select: ${finding.finding_key} ${finding.title}`}
                   checked={selected.has(finding.id)}
@@ -225,7 +227,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         key: "title",
         phone: "main",
         header: "Finding",
-        track: tight ? "minmax(var(--column-min-width), 1fr)" : titleTrack,
+        track: "minmax(var(--column-min-width), 1fr)",
         render: (finding) => (
           <CellLine cutOnPhone>
             <Link
@@ -297,7 +299,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         title={title}
         count={count}
         attention={attention && canDecide}
-        actions={canDecide ? <SelectAll of={title} rows={findings} selected={selected} onToggle={select} /> : null}
+        actions={canDecide ? <SelectAll of={title} rows={findings.filter(isDecidable)} selected={selected} onToggle={select} /> : null}
       >
         {table(title, findings, { tight })}
       </Section>

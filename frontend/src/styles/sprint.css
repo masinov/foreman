@@ -5,10 +5,17 @@
   text-wrap: pretty;
 }
 
-/* What a task waits for ends its row, and keeps the room of what the other lists have there. */
+/* What a task waits for is over the last columns of the other lists, on two lines where it is long. */
 .task-list__wait {
-  max-width: var(--task-wait-max-width);
   color: var(--color-text-secondary);
+}
+
+.task-list__wait > .cell-line__text {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .task-list > tbody > tr:has(.task-list__move) {
@@ -20,29 +27,14 @@
   gap: var(--space-1);
 }
 
+/* Who finished it by hand goes under a title that leaves it no room. */
+.task-list--done .cell-line--title {
+  flex-wrap: wrap;
+}
+
 /* The lines a finished task changed are as quiet as the rest of its row. */
 .task-list--done td [class*="tone-"] {
   color: var(--color-text-quiet);
-}
-
-/* A title goes on on a second line before it is cut. */
-.task-list:not(.under-way) .cell-line > .row-link {
-  display: -webkit-box;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-/* One under way has its second line for what it does, so its title does only where the list is narrow. */
-@container page (max-width: 1099px) {
-  .task-list.under-way .cell-line > .row-link {
-    display: -webkit-box;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
 }
 
 /* A review's finding may have a paragraph for its title: the rest is on its page. */
@@ -55,14 +47,6 @@
   font-size: var(--font-size-label);
   line-height: var(--line-height-label);
   overflow-wrap: anywhere;
-}
-
-/* Tests, review and commit, parted by space. */
-.task-checks {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2);
 }
 
 /* Board (docs/design/look/03-board.html; it folds and fits the window as
@@ -84,9 +68,6 @@
 
 .board-note {
   border-top: var(--line-width) solid var(--color-line-frame);
-}
-
-.board-note {
   color: var(--color-text-quiet);
 }
 

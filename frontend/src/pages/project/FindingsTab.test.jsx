@@ -398,4 +398,24 @@ describe("the Findings tab", () => {
       }),
     ).toHaveValue("caught_by_review");
   });
+
+  it("offers Undo alone on a duplicate, whose state is the one of the finding it repeats", async () => {
+    const F9 = finding("f-9", "FOR-F9", "The same again", { decision: "duplicate", duplicate_of: { id: "f-1", finding_key: "FOR-F1", title: F1.title } });
+    await renderFindings(ALL_PAGE, findingsRoutes([F1, F9]));
+    expect(screen.queryByRole("checkbox", { name: /FOR-F9/ })).toBeNull();
+    open(F9);
+    expect(within(opened()).getByRole("button", { name: "Undo decision on FOR-F9" })).toBeInTheDocument();
+    for (const name of [/^Accept /, /^Decline /]) expect(within(opened()).queryByRole("button", { name })).toBeNull();
+  });
+
+  it("clears an escape set by mistake", async () => {
+    const routes = findingsRoutes([F1]);
+    routes["POST /api/v1/projects/foreman/findings/f-1/escape"] = F1;
+    const { fetchImpl } = await renderFindings(PAGE, routes);
+    open(F1);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear escape" }));
+    expect(await screen.findByText("Cleared the escape of FOR-F1.")).toBeInTheDocument();
+    const [call] = calls(fetchImpl, "POST", "/api/v1/projects/foreman/findings/f-1/escape");
+    expect(call.body).toEqual({ clear: ["introduced_by", "missed_by", "missing_check"] });
+  });
 });

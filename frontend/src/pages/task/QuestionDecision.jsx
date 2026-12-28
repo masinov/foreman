@@ -49,65 +49,69 @@ export function QuestionDecision({ task, onDecided }) {
   return (
     <section className="decision decision--question" aria-labelledby="task-decision">
       <form className="decision__body" onSubmit={answer} noValidate>
-        <h2 className="decision__question" id="task-decision">
-          <InlineMarkdown text={asked.question} />
-        </h2>
-        <p className="decision__detail">
-          {asked.role_id ? `${humanize(asked.role_id)} asked this` : "An agent asked this"}
-          {asked.step ? ` at ${humanize(asked.step)}` : ""}.
-        </p>
-        {options.length ? (
-          <fieldset className="question__options">
-            <legend className="visually-hidden">Options</legend>
-            {options.map((words, index) => {
-              const number = index + 1;
-              return (
-                <label className="question__option" key={number}>
-                  <Radio
-                    name={`question-${task.id}`}
-                    checked={option === number}
-                    onChange={() => setOption(number)}
-                    // A chosen option is cleared by choosing it again, so a
-                    // person can still answer in words alone.
-                    onClick={() => {
-                      if (option === number) setOption(null);
-                    }}
-                  />
-                  <span className="question__words">
-                    {number}. <InlineMarkdown text={words} />
-                    {number === recommended ? <span className="question__recommended"> Recommended</span> : null}
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
-        ) : null}
-        {recommended ? (
-          <p className="decision__detail question__why">
-            Recommended: option {recommended}.{" "}
-            {asked.recommendation?.why ? <InlineMarkdown text={asked.recommendation.why} /> : null}
+        <div className="question__asked">
+          <h2 className="decision__question" id="task-decision">
+            <InlineMarkdown text={asked.question} />
+          </h2>
+          <p className="decision__detail">
+            {asked.role_id ? `${humanize(asked.role_id)} asked this` : "An agent asked this"}
+            {asked.step ? ` at ${humanize(asked.step)}` : ""}.
           </p>
-        ) : null}
-        <Field
-          label="Or answer in your own words"
-          multiline
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        {refusal ? (
-          <p className="notice notice--error" role="alert">
-            {refusal}
-          </p>
-        ) : null}
-        <div className="decision__actions question__actions">
-          <Button variant="primary" type="submit" disabled={pending || !ready}>
-            {pending ? "Recording…" : "Answer"}
-          </Button>
-          {option !== null ? (
-            <Button variant="ghost" disabled={pending} onClick={() => setOption(null)}>
-              Clear the choice
-            </Button>
+        </div>
+        <div className="question__answer">
+          {options.length ? (
+            <fieldset className="question__options">
+              <legend className="visually-hidden">Options</legend>
+              {options.map((words, index) => {
+                const number = index + 1;
+                return (
+                  <label className="question__option" key={number}>
+                    <Radio
+                      name={`question-${task.id}`}
+                      checked={option === number}
+                      onChange={() => setOption(number)}
+                      // A chosen option is cleared by choosing it again, so a
+                      // person can still answer in words alone.
+                      onClick={() => {
+                        if (option === number) setOption(null);
+                      }}
+                    />
+                    <span className="question__words">
+                      {number}. <InlineMarkdown text={words} />
+                      {number === recommended ? <span className="question__recommended"> Recommended</span> : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
           ) : null}
+          {recommended ? (
+            <p className="decision__detail question__why">
+              Recommended: option {recommended}.{" "}
+              {asked.recommendation?.why ? <InlineMarkdown text={asked.recommendation.why} /> : null}
+            </p>
+          ) : null}
+          <Field
+            label="Or answer in your own words"
+            multiline
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          {refusal ? (
+            <p className="notice notice--error" role="alert">
+              {refusal}
+            </p>
+          ) : null}
+          <div className="decision__actions question__actions">
+            <Button variant="primary" type="submit" disabled={pending || !ready}>
+              {pending ? "Recording…" : "Answer"}
+            </Button>
+            {option !== null ? (
+              <Button variant="ghost" disabled={pending} onClick={() => setOption(null)}>
+                Clear the choice
+              </Button>
+            ) : null}
+          </div>
         </div>
       </form>
     </section>

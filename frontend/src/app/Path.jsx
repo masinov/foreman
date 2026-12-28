@@ -25,6 +25,9 @@ export function parentOf(route, params, { sprint = null, task = null, query = nu
   return sprint ? { label: sprint.title, href: paths.sprint(sprint.id), here } : null;
 }
 
+// A parent named by a word stays whole, and a longer one gives way before the title does.
+const SHORT = 12;
+
 /** The path in the top bar: the page this one is inside. On a phone it is the way back. */
 export function Path({ parent, phone }) {
   if (!parent) return null;
@@ -36,7 +39,7 @@ export function Path({ parent, phone }) {
         </Link>
       ) : (
         <>
-          <Link className="path__link" href={parent.href} title={parent.label}>
+          <Link className={`path__link${parent.label.length <= SHORT ? " path__link--short" : ""}`} href={parent.href} title={parent.label}>
             {parent.label}
           </Link>
           <span className="path__slash" aria-hidden="true">

@@ -26,8 +26,10 @@ export function TasksUnderWay({ sprint, engine, revision }) {
     if (revision) reload();
   }, [revision, reload]);
   const placeholder = useDelayedFlag(tasks.loading && !tasks.data);
-  const columns = underWayColumns(engine);
   const underWay = tasks.data?.filter((task) => UNDER_WAY.has(task.status));
+  // Before a step has cost anything there is no column of costs.
+  const spent = !underWay || underWay.some((task) => task.totals?.total_cost_usd ?? task.cost_usd);
+  const columns = underWayColumns(engine).filter((column) => spent || column.key !== "spend");
   return (
     <Section
       id="under-way-title"

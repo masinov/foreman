@@ -32,7 +32,9 @@ const EMPTY_BY = "Nothing in this sprint matches these filters.";
 const BY_HAND = {
   closed: K.taskCompleted,
   cancelled: K.taskCancelled,
+  blocked: K.taskBlocked,
   unblocked: K.taskUnblocked,
+  reopened: K.taskReopened,
   "merge corrected": K.mergeCorrected,
   "accepted a frozen change": K.frozenAccepted,
   "released from its gate": K.gateReleased,
@@ -90,7 +92,7 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
             By
           </label>
           <Select id={byId} className="tabs__select" value={by} onChange={(event) => setBy(event.target.value)}>
-            <option value="">Everyone</option>
+            <option value="">Everybody</option>
             {byOptions(list.meta?.who, by).map((value) => (
               <option key={value} value={value}>
                 {whoWord(value)}

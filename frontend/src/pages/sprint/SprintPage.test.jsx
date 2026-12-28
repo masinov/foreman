@@ -359,9 +359,19 @@ describe("beside the list", () => {
     await renderSprint("/dashboard/sprints/sprint-56", routes);
     const region = await screen.findByRole("region", { name: /^Findings from this sprint/ });
     const items = within(region).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual(["FOR-F41OpenFinding 41", "FOR-F40DeclinedFinding 40"]);
+    expect(items.map((item) => item.textContent)).toEqual(["FOR-F41S3, openFinding 41", "FOR-F40S3, declinedFinding 40"]);
     expect(within(items[0]).getByRole("link", { name: "Finding 41" }).getAttribute("href")).toMatch(/findings.*FOR-F41/);
-    expect(within(items[0]).getByText("Open").closest(".tone-attention, .status--attention, .status")).not.toBeNull();
+  });
+
+  it("colours a finding that waits for a decision only where it is urgent", async () => {
+    const routes = sprintRoutes();
+    routes[FINDINGS_URL] = { findings: [finding(41, "open", "open", { severity: "S2" }), finding(40, "open", "open"), finding(39, "fixed", "fixed", { severity: "S1" })] };
+    await renderSprint("/dashboard/sprints/sprint-56", routes);
+    const region = await screen.findByRole("region", { name: /^Findings from this sprint/ });
+    const coloured = (words) => within(region).getByText(words).closest(".status").className;
+    expect(coloured("S2, open")).toContain("status--attention");
+    expect(coloured("S3, open")).toContain("status--idle");
+    expect(coloured("S1, fixed")).toContain("status--idle");
   });
 
   it("shows five findings, and the rest when asked", async () => {
@@ -1011,7 +1021,7 @@ describe("activity", () => {
     await screen.findByRole("table", { name: /^Activity/ });
     const by = screen.getByLabelText("By");
     expect(within(by).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Everyone",
+      "Everybody",
       "Code reviewer",
       "Developer",
       "Foreman",
