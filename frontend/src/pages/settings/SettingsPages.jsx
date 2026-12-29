@@ -4,9 +4,8 @@ import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { useNavigate, useRoute } from "../../app/router";
-import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
-import { Tabs } from "../../ui/Tabs";
+import { Tabs, TabSlot } from "../../ui/Tabs";
 import { PageHead } from "../../ui/PageHead";
 import { NoProjectPage } from "../status/NoProjectPage";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
@@ -23,7 +22,9 @@ import "../../styles/settings.css";
  * Project settings is a page of its own, not a tab of the project: a title
  * and its tabs, and nothing of the project page's (no work, no Needs you).
  */
-function SettingsLayout({ projectId, controls = null, onBeforeNavigate = null, children }) {
+function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
+  // Where the open tab puts its own button (TabControls).
+  const [slot, setSlot] = useState(null);
   const workspace = useResource(["workspace"], getWorkspace);
   const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
   if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
@@ -37,18 +38,19 @@ function SettingsLayout({ projectId, controls = null, onBeforeNavigate = null, c
       ) : null}
       <Tabs
         label="Project settings"
-        controls={controls}
+        slot={setSlot}
         onBeforeNavigate={onBeforeNavigate}
         items={[
           { href: paths.projectSettings(projectId), label: "General" },
           { href: paths.projectSettingsWorkflow(projectId), label: "Workflow" },
           { href: paths.projectSettingsRoles(projectId), label: "Roles" },
           { href: paths.projectSettingsPeople(projectId), label: "People" },
-          // Only what waits is counted, so none is said by no figure.
-          { href: paths.projectNotes(projectId), label: "Notes", count: project?.notes_to_decide || null, attention: true },
+          { href: paths.projectNotes(projectId), label: "Notes", waiting: project?.notes_to_decide },
         ]}
       />
-      <Page>{children}</Page>
+      <TabSlot.Provider value={slot}>
+        <Page>{children}</Page>
+      </TabSlot.Provider>
     </Page>
   );
 }
@@ -69,9 +71,6 @@ const TABS = {
 export function ProjectSettingsPage({ params, routeName }) {
   const [generalDirty, setGeneralDirty] = useState(false);
   const [pendingHref, setPendingHref] = useState(null);
-  // Writing a note begins on the tab line: the Notes tab says whether the person may.
-  const [mayWrite, setMayWrite] = useState(false);
-  const [writing, setWriting] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -82,10 +81,7 @@ export function ProjectSettingsPage({ params, routeName }) {
   }, [routeName]);
 
   const Tab = TABS[routeName] ?? GeneralTab;
-  const onNotes = routeName === "project-settings-notes";
-  let tabProps = {};
-  if (routeName === "project-settings") tabProps = { onDirtyChange: setGeneralDirty };
-  else if (onNotes) tabProps = { writing, onWritingEnd: () => setWriting(false), onMayWrite: setMayWrite };
+  const tabProps = routeName === "project-settings" ? { onDirtyChange: setGeneralDirty } : {};
   const onBeforeNavigate = (href) => {
     if (routeName === "project-settings" && generalDirty) {
       setPendingHref(href);
@@ -95,17 +91,7 @@ export function ProjectSettingsPage({ params, routeName }) {
   };
 
   return (
-    <SettingsLayout
-      projectId={params.projectId}
-      onBeforeNavigate={onBeforeNavigate}
-      controls={
-        onNotes && mayWrite ? (
-          <Button icon="plus" onClick={() => setWriting(true)}>
-            Write a note
-          </Button>
-        ) : null
-      }
-    >
+    <SettingsLayout projectId={params.projectId} onBeforeNavigate={onBeforeNavigate}>
       <Tab projectId={params.projectId} {...tabProps} />
       <ConfirmDialog
         open={Boolean(pendingHref)}

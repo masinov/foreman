@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
@@ -7,7 +7,7 @@ import { listProjectResources, PLACES } from "../../api/resources";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Button } from "../../ui/Button";
+import { ControlLine, FilterGroup } from "../../ui/ControlLine";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { CouldNotShow } from "../status/CouldNotShow";
@@ -37,45 +37,37 @@ function useProjectResources(projectId) {
   return useResource(["project-resources", projectId], (client, options) => listProjectResources(client, projectId, options));
 }
 
-/** Which of a project's resources are listed, by where they are: `[filter, setFilter]` is the page's. */
-export function PlaceFilter({ filter, onChange }) {
-  return (
-    <div className="filter-group" role="group" aria-label="Where">
-      {FILTERS.map((entry) => (
-        <Button
-          key={entry.key}
-          variant="ghost"
-          className="filter-group__option"
-          aria-pressed={entry.key === filter}
-          onClick={() => onChange(entry.key)}
-        >
-          {entry.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The workspace's Resources narrowed to one project: its own, and the server's
  * and the workers' its steps may hold, so that what it waits for is read in
  * one place. Read only (ADR-0017). `waits` shows how long each kept its steps
- * waiting instead of who holds it now.
+ * waiting instead of who holds it now. `choice` is which project it is, the
+ * first of what the list is filtered by.
  */
-export function ProjectResources({ projectId, filter, waits }) {
+export function ProjectResources({ projectId, choice, waits }) {
   const resources = useProjectResources(projectId);
   const placeholder = useDelayedFlag(resources.loading && !resources.data);
+  const [filter, setFilter] = useState("all");
   const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
   const href = (resource) => paths.projectResource(projectId, resource);
+  let content = null;
   if (resources.error && !resources.data) {
-    return (
+    content = (
       <p className="notice notice--error" role="alert">
         {resources.error}
       </p>
     );
-  }
-  if (!waits) return <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
-  return resources.data ? <Waits resources={resources.data} shown={shown} href={href} /> : null;
+  } else if (!waits) content = <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
+  else if (resources.data) content = <Waits resources={resources.data} shown={shown} href={href} />;
+  return (
+    <Section label={waits ? "Waits" : "Resources"}>
+      <ControlLine label="Filter resources">
+        {choice}
+        <FilterGroup label="Where" options={FILTERS} chosen={filter} onChoose={setFilter} />
+      </ControlLine>
+      {content}
+    </Section>
+  );
 }
 
 /** The tab Resources: each resource with who holds it and who waits. */
@@ -89,11 +81,7 @@ function Now({ resources, shown, filter, placeholder, href }) {
           to confirm.
         </p>
       ) : null}
-      {shown.length || placeholder ? (
-        <Section>
-          <ResourceTable caption="Resources" resources={shown} placeholder={placeholder} href={href} />
-        </Section>
-      ) : null}
+      {shown.length || placeholder ? <ResourceTable caption="Resources" resources={shown} placeholder={placeholder} href={href} /> : null}
       {resources && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
     </>
   );
@@ -109,11 +97,7 @@ function Waits({ resources, shown, href }) {
     const all = shown.length === resources.length;
     return <p className="empty">No step has waited for {all ? "a resource" : "one of these"} this sprint.</p>;
   }
-  return (
-    <Section>
-      <WaitsTable resources={shown} href={href} />
-    </Section>
-  );
+  return <WaitsTable resources={shown} href={href} />;
 }
 
 /**

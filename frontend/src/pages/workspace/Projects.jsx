@@ -115,7 +115,11 @@ export function Projects({ projects, onChanged }) {
           <Table caption="Projects that do not run" columns={COLUMNS} rows={idle} hideHeader />
         </Section>
       ) : null}
-      {projects.length ? null : <p className="empty">No projects yet.</p>}
+      {projects.length ? null : (
+        <Section label="Projects">
+          <p className="empty">No projects yet.</p>
+        </Section>
+      )}
     </>
   );
 }

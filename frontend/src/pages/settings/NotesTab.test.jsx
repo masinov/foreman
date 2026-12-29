@@ -102,12 +102,11 @@ describe("the Notes tab", () => {
     expect(within(item("FOR-N5")).getByRole("link", { name: "gpu" })).toHaveAttribute("href", "/dashboard/machines/resources/gpu?worker=box&project=foreman");
   });
 
-  it("has the kept notes about machines beside the others, each machine with its own", async () => {
+  it("has the kept notes about machines among the kept ones, the machine's name a link", async () => {
     const kept = note("FOR-N8", { about: BOX, state: "kept", kept_by: "ana" });
     await open({ notes: [KEPT, kept] });
-    expect(keys(await region("Kept 1"))).toEqual(["FOR-N4"]);
-    expect(keys(await region("Machines’ notes 1"))).toEqual(["FOR-N8"]);
-    expect(within(await region("box")).getByRole("link", { name: "box" })).toHaveAttribute("href", "/dashboard/machines/workers/box");
+    expect(keys(await region("Kept 2")).sort()).toEqual(["FOR-N4", "FOR-N8"]);
+    expect(within(item("FOR-N8")).getByRole("link", { name: "box" })).toHaveAttribute("href", "/dashboard/machines/workers/box");
     expect(actions("FOR-N8")).toEqual(["Discard"]);
   });
 
@@ -206,7 +205,7 @@ describe("the Notes tab", () => {
     fireEvent.change(within(dialog).getByLabelText("Why discard it"), { target: { value: "No longer true" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
     await region("Kept 1");
-    expect(screen.getByRole("group", { name: "Notes" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Notes" })).toHaveFocus();
     expect(posts(fetchImpl).map((call) => call.body)).toEqual([{ severity: "S3" }, { reason: "No longer true" }]);
   });
 

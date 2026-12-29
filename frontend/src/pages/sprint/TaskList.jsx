@@ -6,8 +6,8 @@ import { reorderTask } from "../../api/tasks";
 import { paths } from "../../app/paths";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
+import { Group } from "../../ui/Group";
 import { LinesChanged } from "../../ui/LinesChanged";
-import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
 import { CellLine, Table, TITLE_FIRST } from "../../ui/Table";
 import { formatDayTime, formatNear, formatTook, ordinal, upperFirst } from "../../ui/format";
@@ -16,7 +16,7 @@ import { finishedByHand } from "../shared/finishWords";
 import { listParts, stateOf } from "./taskStage";
 import { TaskTitle, typeColumn, underWayColumns } from "./underWay";
 
-// The lists stand under one another, so what they share has one width in all of them.
+// The groups stand under one another, so what they share has one width in all of them.
 const TRACKS = {
   state: "minmax(var(--task-state-width), max-content)",
   key: "minmax(var(--task-key-width), max-content)",
@@ -139,31 +139,29 @@ function ToDo({ tasks, source, engine, onReordered }) {
   ];
 
   return (
-    <>
-      <Section
-        ref={root}
-        id="to-do-title"
-        title="To do"
-        count={tasks.length}
-        actions={
-          canOrder ? (
-            <Button icon="updown" aria-pressed={ordering} onClick={() => setOrdering(!ordering)}>
-              Change order
-            </Button>
-          ) : null
-        }
-      >
-        {error ? (
-          <p className="notice notice--error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <Table caption="To do" columns={columns} rows={rows} rowHref={hrefOf} hideHeader className="task-list" />
-      </Section>
+    <Group
+      ref={root}
+      id="to-do-title"
+      title="To do"
+      count={tasks.length}
+      actions={
+        canOrder ? (
+          <Button icon="updown" aria-pressed={ordering} onClick={() => setOrdering(!ordering)}>
+            Change order
+          </Button>
+        ) : null
+      }
+    >
       <p className="visually-hidden" aria-live="polite">
         {moved?.said}
       </p>
-    </>
+      {error ? (
+        <p className="notice notice--error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <Table caption="To do" columns={columns} rows={rows} rowHref={hrefOf} hideHeader className="task-list" />
+    </Group>
   );
 }
 
@@ -213,29 +211,29 @@ const CANCELLED = [
 const isFinished = () => true;
 
 /**
- * The sprint's tasks in three lists (docs/design/look/02-sprint.html): under way,
+ * The sprint's tasks, one list in groups (docs/design/look/02-sprint.html): under way,
  * two lines each; to do, in the order they run; and done, the latest first. A
- * list with no task is not there, and cancelled ones have a list of their own.
+ * group with no task is not there, and cancelled ones have a group of their own.
  */
 export function TaskList({ tasks, engine, onReordered }) {
   const { underWay, toDo, done, cancelled } = listParts(tasks, engine);
   return (
     <>
       {underWay.length ? (
-        <Section id="under-way-title" title="Under way" count={underWay.length}>
+        <Group id="under-way-title" title="Under way" count={underWay.length}>
           <Table caption="Under way" columns={underWayColumns(engine, TRACKS)} rows={underWay} rowHref={hrefOf} running={(task) => stateOf(task, engine).tone === "running"} hideHeader className="under-way task-list" />
-        </Section>
+        </Group>
       ) : null}
       {toDo.length ? <ToDo tasks={toDo} source={tasks} engine={engine} onReordered={onReordered} /> : null}
       {done.length ? (
-        <Section id="done-title" title="Done" count={done.length}>
+        <Group id="done-title" title="Done" count={done.length}>
           <Table caption="Done" columns={DONE} rows={done} rowHref={hrefOf} finished={isFinished} hideHeader className="task-list task-list--done" />
-        </Section>
+        </Group>
       ) : null}
       {cancelled.length ? (
-        <Section id="cancelled-title" title="Cancelled" count={cancelled.length}>
+        <Group id="cancelled-title" title="Cancelled" count={cancelled.length}>
           <Table caption="Cancelled" columns={CANCELLED} rows={cancelled} rowHref={hrefOf} finished={isFinished} hideHeader className="task-list" />
-        </Section>
+        </Group>
       ) : null}
     </>
   );

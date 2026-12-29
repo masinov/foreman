@@ -2,7 +2,7 @@ import React, { useState } from "react";
 
 import { Link } from "../../app/router";
 import { Figures } from "../../ui/Figures";
-import { Section } from "../../ui/Section";
+import { Group } from "../../ui/Group";
 import { CellLine, Table } from "../../ui/Table";
 import { formatDayTime, formatNear, formatTime } from "../../ui/format";
 import { byDay } from "./activityDays";
@@ -99,14 +99,14 @@ export function ActivityFeed({ caption, items = [], ofOneDay = false, placeholde
 }
 
 /**
- * The same a day at a time, where the reader is: a section for each day, named
+ * The same a day at a time, where the reader is, for the block of that list: a group for each day, named
  * "Today", "Yesterday" or "Monday 21 December". The days are made from every item
  * there is, so a page of older ones goes on with the day the last one stopped in.
  */
 export function ActivityDays({ items, caption }) {
   return byDay(items, (item) => item.at).map((day) => (
-    <Section key={day.key} title={day.label}>
+    <Group key={day.key} title={day.label}>
       <ActivityFeed caption={`${caption}, ${day.label}`} items={day.items} ofOneDay />
-    </Section>
+    </Group>
   ));
 }

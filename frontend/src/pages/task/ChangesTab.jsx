@@ -314,7 +314,11 @@ export function ChangesTab({ task, changes, sawDiff }) {
     ) : null;
   }
   if (data.files.length === 0) {
-    return <p className="empty">{data.empty_reason || "The branch changes no file yet."}</p>;
+    return (
+      <Section id="task-files" title="Files">
+        <p className="empty">{data.empty_reason || "The branch changes no file yet."}</p>
+      </Section>
+    );
   }
   const selected = data.files.find((file) => file.path === picked) ?? data.files[0];
   const scope = scopeOf(data.files, dir);

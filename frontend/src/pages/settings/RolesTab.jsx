@@ -4,6 +4,7 @@ import { getProjectDefinitions } from "../../api/definitions";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Section";
+import { TabControls } from "../../ui/Tabs";
 import { Table } from "../../ui/Table";
 import { BrokenDefinitions } from "./BrokenDefinitions";
 import { BACKEND_NAMES, endsWords, originWords, toolsWords } from "./definitionWords";
@@ -36,66 +37,72 @@ export function RolesTab({ projectId = null }) {
   const { roles, vocabulary, blank, broken } = definitions.data;
   const edited = !editing ? null : editing.id === BLANK ? blank.role : roles.find((role) => role.id === editing.id);
 
+  const newRole = canEdit ? (
+    <Button icon="plus" onClick={() => setStarting(true)}>
+      New role
+    </Button>
+  ) : null;
+  // In a project's Settings the open tab says that these are the roles.
+  const heading = projectId ? { label: "Roles" } : { id: "workspace-roles", title: "Roles", count: roles.length, actions: newRole };
+
   return (
-    <Section
-      id="project-roles"
-      title="Roles"
-      count={roles.length}
-      actions={canEdit ? <Button icon="plus" onClick={() => setStarting(true)}>New role</Button> : null}
-    >
-      {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
+    <>
       <BrokenDefinitions kind="role" projectId={projectId} broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
-      <Table
-        caption="Roles"
-        rows={roles}
-        columns={[
-          {
-            key: "role",
-            header: "Role",
-            className: "definition__nowrap",
-            render: (role) => (
-              <>
-                <span className="row-subject definition__name">{role.name}</span>
-                {ORIGIN[role.origin] ? <span className="quiet"> {ORIGIN[role.origin]}</span> : null}
-              </>
-            ),
-          },
-          {
-            key: "model",
-            header: "Model",
-            track: "minmax(max-content, auto)",
-            className: "definition__nowrap secondary",
-            render: (role) =>
-              (role.models?.length ? role.models.join(", then ") : role.model) || (projectId ? "Project default" : "Each project's default"),
-          },
-          { key: "tools", phone: "opened", header: "Tools", className: "secondary", render: (role) => toolsWords(role.tools) },
-          { key: "ends", phone: "opened", header: "Ends with", className: "secondary", render: endsWords },
-          {
-            key: "used",
-            phone: "opened",
-            header: "Used by",
-            track: "minmax(var(--column-list-width), var(--column-text-width))",
-            className: "secondary",
-            render: (role) =>
-              role.used_by.length ? role.used_by.join(", ") : <span className="quiet">No workflow</span>,
-          },
-          { key: "backend", header: "Runs on", track: "minmax(max-content, auto)", className: "definition__nowrap secondary", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
-          ...(canEdit
-            ? [
-              {
-                key: "open",
-                header: <span className="visually-hidden">Actions</span>,
-                actions: true,
-                render: (role) => (
-                  <Button aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
-                      Edit
-                  </Button>
-                ),
-              },
-            ]
-            : []),
-        ]}
-      />
+      {projectId ? <TabControls>{newRole}</TabControls> : null}
+      <Section {...heading}>
+        {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
+        <Table
+          caption="Roles"
+          rows={roles}
+          columns={[
+            {
+              key: "role",
+              header: "Role",
+              className: "definition__nowrap",
+              render: (role) => (
+                <>
+                  <span className="row-subject definition__name">{role.name}</span>
+                  {ORIGIN[role.origin] ? <span className="quiet"> {ORIGIN[role.origin]}</span> : null}
+                </>
+              ),
+            },
+            {
+              key: "model",
+              header: "Model",
+              track: "minmax(max-content, auto)",
+              className: "definition__nowrap secondary",
+              render: (role) =>
+                (role.models?.length ? role.models.join(", then ") : role.model) || (projectId ? "Project default" : "Each project's default"),
+            },
+            { key: "tools", phone: "opened", header: "Tools", className: "secondary", render: (role) => toolsWords(role.tools) },
+            { key: "ends", phone: "opened", header: "Ends with", className: "secondary", render: endsWords },
+            {
+              key: "used",
+              phone: "opened",
+              header: "Used by",
+              track: "minmax(var(--column-list-width), var(--column-text-width))",
+              className: "secondary",
+              render: (role) =>
+                role.used_by.length ? role.used_by.join(", ") : <span className="quiet">No workflow</span>,
+            },
+            { key: "backend", header: "Runs on", track: "minmax(max-content, auto)", className: "definition__nowrap secondary", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
+            ...(canEdit
+              ? [
+                {
+                  key: "open",
+                  header: <span className="visually-hidden">Actions</span>,
+                  actions: true,
+                  render: (role) => (
+                    <Button aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+                        Edit
+                    </Button>
+                  ),
+                },
+              ]
+              : []),
+          ]}
+        />
+      </Section>
       <StartFrom
         open={starting}
         kind="role"
@@ -119,6 +126,6 @@ export function RolesTab({ projectId = null }) {
           definitions.reload();
         }}
       />
-    </Section>
+    </>
   );
 }

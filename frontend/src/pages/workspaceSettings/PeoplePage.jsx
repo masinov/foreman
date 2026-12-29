@@ -2,9 +2,10 @@ import React from "react";
 
 import { Page } from "../../ui/Page";
 import { PageHead } from "../../ui/PageHead";
+import { Section } from "../../ui/Section";
 import { getSession } from "../../api/access";
 import { useResource } from "../../api/useResource";
-import { PeopleSection } from "./PeopleSection";
+import { Accounts } from "./Accounts";
 
 import "../../styles/settings.css";
 import "../../styles/workspaceSettings.css";
@@ -18,10 +19,11 @@ export function PeoplePage() {
   const session = useResource(["session"], getSession);
   return (
     <Page className="workspace-settings">
-      <PageHead title="People" />
-      {session.data?.is_administrator ? <PeopleSection /> : null}
+      {session.data?.is_administrator ? <Accounts /> : <PageHead title="People" />}
       {session.data && !session.data.is_administrator ? (
-        <p className="empty">Only an administrator sees and manages the accounts.</p>
+        <Section label="People">
+          <p className="empty">Only an administrator sees and manages the accounts.</p>
+        </Section>
       ) : null}
       {session.error ? (
         <p className="notice notice--error" role="alert">

@@ -86,8 +86,8 @@ export function FinishedList({ projectId }) {
   );
   const left = (list.total ?? 0) - (list.items?.length ?? 0);
   return (
-    <>
-      <ControlLine>
+    <Section label="Finished sprints">
+      <ControlLine label="Filter finished sprints">
         <Field
           label="Filter finished sprints"
           hideLabel
@@ -105,7 +105,7 @@ export function FinishedList({ projectId }) {
       ) : null}
       {list.items?.length === 0 ? <p className="empty">{q ? `No finished sprint matches “${q}”.` : "No sprint has finished yet."}</p> : null}
       {list.items?.length ? (
-        <Section label="Finished sprints">
+        <>
           <Table caption="Finished sprints" columns={COLUMNS} rows={list.items} className="finished" />
           <ListPager
             more={`Show ${Math.min(FINISHED_PAGE, left)} more`}
@@ -122,9 +122,9 @@ export function FinishedList({ projectId }) {
               </Button>
             ) : null}
           </ListPager>
-        </Section>
+        </>
       ) : null}
-    </>
+    </Section>
   );
 }
 
