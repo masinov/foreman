@@ -82,6 +82,7 @@
 
 /* The wordmark is the way home. */
 .bar__home {
+  align-self: stretch;
   display: inline-flex;
   align-items: center;
   border-radius: var(--radius-code);

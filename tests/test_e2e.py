@@ -1160,15 +1160,17 @@ class TestBacklogFindingsAndNotes:
         }).length""") == 0
 
     @pytest.mark.parametrize("width", [1440, 1024, 390])
-    def test_a_finding_is_one_line_that_opens_beside_the_list_or_as_a_page_of_its_own(
+    def test_a_finding_is_a_short_row_that_opens_beside_the_list_or_as_a_page_of_its_own(
         self, page: Page, live_dashboard_url: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, "findings", width)
         title = page.get_by_role("link", name=re.compile("^On a phone the sprint's Activity"))
-        assert title.bounding_box()["height"] <= 24
+        # A title goes on on a second line before it is cut, and beside a side bar or on a narrow page on two more.
+        lines = 4 if width == 1024 else 2
+        assert 20 < title.bounding_box()["height"] <= 20 * lines
         rows = page.locator(".findings__table > tbody > tr").evaluate_all(
             "(rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height))")
-        assert rows <= (41 if width > 390 else 63)
+        assert rows <= 20 * lines + (14 if width > 390 else 36)
         words = page.get_by_text(re.compile("LAST WORDS$"))
         opened = page.get_by_role("complementary", name="The opened finding")
         title.focus()
@@ -1447,7 +1449,7 @@ class TestSettingsWorkflowsAndMachines:
             // The details column and the second column of the settings have an edge of their own.
             const apart = "aside, .settings-columns__column + .settings-columns__column";
             for (const each of main.querySelectorAll(".section-heading__title")) if (!each.closest(apart)) seen.push(each);
-            for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines__tab table"))
+            for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines-tab table"))
                 seen.push(table.querySelector("th"), table.querySelector("tbody td"));
             const textAt = (each) => {
                 const words = document.createRange();
@@ -1986,26 +1988,33 @@ class TestTheLook:
         light = look_support.lightest(page, ".signed-out__brand .logo")
         assert min(light["corners"]) >= 100 and light["behind"] <= 45, light
 
-    def test_what_opens_over_a_page_is_read_and_has_no_blocks(self, page: Page, live_dashboard_url: str) -> None:
-        def seen(name: str) -> None:
-            found = look_support.measure(page)
-            assert found["contrast"] == [], name
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_what_opens_over_a_page_is_read_and_reached(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        def holds(name: str) -> None:
+            seen = look_support.measure(page)
+            assert {rule: seen[rule] for rule in ("contrast", "touch", "sideways") if seen[rule]} == {}, name
 
-        self._open(page, live_dashboard_url, "a project", 1440)
+        self._open(page, live_dashboard_url, "a project", width)
         page.get_by_role("button", name="New sprint").first.click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_be_visible()
-        assert dialog.evaluate("(el) => [getComputedStyle(el).borderRadius, getComputedStyle(el).backgroundColor, el.querySelectorAll('.section').length]") == ["12px", "rgb(27, 32, 38)", 0]
-        seen("the dialog")
+        # A dialog has no blocks in it.
+        assert dialog.evaluate("""(el) => [getComputedStyle(el).borderRadius, getComputedStyle(el).backgroundColor,
+            el.querySelectorAll(".section").length]""") == ["12px", "rgb(27, 32, 38)", 0]
+        holds("the dialog")
         page.keyboard.press("Escape")
-        page.locator(".strip .menu__trigger").last.click()
+        page.locator(".menu__trigger:visible").last.click()
         expect(page.get_by_role("menu")).to_be_visible()
-        seen("the menu")
+        holds("a menu")
         page.keyboard.press("Escape")
         page.get_by_role("button", name="Manager", exact=True).click()
         expect(page.locator(".manager-slot")).to_be_visible()
-        page.wait_for_timeout(400)
-        seen("the side bar")
+        holds("the side bar")
+        if width == 390:
+            page.keyboard.press("Escape")
+            page.locator(".strip__menu").first.click()
+            expect(page.locator(".bar--drawer")).to_be_visible()
+            holds("the menu of a phone")
 
     def test_the_pattern_is_served_by_foreman(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "projects", 1440)

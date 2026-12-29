@@ -68,6 +68,7 @@ for (const block of all) {
         lists.push(says(block));
         const names = block.querySelector("thead tr");
         if (names && shown(names)) {
+            if (names.getBoundingClientRect().top - block.getBoundingClientRect().top > 2) found.band.push(`${says(block)}: something over its columns`);
             const first = [...names.cells].find((cell) => shown(cell) && cell.textContent.trim() && !cell.querySelector(".visually-hidden"));
             if (!near(names.getBoundingClientRect().height, 45, 1.1)) found.band.push(`${says(block)}: columns ${names.getBoundingClientRect().height}px high`);
             if (first && !near(words(first).left - edge, pad) && !names.querySelector("input")) found.band.push(`${says(block)}: columns ${words(first).left - edge}px from the border`);
@@ -153,6 +154,9 @@ if (phone) for (const el of document.querySelectorAll("a[href], button, input, s
     const target = row ?? el.closest("label") ?? el;
     const [box] = (row ?? el).getClientRects(), x = box.left + box.width / 2, middle = box.top + box.height / 2;
     const reached = (y) => { const hit = document.elementFromPoint(x, y); return hit !== null && target.contains(hit); };
+    /* What lies under something that was opened is not touched meanwhile. */
+    const under = document.elementFromPoint(x, middle)?.closest("[role=dialog], [role=menu], [role=presentation], .dialog-backdrop, .bar, .manager-slot, .find__list, .switcher__list");
+    if (!reached(middle) && under && !under.contains(el)) continue;
     if (!reached(middle)) { if (middle > 0 && middle < innerHeight && x > 0 && x < innerWidth) found.touch.push(`${says(el)}: covered`); continue; }
     let up = 0, down = 0;
     while (up < 40 && reached(middle - up - 1)) up += 1;
@@ -205,9 +209,15 @@ return texts.map(({ text, colour, box: [left, top, right, bottom] }) => {
 }""" % _HELPERS
 
 
+#: What fades or slides in has done so.
+_STILL = """() => Promise.allSettled(document.getAnimations()
+    .filter((each) => each.effect.getTiming().iterations !== Infinity).map((each) => each.finished)).then(() => null)"""
+
+
 def measure(page: Any) -> dict[str, Any]:
     """What breaks the look on the open page, by rule, and how many blocks it has."""
 
+    page.evaluate(_STILL)
     size = page.viewport_size
     phone = size["width"] <= PHONE
     if phone:

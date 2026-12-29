@@ -229,7 +229,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         header: "Finding",
         track: "minmax(var(--column-min-width), 1fr)",
         render: (finding) => (
-          <CellLine cutOnPhone>
+          <CellLine title cutOnPhone>
             <Link
               className="row-link"
               href={openedHref(finding)}

@@ -119,19 +119,19 @@ function WorkersTab({ workers, projectNames, placeholder }) {
   const states = (workers ?? []).map((worker) => workerState(worker));
   const count = (state) => states.filter((entry) => entry === state).length;
   return (
-    <Section>
-      <div className="machines__tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
-        {workers ? (
-          <Facts
-            items={[
-              { key: "workers", value: plural(workers.length, "worker") },
-              { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
-              { key: "idle", value: `${count("idle")} idle` },
-              { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
-              count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
-            ]}
-          />
-        ) : null}
+    <div className="page-stack machines-tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
+      {workers ? (
+        <Facts
+          items={[
+            { key: "workers", value: plural(workers.length, "worker") },
+            { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
+            { key: "idle", value: `${count("idle")} idle` },
+            { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
+            count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
+          ]}
+        />
+      ) : null}
+      <Section>
         <Table
           caption="Workers"
           className="workers"
@@ -164,8 +164,8 @@ function WorkersTab({ workers, projectNames, placeholder }) {
             },
           ]}
         />
-      </div>
-    </Section>
+      </Section>
+    </div>
   );
 }
 

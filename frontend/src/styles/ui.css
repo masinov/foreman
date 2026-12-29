@@ -1203,7 +1203,15 @@
   text-overflow: ellipsis;
 }
 
-/* A title goes on on a second line before it is cut; on a phone it is read whole. */
+/* A title goes on on a second line before it is cut; on a phone it is read whole, but where the row opens to it. */
+.cell-line--cut.cell-line--title > a {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 @media (min-width: 761px) {
   .cell-line--title > a {
     display: -webkit-box;
@@ -2136,6 +2144,10 @@ label > .checkbox {
 
 /* Checks: tests, review and commit, each word in the colour of its result */
 .checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
   white-space: nowrap;
   color: var(--color-text-secondary);
 }

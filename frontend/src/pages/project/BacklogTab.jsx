@@ -212,7 +212,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         fill: true,
         render: (task) => (
           <>
-            <CellLine>{link(task)}</CellLine>
+            <CellLine title>{link(task)}</CellLine>
             {task.filed_from ? (
               <p className="cell-under">
                 <FiledFrom task={task} />
@@ -257,7 +257,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       render: (task) => <Figures quiet>{task.priority ?? 0}</Figures>,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine>{link(task)}</CellLine> },
+    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine title>{link(task)}</CellLine> },
     ...(tight
       ? []
       : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),

@@ -64,14 +64,14 @@
 /* The list keeps the focus when what had it is gone; it is no control itself. */
 .resources:focus,
 .notes-tab:focus,
-.machines__tab:focus {
+.machines-tab:focus {
   outline: none;
   box-shadow: none;
 }
 
 .resources:focus-visible,
 .notes-tab:focus-visible,
-.machines__tab:focus-visible {
+.machines-tab:focus-visible {
   outline: var(--line-width) solid var(--color-focus);
   box-shadow: var(--focus-ring);
 }
@@ -183,11 +183,4 @@
   .note__words {
     flex-basis: 100%;
   }
-}
-
-/* What there is of the workers, in a word each: the first row of their list. */
-.machines__tab > .facts {
-  padding: var(--block-space) var(--block-padding);
-  border-bottom: var(--line-width) solid var(--color-line);
-  margin-inline: calc(-1 * var(--block-padding));
 }
