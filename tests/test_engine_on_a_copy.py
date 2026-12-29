@@ -10,7 +10,6 @@ these run where no container can be started (a review's sandbox);
 
 from __future__ import annotations
 
-import hashlib
 import os
 import socket
 import subprocess
@@ -19,12 +18,12 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 from starlette.testclient import TestClient
 
+from copy_support import TestServerContainer, copies, files, git
 from foreman.api.app import create_dashboard_app
 from foreman.cli.common import EXIT_SCHEMA_REFUSED
 from foreman.domain.errors import DatabaseCopyError
@@ -54,50 +53,10 @@ SENTENCE = (
 )
 
 
-class _TestServerContainer:
-    """The container a copy is made in, played by the tests' own server."""
-
-    socket_dir = None
-
-    def __init__(self, server) -> None:
-        self.server = server
-
-    def ensure_running(self) -> None:
-        pass
-
-    def create_database(self, _prefix: str) -> SimpleNamespace:
-        name, address = self.server.new_database(migrated=False)
-        return SimpleNamespace(role=name, address=address)
-
-    def drop(self, login: SimpleNamespace) -> None:
-        self.server.drop(login.role)
-
-    def release(self) -> None:
-        pass
-
-
 @pytest.fixture
 def make_copy(postgres_server, tmp_path: Path):
-    """Copies a store's database as a review's or a preview's is copied; dropped when the test ends."""
-
-    made = []
-
-    def make(store: ForemanStore) -> str:
-        directory = tmp_path / f"review-{len(made)}"
-        copy = make_review_copy(
-            store, None, directory, container_factory=lambda: _TestServerContainer(postgres_server)
-        )
-        assert copy is not None, copy_failure(directory)
-        made.append(copy)
-        return copy.location
-
-    yield make
-    for copy in made:
-        copy.drop()
-
-
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    with copies(postgres_server, tmp_path) as make:
+        yield make
 
 
 @pytest.fixture
@@ -106,17 +65,17 @@ def checkout(tmp_path: Path) -> Path:
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init")
-    _git(repo, "checkout", "-b", "main")
+    git(repo, "init")
+    git(repo, "checkout", "-b", "main")
     (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
     (repo / "README.md").write_text("# The real project\n", encoding="utf-8")
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-m", "chore: initial commit")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "chore: initial commit")
     context = repo / ".foreman"
     context.mkdir()
     for name in ("context.md", "status.md"):
         (context / name).write_text(f"the live engine's {name}\n", encoding="utf-8")
-    _git(repo, "worktree", "add", "-b", "fix/other", str(context / "worktrees" / "OTHER"))
+    git(repo, "worktree", "add", "-b", "fix/other", str(context / "worktrees" / "OTHER"))
     return repo
 
 
@@ -140,18 +99,6 @@ def live(store: ForemanStore, checkout: Path) -> ForemanStore:
 @pytest.fixture
 def copy(live: ForemanStore, make_copy) -> str:
     return make_copy(live)
-
-
-def _files(root: Path) -> dict[str, tuple[int, str]]:
-    """Every file under ``root``, git's own too, with when it was written and what it holds."""
-
-    return {
-        str(path.relative_to(root)): (
-            path.lstat().st_mtime_ns,
-            hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "",
-        )
-        for path in sorted(root.rglob("*"))
-    }
 
 
 def _rows(address: str) -> dict[str, int]:
@@ -201,7 +148,7 @@ def test_the_live_database_cannot_be_marked(live: ForemanStore) -> None:
 def test_a_copy_that_cannot_be_marked_is_not_made(live: ForemanStore, postgres_server, tmp_path: Path) -> None:
     with mock.patch("foreman.store.review_copy._mark_as_copy", side_effect=RuntimeError("no mark")):
         made = make_review_copy(
-            live, None, tmp_path / "r", container_factory=lambda: _TestServerContainer(postgres_server)
+            live, None, tmp_path / "r", container_factory=lambda: TestServerContainer(postgres_server)
         )
     assert made is None
     assert "no mark" in (copy_failure(tmp_path / "r") or "")
@@ -214,7 +161,7 @@ def test_a_copy_that_cannot_be_marked_is_not_made(live: ForemanStore, postgres_s
 @pytest.mark.parametrize("body", [{}, {"task_id": "task-1"}], ids=["start-worker", "run-next"])
 def test_the_dashboard_on_a_copy_starts_nothing(copy: str, checkout: Path, prefix: str, body: dict) -> None:
     client = TestClient(signed_in_dashboard_app(copy), base_url="https://testserver")
-    before = _files(checkout)
+    before = files(checkout)
 
     with mock.patch("subprocess.Popen") as started:
         answer = client.post(f"{prefix}/projects/project-1/agent/start", json=body)
@@ -223,7 +170,7 @@ def test_the_dashboard_on_a_copy_starts_nothing(copy: str, checkout: Path, prefi
     # The envelope every refusal has: the page shows its sentence.
     assert answer.json() == {"error": SENTENCE, "code": "database_copy"}
     started.assert_not_called()
-    assert _files(checkout) == before
+    assert files(checkout) == before
     assert _rows(copy) == NOTHING
 
 
@@ -279,7 +226,7 @@ def foreman(tmp_path: Path):
     ids=" ".join,
 )
 def test_an_engine_refuses_to_run_on_a_copy(copy: str, checkout: Path, foreman, command: tuple[str, ...]) -> None:
-    before = _files(checkout)
+    before = files(checkout)
 
     ended = foreman(copy, *command)
 
@@ -288,7 +235,7 @@ def test_an_engine_refuses_to_run_on_a_copy(copy: str, checkout: Path, foreman, 
     assert ended.stderr.strip() == SENTENCE
     assert ended.stdout == ""
     assert not foreman.agent_started.exists()
-    assert _files(checkout) == before
+    assert files(checkout) == before
     assert _rows(copy) == NOTHING
 
 
@@ -302,23 +249,23 @@ def test_a_copy_at_another_schema_is_refused_as_a_copy(
         held._connection.execute(
             "INSERT INTO schema_migrations (version, description, applied_at) VALUES (99999, 'later', now())"
         )
-    before = _files(checkout)
+    before = files(checkout)
 
     ended = foreman(copy, command, "project-1")
 
     assert ended.stderr.strip() == SENTENCE
-    assert _files(checkout) == before
+    assert files(checkout) == before
 
 
 def test_the_same_engine_runs_on_the_live_database(live: ForemanStore, checkout: Path, foreman) -> None:
     """What the tests above look at does change when an engine runs."""
 
-    before = _files(checkout)
+    before = files(checkout)
 
     foreman(live.location, "run", "project-1", "--task", "task-1")
 
     assert foreman.agent_started.exists()
-    assert _files(checkout) != before
+    assert files(checkout) != before
     assert _rows(live.location)["leases"] > 0
 
 
@@ -337,10 +284,10 @@ def test_the_same_engine_runs_on_the_live_database(live: ForemanStore, checkout:
 def test_the_engine_itself_refuses_a_copy(copy: str, checkout: Path, start) -> None:
     """Whoever starts it, past the command line's own check."""
 
-    before = _files(checkout)
+    before = files(checkout)
     with ForemanStore(copy) as held, pytest.raises(DatabaseCopyError):
         start(held)
-    assert _files(checkout) == before
+    assert files(checkout) == before
     assert _rows(copy) == NOTHING
 
 
@@ -362,7 +309,7 @@ def test_a_worker_stops_at_a_server_on_a_copy(copy: str, checkout: Path) -> None
         )
         following = _queue(held, held.get_project("project-1"), held.get_task("task-1"))
         [step] = held._connection.execute("SELECT id, state FROM worker_steps").fetchall()
-        before = _files(checkout)
+        before = files(checkout)
         harness = _Runner(lambda _config: iter(()))
         call = _call_through(create_dashboard_app(copy))
         worker = Worker("https://testserver", credential, runners={"claude_code": harness}, call=call)
@@ -375,7 +322,7 @@ def test_a_worker_stops_at_a_server_on_a_copy(copy: str, checkout: Path) -> None
         assert worker.run_step(step["id"]) is False
         assert harness.configs == []
         assert held.get_worker_step(step["id"]).state == step["state"]
-        assert _files(checkout) == before
+        assert files(checkout) == before
         following.close()
 
 
@@ -384,7 +331,7 @@ def test_the_worker_program_refuses_a_server_on_a_copy(copy: str, checkout: Path
 
     with ForemanStore(copy) as held:
         token = workers.add_worker(held, name="box", actor="tests").enrol_token
-    before = _files(checkout)
+    before = files(checkout)
     with _serving(copy) as server:
         enrolled = foreman(copy, "worker", "enrol", "--server", server, "--token", token, "--no-setup")
         # A machine enrolled at the live server, whose address now serves a copy.
@@ -400,7 +347,7 @@ def test_the_worker_program_refuses_a_server_on_a_copy(copy: str, checkout: Path
     assert ran.returncode == 1
     assert ran.stderr.strip().splitlines()[-1] == f"foreman: {SENTENCE}"
     assert not foreman.agent_started.exists()
-    assert _files(checkout) == before
+    assert files(checkout) == before
     assert _rows(copy) == NOTHING
 
 

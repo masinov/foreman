@@ -25,6 +25,7 @@ from foreman.api.context import ApiContext
 from foreman.domain.models import Sprint
 from foreman.engine import control
 from foreman.store import ForemanStore
+from foreman.mutations import workers
 from foreman.services import access
 from off_the_loop_support import Call, until
 from sign_in_support import signed_in_dashboard_app
@@ -224,6 +225,29 @@ def test_a_request_on_a_copy_changes_nothing_of_the_real_project(
         assert (refused.status_code, "is not running" in refused.text) == (400, True)
     elif not was_refused:
         assert refused.status_code == done.status_code, refused.text
+
+
+def test_a_worker_is_refused_whatever_it_asks_of_a_copy(database: str, real: RealProject, make_copy) -> None:
+    """With credentials the live database takes: a copy knows no worker, and no step of one."""
+
+    with ForemanStore(database) as store:
+        waiting = workers.add_worker(store, name="other", actor="tests").enrol_token
+        box = workers.enrol_worker(store, workers.add_worker(store, name="box", actor="tests").enrol_token)
+    copy = make_copy(real.store)
+    client = _client(copy)
+    before, held = real.as_it_is(), rows(copy)
+
+    for route in A_WORKERS:
+        method, path = route.split()
+        for name in ("step_id", "hold_action", "provider", "upstream_path:path"):
+            path = path.replace(f"{{{name}}}", {"hold_action": "ask", "provider": "anthropic"}.get(name, "x"))
+        with programs_started() as started:
+            answer = client.request(
+                method, f"/api/v1{path}", json={"token": waiting}, headers={"Authorization": f"Bearer {box.credential}"}
+            )
+        assert answer.status_code in (401, 409), (route, answer.text)
+        assert started == []
+    assert changed(before, real.as_it_is()) == [] and rows(copy) == held
 
 
 # --- What only reads --------------------------------------------------------------------
