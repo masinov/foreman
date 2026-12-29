@@ -261,7 +261,7 @@ class TestTheFrame:
         page.set_viewport_size({"width": width, "height": 844})
         page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
         strip = page.locator(".strip")
-        expect(strip.get_by_role("heading", level=1, name=self._LONG)).to_be_visible()
+        expect(strip.get_by_role("link", name="Back to Sprints")).to_be_visible()
         expect(strip.get_by_role("button", name="Pause")).to_be_visible()
         seen = strip.evaluate("""(strip) => {
             const boxes = [...strip.querySelectorAll(":is(h1, button, a, .page-state)")]
@@ -273,6 +273,34 @@ class TestTheFrame:
         }""")
         assert seen.pop("count") >= 5
         assert seen == {"over": [], "end": True, "sideways": False}
+
+    _TITLE = "Say what every step of every task did and what it rested on, in words a person who was away for weeks can follow at once"
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("title", ["A booking is kept", _TITLE], ids=["short", "120-characters"])
+    def test_a_sprint_s_title_is_whole_on_its_page(self, page: Page, live_dashboard_url: str, title: str, width: int) -> None:
+        def named(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "title": title})
+
+        assert len(self._TITLE) == 120
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}", named)
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
+        heading = page.get_by_role("main").get_by_role("heading", level=1, name=title)
+        expect(heading).to_be_visible()
+        assert heading.evaluate("""(h1) => {
+            const range = document.createRange();
+            range.selectNodeContents(h1);
+            const words = range.getBoundingClientRect(), box = h1.getBoundingClientRect(), style = getComputedStyle(h1);
+            const under = document.querySelector(".strip").getBoundingClientRect().bottom;
+            return {
+                cut: h1.scrollWidth > h1.clientWidth || h1.scrollHeight > h1.clientHeight + 1 || style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none",
+                inWindow: words.left >= 0 && words.right <= innerWidth && box.top >= under,
+                overGoal: box.bottom <= document.querySelector("[aria-label=Goal]").getBoundingClientRect().top + 1,
+            };
+        }""") == {"cut": False, "inWindow": True, "overGoal": True}
+        expect(page.locator(".strip").get_by_text(title)).to_have_count(0)
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024])
     def test_the_frame_s_lines_go_on_in_the_left_bar(self, page: Page, live_dashboard_url: str, width: int) -> None:
@@ -289,15 +317,15 @@ class TestTheFrame:
 
     @pytest.mark.parametrize("width", [1920, 1280, 1024, 761])
     def test_what_is_typed_in_the_search_can_be_read(self, page: Page, live_dashboard_url: str, width: int) -> None:
-        """The field gives way to the title down to its icon, and has to take its width back while it is used."""
+        """The field gives way to the path down to its icon, and has to take its width back while it is used."""
         def long_title(route) -> None:
             answer = route.fetch()
             route.fulfill(response=answer, json={**answer.json(), "title": self._LONG})
 
         page.route(f"**/api/v1/sprints/{_SPRINT_ID}", long_title)
         page.set_viewport_size({"width": width, "height": 844})
-        page.goto(f"{live_dashboard_url}/dashboard/sprints/{_SPRINT_ID}")
-        title = page.locator(".strip").get_by_role("heading", level=1, name=self._LONG)
+        page.goto(f"{live_dashboard_url}/dashboard/tasks/{_TASK_TODO_ID}")
+        title = page.locator(".strip").get_by_role("link", name=self._LONG)
         expect(title).to_be_visible()
         before = title.bounding_box()
         page.keyboard.press("/")
@@ -360,7 +388,7 @@ class TestTheFrame:
     def test_on_a_phone_the_drawer_has_the_bar_s_entries_and_search_opens(
         self, page: Page, live_dashboard_url: str
     ) -> None:
-        entries = ["All projects", "Overview", "Sprints", "Backlog", "Activity", "Settings"]
+        entries = ["All projects", "Sprints", "Backlog", "Activity", "Settings"]
         page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
         bar = page.get_by_role("navigation", name="E2E Test Project")
         expect(bar.get_by_role("link")).to_have_text([re.compile(f"^{name}") for name in entries])
@@ -476,13 +504,13 @@ class TestNeedsYou:
         page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": [asked], "total": 1}))
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(f"{live_dashboard_url}/dashboard")
-        words = page.locator(".needs-you").get_by_role("link", name=re.compile("^May the two checks"))
+        words = page.locator(".needs-you").get_by_text(re.compile("^May the two checks"))
         expect(words).to_be_visible()
-        assert words.evaluate("(link) => [getComputedStyle(link).overflow, link.clientHeight < 100]") == ["hidden", True]
+        assert words.evaluate("(words) => [getComputedStyle(words).overflow, words.clientHeight < 100]") == ["hidden", True]
 
     @pytest.mark.parametrize("width", [390, 660, 760, 1100, 1440])
     @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}"], ids=["workspace", "project"])
-    def test_a_long_sprint_title_is_cut_and_the_buttons_stay(
+    def test_the_buttons_stay_beside_what_they_decide(
         self, page: Page, live_dashboard_url: str, place: str, width: int
     ) -> None:
         def item(number: int, kind: str, **more: object) -> dict:
@@ -508,31 +536,27 @@ class TestNeedsYou:
         page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": items, "total": 3}))
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard{place}")
-        # Projects has a table, a project's Overview a card for each (docs/design/look/01-project.html).
-        rows = page.locator(".needs-you").locator("li" if place else "tbody tr")
+        rows = page.locator(".needs-you").locator("li")
         expect(rows).to_have_count(3)
         drawn = page.locator(".needs-you").evaluate("""(box) => ({
             sideways: document.documentElement.scrollWidth > window.innerWidth,
-            over: [...box.querySelectorAll(".table-scroll")].map((each) => each.scrollWidth - each.clientWidth),
+            over: [...box.querySelectorAll("li")].map((each) => each.scrollWidth - each.clientWidth),
             right: box.getBoundingClientRect().right,
-            buttons: [...box.querySelectorAll("li .button, tbody .button")].map((each) => each.getBoundingClientRect().right),
+            buttons: [...box.querySelectorAll("li .button")].map((each) => each.getBoundingClientRect().right),
         })""")
         assert not drawn["sideways"]
         assert all(over <= 0 for over in drawn["over"])
         assert len(drawn["buttons"]) == 3
         assert max(drawn["buttons"]) <= drawn["right"]
         under = rows.first.get_by_text(self._SPRINT)
-        if place:
-            # A card has the lines its words need: nothing in it is cut.
-            assert under.evaluate("el => el.scrollWidth <= el.clientWidth")
-        else:
-            expect(under).to_have_attribute("title", self._SPRINT)
+        # An item has the lines its words need: nothing in it is cut.
+        assert under.evaluate("el => el.scrollWidth <= el.clientWidth")
 
 
 class TestTheProjectsPages:
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
-    @pytest.mark.parametrize("place", ["", "/sprints", "/activity", "workspace"])
+    @pytest.mark.parametrize("place", ["", "/finished-sprints", "/activity", "workspace"])
     def test_no_page_scrolls_sideways(self, page: Page, live_dashboard_url: str, place: str, width: int) -> None:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard{'' if place == 'workspace' else f'/projects/{_PROJECT_ID}{place}'}")
@@ -566,14 +590,14 @@ class TestTheProjectsPages:
             json={"items": items, "total": len(items), "who": ["agent:code_reviewer", "ana"]}))
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(f"{live_dashboard_url}/dashboard{'' if place == 'workspace' else f'/projects/{_PROJECT_ID}/activity'}")
-        rows = page.locator(".feed tbody tr")
+        rows = page.locator(".feed tbody tr") if place == "project" else page.get_by_role("list", name="Recent").locator("li")
         expect(rows).to_have_count(4)
         line = 20
         for index in range(3):
             row = rows.nth(index)
             # Two lines of the reason at most, two of the title, one of facts, and the row's padding.
             assert row.bounding_box()["height"] <= 5 * line + 30
-            assert row.locator(".feed__about").evaluate("(el) => el.scrollHeight <= el.clientHeight + 1 || getComputedStyle(el).display === 'inline'")
+            assert row.locator(".feed__about, .recent__about").evaluate("(el) => el.scrollHeight <= el.clientHeight + 1 || getComputedStyle(el).display === 'inline'")
         # A block of the workspace has no page of its own: its row opens to the reason, and closes.
         block = rows.nth(3)
         assert block.bounding_box()["height"] <= 3 * line + 30
@@ -583,15 +607,53 @@ class TestTheProjectsPages:
         assert block.bounding_box()["height"] <= 3 * line + 30
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
-    def test_what_needs_a_person_is_first_on_a_phone(self, page: Page, live_dashboard_url: str) -> None:
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}", f"/sprints/{_SPRINT_ID}"], ids=["workspace", "project", "sprint"])
+    def test_what_needs_a_person_is_first_at_every_width(self, page: Page, live_dashboard_url: str, place: str, width: int) -> None:
+        """Before every other block of the page, and in the main column where there are two."""
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard{place}")
+        needs = page.locator(".with-details__main .needs-you")
+        expect(needs).to_have_count(1)
+        page.wait_for_load_state("networkidle")
+        assert needs.evaluate("""(needs) => {
+            const first = document.querySelector("main section"), top = needs.getBoundingClientRect().top;
+            const higher = [...document.querySelectorAll("main section")].filter((each) => each !== needs && each.getBoundingClientRect().top < top - 1);
+            return [first === needs, higher.map((each) => each.textContent.slice(0, 40)), top < innerHeight];
+        }""") == [True, [], True]
+
+    def test_what_an_agent_says_is_on_the_page_without_a_reload(self, page: Page, live_dashboard_url: str) -> None:
+        def running(route) -> None:
+            answer = route.fetch()
+            body = answer.json()
+            for task in body["tasks"]:
+                if task["id"] == _TASK_IP_ID:
+                    task["workflow_current_step"] = "develop"
+                    task["running"] = {"role": "developer", "started_at": "2026-11-02T14:02:00Z", "worker": None, "worker_seen_at": None,
+                                       "queued": None, "last": None, "said": {"text": "Reading the endpoints.", "at": "2026-11-02T14:03:00Z"}}
+            route.fulfill(response=answer, json=body)
+
+        said = {"type": "event", "event": {"id": "e2e-said", "event_type": "agent.message", "task_id": _TASK_IP_ID,
+                                           "timestamp": "2026-11-02T14:04:00Z", "payload": {"text": "The endpoints **answer** now."}}}
+        # The page's own stream, answered by the test once the first message is on the page.
+        page.add_init_script("""
+            window.streams = [];
+            window.EventSource = class extends EventTarget {
+                constructor(url) { super(); this.url = url; window.streams.push(this); }
+                close() {}
+            };
+        """)
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/tasks", running)
         page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
-        needs = page.locator(".needs-you")
-        for width, before in ((1440, False), (390, True)):
-            page.set_viewport_size({"width": width, "height": 900})
-            expect(page.locator(".with-details__main .needs-you")).to_have_count(1 if before else 0)
-            if before:
-                sprints = page.get_by_role("region", name=re.compile("^Next sprints"))
-                assert needs.bounding_box()["y"] < sprints.bounding_box()["y"]
+        row = page.get_by_role("list", name="Running tasks").get_by_role("listitem")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text("Reading the endpoints.")
+        page.evaluate("""(said) => {
+            const event = new MessageEvent("message", { data: JSON.stringify(said) });
+            for (const stream of window.streams) { stream.onmessage?.(event); stream.dispatchEvent(event); }
+        }""", said)
+        expect(row).to_contain_text("The endpoints answer now.")
+        expect(row).not_to_contain_text("Reading the endpoints.")
 
 
 class TestADecision:
@@ -1646,15 +1708,13 @@ class TestATasksPages:
         }""")
         assert drawn == {"sideways": False, "beside": True, "cut": 0}
 
-    @pytest.mark.parametrize(("width", "beside"), [(1920, True), (1440, True), (1024, True), (900, False), (390, False)])
-    def test_the_criteria_stand_beside_the_description_where_there_is_room(
-        self, page: Page, live_dashboard_url: str, width: int, beside: bool
-    ) -> None:
+    @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
+    def test_the_criteria_stand_under_the_description(self, page: Page, live_dashboard_url: str, width: int) -> None:
         self._open(page, live_dashboard_url, "", width)
         description = page.get_by_role("region", name="Description").bounding_box()
         criteria = page.get_by_role("region", name="Acceptance criteria").bounding_box()
-        assert (criteria["x"] >= description["x"] + description["width"] - 1) is beside
-        assert (criteria["y"] >= description["y"] + description["height"] - 1) is not beside
+        assert criteria["x"] == description["x"]
+        assert criteria["y"] >= description["y"] + description["height"] - 1
 
     @pytest.mark.parametrize("width", [1440, 390])
     def test_a_long_command_scrolls_inside_itself(self, page: Page, live_dashboard_url: str, width: int) -> None:

@@ -426,6 +426,11 @@
   }
 }
 
+/* A column of lists, not only of facts, has a third of the page. */
+.with-details.with-details--wide {
+  grid-template-columns: minmax(0, 2fr) minmax(var(--details-width), 1fr);
+}
+
 @container page (max-width: 1099px) {
   .with-details {
     display: block;
@@ -963,6 +968,13 @@
   contain: inline-size;
 }
 
+/* What a row says under its values: from its second column to its end, as wide as those are. */
+.table > tbody > tr > .table__below {
+  grid-column: 2 / -1;
+  padding-top: 0;
+  contain: inline-size;
+}
+
 .table th.table__number,
 .table td.table__number,
 .table th.table__end,
@@ -1213,6 +1225,11 @@
   .table.table--labels.table--lines > tbody > tr > .table__cell--end {
     order: 1;
     white-space: nowrap;
+  }
+
+  .table.table--lines > tbody > tr > .table__below {
+    flex: 1 1 100%;
+    order: 5;
   }
 
   .table--lines > tbody > .table__detail-row::after {

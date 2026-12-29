@@ -77,7 +77,7 @@ describe("Dialog scroll lock and keyboard focus recovery", () => {
   });
 });
 
-describe("the project's work on its Overview", () => {
+describe("the project's work on its page", () => {
   const more = async (work) => {
     const workspace = workspacePayload();
     if (work) workspace.projects[0].work = work;

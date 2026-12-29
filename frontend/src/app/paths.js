@@ -32,9 +32,9 @@ export const paths = {
   device: (code = "") => (code ? `${DASHBOARD}/device?code=${enc(code)}` : `${DASHBOARD}/device`),
   // A key alone leads to its thing's page (navigation question 24).
   key: (key) => `${DASHBOARD}/${enc(key)}`,
+  // A project's page is its Sprints: the one under way, the next ones and the last finished ones.
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
-  // Every sprint: the queue, and the finished ones.
-  projectSprints: (projectId) => `${paths.project(projectId)}/sprints`,
+  projectFinished: (projectId) => `${paths.project(projectId)}/finished-sprints`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   projectFindings: (projectId, filters = null) => {
     const base = `${paths.project(projectId)}/findings`;
@@ -63,8 +63,6 @@ export const paths = {
   projectNote: (projectId, noteKey) => `${paths.projectNotes(projectId)}?note=${enc(noteKey)}`,
   sprint: (sprintId) => `${DASHBOARD}/sprints/${enc(sprintId)}`,
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
-  // On a phone, where its details are a tab of their own.
-  sprintDetails: (sprintId) => `${paths.sprint(sprintId)}?tab=details`,
   sprintActivity: (sprintId) => `${paths.sprint(sprintId)}/activity`,
   sprintChecks: (sprintId) => `${paths.sprint(sprintId)}/checks`,
   task: (taskId) => `${DASHBOARD}/tasks/${enc(taskId)}`,

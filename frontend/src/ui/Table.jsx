@@ -34,7 +34,8 @@ import { DetailsList } from "./WithDetails";
  *
  * A column's `span(row)` is how many columns its cell takes in that row, over the
  * ones after it, which are then left out: a sentence where the row has nothing
- * else to say. `compact` is a short list to pick from: rows of 30px, no lines.
+ * else to say. `below(row)` is what a row says under its values, from its second
+ * column to its end, or nothing. `compact` is a short list to pick from: rows of 30px, no lines.
  *
  * With `rowHref(row)` the whole row leads to that page: a plain click
  * anywhere on it that is not on a control of its own goes there. A row's
@@ -162,6 +163,7 @@ export function Table({
   finished = null,
   isExpanded = null,
   renderExpanded = null,
+  below = null,
   hideHeader = false,
   placeholderRows = null,
   phoneRows = true,
@@ -244,6 +246,7 @@ export function Table({
             : rows.map((row) => {
                 const key = rowKey(row);
                 const open = Boolean(isExpanded?.(row) && renderExpanded);
+                const belowIt = below?.(row) ?? null;
                 const said = under.length && opened.has(key) ? under.map((column) => ({ key: column.key, term: column.header, value: column.render(row) })) : [];
                 return (
                   <React.Fragment key={key}>
@@ -266,6 +269,11 @@ export function Table({
                           {column.render(row)}
                         </td>
                       ))}
+                      {belowIt ? (
+                        <td role="cell" colSpan={columns.length - 1} className="table__below">
+                          {belowIt}
+                        </td>
+                      ) : null}
                     </tr>
                     {said.length ? (
                       <tr role="row" className="table__detail-row">

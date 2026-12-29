@@ -36,19 +36,45 @@ function Steps({ steps }) {
   ));
 }
 
+/** Machines, each with what it runs, and which do not answer. */
+export function MachineList({ machines }) {
+  return (
+    <ul className="aside-list">
+      {machines.map((machine) => {
+        const { tone, words } = machineState(machine);
+        const lost = tone === "failed";
+        return (
+          <li key={machine.name ?? "server"} className="aside-list__item">
+            <div className="aside-list__line">
+              <span className="aside-list__name">{machine.name ?? "This server"}</span>
+              <Status tone={tone}>{words}</Status>
+            </div>
+            {lost ? (
+              <p className="cell-under">{machine.last_seen_at ? `Last answer ${whenWords(machine.last_seen_at)}` : "Never answered"}</p>
+            ) : null}
+            {machine.steps.some((step) => step.task_id) ? (
+              <p className="cell-under">
+                <Steps steps={machine.steps} />
+              </p>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
- * The machines that run steps, in the details column
- * (docs/design/look/10-workspace.html and 01-project.html): this server and the
- * workers, what each runs, and which do not answer. With `projectId`, those
- * that work for it. `resources` is the page that has the rest of them.
+ * The machines that run steps, in the details column of Projects: this server
+ * and the workers. `resources` is the page that has the rest of them.
  */
-export function MachinesGroup({ title, projectId = null, resources = null }) {
-  const { data: machines, error } = useResource(["machines", projectId], (client, options) => listMachines(client, { projectId, ...options }));
+export function MachinesGroup({ resources = null }) {
+  const { data: machines, error } = useResource(["machines", null], (client, options) => listMachines(client, options));
   if (!machines && !error) return null;
   return (
     <DetailsGroup
-      title={title}
-      count={projectId ? undefined : machines?.length}
+      title="Machines"
+      count={machines?.length}
       actions={resources ? <Link className="band-link" href={resources}>Resources</Link> : null}
     >
       {error ? (
@@ -56,28 +82,7 @@ export function MachinesGroup({ title, projectId = null, resources = null }) {
           {error}
         </p>
       ) : (
-        <ul className="aside-list">
-          {machines.map((machine) => {
-            const { tone, words } = machineState(machine);
-            const lost = tone === "failed";
-            return (
-              <li key={machine.name ?? "server"} className="aside-list__item">
-                <div className="aside-list__line">
-                  <span className="aside-list__name">{machine.name ?? "This server"}</span>
-                  <Status tone={tone}>{words}</Status>
-                </div>
-                {lost ? (
-                  <p className="cell-under">{machine.last_seen_at ? `Last answer ${whenWords(machine.last_seen_at)}` : "Never answered"}</p>
-                ) : null}
-                {machine.steps.some((step) => step.task_id) ? (
-                  <p className="cell-under">
-                    <Steps steps={machine.steps} />
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        <MachineList machines={machines} />
       )}
     </DetailsGroup>
   );

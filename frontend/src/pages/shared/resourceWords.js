@@ -1,5 +1,5 @@
 import { DECIDERS, PLACES } from "../../api/resources";
-import { formatDuration, humanize, ordinal, plural } from "../../ui/format";
+import { formatDuration, humanize, ordinal, plural, upperFirst } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
 import { whenSet } from "./workWords";
 
@@ -11,11 +11,6 @@ export function resourceTitle(resource) {
   if (resource.built_in) return "Merge";
   if (resource.caps_backend) return `${BACKEND_NAMES[resource.caps_backend] ?? resource.caps_backend} steps`;
   return resource.name;
-}
-
-/** The API's words at the start of a line: "Not known". */
-export function upperFirst(words) {
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Whether its title is the name a person gave it, which is set as a name. */

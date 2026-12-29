@@ -1,7 +1,8 @@
-"""The reads of the workspace's home, a project's Overview and its Activity (FOR-402)."""
+"""The reads of the workspace's home, a project's page and its Activity (FOR-402)."""
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ from foreman.domain.models import Event, Run
 from foreman.domain.workers import WorkerStep
 from foreman.mutations import Mutations
 from foreman.services import Services
+from foreman.services.running import SAID_CAP, said_event
 
 from sign_in_support import add_signed_in_person
 from test_dashboard_workspace_api import WorkspaceApiCase
@@ -197,8 +199,14 @@ class MachineTests(ActivityCase):
         self.assertEqual([(s["task_id"], s["project_id"], s["step"]) for s in seen["steps"]], [(None, None, None)])
         # The sprint's list says on which machine the step runs, and since when.
         rows = {row["id"]: row for row in self.feed("/sprints/s1/tasks")["tasks"]}
-        self.assertEqual(rows["t3"]["running"], {"started_at": "2026-01-03T00:00:00Z", "worker": "studio",
-                                                    "worker_seen_at": worker.last_seen_at, "queued": None, "last": None})
+        where = {"role": self.store.get_run("r-there").role_id, "started_at": "2026-01-03T00:00:00Z",
+                 "worker": "studio", "worker_seen_at": worker.last_seen_at, "queued": None}
+        self.assertEqual(rows["t3"]["running"], {**where, "last": None, "said": None})
+        # Projects says the same of the tasks that run, without what an agent did or said.
+        entry = next(p for p in self.feed("/workspace")["projects"] if p["id"] == "p1")
+        listed = {task["task_key"]: task for task in entry["active_sprint"]["running_tasks"]}
+        self.assertEqual(sorted(listed), ["P-1", "P-3"])
+        self.assertEqual((listed["P-3"]["running"], listed["P-3"]["workflow_current_step"]), (where, "develop"))
 
     def test_what_a_running_step_did_last_and_since_when_a_task_waits(self) -> None:
         self.seed()
@@ -216,9 +224,22 @@ class MachineTests(ActivityCase):
             )
         rows = {row["id"]: row for row in self.feed("/sprints/s1/tasks")["tasks"]}
         self.assertEqual(rows["t3"]["running"]["last"], {"kind": "agent.file_change", "tool": "Edit", "path": "a/b.py"})
+        # What its agent said last stays, though it wrote a file since.
+        self.assertEqual(rows["t3"]["running"]["said"], {"text": "Reading the store.", "at": "2026-01-03T00:00:00Z"})
+        self.assertEqual(self.feed("/tasks/t3")["running"]["said"]["text"], "Reading the store.")
         self.assertIsNone(rows["t3"]["waits_since"])
         self.assertIsNone(rows["t4"]["running"])
         self.assertEqual(rows["t4"]["waits_since"], "2026-01-03T01:00:00Z")
+
+
+    def test_an_agents_long_message_is_cut_with_a_sign_and_an_empty_one_is_none(self) -> None:
+        def event(text: str) -> dict:
+            return {"event_type": "agent.message", "timestamp": "2026-01-03T00:00:00Z", "payload_json": json.dumps({"text": text})}
+
+        self.assertEqual(said_event(event("\nDone.\n\nNext, the page. ")), {"text": "Done.\n\nNext, the page.", "at": "2026-01-03T00:00:00Z"})
+        long = said_event(event("a" * (SAID_CAP + 1)))
+        self.assertEqual((len(long["text"]), long["text"][-2:]), (SAID_CAP + 1, "a…"))
+        self.assertIsNone(said_event(event("  ")))
 
 
 class SpendTests(ActivityCase):

@@ -136,6 +136,18 @@ export function needsYouPage(items) {
   return { items, total: items.length, limit: 5, offset: 0 };
 }
 
+/** A task that runs, as a project's active sprint names it (GET /workspace): without what its agent said. */
+export const RUNNING_TASK = {
+  id: "task-x",
+  task_key: "FOR-13",
+  title: "Say who did it",
+  status: "in_progress",
+  workflow_current_step: "develop",
+  hold: null,
+  step_running: true,
+  running: { role: "developer", started_at: on("11-11"), worker: null, worker_seen_at: null, queued: null },
+};
+
 export function workspacePayload({ withGateTask = true } = {}) {
   const waiting = withGateTask ? 2 : 0;
   return {
@@ -154,6 +166,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
           task_counts: withGateTask ? counts({ blocked: 2, todo: 1, done: 1 }) : counts({ todo: 1, done: 1 }),
           needs_you: waiting,
           spend_usd: 1.314,
+          running_tasks: [RUNNING_TASK],
         },
         work: work("working", { task_id: "task-x", task_key: "FOR-13", step: "develop", unfinished: 3, step_running: true }),
         planned_sprints: 0,

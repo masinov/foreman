@@ -5,14 +5,12 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
-import { formatDayTime, formatNear, formatSince, plural } from "../../ui/format";
+import { formatDayTime, formatNear, formatSince, plural, upperFirst } from "../../ui/format";
 import { Status } from "../../ui/Status";
-import { sinceOf, waitWords } from "../shared/doingWords";
+import { machineOf, sinceOf, waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
-import { upperFirst } from "../shared/resourceWords";
 import { TaskChecks } from "./TaskChecks";
 import { boardColumns, stateOf, waitsForMerge } from "./taskStage";
-import { machineOf } from "./underWay";
 
 // Which columns a person folded or opened themselves, per project, in this
 // browser. A column nobody chose for is folded when it is empty.

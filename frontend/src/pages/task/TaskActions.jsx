@@ -175,10 +175,11 @@ export function actionsFor(task) {
 
 /**
  * The task's actions beside its title: the buttons, the More menu and the
- * dialog that confirms the chosen one. `onDone(name, sentence)` runs once the
- * API accepted it.
+ * dialog that confirms the chosen one. `children` is the page's own button,
+ * which stands before the menu. `onDone(name, sentence)` runs once the API
+ * accepted it.
  */
-export function TaskActions({ task, onDone }) {
+export function TaskActions({ task, onDone, children = null }) {
   const client = useApiClient();
   const navigate = useNavigate();
   const [chosen, setChosen] = useState(null);
@@ -239,6 +240,7 @@ export function TaskActions({ task, onDone }) {
   return (
     <>
       {buttons.map(button)}
+      {children}
       {more.length ? (
         <MoreMenu
           label="Task actions"

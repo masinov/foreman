@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
+import { publishProjectEvent } from "../../app/projectEvents";
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
   ACTIVE,
+  ACTIVE_TASKS,
   ACTIVE_TASKS_URL,
   activityUrl,
   BRANCH_URL,
@@ -16,7 +18,7 @@ import {
   sprint,
   sprintTask,
 } from "../../testing/projectFixture";
-import { activityPage, happened, MERGE_ITEM, on, ORDER_ITEM, stepRan, UNBLOCK_ITEM, work, workspacePayload } from "../../testing/workspaceFixture";
+import { activityPage, counts, happened, MERGE_ITEM, on, ORDER_ITEM, stepRan, UNBLOCK_ITEM, work, workspacePayload } from "../../testing/workspaceFixture";
 
 
 function withWork(routes, state, fields = {}) {
@@ -42,7 +44,7 @@ function calls(fetchImpl, method, url) {
 async function renderProject(path = "/dashboard/projects/foreman", routes = projectRoutes()) {
   const fetchImpl = createFakeFetch(routes);
   const utils = renderApp(path, fetchImpl);
-  await screen.findByRole("heading", { level: 1, name: "Overview" });
+  await screen.findByRole("heading", { level: 1, name: "Sprints" });
   return { ...utils, fetchImpl };
 }
 
@@ -53,18 +55,19 @@ async function renderActivity(routes = projectRoutes()) {
   return { ...utils, fetchImpl };
 }
 
-/** The Needs you of the Overview, and the card in it that says `text`. */
+/** The Needs you of the page, and the item in it that says `text`. */
 const needsYouRegion = () => screen.getByRole("region", { name: /Needs you/ });
 const cardOf = async (text) => (await within(needsYouRegion()).findByText(text)).closest("li");
 
 /** The page itself: the bar names the same sprints and tasks. */
 const main = () => within(screen.getByRole("main"));
 
-describe("the project's Overview", () => {
+describe("the project's page", () => {
   it("has its work in the top bar and what needs the person, and no way to other pages", async () => {
     await renderProject();
-    // The active sprint's status line: no name in it (ADR-0043).
-    expect(within(topBar()).getByText("Working on FOR-13 Develop")).toBeInTheDocument();
+    // The state is a word; which task and step are its detail (ADR-0043).
+    const state = await within(topBar()).findByRole("button", { name: "Working" });
+    expect(state).toHaveAttribute("title", "FOR-13 Develop");
     expect(topBar().querySelector(".status--running")).not.toBeNull();
 
     const needsYou = screen.getByRole("region", { name: /Needs you/ });
@@ -76,7 +79,7 @@ describe("the project's Overview", () => {
     const main = within(screen.getByRole("main"));
     expect(main.queryByRole("navigation")).toBeNull();
     for (const name of [/^Backlog/, /settings/i, "Activity"]) expect(main.queryByRole("link", { name })).toBeNull();
-    await waitFor(() => expect(document.title).toBe("Foreman, Overview · Foreman"));
+    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
   });
 
   it("says when there is no such project", async () => {
@@ -116,11 +119,10 @@ describe("the project's work", () => {
     routes["POST /api/v1/sprints/sprint-56/resume"] = { task_keys: ["FOR-13", "FOR-14", "FOR-15", "FOR-16"] };
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = topBar();
-    const line = within(row).getByRole("button", { name: /^Paused since / });
-    expect(line).toHaveTextContent("Paused since 2 Nov");
-    expect(line).toHaveAttribute("title", "Paused by ana");
+    const line = within(row).getByRole("button", { name: "Paused" });
+    expect(line).toHaveAttribute("title", "Paused by ana since 2 Nov");
     fireEvent.click(line);
-    expect(within(row).getByText("Paused by ana")).toBeInTheDocument();
+    expect(within(row).getByText("Paused by ana since 2 Nov")).toBeInTheDocument();
     // Everything is paused: nothing to pause, nothing running to stop.
     expect(within(row).queryByRole("button", { name: "Pause" })).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "More" }));
@@ -137,9 +139,9 @@ describe("the project's work", () => {
     routes["POST /api/v1/sprints/sprint-56/unblock"] = { unblocked: { reason: "waiting for the design" } };
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = topBar();
-    expect(within(row).getByRole("button", { name: /^Blocked since / })).toHaveAttribute(
+    expect(within(row).getByRole("button", { name: "Blocked" })).toHaveAttribute(
       "title",
-      "Blocked by ana: waiting for the design",
+      "Blocked by ana since 2 Nov: waiting for the design",
     );
     for (const name of ["Pause", "Resume", "More"]) expect(within(row).queryByRole("button", { name })).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "Unblock" }));
@@ -155,7 +157,7 @@ describe("the project's work", () => {
     });
     const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
     const row = topBar();
-    expect(within(row).getByText("Waiting, no worker")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "No worker" })).toHaveAttribute("title", "Waiting. No worker runs this project.");
     fireEvent.click(within(row).getByRole("button", { name: "Start worker" }));
     expect(await main().findByRole("alert")).toHaveTextContent("Could not start a resident engine for foreman: no space left.");
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/agent/start").map((call) => call.body)).toEqual([{}]);
@@ -202,7 +204,7 @@ describe("the project's work", () => {
     });
     await renderProject("/dashboard/projects/foreman", routes);
     const row = topBar();
-    expect(within(row).getByText("Held: a role cannot be used")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Held" })).toHaveAttribute("title", message);
     expect(main().getByText((text) => text.includes(message))).toBeInTheDocument();
     expect(main().getByRole("link", { name: "Open the roles" })).toHaveAttribute(
       "href",
@@ -298,10 +300,9 @@ describe("Needs you on the project page", () => {
     expect(await within(needsYou).findByRole("alert")).toHaveTextContent("Task task-stuck is not blocked.");
     refuse = false;
     fireEvent.click(within(row).getByRole("button", { name: "Unblock FOR-15" }));
-    await waitFor(() => expect(within(needsYou).queryByText("FOR-15")).toBeNull());
+    // With nothing left there is no Needs you: what was done is said in the toast.
+    await waitFor(() => expect(needsYou).not.toBeInTheDocument());
     expect(screen.getByRole("status")).toHaveTextContent("Unblocked FOR-15. It is back in the queue.");
-    // Said in the toast, not above the box.
-    expect(within(needsYou).queryByRole("status")).toBeNull();
     const sent = calls(fetchImpl, "POST", "/api/v1/tasks/task-stuck/unblock");
     expect(sent).toHaveLength(2);
     expect(sent[1].body).toEqual({ note: null });
@@ -337,7 +338,7 @@ describe("Needs you on the project page", () => {
       "/dashboard/sprints/sprint-62",
     );
     fireEvent.click(within(row).getByRole("button", { name: "Finish Sprint 62: finish what's there" }));
-    await waitFor(() => expect(within(needsYou).queryByText("Sprint 62: finish what's there")).toBeNull());
+    await waitFor(() => expect(needsYou).not.toBeInTheDocument());
     expect(screen.getByRole("status")).toHaveTextContent("Finished Sprint 62: finish what's there.");
     expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-62")[0].body).toEqual({ status: "completed" });
   });
@@ -412,7 +413,8 @@ describe("a question in Needs you", () => {
     expect(card).toHaveTextContent("Which store holds it?");
     expect(within(card).getAllByRole("button").map((button) => button.textContent)).toEqual(["Postgres Recommended", "A file", "Answer"]);
     fireEvent.click(within(card).getByRole("button", { name: "A file" }));
-    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
+    // With nothing left there is no Needs you at all.
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull());
     expect(calls(fetchImpl, "POST", "/api/v1/tasks/task-ask/answer")[0].body).toEqual({ option: 2, text: null });
     expect(screen.getByRole("status")).toHaveTextContent("Answered FOR-16.");
   });
@@ -448,7 +450,7 @@ describe("a proposed sprint order", () => {
       ).toBeInTheDocument();
 
       fireEvent.click(within(row).getByRole("button", { name: `${name} the proposed sprint order` }));
-      await waitFor(() => expect(within(needsYou).queryByText("Sprint order")).toBeNull());
+      await waitFor(() => expect(needsYou).not.toBeInTheDocument());
       const sent = calls(fetchImpl, "PATCH", "/api/v1/gates/gate-1");
       expect(sent).toHaveLength(1);
       expect(sent[0].body).toEqual({ resolution });
@@ -459,49 +461,133 @@ describe("a proposed sprint order", () => {
   });
 });
 
-describe("the tasks under way", () => {
-  const table = () => screen.findByRole("table", { name: "Tasks under way" });
+describe("the current sprint", () => {
+  const SECOND = sprintTask("task-y", {
+    task_key: "FOR-17",
+    title: "Keep who asked",
+    status: "in_progress",
+    workflow_current_step: "test",
+    running: { role: "_builtin:run_tests", started_at: on("11-11"), worker: "gpu-box", last: null, said: null },
+  });
+  const [RUNNING] = ACTIVE_TASKS;
+  const saying = (text, at = on("11-11")) => ({ ...RUNNING, running: { ...RUNNING.running, said: { text, at } } });
+  const withTasks = (tasks, options) => ({ ...projectRoutes(options), [ACTIVE_TASKS_URL]: { tasks } });
+  const block = (title = ACTIVE.title) => screen.findByRole("region", { name: title });
+  const items = async (title) => within(await within(await block(title)).findByRole("list", { name: "Running tasks" })).getAllByRole("listitem");
 
-  it("are listed under their sprint, without the queued and the finished ones, and All tasks leads to every one", async () => {
+  it("has its goal, its figures and the way to every task", async () => {
     await renderProject();
-    const rows = within(await table()).getAllByRole("row").slice(1);
-    expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Say who did it", "Send triage events"]);
-    expect(main().queryByText("Queued work")).toBeNull();
-    expect(main().queryByText("Finished work")).toBeNull();
-    const [running, stuck] = rows;
-    expect(within(running).getByRole("link")).toHaveAttribute("href", "/dashboard/tasks/task-x");
-    expect(running).toHaveTextContent("FOR-13");
-    expect(within(running).getByText("Develop, editing src/feed.js")).toBeInTheDocument();
-    expect(running).toHaveTextContent("This server");
-    expect(within(running).getByText("$1.20")).toHaveClass("figures");
-    expect(within(stuck).getByText("Needs you")).toBeInTheDocument();
-    expect(within(stuck).getByText("Test, blocked: Tests failed three times")).toBeInTheDocument();
-
-    const sprintSection = screen.getByRole("region", { name: new RegExp(ACTIVE.title) });
-    expect(within(sprintSection).getByRole("heading")).toHaveTextContent("1 of 4 done");
-    expect(sprintSection).toHaveTextContent("$1.31");
-    expect(sprintSection).toHaveTextContent("since 11 Nov");
-    expect(within(sprintSection).getByRole("link", { name: "All tasks" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
+    const section = await block();
+    expect(within(section).getByRole("link", { name: ACTIVE.title })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
+    expect(section).toHaveTextContent("What the engine records is what happened.");
+    await waitFor(() => expect(section).toHaveTextContent("1 of 4 done, 1 running, 3 need you"));
+    expect(within(section).getByText("3 need you")).toHaveClass("attention");
+    expect(section).toHaveTextContent("$1.31");
+    expect(section).toHaveTextContent("Since 11 Nov");
+    expect(within(section).getByRole("link", { name: "All 4 tasks" })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
   });
 
-  it("says when none is, and what the tasks could not be read for", async () => {
-    await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [ACTIVE_TASKS_URL]: { tasks: [sprintTask("t-1")] } });
-    expect(await screen.findByText("No task is under way.")).toBeInTheDocument();
+  it("lists the tasks that run, and none that waits, is blocked, queued or done", async () => {
+    await renderProject("/dashboard/projects/foreman", withTasks([saying("Every row says who."), SECOND, ...ACTIVE_TASKS.slice(1)]));
+    const [first, second, ...others] = await items();
+    expect(others).toEqual([]);
+    expect(within(first).getByRole("link", { name: "Say who did it" })).toHaveAttribute("href", "/dashboard/tasks/task-x");
+    expect(within(first).getByText("Running")).toBeInTheDocument();
+    expect(first).toHaveTextContent("FOR-13, in Develop since 11 Nov on This server");
+    expect(first).toHaveTextContent("Every row says who.");
+    // Nothing was said in a step without an agent: what the step does.
+    expect(second).toHaveTextContent("FOR-17, in Test since 11 Nov on gpu-box");
+    expect(second).toHaveTextContent("Running the project's tests.");
+    expect(await block()).toHaveTextContent("2 running");
+  });
+
+  it("says what the step does while its agent has said nothing", async () => {
+    await renderProject();
+    const [only] = await items();
+    expect(only).toHaveTextContent("Editing src/feed.js.");
+  });
+
+  it("changes the message without a reload when the agent says something", async () => {
+    const { fetchImpl } = await renderProject("/dashboard/projects/foreman", withTasks([saying("Reading the feed.")]));
+    const [row] = await items();
+    expect(row).toHaveTextContent("Reading the feed.");
+    const read = calls(fetchImpl, "GET", ACTIVE_TASKS_URL.slice(4)).length;
+    const say = (text, timestamp, task_id = "task-x") =>
+      act(() => publishProjectEvent({ event_type: "agent.message", task_id, timestamp, payload: { text } }));
+    say("The rows are **written**.", on("11-12"));
+    expect(row).toHaveTextContent("The rows are written.");
+    expect(row).not.toHaveTextContent("Reading the feed.");
+    // One of another task, and an old one the stream begins with, change nothing here.
+    say("Something else.", on("11-12"), "task-y");
+    say("What an earlier step said.", on("11-01"));
+    expect(row).toHaveTextContent("The rows are written.");
+    expect(calls(fetchImpl, "GET", ACTIVE_TASKS_URL.slice(4))).toHaveLength(read);
+  });
+
+  it("says when none runs, and what the tasks could not be read for", async () => {
+    await renderProject("/dashboard/projects/foreman", withTasks(ACTIVE_TASKS.slice(1)));
+    expect(await within(await block()).findByText("No task is running.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Running tasks" })).toBeNull();
     cleanup();
     await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [ACTIVE_TASKS_URL]: reply(500, { error: "The database is locked", code: "internal_error" }) });
     expect(await main().findByRole("alert")).toHaveTextContent("The database is locked.");
   });
 
-  it("are read again after a decision about one of them", async () => {
+  it("is read again after a decision about one of its tasks", async () => {
     const routes = projectRoutes();
     routes["POST /api/v1/tasks/task-stuck/unblock"] = () => {
       routes[ACTIVE_TASKS_URL] = { tasks: [] };
       return { id: "task-stuck", status: "todo" };
     };
     await renderProject("/dashboard/projects/foreman", routes);
-    await table();
+    await items();
     fireEvent.click(await screen.findByRole("button", { name: "Unblock FOR-15" }));
-    expect(await screen.findByText("No task is under way.")).toBeInTheDocument();
+    expect(await screen.findByText("No task is running.")).toBeInTheDocument();
+  });
+
+  it("is none when no sprint is active, and the next ones and the finished stay", async () => {
+    await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [PLANNED] }));
+    expect(await within(await block("Current sprint")).findByText("No sprint is active.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Running tasks" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Next sprints" })).getByRole("link", { name: PLANNED.title })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Finished sprints" })).toBeInTheDocument();
+  });
+
+  it("is in Needs you with Finish once every task is done, above the sprint itself", async () => {
+    const queue = [{ ...ACTIVE, ready_to_finish: true, task_counts: { ...counts({ done: 4 }), total: 4 } }];
+    const finish = {
+      ...UNBLOCK_ITEM, kind: "finish_sprint", task_id: null, task_key: null, task_title: null, blocked: undefined,
+      sprint_title: ACTIVE.title, task_counts: { done: 4, cancelled: 0 },
+    };
+    const routes = withWork(
+      { ...projectRoutes({ queue, needsYou: [finish] }), [ACTIVE_TASKS_URL]: { tasks: [sprintTask("t-1", { status: "done" })] } },
+      "ready_to_finish",
+    );
+    await renderProject("/dashboard/projects/foreman", routes);
+    expect(within(topBar()).getByRole("button", { name: "Ready to finish" })).toBeInTheDocument();
+    const item = await cardOf("Finish sprint");
+    expect(within(item).getByRole("button", { name: `Finish ${ACTIVE.title}` })).toBeInTheDocument();
+    expect(await block()).toHaveTextContent("4 of 4 done");
+    expect(needsYouRegion().compareDocumentPosition(await block()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("the arrangement of the page", () => {
+  it("is what needs the person, the current sprint, then the next ones, the finished ones and the project", async () => {
+    await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [BRANCH_URL]: { branch: "main", tests: { commit: "7c814c0aa", at: on("11-11"), passed: true, commits_since: 0, counts: null, task_id: "t", task_key: "FOR-12", sprint_id: null } } });
+    await screen.findByText("Tests on main");
+    await main().findByRole("list", { name: "Finished sprints" });
+    const titles = main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(titles).toEqual([expect.stringMatching(/^Needs you/), ACTIVE.title, expect.stringMatching(/^Next sprints/), "Finished sprints", "Project"]);
+    const aside = within(screen.getByRole("complementary", { name: "Other sprints and the project" }));
+    expect(aside.getAllByRole("heading", { level: 2 })).toHaveLength(3);
+  });
+
+  it("begins with what holds the work or the sprint when nothing needs the person", async () => {
+    await renderProject("/dashboard/projects/foreman", projectRoutes({ needsYou: [] }));
+    await main().findByRole("region", { name: ACTIVE.title });
+    expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull();
+    expect(screen.queryByText("Nothing needs you.")).toBeNull();
   });
 });
 
@@ -513,7 +599,7 @@ describe("who works for the project, and its default branch", () => {
       { kind: "worker", name: "laptop", working: true, last_seen_at: on("11-02"), steps: [] },
     ];
     await renderProject("/dashboard/projects/foreman", routes);
-    const list = (await screen.findByText("Working for this project")).closest("section");
+    const list = (await screen.findByText("Works on")).closest("section");
     const items = within(list).getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["This server1 stepFOR-13 Develop", "gpu-boxFree", "laptopNot seenLast answer on 2 Nov"]);
     expect(within(list).getByRole("link", { name: "FOR-13" })).toHaveAttribute("href", "/dashboard/tasks/task-x");
@@ -524,90 +610,66 @@ describe("who works for the project, and its default branch", () => {
 
   it("says whether the branch passes its tests, of the commit they ran on", async () => {
     await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [BRANCH_URL]: { branch: "main", tests } });
-    const group = (await screen.findByText("Main")).closest("section");
-    expect(within(group).getByText("Tests pass")).toBeInTheDocument();
+    const group = (await screen.findByText("Tests on main")).closest("section");
+    expect(within(group).getByText("Pass")).toHaveClass("tone-added");
     expect(group).toHaveTextContent("7c814c0");
     expect(within(group).getByRole("link", { name: "FOR-12" })).toHaveAttribute("href", "/dashboard/tasks/task-done");
   });
 
-  it("says nothing of the branch once other commits followed, and has no group where nothing is known", async () => {
+  it("says nothing of the branch once other commits followed, and has no line where nothing is known", async () => {
     await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [BRANCH_URL]: { branch: "main", tests: { ...tests, commits_since: 2 } } });
-    const group = (await screen.findByText("Main")).closest("section");
-    expect(within(group).queryByText("Tests pass")).toBeNull();
-    expect(group).toHaveTextContent("2 commits since");
+    const group = (await screen.findByText("Tests on main")).closest("section");
+    expect(within(group).queryByText("Pass")).toBeNull();
+    expect(group).toHaveTextContent("2 commits since the last tested one");
     cleanup();
     await renderProject();
-    await screen.findByText("Working for this project");
-    expect(screen.queryByText("Main")).toBeNull();
+    await screen.findByText("Works on");
+    expect(screen.queryByText("Tests on main")).toBeNull();
   });
 });
 
 describe("the project's sprints", () => {
-  it("has the planned ones on the Overview in the order they run, with New sprint", async () => {
-    const { fetchImpl } = await renderProject();
-    const region = await screen.findByRole("region", { name: /^Next sprints/ });
-    const rows = within(within(region).getByRole("table", { name: "Next sprints" })).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(1);
-    expect(within(rows[0]).getByRole("link", { name: PLANNED.title })).toHaveAttribute("href", "/dashboard/sprints/sprint-57");
-    expect(rows[0]).toHaveTextContent("No tasksPlanned");
-    expect(within(region).getByRole("button", { name: "New sprint" })).toBeInTheDocument();
+  it("has the next ones in the order they run, each with its goal, and New sprint", async () => {
+    const next = sprint("p0", "Say when a train is full", "planned", { goal: "A person sees it before they buy.", task_counts: { ...counts({ todo: 2 }), total: 2 } });
+    const { fetchImpl } = await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [ACTIVE, next, PLANNED] }));
+    const list = await screen.findByRole("list", { name: "Next sprints" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual([next.title, PLANNED.title]);
+    expect(within(rows[1]).getByRole("link", { name: PLANNED.title })).toHaveAttribute("href", "/dashboard/sprints/sprint-57");
+    expect(rows[0]).toHaveTextContent("A person sees it before they buy.2 tasks");
+    expect(rows[1]).toHaveTextContent("No tasks");
+    expect(screen.getByRole("heading", { name: /^Next sprints/ })).toHaveTextContent("2");
+    expect(main().getByRole("button", { name: "New sprint" })).toBeInTheDocument();
     expect(calls(fetchImpl, "GET", QUEUE_URL.slice(4))).toHaveLength(1);
   });
 
-  it("says that none is planned, and that none is active", async () => {
-    await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [] }));
+  it("says that none is planned", async () => {
+    await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [ACTIVE] }));
     expect(await screen.findByText("No sprint is planned.")).toBeInTheDocument();
-    expect(screen.getByText("No sprint is active.")).toBeInTheDocument();
+    expect(main().getByRole("button", { name: "New sprint" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: ACTIVE.title })).toBeInTheDocument();
   });
 
-  it("caps planned sprints at five with a way to see the rest", async () => {
+  it("shows five of more next sprints than finished ones, with a way to see the rest", async () => {
     const planned = Array.from({ length: 7 }, (_, index) => sprint(`p${index}`, `Planned ${index}`, "planned"));
-    await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [ACTIVE, ...planned] }));
+    await renderProject("/dashboard/projects/foreman", projectRoutes({ queue: [ACTIVE, ...planned], finished: FINISHED.slice(0, 2) }));
     await main().findByText("Planned 4");
     expect(main().queryByText("Planned 5")).toBeNull();
+    expect(within(await screen.findByRole("list", { name: "Finished sprints" })).getAllByRole("listitem")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Show all 7 planned" }));
     expect(main().getByText("Planned 6")).toBeInTheDocument();
   });
 
-  it("has the latest five finished ones on the Overview, and the way to all of them", async () => {
+  it("has the last five finished ones, and the way to all of them", async () => {
     const { fetchImpl } = await renderProject();
-    const table = await screen.findByRole("table", { name: "Finished sprints" });
-    expect(within(table).getAllByRole("link").map((link) => link.textContent)).toEqual(FINISHED.slice(0, 5).map((each) => each.title));
-    expect(within(table).getByRole("link", { name: FINISHED[0].title })).toHaveAttribute("href", "/dashboard/sprints/sprint-55");
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("1 task$0.5528 Oct");
-    expect(within(screen.getByRole("region", { name: /^Finished sprints/ })).getByRole("heading")).toHaveTextContent("12");
-    expect(main().getByRole("link", { name: "All finished sprints" })).toHaveAttribute("href", "/dashboard/projects/foreman/sprints");
+    const list = await screen.findByRole("list", { name: "Finished sprints" });
+    expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual(FINISHED.slice(0, 5).map((each) => each.title));
+    expect(within(list).getByRole("link", { name: FINISHED[0].title })).toHaveAttribute("href", "/dashboard/sprints/sprint-55");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("28 Oct, 1 task, $0.55");
+    const all = main().getByRole("link", { name: "All 12 finished sprints" });
+    expect(all).toHaveTextContent("All 12");
+    expect(all).toHaveAttribute("href", "/dashboard/projects/foreman/finished-sprints");
     expect(calls(fetchImpl, "GET", FINISHED_SHOWN_URL.slice(4))).toHaveLength(1);
-  });
-
-  it("lists the active, the planned and the finished ones on the page of its own", async () => {
-    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(projectRoutes()));
-    expect(await screen.findByRole("heading", { level: 1, name: "Sprints" })).toBeInTheDocument();
-    const [, row] = within(await screen.findByRole("table", { name: "Active sprint" })).getAllByRole("row");
-    expect(within(row).getByRole("link", { name: ACTIVE.title })).toHaveAttribute("href", "/dashboard/sprints/sprint-56");
-    expect(row).toHaveTextContent("1 of 4 done, 3 need you");
-    expect(within(row).getByText("3 need you")).toHaveClass("attention");
-    expect(within(row).getByText("Active")).toBeInTheDocument();
-    expect(row).toHaveTextContent("$1.31since 11 Nov");
-    expect(screen.getByRole("table", { name: "Next sprints" })).toBeInTheDocument();
-    expect(await screen.findByRole("table", { name: "Finished sprints" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull();
-    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
-  });
-
-  it("says there how many of its tasks run and how many wait, as Projects does", async () => {
-    const queue = [{ ...ACTIVE, task_counts: { ...ACTIVE.task_counts, blocked: 0, in_progress: 3 } }];
-    const routes = withWork(projectRoutes({ queue }), "working", { task_key: "FOR-13", step: "develop", step_running: true, running: 2 });
-    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(routes));
-    const table = await screen.findByRole("table", { name: "Active sprint" });
-    expect(await within(table).findByText("1 of 4 done, 2 running, 1 waiting")).toBeInTheDocument();
-  });
-
-  it("says Ready to finish there once every task of the active sprint is done or cancelled", async () => {
-    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(projectRoutes({ queue: [{ ...ACTIVE, ready_to_finish: true }] })));
-    const table = await screen.findByRole("table", { name: "Active sprint" });
-    expect(within(table).getByText("Ready to finish")).toBeInTheDocument();
-    expect(within(table).queryByText("Active")).toBeNull();
   });
 
   it("says so when no sprint has finished", async () => {
@@ -836,14 +898,31 @@ describe("the Activity page", () => {
   });
 });
 
-describe("every finished sprint", () => {
-  it("is on the project's Sprints, which the address it had shows too", async () => {
-    renderApp("/dashboard/projects/foreman/finished-sprints", createFakeFetch(projectRoutes()));
-    expect(await screen.findByRole("heading", { level: 1, name: "Sprints" })).toBeInTheDocument();
+describe("Finished sprints", () => {
+  const FINISHED_PAGE = "/dashboard/projects/foreman/finished-sprints";
+
+  it("has each with its goal, its tasks, how long it took, its spend and its date", async () => {
+    const [first, ...others] = FINISHED;
+    const whole = {
+      ...first,
+      goal: "Every number says where it is from.",
+      started_at: "2026-10-28T07:00:00Z",
+      completed_at: "2026-10-28T12:10:00Z",
+      task_counts: { ...counts({ done: 8, cancelled: 1 }), total: 9 },
+    };
+    renderApp(FINISHED_PAGE, createFakeFetch(projectRoutes({ finished: [whole, ...others] })));
+    expect(await screen.findByRole("heading", { level: 1, name: "Finished sprints" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Finished sprints" });
-    expect(within(table).getAllByRole("row")).toHaveLength(11);
-    expect(screen.getByRole("button", { name: "Show 2 more" })).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Sprint", "Tasks", "Took", "Spend", "Finished"]);
+    const row = within(table).getAllByRole("row")[1];
+    expect(within(row).getByRole("link", { name: whole.title })).toHaveAttribute("href", "/dashboard/sprints/sprint-55");
+    expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
+      `${whole.title}${whole.goal}`, "9, 1 cancelled", "5 h 10 min", "$0.55", "28 Oct",
+    ]);
+    await waitFor(() => expect(document.title).toBe("Foreman, Finished sprints · Foreman"));
+    // The queue is on the project's page alone.
+    expect(main().queryByRole("list", { name: "Next sprints" })).toBeNull();
+    expect(main().queryByText(PLANNED.title)).toBeNull();
   });
 
   it("pages and filters on the server", async () => {
@@ -851,10 +930,9 @@ describe("every finished sprint", () => {
     routes[finishedUrl({ q: "55" })] = { sprints: [FINISHED[0]], total: 1 };
     routes[finishedUrl({ q: "nothing" })] = { sprints: [], total: 0 };
     const fetchImpl = createFakeFetch(routes);
-    renderApp("/dashboard/projects/foreman/sprints", fetchImpl);
+    renderApp(FINISHED_PAGE, fetchImpl);
     const table = await screen.findByRole("table", { name: "Finished sprints" });
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("1 done$0.5528 Oct");
-    expect(screen.getByRole("heading", { name: /^Finished sprints/ })).toHaveTextContent("12");
+    expect(within(table).getAllByRole("row")).toHaveLength(11);
 
     fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(13));
@@ -873,14 +951,26 @@ describe("every finished sprint", () => {
   });
 
   it("says No sprint has finished yet when the list is empty without a filter", async () => {
-    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(projectRoutes({ finished: [] })));
-    expect(await screen.findByText("No sprint has finished yet.")).toBeInTheDocument();
+    renderApp(FINISHED_PAGE, createFakeFetch(projectRoutes({ finished: [] })));
+    expect(await main().findByText("No sprint has finished yet.")).toBeInTheDocument();
     expect(screen.queryByText(/matches “”/)).toBeNull();
   });
 
   it.each(["activity", "finished-sprints", "sprints"])("says at /%s when there is no such project", async (page) => {
     renderApp(`/dashboard/projects/nope/${page}`, createFakeFetch(projectRoutes()));
     expect(await screen.findByRole("heading", { name: "There is no project nope" })).toBeInTheDocument();
+  });
+});
+
+describe("the page every sprint was listed on", () => {
+  it("is the project's page now, and the address follows", async () => {
+    renderApp("/dashboard/projects/foreman/sprints", createFakeFetch(projectRoutes()));
+    const entries = window.history.length;
+    expect(await screen.findByRole("list", { name: "Next sprints" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: ACTIVE.title })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/dashboard/projects/foreman");
+    // It took the old address's place: Back does not lead to it again.
+    expect(window.history.length).toBe(entries);
   });
 });
 
@@ -909,7 +999,7 @@ describe("the order of planned sprints", () => {
   it("offers no order controls with one planned sprint, and shows a refusal as a sentence", async () => {
     await renderProject();
     await main().findByText(PLANNED.title);
-    expect(screen.queryByRole("columnheader", { name: "Order" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
     cleanup();
 
     const routes = projectRoutes({ queue: [ACTIVE, first, second] });
@@ -978,7 +1068,7 @@ describe("findings in Needs you", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Accept FOR-F9" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Accepted FOR-F9. FOR-99 is filed to fix it.");
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/findings/accept")[0].body).toMatchObject({ findings: ["f-9"] });
-    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull());
   });
 
   it("are declined with a reason", async () => {

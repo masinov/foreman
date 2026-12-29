@@ -7,7 +7,7 @@ import { humanize, plural, shortSha } from "../../ui/format";
 import { shownCommit } from "./gateVersion";
 import { describeTaskCounts } from "./words";
 
-// What waits for a person, in words: the same on Projects and on a project's Overview.
+// What waits for a person, in words: the same on Projects, on a project's page and on a sprint's.
 
 const KIND_WORDS = {
   [K.acceptFiledWork]: "Filed work",
@@ -115,10 +115,10 @@ const reasonOf = (item) =>
 
 /**
  * What the decision rests on, under what waits: a merge's checks, why something
- * is blocked, the order proposed. `{ words, title }`, or null.
+ * is blocked, the order proposed. `{ words }`, or null.
  */
 export function restsOn(item) {
-  const plain = (words) => (words ? { words, title: words } : null);
+  const plain = (words) => (words ? { words } : null);
   switch (item.kind) {
     case K.approveMerge:
       return { words: <MergeFacts evidence={item.evidence} commit={rowCommit(item)} /> };

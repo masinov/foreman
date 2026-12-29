@@ -13,30 +13,6 @@
   color: inherit;
 }
 
-/* Needs you as a list stands on a ground of its own (docs/design/look/10-workspace.html). */
-.needs-you .table.needs-you__table > tbody > tr {
-  background: var(--color-raised);
-}
-
-.needs-you__table > tbody > tr::before {
-  inset-inline: 0;
-}
-
-.needs-you__kind {
-  color: var(--color-attention);
-  white-space: nowrap;
-}
-
-.table td.needs-you__project {
-  color: var(--color-text-quiet);
-  white-space: nowrap;
-}
-
-.needs-you__decide {
-  display: inline-flex;
-  gap: var(--space-2);
-}
-
 /* In a band, the way to the page that has the rest. */
 .band-link {
   color: var(--color-text-secondary);
@@ -46,8 +22,9 @@
   color: var(--color-text-secondary);
 }
 
-/* As cards, each with its answers (docs/design/look/01-project.html). */
-.needs-cards,
+/* What waits for a person, one under the other: what is asked, and what may be
+   done at its right (docs/design/look/README.md, "What waits for a person"). */
+.needs-you__list,
 .aside-list {
   margin: 0;
   padding: 0;
@@ -55,58 +32,83 @@
 }
 
 /* A list with rows of its own has their room, as a table has. */
-.section.section > .section-heading + :is(.needs-cards, .aside-list),
-.with-details__aside > .section.section > .section-heading + :is(.needs-cards, .aside-list) {
+.section.section > .section-heading + :is(.needs-you__list, .aside-list),
+.with-details__aside > .section.section > .section-heading + .aside-list {
   margin-top: 0;
 }
 
-.section.section:has(> :is(.needs-cards, .aside-list):last-child),
-.with-details__aside > .section.section:has(> :is(.needs-cards, .aside-list):last-child) {
+.section.section:has(> :is(.needs-you__list, .aside-list):last-child),
+.with-details__aside > .section.section:has(> .aside-list:last-child) {
   padding-bottom: 0;
 }
 
-.needs-cards__card {
+.needs-you__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
   margin-inline: calc(-1 * var(--page-gutter));
-  padding: var(--space-4) var(--page-gutter);
+  padding: var(--space-3) var(--page-gutter);
+  background: var(--color-raised);
 }
 
-.needs-cards__card + .needs-cards__card,
+.needs-you__item + .needs-you__item,
 .aside-list__item + .aside-list__item {
   border-top: var(--line-width) solid var(--color-line-row);
 }
 
-.needs-cards__head,
-.aside-list__line {
+.needs-you__words {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.needs-you__head {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
 }
 
-.needs-cards__since {
-  margin-left: auto;
+.needs-you__kind {
+  color: var(--color-attention);
 }
 
-.needs-cards__what {
-  display: block;
-  margin: var(--space-1) 0 0;
-  overflow-wrap: anywhere;
+.needs-you__what {
+  max-width: var(--text-measure);
+  margin: 0;
 }
 
-.needs-cards__under {
-  margin-top: var(--space-1);
-  overflow-wrap: anywhere;
+/* A question may be a page long, and Answer leads to all of it. */
+.needs-you__what--cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
 
-.needs-cards__actions {
+.needs-you__options,
+.needs-you__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+}
+
+.needs-you__options {
+  margin-top: var(--space-2);
+}
+
+.needs-you__actions {
+  flex: none;
+  justify-content: flex-end;
+  max-width: 100%;
 }
 
 /* An option is read to be chosen: whole, on as many lines as it needs. */
-.needs-cards .button.needs-you__option {
+.button.needs-you__option {
   display: block;
   max-width: 100%;
   height: auto;
@@ -125,12 +127,26 @@
 }
 
 .aside-list__line {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .aside-list__name {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* As the value of a fact (the machines a project works on) it has no edge of its own to reach. */
+.details-list .aside-list__item {
+  margin-inline: 0;
+  padding: 0;
+}
+
+.details-list .aside-list__item + .aside-list__item {
+  margin-top: var(--space-2);
+  border-top: 0;
 }
 
 .button.list-more {
@@ -153,52 +169,24 @@
 
 /* On a phone what waits is over what it is of, with the button beside both. */
 @media (max-width: 760px) {
-  .needs-you .table.needs-you__table,
-  .needs-you .needs-you__table > tbody {
-    display: block;
-    min-width: 0;
+  .needs-you__item {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .needs-you .table.needs-you__table > tbody > tr {
-    display: grid;
-    grid-template-columns: max-content max-content 1fr;
-    align-items: baseline;
-    column-gap: var(--space-3);
-    row-gap: var(--space-1);
-    padding-block: var(--row-padding);
+  .needs-you__words {
+    flex: none;
   }
 
-  .needs-you .table.needs-you__table > tbody > tr > td {
-    padding: 0;
+  .needs-you__actions {
+    justify-content: flex-start;
   }
 
-  .needs-you .needs-you__table > tbody > tr > :is(.needs-you__what, .needs-you__action) {
-    grid-column: 1 / -1;
-  }
-
-  /* A question may be a page long, and Answer leads to all of it. */
-  .needs-you .table.needs-you__table .needs-you__what .row-link {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-  }
-
-  .needs-you .table.needs-you__table > tbody > tr > .needs-you__since {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  .needs-you .table.needs-you__table > tbody > tr > .needs-you__action {
-    padding-top: var(--space-1);
-    text-align: left;
-  }
-
-  .needs-you :is(.needs-you__decide, .needs-cards__actions) .button {
+  .needs-you__item .button {
     min-height: var(--control-height-touch);
   }
 
-  .needs-you :is(.needs-you__decide, .needs-cards__actions) .button:not(.needs-you__option) {
+  .needs-you__item .button:not(.needs-you__option) {
     line-height: calc(var(--control-height-touch) - 2 * var(--line-width));
   }
 }

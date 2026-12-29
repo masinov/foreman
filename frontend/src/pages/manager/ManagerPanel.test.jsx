@@ -84,7 +84,7 @@ describe("the Manager toggle", () => {
     expect(window.localStorage.getItem("foreman.dashboard.manager.open")).toBe("true");
 
     // Project to sprint: the same side bar stays open.
-    fireEvent.click(await within(screen.getByRole("main")).findByRole("link", { name: "All tasks" }));
+    fireEvent.click(await within(screen.getByRole("main")).findByRole("link", { name: "All 4 tasks" }));
     await screen.findByRole("heading", { level: 1, name: /Sprint 56/ });
     expect(toggle()).toHaveAttribute("aria-pressed", "true");
     expect(panel()).toBeInTheDocument();
@@ -117,8 +117,8 @@ function askForNewConversation() {
 describe("You are on", () => {
   it("is named from the route", () => {
     const on = (path, loaded) => youAreOn(matchRoute(path).route, loaded);
-    expect(on("/dashboard/projects/foreman")).toBe("Overview");
-    expect(on("/dashboard/projects/foreman/sprints")).toBe("Sprints");
+    expect(on("/dashboard/projects/foreman")).toBe("Sprints");
+    expect(on("/dashboard/projects/foreman/finished-sprints")).toBe("Finished sprints");
     expect(on("/dashboard/projects/foreman/backlog")).toBe("Backlog");
     expect(on("/dashboard/projects/foreman/activity")).toBe("Activity");
     expect(on("/dashboard/projects/foreman/settings")).toBe("Settings");
@@ -132,13 +132,13 @@ describe("You are on", () => {
     window.localStorage.setItem("foreman.dashboard.manager.open", "true");
     const routes = withManager({ ...projectRoutes(), ...sprintRoutes(), ...taskRoutes() });
     renderApp("/dashboard/projects/foreman", createFakeFetch(routes));
-    expect(await within(panel()).findByText("You are on: Overview")).toBeInTheDocument();
+    expect(await within(panel()).findByText("You are on: Sprints")).toBeInTheDocument();
     expect(await within(panel()).findByText("Foreman")).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("link", { name: /^Backlog/ }));
     expect(await within(panel()).findByText("You are on: Backlog")).toBeInTheDocument();
     // Back to the project, then to its Activity.
-    fireEvent.click(await screen.findByRole("link", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Sprints" }));
     fireEvent.click(await screen.findByRole("link", { name: "Activity" }));
     expect(await within(panel()).findByText("You are on: Activity")).toBeInTheDocument();
   });
@@ -272,7 +272,7 @@ describe("the conversation", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await within(panel()).findByText("Hello")).toBeInTheDocument();
     const call = fetchImpl.calls.find((entry) => entry.url.endsWith("/meta/message"));
-    expect(call.body.context).toEqual({ page: "Overview" });
+    expect(call.body.context).toEqual({ page: "Sprints" });
     await stream.end();
   });
 

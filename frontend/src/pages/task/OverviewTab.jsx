@@ -16,15 +16,15 @@ import { Section } from "../../ui/Section";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
-import { formatDay, formatSince, formatTokens, formatWhen, humanize, plural, shortSha } from "../../ui/format";
+import { formatDay, formatTokens, formatWhen, humanize, plural, shortSha, upperFirst } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { severityAndState } from "../shared/findingWords";
 import { finishedByHand } from "../shared/finishWords";
-import { nowWords, waitWords } from "../shared/doingWords";
-import { upperFirst, whereWords } from "../shared/resourceWords";
+import { machineOf, nowWords, stepDoing, waitWords } from "../shared/doingWords";
+import { whereWords } from "../shared/resourceWords";
+import { useLastSaid } from "../shared/useLastSaid";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { restartWait, stageOf } from "../sprint/taskStage";
-import { machineOf } from "../sprint/underWay";
 import { Criteria } from "./Criteria";
 import { DetailRefs } from "./DetailRefs";
 import { Overrides } from "./Overrides";
@@ -54,12 +54,37 @@ function resultClass({ stage, result }) {
   return "quiet";
 }
 
-/** What the task did, attempt by attempt, where it is and what is ahead of it. */
+/**
+ * What the step that runs is doing, on its row: what it waits for, or the last
+ * thing its agent said and the file it wrote since.
+ */
+function Doing({ task, said, engine }) {
+  const waits = waitWords(task, engine) || (task.command_waits_for_resources ? nowWords(task, engine) : "");
+  const wrote = said && task.running.last?.path ? stepDoing(task) : "";
+  const doing = said || waits ? "" : stepDoing(task);
+  if (!waits && !said && !doing) return null;
+  return (
+    <div className="task-steps__doing">
+      {waits ? <p>{upperFirst(waits)}</p> : null}
+      {said ? (
+        <LongText lines={DOING_LINES}>
+          <Markdown text={said.text} />
+        </LongText>
+      ) : null}
+      {doing ? <p>{doing}</p> : null}
+      {wrote ? <p className="quiet">{wrote}</p> : null}
+    </div>
+  );
+}
+
+/** What the task did, attempt by attempt, where it is and what it does there, and what is ahead of it. */
 function Steps({ task, workflow, checks }) {
   const [all, setAll] = useState(false);
   const engine = useProjectEngine(task.project_id);
+  const saidBy = useLastSaid();
   const rows = workflow.data ? stepRows(task, workflow.data, engine, checks) : [];
   const earlier = Math.max(0, rows.length - STEPS_SHOWN);
+  const below = (row) => (row.stage === "here" && task.running ? <Doing task={task} said={saidBy(task)} engine={engine} /> : null);
   const reached = rows.filter((row) => row.stage === "here" || row.stage === "ended").length;
   const columns = [
     {
@@ -123,7 +148,7 @@ function Steps({ task, workflow, checks }) {
           {workflow.error}
         </p>
       ) : null}
-      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={all ? rows : rows.slice(earlier)} hideHeader /> : null}
+      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={all ? rows : rows.slice(earlier)} below={below} hideHeader /> : null}
     </Section>
   );
 }
@@ -159,10 +184,10 @@ function Dependencies({ items, engine }) {
   );
 }
 
-/** What was filed, side by side: the description, and the acceptance criteria with what a review said of each. */
+/** What was filed: the description, then the acceptance criteria with what a review said of each. */
 function Filed({ task, checks, onChanged }) {
   return (
-    <div className="task-filed">
+    <>
       <Section id="task-description" title="Description">
         {task.description ? (
           <LongText className="task-text" lines={DESCRIPTION_LINES}>
@@ -173,37 +198,7 @@ function Filed({ task, checks, onChanged }) {
         )}
       </Section>
       <Criteria task={task} checks={checks} onChanged={onChanged} />
-    </div>
-  );
-}
-
-/** The step that runs now: where, since when, and what it does or waits for. */
-function Now({ task }) {
-  const engine = useProjectEngine(task.project_id);
-  const stage = stageOf(task, engine);
-  const { queued, started_at: started } = task.running;
-  const ago = formatSince(started);
-  const waits = waitWords(task, engine);
-  const doing = nowWords(task, engine);
-  const since = ago === "now" ? "just now" : /min|h$/.test(ago) ? `${ago} ago` : "";
-  return (
-    <DetailsGroup id="task-now" title="Now" actions={<Status tone={stage.tone}>{stage.status === "Running" ? stage.step : `${stage.status} at ${stage.step}`}</Status>}>
-      <DetailsList
-        rows={[
-          queued ? null : { key: "on", term: "On", value: machineOf(task) },
-          { key: "started", term: queued ? "Sent" : "Started", value: <Figures>{[formatWhen(queued?.since ?? started), queued ? "" : since].filter(Boolean).join(", ")}</Figures> },
-          doing
-            ? {
-                key: "doing",
-                term: waits ? "Waits" : "Doing",
-                value: (
-                  <LongText lines={DOING_LINES}>{upperFirst(doing)}</LongText>
-                ),
-              }
-            : null,
-        ]}
-      />
-    </DetailsGroup>
+    </>
   );
 }
 
@@ -263,8 +258,7 @@ function Details({ task, checks, changes, workflow, onChanged }) {
   const unknown = new Set(task.unknown_labels ?? []);
   const labels = (task.labels ?? []).map((name) => (unknown.has(name) ? `${name} (unknown)` : name));
   const facts = [
-    // Now says a step that runs, and only that it runs.
-    task.running && stage.status === "Running" ? null : {
+    {
       key: "stage",
       term: "Status",
       value: (
@@ -276,6 +270,15 @@ function Details({ task, checks, changes, workflow, onChanged }) {
         </>
       ),
     },
+    // Where the step runs, and since when: its row in Steps says what it does.
+    machineOf(task) ? { key: "on", term: "Works on", value: machineOf(task) } : null,
+    task.running
+      ? {
+          key: "began",
+          term: task.running.queued ? "Step sent" : "Step started",
+          value: <Figures>{formatWhen(task.running.queued?.since ?? task.running.started_at)}</Figures>,
+        }
+      : null,
     restartWait(task) ? { key: "waits", term: "Waits", value: restartWait(task) } : null,
     hand
       ? {
@@ -417,10 +420,10 @@ function resourceRefs(projectId, items) {
 }
 
 /**
- * Overview (docs/design/look/04-task.html): the steps over the main column,
- * under them the description and the criteria side by side, then the documents
- * the task rests on; beside them the step that runs now, the task's facts, its
- * findings and its own settings. Checks have their own tab (owner, 2026-11-22).
+ * Overview (docs/design/look/04-task.html): the steps, the one that runs with
+ * what it is doing, then the description, the criteria and the documents the task
+ * rests on; beside them the task's facts, its findings and its own settings.
+ * Checks have their own tab (owner, 2026-11-22).
  */
 export function OverviewTab({ task, checks, changes, changed }) {
   const workflow = useResource(
@@ -432,9 +435,7 @@ export function OverviewTab({ task, checks, changes, changed }) {
   const finished = task.status === "done" || task.status === "cancelled";
   return (
     <WithDetails
-      className="task-overview"
-      label="Now, details and overrides"
-      first={task.running ? <Now task={task} /> : null}
+      label="Details and overrides"
       details={
         <>
           <Details task={task} checks={checks?.data} changes={changes?.data} workflow={workflow} onChanged={changed} />

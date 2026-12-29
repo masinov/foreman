@@ -15,10 +15,14 @@ export const HeadSlots = createContext(undefined);
  * the top bar. On a phone the bar has room for the title alone: the state and
  * the actions are the page's first line. `children` are what the page says
  * before its first section (a sprint's goal), in the page at every width.
+ *
+ * With `titleOnPage` the title is over them, whole, and the bar has the way
+ * back in its place: a sprint's, which somebody wrote and may be long.
  */
-export function PageHead({ title, state = null, actions = null, children = null }) {
+export function PageHead({ title, titleOnPage = false, state = null, actions = null, children = null }) {
   const slots = useContext(HeadSlots);
-  const name = <h1 className="page-title">{title}</h1>;
+  const onPage = titleOnPage || !slots;
+  const name = <h1 className={titleOnPage ? "page-title page-title--row" : "page-title"}>{title}</h1>;
   const acts =
     state || actions ? (
       <>
@@ -30,12 +34,13 @@ export function PageHead({ title, state = null, actions = null, children = null 
   const here = inBar ? null : acts;
   return (
     <>
-      {slots?.title ? createPortal(name, slots.title) : null}
+      {slots?.title && !onPage ? createPortal(name, slots.title) : null}
       {inBar && slots.acts && acts ? createPortal(acts, slots.acts) : null}
-      {!slots || here || children ? (
+      {onPage || here || children ? (
         <div className="page-head">
-          {slots ? null : name}
-          {here ? <div className="page-head__acts">{here}</div> : null}
+          {here && slots ? <div className="page-head__acts">{here}</div> : null}
+          {onPage ? name : null}
+          {here && !slots ? <div className="page-head__acts">{here}</div> : null}
           {children}
         </div>
       ) : null}

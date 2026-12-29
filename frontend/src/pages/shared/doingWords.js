@@ -1,7 +1,7 @@
 import { ENGINE_STATES } from "../../api/workspace";
-import { humanize } from "../../ui/format";
+import { formatSince, humanize, upperFirst } from "../../ui/format";
 import { NOT_SEEN_MS } from "../machines/workerWords";
-import { backendName, EVERY_BACKEND, resourceWait, upperFirst } from "./resourceWords";
+import { backendName, EVERY_BACKEND, resourceWait } from "./resourceWords";
 import { whenSet } from "./workWords";
 
 // What a task does now or waits for, in one line: the second line of a row under
@@ -107,13 +107,17 @@ export function waitWords(task, engine = null, now = new Date()) {
   return other ? `after ${other}` : "";
 }
 
+/** What a command of a running step's agent waits for, under a resource, while the step goes on. */
+function commandWait(task, now) {
+  const command = resourceWait(task.command_waits_for_resources, now);
+  return command ? `a command waits ${command.words}` : "";
+}
+
 /** What a task does now or waits for, without its step: "editing src/seats.ts", "after FOR-381's test run". */
 export function nowWords(task, engine = null, now = new Date()) {
   const waits = waitWords(task, engine, now);
   if (waits || !task.running) return waits;
-  // Its agent may wait for a resource to run one command under, while the step goes on.
-  const command = resourceWait(task.command_waits_for_resources, now);
-  return command ? `a command waits ${command.words}` : lastWords(task.running.last);
+  return commandWait(task, now) || lastWords(task.running.last);
 }
 
 /** The step a task under way is at and what it does there or waits for: "Test, after FOR-381's test run". */
@@ -128,4 +132,47 @@ export function doingWords(task, engine = null, now = new Date()) {
 export function sinceOf(task) {
   if (task.running) return task.running.queued?.since ?? task.running.started_at;
   return task.waits_for_resources?.asked_at ?? task.waits_since;
+}
+
+/** The machine a task's step runs on; a step no worker has taken yet runs on none. */
+export function machineOf(task) {
+  if (!task.running || task.running.queued) return "";
+  return task.running.worker ?? "This server";
+}
+
+/** "for 8 min", "for less than a minute", and from a day on "since yesterday", "since 11 Nov". */
+function howLong(timestamp, now) {
+  const words = formatSince(timestamp, now);
+  if (!words) return "";
+  if (words === "now") return "for less than a minute";
+  if (/(min|h)$/.test(words)) return `for ${words}`;
+  return `since ${words === "Yesterday" ? "yesterday" : words}`;
+}
+
+/**
+ * Where a task runs, as the line under its title says it: "FOR-381, in Test for
+ * 8 min on This server", with what the step waits for where it does not go on.
+ */
+export function runningWords(task, now = new Date()) {
+  const step = task.workflow_current_step ? `in ${humanize(task.workflow_current_step)}` : "";
+  const machine = machineOf(task);
+  const place = [step, howLong(sinceOf(task), now), machine ? `on ${machine}` : ""].filter(Boolean).join(" ");
+  const wait = stepWait(task, now);
+  return [task.task_key, place, task.running?.queued ? `waits ${wait}` : wait || commandWait(task, now)].filter(Boolean).join(", ");
+}
+
+// What Foreman's own steps do, which say nothing themselves.
+const AT_WORK = {
+  "_builtin:run_tests": "Running the project's tests.",
+  "_builtin:merge": "Merging the task's branch.",
+  "_builtin:command": "Running the step's command.",
+};
+
+/** What a running step does while its agent has said nothing: the file it wrote last, or what such a step is for. */
+export function stepDoing(task) {
+  const { running } = task;
+  if (!running || running.queued) return "";
+  if (running.last?.path) return `${upperFirst(lastWords(running.last))}.`;
+  if (AT_WORK[running.role]) return AT_WORK[running.role];
+  return running.role && !running.role.startsWith("_builtin:") ? `The ${humanize(running.role).toLowerCase()} has not said anything yet.` : "";
 }

@@ -5,8 +5,9 @@ import { MachineResourcePage, MachinesPage, ProjectResourcesMoved, WorkerPage } 
 import {
   ProjectActivityPage,
   ProjectBacklogPage,
+  ProjectFinishedPage,
   ProjectPage,
-  ProjectSprintsPage,
+  ProjectSprintsMoved,
 } from "../pages/project/ProjectPages";
 import { ProjectNotesMoved, ProjectSettingsPage } from "../pages/settings/SettingsPages";
 import { SprintPage } from "../pages/sprint/SprintPages";
@@ -32,14 +33,14 @@ export const PAGES = {
   worker: WorkerPage,
   device: DevicePage,
   project: ProjectPage,
-  "project-sprints": ProjectSprintsPage,
+  "project-sprints": ProjectSprintsMoved,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,
   "project-notes": ProjectNotesMoved,
   "project-activity": ProjectActivityPage,
   "project-resources": ProjectResourcesMoved,
   "project-resource": ProjectResourcesMoved,
-  "project-finished": ProjectSprintsPage,
+  "project-finished": ProjectFinishedPage,
   "project-settings": ProjectSettingsPage,
   "project-settings-workflow": ProjectSettingsPage,
   "project-settings-roles": ProjectSettingsPage,

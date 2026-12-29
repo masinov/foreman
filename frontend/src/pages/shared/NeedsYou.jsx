@@ -3,14 +3,12 @@ import React, { useState } from "react";
 import { useApiClient } from "../../api/ApiProvider";
 import { declineFinding } from "../../api/findings";
 import { NEEDS_YOU_KINDS } from "../../api/needsYou";
-import { useDelayedFlag } from "../../api/useResource";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { InlineMarkdown } from "../../ui/Markdown";
 import { Section } from "../../ui/Section";
-import { CellLine, Table } from "../../ui/Table";
 import { formatSince } from "../../ui/format";
 import { aboutOf, allFindings, itemId, itemName, kindWords, restsOn } from "./needsYouWords";
 import { ReasonDialog } from "./ReasonDialog";
@@ -18,15 +16,15 @@ import { useNeedsYou } from "./useNeedsYou";
 
 import "../../styles/lists.css";
 
-/** What may be done about an item, the main thing first. */
+/** What may be done about an item, the main thing first: a question's options, or the rest. */
 function Actions({ item, needs, onAsk, options = false }) {
-  const actions = needs.actionsOf(item).filter((action) => options || !action.option);
+  const actions = needs.actionsOf(item).filter((action) => Boolean(action.option) === options);
   return actions.map((action) => {
     const doing = needs.pending === `${itemId(item)}:${action.key}`;
     return (
       <Button
         key={action.key}
-        variant={action.quiet && (options || !action.href) ? "ghost" : "ordinary"}
+        variant={action.quiet && !action.href ? "ghost" : "ordinary"}
         small
         className={action.option ? "needs-you__option" : ""}
         disabled={needs.pending !== null && !action.href}
@@ -73,19 +71,89 @@ function DeclineDialog({ item, onClose, onDeclined }) {
   );
 }
 
-/** What both lists have around their rows: the band, what went wrong, and the way to the rest. */
-function NeedsYouSection({ id, needs, empty, children }) {
-  const { list, notice, more, total } = needs;
-  const [declining, setDeclining] = useState(null);
+/**
+ * One thing that waits: in small text whose it is, what kind and for how long,
+ * then what is asked and what the decision rests on, and what may be done at its
+ * right (under it on a phone).
+ */
+function Item({ item, needs, onAsk, everyProject }) {
+  const { key, href, words } = aboutOf(item);
+  const asked = item.kind === NEEDS_YOU_KINDS.answerQuestion;
+  const under = restsOn(item);
+  const hasOptions = !everyProject && needs.actionsOf(item).some((action) => action.option);
   return (
-    <Section className="needs-you" id={id} title="Needs you" count={total || undefined} attention>
-      {[notice?.text, list.error].filter(Boolean).map((words) => (
+    <li className="needs-you__item">
+      <div className="needs-you__words">
+        <p className="needs-you__head">
+          {everyProject ? <span>{item.project_name}</span> : null}
+          {key ? <Figures quiet>{key}</Figures> : null}
+          <span className="needs-you__kind">{kindWords(item)}</span>
+          <Figures quiet>{formatSince(item.since)}</Figures>
+        </p>
+        {asked ? (
+          // Answer leads to the question: among those of every project its first lines are enough.
+          <p className={everyProject ? "needs-you__what needs-you__what--cut" : "needs-you__what"}>
+            <InlineMarkdown text={words} />
+          </p>
+        ) : (
+          <p className="needs-you__what">
+            <Link className="row-link" href={href}>
+              {words}
+            </Link>
+          </p>
+        )}
+        {under ? (
+          <p className="cell-under needs-you__under">
+            {asked ? (
+              <Link className="row-link" href={href}>
+                {under.words}
+              </Link>
+            ) : (
+              under.words
+            )}
+          </p>
+        ) : null}
+        {hasOptions ? (
+          <div className="needs-you__options">
+            <Actions item={item} needs={needs} onAsk={onAsk} options />
+          </div>
+        ) : null}
+      </div>
+      <div className="needs-you__actions">
+        <OtherFindings item={item} />
+        <Actions item={item} needs={needs} onAsk={onAsk} />
+      </div>
+    </li>
+  );
+}
+
+/**
+ * What waits for a person, the first thing on a page
+ * (docs/design/look/README.md, "What waits for a person"): in one project, in one
+ * of its sprints or, without either, in every project. A question's options are
+ * there to be picked but among those of every project. While nothing waits
+ * it is not there.
+ */
+export function NeedsYou({ projectId = null, sprintId = null, onChanged }) {
+  const needs = useNeedsYou({ projectId, sprintId, onChanged });
+  const { list, items, notice, more, total } = needs;
+  const [declining, setDeclining] = useState(null);
+  const wrong = [notice?.text, list.error].filter(Boolean);
+  if (!items?.length && !wrong.length) return null;
+  return (
+    <Section className="needs-you" id="needs-you-title" title="Needs you" count={total || undefined} attention>
+      {wrong.map((words) => (
         <p key={words} className="notice notice--error" role="alert">
           {words}
         </p>
       ))}
-      {list.items?.length === 0 ? <p className="empty">{empty}</p> : null}
-      {children(setDeclining)}
+      {items?.length ? (
+        <ul className="needs-you__list" aria-label="Needs you">
+          {items.map((item) => (
+            <Item key={itemId(item)} item={item} needs={needs} onAsk={setDeclining} everyProject={!projectId} />
+          ))}
+        </ul>
+      ) : null}
       {more ? (
         <Button variant="ghost" className="list-more expander" disabled={list.loadingMore} onClick={more.toggle}>
           <Caret direction={more.expanded ? "up" : "down"} />
@@ -94,125 +162,5 @@ function NeedsYouSection({ id, needs, empty, children }) {
       ) : null}
       <DeclineDialog item={declining} onClose={() => setDeclining(null)} onDeclined={needs.done} />
     </Section>
-  );
-}
-
-const NeedsKind = ({ item }) => <span className="needs-you__kind">{kindWords(item)}</span>;
-
-/** What waits and, under it, what its decision rests on. */
-function What({ item }) {
-  const { key, href, words } = aboutOf(item);
-  const under = restsOn(item);
-  return (
-    <div className="cell-stack">
-      <CellLine title>
-        {key ? <Figures quiet>{key}</Figures> : null}
-        <Link className="row-link" href={href} title={words}>
-          {item.question ? words.replaceAll("`", "") : words}
-        </Link>
-      </CellLine>
-      {under || item.count > 1 ? (
-        <CellLine className="cell-under">
-          {under ? (
-            <span className="cell-line__text" title={under.title}>
-              {under.words}
-            </span>
-          ) : null}
-          <OtherFindings item={item} />
-        </CellLine>
-      ) : null}
-    </div>
-  );
-}
-
-/** What waits for a person in every project, as a list (docs/design/look/10-workspace.html). */
-export function NeedsYou({ empty, onChanged }) {
-  const needs = useNeedsYou({ onChanged });
-  const placeholder = useDelayedFlag(needs.list.loading && !needs.items);
-  const columns = (onAsk) => [
-    {
-      key: "project",
-      header: "Project",
-      track: "max-content",
-      className: "needs-you__project",
-      render: (item) => item.project_name,
-    },
-    { key: "kind", header: "Kind", track: "max-content", render: (item) => <NeedsKind item={item} /> },
-    { key: "what", header: "What", fill: true, className: "needs-you__what", render: (item) => <What item={item} /> },
-    { key: "since", header: "Waiting", numeric: true, className: "needs-you__since", render: (item) => <Figures quiet>{formatSince(item.since)}</Figures> },
-    {
-      key: "action",
-      header: "Action",
-      atEnd: true,
-      className: "needs-you__action",
-      render: (item) => (
-        <span className="needs-you__decide">
-          <Actions item={item} needs={needs} onAsk={onAsk} />
-        </span>
-      ),
-    },
-  ];
-  return (
-    <NeedsYouSection id="needs-you-title" needs={needs} empty={empty}>
-      {(onAsk) => (
-        <>
-          {placeholder ? <Table caption="Needs you" columns={columns(onAsk)} phoneRows={false} hideHeader placeholderRows={3} /> : null}
-          {needs.items?.length ? (
-            <Table caption="Needs you" columns={columns(onAsk)} rows={needs.items} rowKey={itemId} phoneRows={false} hideHeader className="needs-you__table" />
-          ) : null}
-        </>
-      )}
-    </NeedsYouSection>
-  );
-}
-
-/**
- * The same of one project or, with `sprintId`, of one sprint, each with its
- * answers in place (docs/design/look/01-project.html, 02-sprint.html). With no
- * `empty` sentence it is not there while nothing waits.
- */
-export function ProjectNeedsYou({ projectId, sprintId = null, empty = "", onChanged }) {
-  const needs = useNeedsYou({ projectId, sprintId, onChanged });
-  if (!empty && !needs.items?.length && !needs.notice && !needs.list.error) return null;
-  return (
-    <NeedsYouSection id={`needs-you-${sprintId ?? projectId}`} needs={needs} empty={empty}>
-      {(onAsk) =>
-        needs.items?.length ? (
-          <ul className="needs-cards">
-            {needs.items.map((item) => {
-              const { key, href, words } = aboutOf(item);
-              const asked = item.kind === NEEDS_YOU_KINDS.answerQuestion;
-              // The task a question is about is in the list of those under way.
-              const under = asked ? null : restsOn(item);
-              return (
-                <li key={itemId(item)} className="needs-cards__card">
-                  <div className="needs-cards__head">
-                    {key ? <Figures quiet>{key}</Figures> : null}
-                    <NeedsKind item={item} />
-                    <Figures quiet className="needs-cards__since">
-                      {formatSince(item.since)}
-                    </Figures>
-                  </div>
-                  {asked ? (
-                    <p className="needs-cards__what">
-                      <InlineMarkdown text={words} />
-                    </p>
-                  ) : (
-                    <Link className="row-link needs-cards__what" href={href}>
-                      {words}
-                    </Link>
-                  )}
-                  {under ? <p className="cell-under needs-cards__under">{under.words}</p> : null}
-                  <div className="needs-cards__actions">
-                    <Actions item={item} needs={needs} onAsk={onAsk} options />
-                    <OtherFindings item={item} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null
-      }
-    </NeedsYouSection>
   );
 }

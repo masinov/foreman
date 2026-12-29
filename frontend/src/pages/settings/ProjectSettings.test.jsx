@@ -40,7 +40,7 @@ describe("the page around project settings", () => {
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("General");
     expect(screen.queryByRole("region", { name: /needs you/i })).toBeNull();
     expect(screen.queryByText(/Needs you/i, { selector: "h2" })).toBeNull();
-    // The project's work is on its Overview, and the manager in the top bar.
+    // The project's work is on its Sprints, and the manager in the top bar.
     const banner = screen.getByRole("banner");
     expect(within(banner).queryByRole("button", { name: "Pause" })).toBeNull();
     expect(within(banner).getByRole("button", { name: "Manager" })).toBeInTheDocument();

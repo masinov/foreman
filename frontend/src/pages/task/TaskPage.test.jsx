@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { publishProjectEvent } from "../../app/projectEvents";
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
   BUILTINS_DIFF,
@@ -54,7 +55,7 @@ function decision() {
 
 /** The facts under the title, each on its own: distance parts them. */
 /** The details column: the task's own facts, how it runs, and what it fixes, reported and made. */
-const detailsColumn = () => screen.findByRole("complementary", { name: "Now, details and overrides" });
+const detailsColumn = () => screen.findByRole("complementary", { name: "Details and overrides" });
 /** The last row of a step on Overview: where the task is, or its latest attempt. */
 const stepRow = async (label) => within(await screen.findByRole("table", { name: "Steps" })).getAllByText(label).pop().closest("tr");
 
@@ -706,24 +707,76 @@ describe("a task that waits, and one asked to run next", () => {
   });
 });
 
-describe("Now, beside the steps", () => {
-  const running = { started_at: "2026-11-11T10:00:00Z", worker: "bench", worker_seen_at: null, queued: null, last: { path: "src/report.py" } };
+describe("the step that runs", () => {
+  const RUNNING = { role: "developer", started_at: "2026-11-11T10:00:00Z", worker: "bench", worker_seen_at: null, queued: null, last: null, said: null };
+  const running = (fields = {}, more = {}) =>
+    taskDetail({
+      status: "in_progress", workflow_current_step: "develop", awaiting_human_gate: false, blocked_kind: null, step_running: true,
+      running: { ...RUNNING, ...fields }, ...more,
+    });
+  /** The row of the step that runs: the only one with a line under it. */
+  const stepRow = async () => {
+    const table = await screen.findByRole("table", { name: "Steps" });
+    await waitFor(() => expect(table.querySelectorAll(".table__below")).toHaveLength(1));
+    return table.querySelector(".table__below").closest("tr");
+  };
 
-  it("is there while a step runs, before the task's details, and says its step once", async () => {
-    const task = taskDetail({ status: "in_progress", workflow_current_step: "develop", awaiting_human_gate: false, blocked_kind: null, step_running: true, running });
-    await renderTask(BASE, taskRoutes({ task }));
-    const now = await screen.findByRole("region", { name: "Now" });
-    expect(now).toHaveTextContent(/^Now\s*Develop\s*On\s*bench\s*Started/);
-    expect(now).toHaveTextContent(/Doing\s*Editing src\/report\.py/);
-    const details = screen.getByRole("region", { name: "Task" });
-    expect(now.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(details).queryByText("Status")).toBeNull();
+  it("says on its own row the last thing its agent said, and the file it wrote", async () => {
+    const said = { text: "The report has the **duration** now.\n\nI go on with the result line.", at: "2026-11-11T10:05:00Z" };
+    await renderTask(BASE, taskRoutes({ task: running({ said, last: { path: "src/report.py" } }) }));
+    const row = await stepRow();
+    expect(within(row).getAllByRole("cell")[0]).toHaveTextContent("Develop");
+    expect(row).toHaveTextContent("Running");
+    expect(row).toHaveTextContent("The report has the duration now.");
+    expect(row).toHaveTextContent("I go on with the result line.");
+    expect(row).toHaveTextContent("Editing src/report.py.");
+  });
+
+  it("changes what it says without a reload when its agent says something", async () => {
+    await renderTask(BASE, taskRoutes({ task: running({ said: { text: "Reading the runner.", at: "2026-11-11T10:05:00Z" } }) }));
+    const row = await stepRow();
+    expect(row).toHaveTextContent("Reading the runner.");
+    act(() =>
+      publishProjectEvent({ event_type: "agent.message", task_id: TASK_ID, timestamp: "2026-11-11T10:06:00Z", payload: { text: "Writing the test." } }),
+    );
+    expect(row).toHaveTextContent("Writing the test.");
+    expect(row).not.toHaveTextContent("Reading the runner.");
+  });
+
+  it("says what the step does while nothing was said, and what a step without an agent does", async () => {
+    await renderTask(BASE, taskRoutes({ task: running() }));
+    expect(await stepRow()).toHaveTextContent("The developer has not said anything yet.");
+    cleanup();
+    await renderTask(BASE, taskRoutes({ task: running({ role: "_builtin:run_tests" }, { workflow_current_step: "test" }) }));
+    expect(await stepRow()).toHaveTextContent("Running the project's tests.");
+  });
+
+  it("says that a step no worker has taken waits for one, in the row and in the facts", async () => {
+    const queued = { worker: "bench", since: "2026-11-11T10:00:00Z" };
+    await renderTask(BASE, taskRoutes({ task: running({ queued }) }));
+    const row = await stepRow();
+    expect(row).toHaveTextContent("Waiting");
+    expect(row).toHaveTextContent("For bench to take it");
+    const facts = screen.getByRole("region", { name: "Task" });
+    expect(within(facts).getByText("Step sent")).toBeInTheDocument();
+    expect(within(facts).queryByText("Works on")).toBeNull();
+  });
+
+  it("has where it runs and since when among the task's facts, and no Now", async () => {
+    await renderTask(BASE, taskRoutes({ task: running() }));
+    const facts = await screen.findByRole("region", { name: "Task" });
+    expect(facts).toHaveTextContent(/Status\s*Running\s*Develop/);
+    expect(facts).toHaveTextContent(/Works on\s*bench/);
+    expect(facts).toHaveTextContent(/Step started\s*11 Nov/);
+    expect(screen.queryByRole("region", { name: "Now" })).toBeNull();
   });
 
   it("is not there when no step runs", async () => {
     await renderTask();
-    await screen.findByRole("region", { name: "Task" });
-    expect(screen.queryByRole("region", { name: "Now" })).toBeNull();
+    const table = await screen.findByRole("table", { name: "Steps" });
+    expect(table.querySelector(".table__below")).toBeNull();
+    const facts = screen.getByRole("region", { name: "Task" });
+    for (const term of ["Works on", "Step started", "Step sent"]) expect(within(facts).queryByText(term)).toBeNull();
   });
 });
 
@@ -908,7 +961,7 @@ describe("the task's actions beside its title", () => {
     ["cancelled", { status: "cancelled" }, ["Reopen"], ["Delete"]],
   ])("shows what exists for a task that is %s", async (_, fields, buttons, more) => {
     await renderTask(BASE, taskRoutes({ task: taskDetail(fields) }));
-    await waitFor(() => expect(inPlainSight()).toEqual(["Edit", ...buttons, ...(more.length ? ["More"] : [])]));
+    await waitFor(() => expect(inPlainSight()).toEqual([...buttons, "Edit", ...(more.length ? ["More"] : [])]));
     if (more.length) expect(within(openMore()).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(more);
   });
 
@@ -1444,7 +1497,7 @@ describe("Overview", () => {
     expect(details).not.toHaveTextContent("It should say how long");
     expect(screen.getByRole("region", { name: "Description" })).toHaveTextContent("It should say how long and what the runner printed.");
     expect(screen.getByRole("region", { name: /^Acceptance criteria/ })).toHaveTextContent("The result line is reported");
-    const beside = screen.getByRole("complementary", { name: "Now, details and overrides" });
+    const beside = screen.getByRole("complementary", { name: "Details and overrides" });
     expect(beside).toContainElement(screen.getByRole("region", { name: "Task" }));
     expect(beside).toContainElement(screen.getByRole("heading", { name: "Overrides for this task" }));
   });

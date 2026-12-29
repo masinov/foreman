@@ -102,6 +102,16 @@
   line-height: 1;
 }
 
+/* What the step that runs is doing, under its result. */
+.task-steps__doing {
+  max-width: var(--text-measure);
+  overflow-wrap: anywhere;
+}
+
+.task-steps__doing > p {
+  margin: 0;
+}
+
 /* A result is a sentence, wherever its colour comes from. */
 .task-steps__result .status,
 .task-details__status .status {
@@ -174,37 +184,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The steps over the whole main column; under them the description and the
-   criteria side by side. The line between the two falls to the next section, or to
-   the end of the page. */
-.task-overview > .with-details__main {
-  display: flex;
-  flex-direction: column;
-}
-
-.task-filed {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.task-filed:last-child {
-  flex: 1 0 auto;
-}
-
-.task-filed > * + * {
-  border-left: var(--line-width) solid var(--color-line-frame);
-}
-
-@container page (max-width: 760px) {
-  .task-filed {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .task-filed > * + * {
-    border-left: 0;
-  }
-}
-
 /* What was filed reads as prose: secondary, and no wider than a line of
    text is comfortable to read. */
 .with-details__main .task-text {
@@ -218,7 +197,7 @@
 }
 
 /* A criterion a row: the tick of a verified one, its words, what else the review said. */
-.task-filed > .section > .section-heading + .criteria {
+.section > .section-heading + .criteria {
   margin: 0 calc(-1 * var(--page-gutter));
 }
 

@@ -107,7 +107,7 @@ export function ProjectSwitcher({ projects, project, onOpen }) {
           />
           <ul className="switcher__projects" aria-label="Projects">
             {found.map((entry) => {
-              const { tone, text } = workWords(entry.work);
+              const { tone, line } = workWords(entry.work);
               return (
                 <li key={entry.id}>
                   <Link
@@ -118,7 +118,7 @@ export function ProjectSwitcher({ projects, project, onOpen }) {
                     <span className="switcher__words">
                       <span className="switcher__project">{entry.name}</span>
                       <span className="visually-hidden">, </span>
-                      <span className={`switcher__doing status status--${tone}`}>{text}</span>
+                      <span className={`switcher__doing status status--${tone}`}>{line}</span>
                     </span>
                     {entry.needs_you > 0 ? (
                       <span className="node__count node__count--attention">

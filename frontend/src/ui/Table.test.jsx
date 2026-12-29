@@ -224,6 +224,15 @@ describe("Table", () => {
     expect(within(table).getByText("Alpha").closest("td")).toHaveClass("table__cell--main");
   });
 
+  it("says under a row's values what the row has to say, in the row itself", () => {
+    render(<Table caption="Things" columns={columns} rows={rows} below={(row) => (row.name === "Alpha" ? <p>It runs.</p> : null)} />);
+    const row = screen.getByText("Alpha").closest("tr");
+    const said = within(row).getByText("It runs.").closest("td");
+    expect(said).toHaveClass("table__below");
+    expect(said).toHaveAttribute("colspan", String(columns.length - 1));
+    expect(document.querySelectorAll(".table__below")).toHaveLength(1);
+  });
+
   it("stays a table on a phone when it is told to", () => {
     render(<Table caption="Things" columns={columns} rows={rows} phoneRows={false} />);
     expect(screen.getByRole("table")).not.toHaveClass("table--lines");

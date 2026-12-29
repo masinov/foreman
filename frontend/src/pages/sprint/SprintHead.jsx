@@ -15,9 +15,8 @@ import { useToast } from "../../ui/Toast";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
 import { UnusableDefinitions } from "../shared/UnusableDefinitions";
-import { WorkStatus } from "../shared/WorkStatus";
 import { EditSprintDialog } from "./EditSprintDialog";
-import { StateWords } from "./SprintDetails";
+import { SprintState } from "./SprintDetails";
 
 /** A sprint in a sentence: by its title, so a toast says which one. */
 const nameOf = (sprint) => sprint?.title || "the sprint";
@@ -110,9 +109,10 @@ export function sprintActionsFor(sprint) {
 const isOpen = (sprint) => sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
 
 /**
- * The title, what its work is doing or its state, and what may be done: Pause
+ * In the top bar what its work is doing or its state, and what may be done: Pause
  * or Resume, the state action that applies, and Edit, Stop and the rest under
- * More; in the page the goal (its first lines, then "Show all"). `onChanged` runs after a save or a state change so the page reads
+ * More; in the page the title, whole, over the goal (its first lines, then
+ * "Show all"). `onChanged` runs after a save or a state change so the page reads
  * again.
  */
 export function SprintHead({ sprint, onChanged }) {
@@ -149,11 +149,14 @@ export function SprintHead({ sprint, onChanged }) {
   }
 
   const open = isOpen(sprint);
+  // A sprint with work left cannot be finished: until then its button is an item of the menu.
+  const early = sprint.status === SPRINT_STATUSES.active && !sprint.ready_to_finish;
   return (
     <>
       <PageHead
         title={sprint.title}
-        state={sprint.status === SPRINT_STATUSES.active && sprint.work ? <WorkStatus work={sprint.work} /> : <StateWords sprint={sprint} />}
+        titleOnPage
+        state={<SprintState sprint={sprint} />}
         actions={
           <SprintHoldControls
             sprintId={open ? sprint.id : null}
@@ -165,6 +168,7 @@ export function SprintHead({ sprint, onChanged }) {
             label="Sprint actions"
             more={[
               { key: "edit", label: "Edit sprint", onSelect: () => setEditing(true) },
+              early ? { key: "state", label: action.label, onSelect: changeState } : null,
               ...sprintActionsFor(sprint).map((name) => ({
                 key: name,
                 label: SPRINT_ACTIONS[name].label,
@@ -178,7 +182,7 @@ export function SprintHead({ sprint, onChanged }) {
             ]}
             onChanged={onChanged}
           >
-            {action ? (
+            {action && !early ? (
               <Button
                 disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
                 title={sprint.status === SPRINT_STATUSES.planned && blocked ? "Unblock before starting this sprint." : undefined}

@@ -18,6 +18,11 @@ export function humanize(identifier) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** "the test machine" -> "The test machine": words at the start of a line. */
+export function upperFirst(words) {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function shortSha(sha) {
   return sha ? String(sha).slice(0, 7) : "";
 }

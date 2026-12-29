@@ -6,7 +6,7 @@ import { StartWorker } from "../shared/StartWorker";
 
 /**
  * What may be done with the project's work (ADR-0043), in the top bar of its
- * Overview: its active sprint's controls, the same as the sprint page's, for a
+ * page: its active sprint's controls, the same as the sprint page's, for a
  * project has no hold of its own. "Start worker" is there only when no worker
  * runs the project. What the whole workspace's block holds is let go there.
  */

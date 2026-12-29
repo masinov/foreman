@@ -27,40 +27,45 @@
   overflow-wrap: anywhere;
 }
 
-/* A title may have two lines: what may be done stands in the middle of them. */
-.sprints > tbody > tr:has(.sprints__move) {
-  align-items: center;
+/* A sprint to come or gone: its title, what it is for, and a line of figures. */
+.sprint-line__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.sprints__move {
+.sprint-line .aside-list__line {
+  align-items: flex-start;
+}
+
+.sprint-line__move {
   display: inline-flex;
+  flex: none;
   gap: var(--space-1);
 }
 
-/* What is finished is quieter than what is under way. */
-.sprints--finished .row-link {
+/* What is finished is quieter than what is to come. */
+.sprint-line--finished .sprint-line__title {
   color: var(--color-text-secondary);
 }
 
-.finished__filter {
-  width: var(--filter-width);
+/* The whole goal is on the sprint's page. */
+.sprint-line__goal,
+.finished__goal {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
-.section-heading .finished__filter .field__input {
-  height: var(--control-height-small);
-}
-
-/* The Overview's tasks: the first thing of each is in the middle of its two lines. */
-.table.under-way > tbody > tr {
-  align-items: center;
-}
-
-.under-way td.under-way__machine {
+.sprint-line__goal {
+  margin: 0;
   color: var(--color-text-secondary);
 }
 
-.under-way__all {
-  color: var(--color-text);
+.finished__goal {
+  max-width: var(--text-measure);
+  -webkit-line-clamp: 2;
 }
 
 /* Longer words are cut, and whole in the opened task. */

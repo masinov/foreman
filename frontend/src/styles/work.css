@@ -1,0 +1,65 @@
+/* Work that goes on (pages/shared/WorkBlock.jsx): what it is and how far, then
+   each task that runs. */
+.work__about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.work__about > .long-text {
+  max-width: var(--goal-measure);
+  line-height: var(--line-height-prose);
+}
+
+.work__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin: 0;
+}
+
+.work__figures > :first-child {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.section > .work__about + .work__tasks {
+  margin-top: var(--space-4);
+}
+
+.section:has(> .work__tasks:last-child) {
+  padding-bottom: 0;
+}
+
+.work__tasks {
+  margin: 0 calc(-1 * var(--page-gutter));
+  padding: 0;
+  list-style: none;
+}
+
+.work__task {
+  padding: var(--space-3) var(--page-gutter);
+  border-top: var(--line-width) solid var(--color-line-row);
+}
+
+.work__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.work__title .row-link {
+  margin-right: var(--space-1);
+  font-weight: var(--font-weight-medium);
+}
+
+/* What its agent said reads as prose. */
+.work__said {
+  max-width: var(--text-measure);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.work__task > :is(.long-text, .work__said) {
+  margin: var(--space-2) 0 0;
+}

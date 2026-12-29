@@ -15,9 +15,9 @@ const SELECTED = {
   "machine-resource": ["resources", false],
   worker: ["resources", false],
   device: ["workspace-settings", false],
-  project: ["overview", true],
+  project: ["sprints", true],
   "project-sprints": ["sprints", true],
-  "project-finished": ["sprints", true],
+  "project-finished": ["sprints", false],
   "project-backlog": ["backlog", true],
   "project-findings": ["backlog", true],
   "project-notes": ["settings", false],
@@ -29,10 +29,10 @@ const SELECTED = {
   "project-settings-roles": ["settings", true],
   "project-settings-people": ["settings", true],
   "project-settings-notes": ["settings", true],
-  sprint: ["sprints", true],
-  "sprint-board": ["sprints", true],
-  "sprint-activity": ["sprints", true],
-  "sprint-checks": ["sprints", true],
+  sprint: ["sprints", false],
+  "sprint-board": ["sprints", false],
+  "sprint-activity": ["sprints", false],
+  "sprint-checks": ["sprints", false],
   task: ["sprints", false],
   "task-timeline": ["sprints", false],
   "task-changes": ["sprints", false],
@@ -74,6 +74,14 @@ describe("an entry", () => {
     ["a project with none", projectPlaces({ id: "p", active_sprint: null })],
   ])("of %s leads to a page that selects it", (_name, entries) => {
     for (const entry of entries) expect(selects(entry)).toEqual({ id: entry.id, exact: true });
+  });
+
+  it("of a project are Sprints, Backlog, Activity and Settings, and Sprints is the project's page whatever runs", () => {
+    for (const active_sprint of [{ id: "s1" }, null]) {
+      const entries = projectPlaces({ id: "p", active_sprint });
+      expect(entries.map((entry) => entry.label)).toEqual(["Sprints", "Backlog", "Activity", "Settings"]);
+      expect(entries[0].href).toBe("/dashboard/projects/p");
+    }
   });
 
   it("counts what needs the person", () => {

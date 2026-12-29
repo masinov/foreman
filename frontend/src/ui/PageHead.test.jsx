@@ -36,6 +36,18 @@ describe("PageHead", () => {
     expect(page).toHaveTextContent(/^FinishedPauseThe goal$/);
   });
 
+  it.each([false, true])("leaves a title that may be long to the page, over what it says first (phone: %s)", (phone) => {
+    const { slots, page } = framed(
+      phone,
+      <PageHead title="What Foreman keeps and says is right" titleOnPage state={<span>Working</span>}>
+        <p>The goal</p>
+      </PageHead>,
+    );
+    expect(slots.title).toBeEmptyDOMElement();
+    expect(within(page).getByRole("heading", { level: 1, name: "What Foreman keeps and says is right" })).toBeInTheDocument();
+    expect(page).toHaveTextContent(phone ? /^WorkingWhat Foreman keeps and says is rightThe goal$/ : /^What Foreman keeps and says is rightThe goal$/);
+  });
+
   it("adds nothing to the page where there is only a title", () => {
     const { page } = framed(false, <PageHead title="People" />);
     expect(page).toBeEmptyDOMElement();

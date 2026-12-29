@@ -5,10 +5,11 @@ import { paths } from "./paths";
 import { Link } from "./router";
 
 /**
- * The page a page is inside, `{ label, href, key? }`, or null for one that
+ * The page a page is inside, `{ label, href, here?, back? }`, or null for one that
  * stands on its own, which has no path (docs/design/dashboard-v7/README.md,
- * "Second round"). `here` is what names the page where its title is not in the
- * top bar: a task's key.
+ * "Third round"). `here` is what names the page where its title is not in the
+ * top bar: a task's key. `back` is said of a page the bar has no name for at
+ * all, a sprint: its path is the way back alone, "‹ Sprints".
  *
  * A step shows a name or nothing: an id standing in for a name that has not
  * loaded would flash on screen and then change.
@@ -18,7 +19,8 @@ export function parentOf(route, params, { sprint = null, task = null, query = nu
   if (route.name === "machine-resource") {
     return { label: "Resources", href: paths.machinesResources({ project: query?.get("project") }) };
   }
-  if (route.level === "sprint") return sprint ? { label: "Sprints", href: paths.projectSprints(sprint.project_id) } : null;
+  if (route.name === "project-finished") return { label: "Sprints", href: paths.project(params.projectId) };
+  if (route.level === "sprint") return sprint ? { label: "Sprints", href: paths.project(sprint.project_id), back: true } : null;
   if (route.level !== "task" || !task) return null;
   const here = task.task_key || task.title;
   if (task.in_backlog || !task.sprint_id) return { label: "Backlog", href: paths.projectBacklog(task.project_id), here };
@@ -33,7 +35,13 @@ export function Path({ parent, phone }) {
   if (!parent) return null;
   return (
     <nav className="path" aria-label="Where you are">
-      {phone ? (
+      {parent.back ? (
+        <Link className="path__link path__link--short path__back" href={parent.href}>
+          <Icon name="chevron-left" />
+          <span className="visually-hidden">Back to </span>
+          {parent.label}
+        </Link>
+      ) : phone ? (
         <Link className="strip__menu" href={parent.href} aria-label={`Back to ${parent.label}`}>
           <Icon name="chevron-left" />
         </Link>

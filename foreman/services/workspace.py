@@ -36,7 +36,8 @@ from ..mutations.gates import current_gate_version
 from ..mutations.questions import pending_question
 from ..store import ForemanStore
 from ..store.overview import MILESTONE_KINDS, MilestoneRow
-from .views import serialize_backend_waits, serialize_level_block
+from .running import now_running
+from .views import HoldReader, serialize_backend_waits, serialize_level_block
 from .work_status import sprint_work_status
 from ..domain.people import Person, instant_of
 from ..mutations import authority
@@ -426,14 +427,18 @@ class WorkspaceReader:
             if item.sprint_id:
                 needs_by_sprint[item.sprint_id] = needs_by_sprint.get(item.sprint_id, 0) + 1
 
-        workspace_block = self.store.get_workspace_block()
+        holds = HoldReader(self.store)
+        workspace_block = holds.workspace_block
         run_ends = self.store.last_run_ends(list(by_id))
+        running = {run.task_id: run for run in self.store.list_runs(status="running") if run.project_id in by_id}
+        running_now = now_running(self.store, running, told=False)
         entries = []
         for project in projects:
             engine = describe_engine(self.store, project.id, now=self._now)
             sprint = active.get(project.id)
             task = engine.current_task
             milestone = latest.get(project.id)
+            tasks = self.store.list_tasks(sprint_id=sprint.id) if sprint is not None else []
             entries.append(
                 {
                     "id": project.id,
@@ -459,14 +464,24 @@ class WorkspaceReader:
                             "task_counts": counts[sprint.id],
                             "needs_you": needs_by_sprint.get(sprint.id, 0),
                             "spend_usd": spend[sprint.id],
-                            "block": serialize_level_block(
-                                self.store.get_sprint_block(sprint.id)
-                            ),
-                            "paused": sum(
-                                1
-                                for item in self.store.list_tasks(sprint_id=sprint.id)
-                                if item.paused_at
-                            ),
+                            "block": serialize_level_block(holds.sprint_block(sprint.id)),
+                            "paused": sum(1 for item in tasks if item.paused_at),
+                            # The tasks a step of which runs now: where and since
+                            # when. What an agent says is on the project's page.
+                            "running_tasks": [
+                                {
+                                    "id": item.id,
+                                    "task_key": item.task_key,
+                                    "title": item.title,
+                                    "status": item.status,
+                                    "workflow_current_step": item.workflow_current_step,
+                                    "hold": holds.hold(item),
+                                    "step_running": True,
+                                    "running": running_now[item.id],
+                                }
+                                for item in tasks
+                                if item.id in running_now
+                            ],
                         }
                         if sprint is not None
                         else None
