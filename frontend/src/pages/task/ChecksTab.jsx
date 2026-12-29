@@ -30,8 +30,8 @@ const columnsOf = (said) => [
     span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
-  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1.4fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
-  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.5fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
+  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1.2fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
+  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.7fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
   { key: "took", header: "Took", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");
@@ -115,7 +115,7 @@ function factRows(facts) {
   const unstable = facts.tests.passed_later?.changed_tests ?? [];
   const planned = planChecksWords(facts.tests.plan_checks);
   const before = checksBeforeWords(facts.plan_checks_before);
-  const branch = branchWords(facts.branch);
+  const branch = branchWords(facts.branch, { placed: true });
   const ahead = facts.branch.ahead;
   return [
     {
@@ -158,7 +158,7 @@ function factRows(facts) {
       tone: branch.tone,
       result: branch.word,
       commit: branch.sha,
-      detail: !branch.sha && ahead ? `${plural(ahead, "commit")} on the branch` : "",
+      detail: [branch.detail, !branch.sha && ahead ? `${plural(ahead, "commit")} on the branch` : ""].filter(Boolean).join(", "),
     },
     { key: "size", check: "Size of change", tone: "idle", result: facts.size ? (
       <>

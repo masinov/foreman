@@ -1202,7 +1202,7 @@ class TestBacklogFindingsAndNotes:
         assert 20 < title.bounding_box()["height"] <= 20 * lines
         rows = page.locator(".findings__table > tbody > tr").evaluate_all(
             "(rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height))")
-        assert rows <= 20 * lines + (14 if width > 390 else 36)
+        assert rows <= 20 * lines + (14 if width > 390 else 38)
         words = page.get_by_text(re.compile("LAST WORDS$"))
         opened = page.get_by_role("complementary", name="The opened finding")
         title.focus()

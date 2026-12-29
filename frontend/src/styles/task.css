@@ -112,6 +112,15 @@
   white-space: normal;
 }
 
+/* A short command is a word of the sentence; a long one is a line that scrolls. */
+:is(.task-checks__detail, .task-checks__more) code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: auto hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 .task-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -467,6 +476,13 @@
 
 .task-checks__result .status {
   white-space: normal;
+}
+
+/* Beside an open side bar the columns are as narrow as their words. */
+@container page (max-width: 760px) {
+  .task-checks {
+    --table-columns: 0.9fr 1fr 1.2fr auto auto !important;
+  }
 }
 
 /* What a result says at length: up to a line one can read, as far apart as its parts. */

@@ -21,7 +21,7 @@
 /* What follows a step's name (its attempt), quieter. */
 .activity-table__note {
   display: inline-block;
-  margin-left: var(--space-2);
+  margin-left: var(--space-1);
   color: var(--color-text-quiet);
   white-space: nowrap;
 }
@@ -30,14 +30,18 @@
    heading, a date and a role take a second line. */
 @container page (max-width: 760px) {
   .activity-table {
-    --table-columns: 0.9fr 1.3fr 1.4fr 1.2fr auto auto auto !important;
+    --table-columns: 0.9fr 1.1fr 1.6fr 1.1fr auto auto auto !important;
   }
 
-  .activity-table :is(th, td) {
+  .activity-table.activity-table :is(th, td) {
     white-space: normal;
   }
 
-  .activity-table .activity-table__took {
+  .activity-table__note {
+    margin-left: 0;
+  }
+
+  .activity-table.activity-table .activity-table__took {
     white-space: nowrap;
   }
 }

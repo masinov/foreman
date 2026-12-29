@@ -1569,7 +1569,7 @@ describe("a merged task", () => {
     checks.facts.branch = { name: "foreman/for-14", default_branch: "main", ahead: null, behind: null, state: "merged", merged_as: COMMIT };
     await renderTask(`${BASE}/checks`, taskRoutes({ task: taskDetail({ status: "done", blocked_kind: null }), checks }));
     const facts = (await screen.findByRole("heading", { name: "Measured by Foreman" })).closest("section");
-    expect(facts).toHaveTextContent("Merged into main");
+    expect(facts).toHaveTextContent(/Branch\s*Merged\s*into main/);
     expect(facts).toHaveTextContent(COMMIT.slice(0, 7));
     expect(facts).not.toHaveTextContent("behind");
   });
@@ -1982,7 +1982,7 @@ describe("Checks", () => {
     // The commit and how long are in their own columns; the output's last line ("OK") is not repeated.
     expect(facts).toHaveTextContent(/Tests passed\s*b232eb1\s*1 min 54 s/);
     expect(facts).not.toHaveTextContent("Ran 1221 tests in 114.2s OK");
-    expect(facts).toHaveTextContent("Up to date with main");
+    expect(facts).toHaveTextContent(/Branch\s*Up to date\s*with main/);
     expect(facts).toHaveTextContent("3 files, +118 −7");
     expect(facts).not.toHaveTextContent("Review");
     expect(claims).toHaveTextContent("Approved");

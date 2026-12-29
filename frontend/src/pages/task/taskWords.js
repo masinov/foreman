@@ -308,17 +308,19 @@ export function testsWords(tests, { placed = false } = {}) {
   }
 }
 
-/** The branch fact against the default branch, as `{ tone, word }`. */
-export function branchWords(branch) {
+/** The branch fact against the default branch, as `{ tone, word }`; with `placed`, for a table, `detail` says how it stands to it. */
+export function branchWords(branch, { placed = false } = {}) {
   const target = branch?.default_branch || "the default branch";
   if (!branch || branch.state === "no_branch") return { tone: "idle", word: "No branch to compare" };
   if (branch.state === "merged") {
-    return { tone: "passed", word: `Merged into ${target}`, sha: shortSha(branch.merged_as) };
+    const merged = { tone: "passed", sha: shortSha(branch.merged_as) };
+    return placed ? { ...merged, word: "Merged", detail: `into ${target}` } : { ...merged, word: `Merged into ${target}` };
   }
   if (branch.state === "behind") {
-    return { tone: "attention", word: `${plural(branch.behind ?? 0, "commit")} behind ${target}` };
+    const behind = `${plural(branch.behind ?? 0, "commit")} behind ${target}`;
+    return placed ? { tone: "attention", word: "Behind", detail: behind } : { tone: "attention", word: behind };
   }
-  return { tone: "passed", word: `Up to date with ${target}` };
+  return placed ? { tone: "passed", word: "Up to date", detail: `with ${target}` } : { tone: "passed", word: `Up to date with ${target}` };
 }
 
 /** The latest code review among the claims, if any. */

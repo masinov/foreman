@@ -30,7 +30,7 @@ export function ActivityTable({ caption, items, describe, rowKey, onPick, select
       key: "subject",
       phone: "main",
       header: "Step",
-      track: "minmax(var(--column-min-width), 1fr)",
+      track: "minmax(var(--column-min-width), 0.97fr)",
       className: "activity-table__subject",
       render: ({ item, row }) => <Subject subject={row.subject} pick={() => onPick(item)} pressed={selected(item)} />,
     },
@@ -38,7 +38,7 @@ export function ActivityTable({ caption, items, describe, rowKey, onPick, select
       key: "event",
       phone: "after",
       header: "What happened",
-      track: "minmax(var(--column-min-width), 1.3fr)",
+      track: "minmax(var(--column-list-width), 1.05fr)",
       className: "activity-table__event",
       render: ({ row }) => (
         <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || row.event.word || undefined}>
@@ -53,7 +53,7 @@ export function ActivityTable({ caption, items, describe, rowKey, onPick, select
       className: "activity-table__by",
       render: ({ row }) => (row.byTitle ? <span title={row.byTitle}>{row.by}</span> : row.by || ""),
     },
-    { key: "commit", header: "Commit", track: "minmax(max-content, 0.6fr)", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") },
+    { key: "commit", header: "Commit", track: "minmax(max-content, 0.95fr)", render: ({ row }) => (row.commit ? <Mono quiet>{row.commit}</Mono> : "") },
     // As wide as their words: what is left is shared by the texts before them (docs/design/look/README.md, "Distance and shape").
     { key: "took", header: "Took", numeric: true, track: "max-content", className: "activity-table__took", render: ({ row }) => <Figures quiet>{row.took || ""}</Figures> },
     { key: "spend", header: "Spend", numeric: true, track: "max-content", render: ({ row }) => <Spend amount={row.spend} where="row" quiet /> },

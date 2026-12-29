@@ -223,7 +223,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         : null,
       {
         key: "severity",
-        header: "Severity",
+        // Beside an opened finding there is no room for its name.
+        header: tight ? <span className="visually-hidden">Severity</span> : "Severity",
         track: TRACKS.severity,
         render: (finding) => <Status tone={severityTone(finding)}>{finding.severity}</Status>,
       },

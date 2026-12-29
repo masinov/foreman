@@ -374,10 +374,10 @@
   /* The number or the tick of a criterion. */
   --criteria-mark-width: 16px;
 
-  --steps-step-width: 108px;
-  --steps-by-width: 96px;
-  --steps-took-width: 72px;
-  --steps-spend-width: 56px;
+  --steps-step-width: 120px;
+  --steps-by-width: 110px;
+  --steps-took-width: 74px;
+  --steps-spend-width: 58px;
   --checks-check-width: 104px;
   --checks-result-width: 112px;
   --checks-commit-width: 64px;

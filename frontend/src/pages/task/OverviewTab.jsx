@@ -98,7 +98,8 @@ function Steps({ task, workflow, checks }) {
       key: "result",
       header: "Result",
       className: "task-steps__result",
-      track: "minmax(var(--column-min-width), 1.2fr)",
+      // What is left is after it: who, how long and how much end the row together (04-task.html).
+      track: "minmax(var(--column-min-width), 1fr)",
       render: (row) =>
         row.result.word || row.result.sha ? (
           <span className={resultClass(row)} title={row.result.title || undefined}>
@@ -116,7 +117,7 @@ function Steps({ task, workflow, checks }) {
       key: "by",
       header: "By",
       className: "task-steps__by",
-      track: "minmax(var(--steps-by-width), 1fr)",
+      track: "minmax(var(--steps-by-width), max-content)",
       render: (row) => (row.by ? <span className={isRun(row) ? "secondary" : "quiet"} title={row.byTitle || undefined}>{row.by}</span> : null),
     },
     { key: "took", header: "Took", numeric: true, track: "minmax(var(--steps-took-width), max-content)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
