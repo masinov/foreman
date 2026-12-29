@@ -2134,7 +2134,7 @@ class TestTheLook:
 
     @staticmethod
     def _folder_picked(page: Page) -> None:
-        for folder in ("frontend", "src"):
+        for folder in ("frontend", "src", "app"):
             page.locator(".folder-pick").filter(has_text=folder).click()
 
     #: What the pages of these tests do not have by themselves: where it is, how it is opened, and what a finger then has to reach.
@@ -2142,7 +2142,7 @@ class TestTheLook:
         "documents that changed": ("a task", lambda page: None, [("See what changed", 2), ("Mark as read", 2), ("Accept", 3)]),
         "what changed in one": ("a task", _change_opened, []),
         "what a step was given": ("its timeline", _given_opened, [("From Develop", 1), ("From Test", 1), ("From the run run-of-another-day", 1)]),
-        "a folder that was picked": ("its changes", _folder_picked, [("All files", 1), ("frontend", 1)]),
+        "a folder that was picked": ("its changes", _folder_picked, [("All files", 1), ("frontend", 1), ("src", 1)]),
         "a finding with others under it": ("an opened finding", lambda page: None, [("E2E-F9", 3)]),
     }
 
