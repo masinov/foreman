@@ -588,3 +588,12 @@ were then.
   761 and about 900px wide a sprint's lists still scroll inside themselves (FOR-394). The quiet
   text of FOR-401's bullet no longer holds: it is the README's `#868b94`.
   Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-414: "One thing, one box" on every page, where a drawing or an earlier rule says something else. What
+  FOR-413's bullet says of filters, groups, what is opened and the sentence of an empty list no longer holds: each is in the list's
+  block. **Notes** (drawing 21): the kept notes about machines are in Kept with the others, not in a block beside the
+  list, because the filter "Machines" filters them. **Resources**: the choice of a project and of a place is the first row of the list, and how many workers
+  do what is at that row's right; before, both were outside it. **An opened task or finding** has its key on its band and its title as its first line.
+  **A sprint's Activity** names its days as a project's does. **The form of drawing 18** keeps
+  its title for a screen reader where its button says the same: it is the only thing on its page. Settings' General
+  is a form of several blocks, so Save and Discard stand under them on the page.
+  Chosen by the developer; the owner may change it.

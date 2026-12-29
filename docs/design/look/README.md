@@ -47,16 +47,14 @@ source is left out: a page never shows an invented or an empty value.
 A page with no drawing (People, Roles, a resource, a dialog) follows the rules
 below and the nearest drawing.
 
-**Built** (2026-12-29, FOR-412 and FOR-413): one page per level, and on every page the
+**Built** (2026-12-29, FOR-412, FOR-413 and FOR-414): one page per level, and on every page the
 frame with its arcs, blocks and their bands, distance, type, colour, buttons, side
-bars, dialogs, and the pages of a person who is not signed in.
+bars, dialogs, the pages of a person who is not signed in, and "One thing, one box".
 `frontend/src/styles/tokens.css` has the values, and
 `docs/guide/dashboard-page-layout.md` says how a page is made of them. `TestTheLook`
 in `tests/test_e2e.py` measures every route in a browser: the bands, the distances, the
-grounds, the contrast, the arcs, and on a phone what is touched. **Still to be built** of "One thing, one
-box": a list with its filter and its groups in one block, what is opened with all
-that belongs to it in one, no heading that repeats the open tab, and the test that
-holds these. Until then each of them is a block of its own.
+grounds, the contrast, the arcs, and on a phone what is touched. `TestOneThingOneBox`, in the
+same file, holds how a page is divided.
 Where the product differs from a drawing, `docs/guide/conflicts-spec-design-code.md`
 says so.
 
@@ -110,10 +108,13 @@ thing: where it begins and ends, what it is called, what belongs to it.
   page's own shows five and folds the rest; with none it says so in a sentence, or
   goes.
 
-An automatic test is to hold the parts of this that can be measured
-(the one-box test, still to be built): no tab or filter apart from its content, no block
-without a title that is not the open tab's one list, no heading that repeats the
-tab.
+An automatic test holds the parts of this that can be measured: `TestOneThingOneBox` in
+`tests/test_e2e.py`, whose rules are in `tests/one_box_support.py`. It opens every route in a
+real browser, with data that fills it and with none, at 1440 and at 390px, and fails with the page and the block
+on: a tab bar in a block, a filter or a pager apart from its list, a block without a title that is not
+the open tab's one list, a block that holds only controls, a heading that repeats the
+page's title or the tab, a block in a block, text outside every block, items side by side, and a block
+taller than what it holds.
 
 ## What waits for a person
 
