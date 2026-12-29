@@ -131,6 +131,7 @@ def test_what_reached_the_real_project_is_refused(
         prepare(real)
     copy = make_copy(real.store)
     client = _client(copy)
+    real.make_indexes_stale()
     before, held = real.as_it_is(), rows(copy)
 
     with programs_started() as started:
@@ -196,6 +197,7 @@ def test_a_request_on_a_copy_changes_nothing_of_the_real_project(
     """
 
     copy = make_copy(real.store)
+    real.make_indexes_stale()
     before = real.as_it_is()
     on_the_copy = At(_client(copy), copy, real, live=False)
     request = request_for(route, on_the_copy)
@@ -214,6 +216,7 @@ def test_a_request_on_a_copy_changes_nothing_of_the_real_project(
 
     on_the_live_one = At(_client(database), database, real, live=True)
     request = request_for(route, on_the_live_one)
+    real.make_indexes_fresh()
     before = real.in_substance()
     with programs_started() as started:
         done = on_the_live_one.client.request(**request)

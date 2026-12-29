@@ -196,6 +196,13 @@ def test_a_route_that_goes_on_after_a_refusal_answers_with_it(copy: str) -> None
             store.save_project(_project("two"))
         return {"done": True}
 
+    @app.post("/fails")
+    def fails() -> None:
+        try:
+            refuse_on_a_copy()
+        except DatabaseCopyError:
+            raise KeyError("what was to be made") from None
+
     @app.post("/does")
     def does() -> dict[str, bool]:
         with open_store(copy) as store:
@@ -205,8 +212,9 @@ def test_a_route_that_goes_on_after_a_refusal_answers_with_it(copy: str) -> None
     app.add_middleware(LeavesTheRealRepositories)
     client = TestClient(app)
 
-    refused = client.post("/swallows")
-    assert (refused.status_code, refused.json()) == (409, {"error": COPY_REFUSAL, "code": "database_copy"})
+    for route in ("/swallows", "/fails"):
+        refused = client.post(route)
+        assert (refused.status_code, refused.json()) == (409, {"error": COPY_REFUSAL, "code": "database_copy"})
     # A request is a piece of work of its own: the next one is not refused for it.
     assert client.post("/does").json() == {"done": True}
     assert _projects(copy) == ["kept", "three"]

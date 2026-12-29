@@ -192,7 +192,6 @@ class RealProject:
         self.done = self._task("task-done", "Done", status="done")
         git(self.repo, "merge", "--no-ff", "-m", "Merge the done task", self.done.branch_name)
         git(self.repo, "push", "origin", "main")
-        self.make_indexes_stale()
 
     def _task(self, task_id: str, title: str, *, status: str) -> Task:
         """A task with a branch, a commit on it, its worktree and a file it has not committed."""
@@ -215,11 +214,22 @@ class RealProject:
         self.store.save_task(task)
         return task
 
-    def make_indexes_stale(self) -> None:
-        """Touch a tracked file of each tree: git then writes the index anew where it only has to look."""
+    def _trees(self) -> list[Path]:
+        return [self.repo, *(entry.path for entry in self.worktrees.list())]
 
-        for tree in (self.repo, *(entry.path for entry in self.worktrees.list())):
-            os.utime(tree / "docs" / "guide.md")
+    def make_indexes_stale(self) -> None:
+        """Give a tracked file of each tree another time: git then writes the index anew where it only has to look."""
+
+        for tree in self._trees():
+            guide = tree / "docs" / "guide.md"
+            # Whole seconds: git compares no less.
+            os.utime(guide, (guide.stat().st_atime, guide.stat().st_mtime - 60))
+
+    def make_indexes_fresh(self) -> None:
+        """What the trees hold is what their indexes say: git moves no tree up over a file it has to look at."""
+
+        for tree in self._trees():
+            subprocess.run(["git", "update-index", "-q", "--refresh"], cwd=tree, capture_output=True)
 
     def as_it_is(self) -> dict[str, tuple[int, str]]:
         """The checkout, its worktrees and its remote, file by file: nothing may be written, not even the same."""

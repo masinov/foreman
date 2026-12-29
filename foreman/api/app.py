@@ -262,8 +262,9 @@ class LeavesTheRealRepositories:
     """A dashboard on a copy of the database: each request is one piece of work on it (``domain/on_a_copy.py``).
 
     A request something of which was refused is answered with that refusal,
-    also when its route caught the error and went on. An answer that streams has
-    begun by then: its route refuses before it (``routers/meta.py``).
+    also when its route caught the error and went on, or failed for it. An
+    answer that streams has begun by then: its route refuses before it
+    (``routers/meta.py``).
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -273,18 +274,24 @@ class LeavesTheRealRepositories:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        answered = False
+        begun = said = False
         with piece_of_work(on_a_copy=True) as request:
 
             async def answer(message: Message) -> None:
-                nonlocal answered
-                if message["type"] == "http.response.start" and request.refused:
-                    answered = True
+                nonlocal begun, said
+                if request.refused and not begun:
+                    begun = said = True
                     await _copy_refusal(COPY_REFUSAL)(scope, receive, send)
-                if not answered:
+                begun = True
+                if not said:
                     await send(message)
 
-            await self._app(scope, receive, answer)
+            try:
+                await self._app(scope, receive, answer)
+            except Exception:
+                if begun or not request.refused:
+                    raise
+                await _copy_refusal(COPY_REFUSAL)(scope, receive, send)
 
 
 def _copy_refusal(message: str) -> JSONResponse:
