@@ -88,7 +88,8 @@ says what the step does ("Running the project's tests.").
 - **`Section`** is a block: a border, corners of 8px, and first its band, 45px with the line
   under it. The band has the `title` (15px, 600), its `count` (with `attention` the white number, when it counts
   what waits for a person), a `note` (a fact, not an explanation) and its `actions`: words only
-  (`variant="ghost"`), whose words end on the text's right edge. What is long goes on on a second line of the band. A
+  (`variant="ghost"`), whose words end on the text's right edge. What has no room beside the title
+  goes on on a line of its own, and the band is as high as that takes: a title is never broken inside a word for a note or a button. A
   `Table` in it reaches the border; whatever else it holds stands on the title's left edge, 18px
   from the border (14px on a phone). `needs` is the lightest ground, only for what waits for
   a person. `names` is for a block that is its table alone and whose title names the first column (a
@@ -226,7 +227,8 @@ value goes:
 What leads somewhere or is pressed is at least 36px high for a finger. Buttons, fields and a menu's items are, by their
 tokens. A word that leads somewhere is lower and has an area over it, which moves
 nothing: the classes in the list at "What a finger touches" in `styles/ui.css`. A new kind of link in a row uses `row-link`,
-or joins that list.
+or joins that list. A choice (`Checkbox` or `Radio`) stands in a `label` with its words, right inside it: the label is
+then a row of its own of 36px, touched on all of it. A list of choices parts them by `--choice-gap`, which a phone has none of.
 
 A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
 a list whose first column is a short name (a task's Steps): the name is a column
@@ -380,7 +382,9 @@ imports and an exported name nothing reads; `styles/rules.test.js` on a token no
 `TestTheLook` (`tests/test_e2e.py`) opens every route in a real browser at 1440, 1920, 1024, 760 and 390px and
 measures it with `tests/look_support.py`: each block's band, the distance between blocks and to
 the frame, that only Needs you is lightest, the contrast of every text with what it stands on, that
-nothing scrolls sideways, and on a phone the height of what is touched. It reads the arcs from pictures: that no line breaks
+nothing scrolls sideways, that no title is broken inside a word, and on a phone the height of what is touched.
+The data it opens a page with fills its bands: give a new block's `note` and `actions` the longest they can be. A form
+with choices is added to its `_CHOICES`. It reads the arcs from pictures: that no line breaks
 where two tiles meet, that they stay when the page scrolls, and the contrast of the frame's
 texts with the strongest line behind them. **A new route fails `test_every_route_is_measured` until it is in `ROUTES`**, with
 the data that gives its blocks something to hold. Foreman's test step does not run the browser tests:

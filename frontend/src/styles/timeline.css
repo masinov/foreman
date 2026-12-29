@@ -11,6 +11,10 @@
   list-style: none;
 }
 
+.timeline__about + .timeline__rows {
+  margin-top: var(--item-gap);
+}
+
 .timeline__row {
   display: grid;
   grid-template-columns: var(--timeline-at-width) minmax(0, 1fr);
@@ -231,7 +235,8 @@
   color: var(--color-text);
 }
 
-@media (max-width: 760px) {
+/* Two columns of a page with no room for them leave the facts one word a line, beside the left bar too. */
+@container page (max-width: 760px) {
   .timeline__row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-2);

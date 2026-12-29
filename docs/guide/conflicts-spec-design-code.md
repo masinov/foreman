@@ -581,8 +581,8 @@ were then.
   tabs; work that is only accepted, which waits for nobody, has an ordinary block there. "To accept" in the Backlog
   has ordinary buttons where drawing 19 has white ones: the README keeps white for Needs you, what is
   opened and what confirms a dialog. On a phone a button and a field are drawn 36px high, and a word that leads
-  somewhere keeps its line and has an area of 36px over it. There a band has no column names, and a
-  long one takes two lines. A sentence for an empty list stands on the page, not in a block. A page
+  somewhere keeps its line and has an area of 36px over it. There a band has no column names. At any width
+  a band whose note or actions have no room beside its title is higher than 45px: they go on under it. A sentence for an empty list stands on the page, not in a block. A page
   that holds one thing is an ordinary block for who is signed in, and the form of drawing 18, without a band, for who is not. In a
   narrow page what is opened beside a list is less than 352px wide, so that the list keeps its titles. In a page between
   761 and about 900px wide a sprint's lists still scroll inside themselves (FOR-394). The quiet
