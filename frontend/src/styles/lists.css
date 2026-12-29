@@ -144,6 +144,13 @@
   margin-left: calc(-1 * var(--space-2));
 }
 
+/* It is of the whole list, not of its last group. */
+.section > .group + .list-pager {
+  margin-inline: calc(-1 * var(--block-padding));
+  padding: var(--space-2) calc(var(--block-padding) - var(--space-2)) 0;
+  border-top: var(--line-width) solid var(--color-line);
+}
+
 /* On a phone what waits is over what may be done about it. */
 @media (max-width: 760px) {
   .needs-you__item {

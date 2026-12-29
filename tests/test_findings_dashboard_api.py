@@ -152,6 +152,9 @@ class FindingsDashboardApiTests(unittest.TestCase):
         self.assertEqual(ws["projects"][0]["needs_you"], 1)
         # One line of Needs you, two findings to decide on the backlog's page.
         self.assertEqual(ws["projects"][0]["backlog_needs_you"], 2)
+        # They are on the tab Findings, not on the backlog's tasks.
+        self.assertEqual(ws["projects"][0]["findings_to_decide"], 2)
+        self.assertEqual(ws["projects"][0]["requests_to_answer"], 0)
 
         all_ny = self.call("GET", "/needs-you").json()["items"]
         proj_ny = self.call("GET", "/projects/p1/needs-you").json()["items"]

@@ -61,6 +61,7 @@
 }
 
 .board-note {
+  padding: var(--space-2) var(--block-padding) var(--block-space-end);
   color: var(--color-text-quiet);
 }
 

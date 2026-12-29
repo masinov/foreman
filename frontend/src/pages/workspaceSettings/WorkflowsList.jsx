@@ -76,79 +76,81 @@ export function WorkflowsList() {
       : workflows.find((workflow) => workflow.id === editing.id);
 
   return (
-    <Section
-      id="workspace-workflows"
-      title="Workflows"
-      count={workflows.length}
-      actions={canEdit ? <Button icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
-    >
-      {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
+    <>
       <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
-      <WorkflowWarnings workflows={workflows} />
-      <Table
-        caption="Workflows"
-        rows={workflows}
-        isExpanded={(workflow) => drawn === workflow.id}
-        renderExpanded={(workflow) => <Drawn id={workflow.id} />}
-        columns={[
-          {
-            key: "workflow",
-            header: "Workflow",
-            wraps: true,
-            render: (workflow) => (
-              <>
-                <span className="row-subject">{workflow.name}</span> <span className="quiet">{workflow.id}</span>
-                {DEFAULT_ORIGIN[workflow.origin] ? (
-                  <span className="quiet"> {DEFAULT_ORIGIN[workflow.origin]}</span>
-                ) : null}
-              </>
-            ),
-          },
-          {
-            key: "steps",
-            header: "Steps",
-            track: NEAR,
-            className: "definition__nowrap",
-            render: (workflow) => (
-              <Button
-                variant="ghost"
-                className="expander"
-                aria-expanded={drawn === workflow.id}
-                aria-label={`${plural(workflow.steps.length, "step")} of ${workflow.name}`}
-                onClick={() => setDrawn(drawn === workflow.id ? null : workflow.id)}
-              >
-                <Caret direction={drawn === workflow.id ? "up" : "down"} />
-                {plural(workflow.steps.length, "step")}
-              </Button>
-            ),
-          },
-          {
-            key: "used",
-            phone: "rest",
-            header: "Used by",
-            className: "secondary",
-            render: (workflow) =>
-              workflow.used_by.length ? workflow.used_by.join(", ") : <span className="quiet">No project</span>,
-          },
-          ...(canEdit
-            ? [
-                {
-                  key: "open",
-                  header: <span className="visually-hidden">Actions</span>,
-                  actions: true,
-                  render: (workflow) => (
-                    <Button
-                      aria-label={`Edit workflow ${workflow.name}`}
-                      onClick={() => setEditing({ id: workflow.id })}
-                    >
-                      Edit
-                    </Button>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
+      <Section
+        id="workspace-workflows"
+        title="Workflows"
+        count={workflows.length}
+        actions={canEdit ? <Button icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
+      >
+        {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
+        <WorkflowWarnings workflows={workflows} />
+        <Table
+          caption="Workflows"
+          rows={workflows}
+          isExpanded={(workflow) => drawn === workflow.id}
+          renderExpanded={(workflow) => <Drawn id={workflow.id} />}
+          columns={[
+            {
+              key: "workflow",
+              header: "Workflow",
+              wraps: true,
+              render: (workflow) => (
+                <>
+                  <span className="row-subject">{workflow.name}</span> <span className="quiet">{workflow.id}</span>
+                  {DEFAULT_ORIGIN[workflow.origin] ? (
+                    <span className="quiet"> {DEFAULT_ORIGIN[workflow.origin]}</span>
+                  ) : null}
+                </>
+              ),
+            },
+            {
+              key: "steps",
+              header: "Steps",
+              track: NEAR,
+              className: "definition__nowrap",
+              render: (workflow) => (
+                <Button
+                  variant="ghost"
+                  className="expander"
+                  aria-expanded={drawn === workflow.id}
+                  aria-label={`${plural(workflow.steps.length, "step")} of ${workflow.name}`}
+                  onClick={() => setDrawn(drawn === workflow.id ? null : workflow.id)}
+                >
+                  <Caret direction={drawn === workflow.id ? "up" : "down"} />
+                  {plural(workflow.steps.length, "step")}
+                </Button>
+              ),
+            },
+            {
+              key: "used",
+              phone: "rest",
+              header: "Used by",
+              className: "secondary",
+              render: (workflow) =>
+                workflow.used_by.length ? workflow.used_by.join(", ") : <span className="quiet">No project</span>,
+            },
+            ...(canEdit
+              ? [
+                  {
+                    key: "open",
+                    header: <span className="visually-hidden">Actions</span>,
+                    actions: true,
+                    render: (workflow) => (
+                      <Button
+                        aria-label={`Edit workflow ${workflow.name}`}
+                        onClick={() => setEditing({ id: workflow.id })}
+                      >
+                        Edit
+                      </Button>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </Section>
       <StartFrom
         open={starting}
         kind="workflow"
@@ -171,6 +173,6 @@ export function WorkflowsList() {
           definitions.reload();
         }}
       />
-    </Section>
+    </>
   );
 }

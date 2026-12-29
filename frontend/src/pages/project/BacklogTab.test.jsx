@@ -23,14 +23,15 @@ function calls(fetchImpl, method, url) {
 async function renderBacklog(routes = backlogRoutes(), path = PATH) {
   const fetchImpl = createFakeFetch(routes);
   const utils = renderApp(path, fetchImpl);
-  await screen.findByRole("region", { name: /^(Accepted|To plan)/ });
+  await screen.findByRole("region", { name: "Tasks of the backlog" });
   return { ...utils, fetchImpl };
 }
 
 // Requests are listed apart only where Foreman starts backlog work on its own.
 const STARTS = { foreman: FOREMAN_STARTS };
 const requestsSection = () => screen.getByRole("region", { name: /^To accept/ });
-const backlogSection = () => screen.getByRole("region", { name: /^(Accepted|To plan)/ });
+// With no requests the tab says what they are, and the list has no groups.
+const backlogSection = () => screen.queryByRole("region", { name: /^Accepted/ }) ?? screen.getByRole("region", { name: "Tasks of the backlog" });
 const opened = () => screen.getByRole("complementary", { name: "The opened task" });
 const search = () => decodeURIComponent(window.location.search);
 const planChoice = (name) => {
@@ -405,7 +406,11 @@ describe("a task opened beside the list", () => {
     expect(panel).toHaveFocus();
     expect(within(panel).getByText("which")).toBeInTheDocument();
     expect(within(within(panel).getByRole("region", { name: "Acceptance criteria 2" })).getAllByRole("listitem")).toHaveLength(2);
-    const facts = within(panel).getByRole("region", { name: "Task" });
+    // All of it is one block, with its buttons last.
+    const block = within(panel).getByRole("region", { name: "FOR-31" });
+    expect(panel.querySelectorAll(".section")).toHaveLength(1);
+    expect(block.lastElementChild).toContainElement(within(panel).getByRole("button", { name: "Actions for FOR-31" }));
+    const facts = within(panel).getByText("Priority").closest("dl");
     for (const words of ["Docs", "70", "security", "Ana Example", "docs/guide/logs.md#Runner"]) {
       expect(within(facts).getByText(words)).toBeInTheDocument();
     }

@@ -273,6 +273,11 @@
   list-style: none;
 }
 
+/* On a page its text is on the edge of the group's title. */
+.group > .found {
+  margin-inline: calc(-1 * var(--space-2));
+}
+
 .found__link {
   display: flex;
   flex-direction: column;

@@ -9,6 +9,7 @@ import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
 import { Link, useNavigate, useRoute } from "../../app/router";
 import { formatDayTime, humanize, plural, upperFirst } from "../../ui/format";
+import { ControlLine } from "../../ui/ControlLine";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
@@ -29,7 +30,7 @@ import { whenSet } from "../shared/workWords";
 import { CouldNotShow } from "../status/CouldNotShow";
 import { NothingHere } from "../status/NothingHere";
 import { NoProjectPage } from "../status/NoProjectPage";
-import { PlaceFilter, ProjectResource, ProjectResources } from "./ProjectResources";
+import { EVERYWHERE, PlaceFilter, ProjectResource, ProjectResources } from "./ProjectResources";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
 
 import "../../styles/lists.css";
@@ -107,31 +108,36 @@ function Offers({ worker }) {
   );
 }
 
-function WorkersTab({ workers, projectNames, placeholder }) {
+/** The workers' list; `choice` is what narrows it to a project, and how many do what is at that row's right. */
+function WorkersTab({ workers, projectNames, placeholder, choice }) {
   const root = useFocusKept();
-  if (workers?.length === 0) {
-    return (
-      <p className="empty">
-        No workers yet: add one at the server’s terminal with <Mono>foreman worker add</Mono>.
-      </p>
-    );
-  }
   const states = (workers ?? []).map((worker) => workerState(worker));
   const count = (state) => states.filter((entry) => entry === state).length;
   return (
-    <div className="page-stack machines-tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
-      {workers ? (
-        <Facts
-          items={[
-            { key: "workers", value: plural(workers.length, "worker") },
-            { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
-            { key: "idle", value: `${count("idle")} idle` },
-            { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
-            count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
-          ]}
-        />
-      ) : null}
-      <Section>
+    <Section label="Workers" className="machines-tab" ref={root} tabIndex={-1}>
+      <ControlLine
+        label="Filter workers"
+        actions={
+          workers?.length ? (
+            <Facts
+              items={[
+                { key: "workers", value: plural(workers.length, "worker") },
+                { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
+                { key: "idle", value: `${count("idle")} idle` },
+                { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
+                count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
+              ]}
+            />
+          ) : null
+        }
+      >
+        {choice}
+      </ControlLine>
+      {workers?.length === 0 ? (
+        <p className="empty">
+          No workers yet: add one at the server’s terminal with <Mono>foreman worker add</Mono>.
+        </p>
+      ) : (
         <Table
           caption="Workers"
           className="workers"
@@ -164,29 +170,24 @@ function WorkersTab({ workers, projectNames, placeholder }) {
             },
           ]}
         />
-      </Section>
-    </div>
+      )}
+    </Section>
   );
 }
 
-function ResourcesTab({ resources, projectNames, placeholder }) {
-  if (resources?.length === 0) {
-    return (
-      <p className="empty">
-        No shared resources yet: add one at the server’s terminal with <Mono>foreman resource add</Mono>.
-      </p>
-    );
-  }
-  return (
-    <Section>
-      <ResourceTable
-        caption="Shared resources"
-        resources={resources}
-        placeholder={placeholder}
-        projectNames={projectNames}
-        href={paths.machineResource}
-      />
-    </Section>
+function SharedResources({ resources, projectNames, placeholder }) {
+  return resources?.length === 0 ? (
+    <p className="empty">
+      No shared resources yet: add one at the server’s terminal with <Mono>foreman resource add</Mono>.
+    </p>
+  ) : (
+    <ResourceTable
+      caption="Shared resources"
+      resources={resources}
+      placeholder={placeholder}
+      projectNames={projectNames}
+      href={paths.machineResource}
+    />
   );
 }
 
@@ -203,12 +204,14 @@ function AdministratorOnly({ title, children }) {
     <Page>
       <PageHead title={title} />
       {session.data ? (
-        <p className="empty">
-          {ADMINISTRATORS}{" "}
-          <Link className="row-link" href={paths.machinesResources()}>
-            Those a project uses
-          </Link>
-        </p>
+        <Section label={title}>
+          <p className="empty">
+            {ADMINISTRATORS}{" "}
+            <Link className="row-link" href={paths.machinesResources()}>
+              Those a project uses
+            </Link>
+          </p>
+        </Section>
       ) : null}
       {session.error ? (
         <p className="notice notice--error" role="alert">
@@ -255,12 +258,12 @@ export function MachinesPage({ routeName }) {
   const projectId = query.get("project");
   const session = useResource(["session"], getSession);
   const workspace = useResource(["workspace"], getWorkspace);
+  const [where, setWhere] = useState(EVERYWHERE);
   const administrator = Boolean(session.data?.is_administrator);
   const projects = workspace.data?.projects ?? [];
   const projectNames = namesOf(projects);
   const workers = useResource(["workers"], listWorkers, { enabled: administrator });
   const shared = useResource(["shared-resources"], listSharedResources, { enabled: administrator && !projectId });
-  const [filter, setFilter] = useState("all");
 
   const onWorkers = routeName === "machines" && administrator;
   const onWaits = !onWorkers && Boolean(projectId) && query.get("tab") === "waits";
@@ -274,14 +277,28 @@ export function MachinesPage({ routeName }) {
     null;
   let hrefOf = (project) => paths.machinesResources({ project, tab: onWaits && project ? "waits" : null });
   if (onWorkers) hrefOf = paths.machines;
+  const choice = <ProjectChoice projects={projects} projectId={projectId} mayLeaveOpen={administrator} hrefOf={hrefOf} />;
+  // The resources are one block whatever project is chosen, so the choice stays where it is, with the focus.
   let content = null;
-  if (session.data && !administrator && !projectId) content = <p className="empty">{ADMINISTRATORS}</p>;
-  else if (projectId && !onWorkers && session.data) content = <ProjectResources projectId={projectId} filter={filter} waits={onWaits} />;
-  else if (administrator) {
-    content = onWorkers ? (
-      <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
-    ) : (
-      <ResourcesTab resources={shared.data} projectNames={projectNames} placeholder={placeholder} />
+  let label = LISTS;
+  if (onWorkers) content = <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} choice={choice} />;
+  else if (session.data) {
+    let list = <p className="empty">{ADMINISTRATORS}</p>;
+    if (projectId) {
+      label = onWaits ? "Waits" : LISTS;
+      list = <ProjectResources projectId={projectId} filter={where} waits={onWaits} />;
+    } else if (administrator) {
+      label = "Shared resources";
+      list = <SharedResources resources={shared.data} projectNames={projectNames} placeholder={placeholder} />;
+    }
+    content = (
+      <Section label={label}>
+        <ControlLine label="Filter resources">
+          {choice}
+          {projectId ? <PlaceFilter chosen={where} onChoose={setWhere} /> : null}
+        </ControlLine>
+        {list}
+      </Section>
     );
   }
   const error = session.error || (administrator && (onWorkers || !projectId) ? read.error : null);
@@ -290,12 +307,6 @@ export function MachinesPage({ routeName }) {
       <PageHead title={LISTS} />
       <Tabs
         label={LISTS}
-        controls={
-          <>
-            {projectId && !onWorkers ? <PlaceFilter filter={filter} onChange={setFilter} /> : null}
-            <ProjectChoice projects={projects} projectId={projectId} mayLeaveOpen={administrator} hrefOf={hrefOf} />
-          </>
-        }
         items={[
           administrator ? { href: paths.machines(projectId), label: "Workers", count: present?.length, current: onWorkers } : null,
           administrator || projectId

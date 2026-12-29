@@ -225,11 +225,10 @@ steps it was given to and the last step), and (on `show`) its decision
   (`/dashboard/projects/<id>/settings/notes`; the old address
   `/dashboard/projects/<id>/notes` leads there, with its `?note=<key>`) lists the
   project's notes: To decide (reported wrong, then reported) with Keep, Make a fix
-  and Discard, then Kept with Discard, then, behind a line that opens, what was
+  and Discard, then Kept with Discard (the notes about its machines too, which each machine's page has as well), then, behind a line that opens, what was
   discarded or has ended. Each says what it is about, who wrote it and in which
   task, its reason (a finding, a date, who keeps it) and how many steps it was given
-  to. At the right are the project's settings for notes, and the kept notes about its
-  machines, whose own place is the machine's page. A filter shows the notes about
+  to. At the right are the project's settings for notes. The list's filter, its first row, shows the notes about
   one kind of thing, and Write a note is on the tabs' line. Who may not decide sees
   no action.
 - **A worker's page and a resource's page** have the notes about it, with the

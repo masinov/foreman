@@ -10,6 +10,7 @@ import { Field } from "../../ui/Field";
 import { formatDay, humanize } from "../../ui/format";
 import { Section } from "../../ui/Section";
 import { NEAR, Table } from "../../ui/Table";
+import { TabControls } from "../../ui/Tabs";
 import { Select } from "../../ui/Select";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 
@@ -196,12 +197,14 @@ export function PeopleTab({ projectId }) {
   }
 
   return (
-    <Section
-      id="project-people"
-      title="People"
-      count={data ? data.members.length : undefined}
-      actions={canManage ? <Button icon="plus" onClick={() => setAdding(true)}>Add a person</Button> : null}
-    >
+    <Section label="People">
+      {canManage ? (
+        <TabControls>
+          <Button icon="plus" onClick={() => setAdding(true)}>
+            Add a person
+          </Button>
+        </TabControls>
+      ) : null}
       {list.error ? (
         <p className="notice notice--error" role="alert">
           {list.error}

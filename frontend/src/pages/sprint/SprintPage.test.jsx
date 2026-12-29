@@ -471,7 +471,7 @@ describe("the board", () => {
   it("has To do first, one column per workflow step, and Done last", async () => {
     await renderBoard();
     expect(await screen.findByRole("region", { name: "To do" })).toBeInTheDocument();
-    expect(columnNames()).toEqual(["To do", "Develop", "Test", "Review", "Merge approval", "Merge", "Done"]);
+    expect(columnNames()).toEqual(["Tasks", "To do", "Develop", "Test", "Review", "Merge approval", "Merge", "Done"]);
   });
 
   it("builds its columns from the project's workflow, not from names in the page", async () => {
@@ -486,7 +486,7 @@ describe("the board", () => {
     };
     await renderBoard(sprintRoutes({ workflow: other, tasks: [taskPayload("t1", "FOR-1", "in_progress", { workflow_current_step: "write_up" })] }));
     await screen.findByRole("region", { name: "Gather" });
-    expect(columnNames()).toEqual(["To do", "Gather", "Write up", "Done"]);
+    expect(columnNames()).toEqual(["Tasks", "To do", "Gather", "Write up", "Done"]);
     expect(within(screen.getByRole("region", { name: "Write up" })).getByText("FOR-1")).toBeInTheDocument();
   });
 
@@ -861,7 +861,7 @@ describe("add from backlog", () => {
 });
 
 describe("the tabs", () => {
-  it("are Tasks, with its count, and Activity, with each tab's controls on the tab line", async () => {
+  it("are Tasks, with its count and its controls on the tab line, and Activity, whose filters are in its list", async () => {
     await renderSprint();
     const tabs = screen.getByRole("navigation", { name: "Sprint" });
     expect(within(tabs).getByRole("link", { name: /^Tasks/ })).toHaveTextContent("Tasks 5");
@@ -873,8 +873,11 @@ describe("the tabs", () => {
     expect(await screen.findByText("Nothing has happened to this sprint's tasks yet.")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/dashboard/sprints/sprint-56/activity");
     const activityLine = screen.getByRole("navigation", { name: "Sprint" }).parentElement;
-    expect(within(activityLine).getByLabelText("By")).toBeInTheDocument();
-    expect(within(activityLine).getByRole("button", { name: "Problems" })).toBeInTheDocument();
+    const filters = within(screen.getByRole("region", { name: "Activity" })).getByRole("search", { name: "Filter activity" });
+    expect(within(filters).getByLabelText("By")).toBeInTheDocument();
+    expect(within(filters).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filters).getByRole("button", { name: "Problems" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(activityLine).queryByRole("button", { name: "Problems" })).toBeNull();
     expect(within(activityLine).queryByRole("button", { name: "Add from backlog" })).toBeNull();
     expect(screen.queryByRole("table", { name: "To do" })).toBeNull();
     // The head stays.

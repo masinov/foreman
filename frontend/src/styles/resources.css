@@ -103,16 +103,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The kept notes about one machine, under its name. */
-.machine-notes + .machine-notes {
-  margin-top: var(--space-3);
-}
-
-.machine-notes__name {
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-regular);
-}
-
 /* A row as a table's: its ground runs from border to border. */
 .note {
   display: flex;

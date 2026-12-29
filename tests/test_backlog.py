@@ -430,6 +430,9 @@ class ForemanAndTheBacklogApiTests(BacklogApiTests):
         workspace = self.request("GET", "/api/v1/workspace").json()
         # The bar's Backlog count says how many requests, not one line.
         self.assertEqual(workspace["projects"][0]["backlog_needs_you"], 2)
+        # And so does the tab they are answered on, not the one of the findings.
+        self.assertEqual(workspace["projects"][0]["requests_to_answer"], 2)
+        self.assertEqual(workspace["projects"][0]["findings_to_decide"], 0)
         self.assertEqual(workspace["projects"][0]["needs_you"], 1)
 
     def test_a_request_another_system_filed_into_a_sprint_is_its_own_line_anywhere(self) -> None:

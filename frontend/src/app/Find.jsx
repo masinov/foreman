@@ -134,7 +134,7 @@ export function Find({ projects, project, fieldRef, onLeave, phone }) {
   }
 
   return (
-    <div className="find" role="search" ref={root} onKeyDown={onKeyDown} onBlur={onBlur} onClick={onClick}>
+    <div className="find" role="search" aria-label="All of Foreman" ref={root} onKeyDown={onKeyDown} onBlur={onBlur} onClick={onClick}>
       <Icon name="search" className="find__icon" />
       <input
         ref={fieldRef}

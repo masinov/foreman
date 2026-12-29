@@ -316,21 +316,24 @@
   background: var(--color-block);
 }
 
-/* A table has its own distance to the border under it, and a folded block is its band alone. */
-.section:has(> .table-scroll:last-child, > :last-child > .table-scroll:last-child),
-.section:has(> .section-heading:last-child) {
+/* A table has its own distance to the border under it, and a folded block is its band alone.
+   A group and a part of a block bring theirs. */
+:is(.section, .group):has(> .table-scroll:last-child, > :last-child > .table-scroll:last-child),
+:is(.section, .group):has(> .section-heading:last-child),
+.section:has(> :is(.group, .part):last-child) {
   padding-bottom: 0;
 }
 
-.section > .section-heading + :not(.table-scroll),
-.section > .table-scroll + :not(.table-scroll),
-.section--plain > :first-child:not(.table-scroll, .visually-hidden, .board-frame, :has(> .table-scroll)),
+:is(.section, .group) > :is(.section-heading, .control-line) + :not(.table-scroll, .control-line, .group, .part),
+.section > .table-scroll + :not(.table-scroll, .group, .part, .list-pager),
+.section--plain > :first-child:not(.table-scroll, .visually-hidden, .board-frame, .control-line, .group, :has(> .table-scroll)),
 .section--plain > .visually-hidden:first-child + :not(.table-scroll) {
   margin-top: var(--block-space);
 }
 
 /* What reaches the border keeps the corners. */
-.section > .table-scroll:last-child {
+.section > .table-scroll:last-child,
+.section > .group:last-child > .table-scroll:last-child {
   border-end-start-radius: var(--radius-block);
   border-end-end-radius: var(--radius-block);
 }
@@ -339,6 +342,52 @@
 .section--plain > .visually-hidden:first-child + .table-scroll {
   border-start-start-radius: var(--radius-block);
   border-start-end-radius: var(--radius-block);
+}
+
+/* A group of a list (ui/Group.jsx): Under way, To do and Done are three of one
+   block, each with a band of its own under what the one before it holds. */
+.group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-inline: calc(-1 * var(--block-padding));
+  padding: 0 var(--block-padding) var(--block-space-end);
+}
+
+.section > :not(.control-line, .section-heading) + .group > .section-heading {
+  padding-top: calc(var(--space-1) - var(--line-width));
+  border-top: var(--line-width) solid var(--color-line);
+}
+
+/* A part of a block after its first one (ui/Group.jsx), with a line over it. */
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-2);
+  margin-inline: calc(-1 * var(--block-padding));
+  padding: var(--block-space) var(--block-padding) var(--block-space-end);
+  border-top: var(--line-width) solid var(--color-line);
+}
+
+.section > .section-heading + .part {
+  border-top: 0;
+}
+
+.section > :not(.section-heading, .part) + .part {
+  margin-top: var(--block-space-end);
+}
+
+.part__title {
+  font-size: var(--font-size-body);
+}
+
+/* The buttons of what is opened stay in sight while the rest of it scrolls. */
+.part--foot {
+  position: sticky;
+  bottom: 0;
+  border-end-start-radius: var(--radius-block);
+  border-end-end-radius: var(--radius-block);
+  background: var(--color-block);
 }
 
 /* What waits for a person: the lightest block. No other is as light. */
@@ -389,7 +438,8 @@
 .with-opened__aside {
   position: sticky;
   top: calc(var(--strip-height) + var(--block-gap));
-  max-height: calc(100vh - var(--strip-height) - 2 * var(--block-gap));
+  /* It ends in the window before the page is scrolled too, under the tabs: its foot has the buttons. */
+  max-height: calc(100vh - var(--strip-height) - var(--band-height) - 2 * var(--block-gap));
   overflow-y: auto;
   border-radius: var(--radius-block);
 }
@@ -417,7 +467,7 @@
 
 /* The room a phone has, and no more: one of the two at a time, what is opened as a page of its own. */
 @container page (max-width: 760px) {
-  .page-stack > :is(.tabs, .control-line):has(~ .with-opened--open),
+  .page-stack > .tabs:has(~ .with-opened--open),
   .with-opened--open > .with-details__main,
   .with-opened--open .with-opened__close {
     display: none;
@@ -431,6 +481,10 @@
     position: static;
     max-height: none;
     overflow: visible;
+  }
+
+  .part--foot {
+    position: static;
   }
 
   .with-opened__back {
@@ -454,7 +508,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.page--beside :is(.tabs, .control-line):has(~ .with-opened--open),
+.page--beside .tabs:has(~ .with-opened--open),
 .page--beside .with-opened--open > .with-details__main,
 .page--beside .with-opened--open .with-opened__close {
   display: none;
@@ -464,6 +518,10 @@
   position: static;
   max-height: none;
   overflow: visible;
+}
+
+.page--beside .part--foot {
+  position: static;
 }
 
 .page--beside .with-opened__back {
@@ -489,17 +547,24 @@
   max-width: 100%;
 }
 
-.section > .section-heading {
+:is(.section, .group) > .section-heading {
   margin-inline: calc(-1 * var(--block-padding));
   padding: var(--space-1) var(--band-padding-end) var(--space-1) var(--block-padding);
   border-bottom: var(--line-width) solid var(--color-line);
-  border-radius: calc(var(--radius-block) - var(--line-width)) calc(var(--radius-block) - var(--line-width)) 0 0;
   background: var(--color-band);
 }
 
-.section > .section-heading:last-child {
+.section > .section-heading,
+.section > .group:first-child > .section-heading {
+  border-start-start-radius: calc(var(--radius-block) - var(--line-width));
+  border-start-end-radius: calc(var(--radius-block) - var(--line-width));
+}
+
+.section > .section-heading:last-child,
+.section > .group:last-child > .section-heading:last-child {
   border-bottom: 0;
-  border-radius: calc(var(--radius-block) - var(--line-width));
+  border-end-start-radius: calc(var(--radius-block) - var(--line-width));
+  border-end-end-radius: calc(var(--radius-block) - var(--line-width));
 }
 
 /* A line of it is as high as a button is, with one in it or not. */
@@ -651,20 +716,19 @@
   padding-block: var(--space-1);
 }
 
-.tabs__label {
-  color: var(--color-text-quiet);
+.tabs__controls:empty {
+  display: none;
 }
 
-.tabs__select {
-  width: auto;
-}
-
-/* What a list is filtered by, over it. */
+/* What a list is filtered by: the first row of its block, as high as a band and with a line under it as one has. */
 .control-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  margin-inline: calc(-1 * var(--block-padding));
+  padding: var(--space-2) var(--block-padding);
+  border-bottom: var(--line-width) solid var(--color-line);
 }
 
 .control-line__label {
@@ -675,15 +739,16 @@
   width: var(--filter-width);
 }
 
-/* Buttons that filter a list, or say which of a few: the one that is on is shaded. */
+/* Buttons that filter a list, or say which of a few: the one that is on has a button's ground and border, the others are words. */
 .filter-group {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
 
-.button[aria-pressed="true"] {
-  background: var(--color-selected);
+.button[aria-pressed="true"]:not(:disabled) {
+  border-color: var(--color-border-control);
+  background: var(--color-raised-hover);
   color: var(--color-text-strong);
 }
 
@@ -717,6 +782,10 @@
   .control-line__filter,
   .control-line__actions {
     flex: 1 1 100%;
+  }
+
+  .control-line__actions {
+    justify-content: flex-start;
   }
 
   /* Facts and names that lead somewhere are as far apart as a finger needs. */

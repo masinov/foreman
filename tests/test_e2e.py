@@ -30,7 +30,11 @@ import socket
 import threading
 import time
 import unittest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 try:
@@ -42,6 +46,7 @@ from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import MakingTask, Resource
 from foreman.store import ForemanStore
 import look_support
+import one_box_support
 from sign_in_support import signed_in_dashboard_app
 
 # ---------------------------------------------------------------------------
@@ -159,9 +164,9 @@ def nothing_from_another_host(context):
     assert asked == [], "a page asked another host"
 
 
-@pytest.fixture(scope="session")
-def live_dashboard_url(postgres_server):
-    """Start a real uvicorn dashboard server with seeded test data."""
+@contextmanager
+def _served(postgres_server, seed: Callable[[str], Any]) -> Iterator[tuple[str, Any]]:
+    """A real uvicorn dashboard server on a database that ``seed`` fills: its address, and what ``seed`` returned."""
     try:
         import uvicorn
         from foreman.api.assets import DASHBOARD_INDEX_PATH
@@ -174,7 +179,7 @@ def live_dashboard_url(postgres_server):
         )
 
     db_name, db_path = postgres_server.new_database(migrated=True)
-    _seed_database(db_path)
+    seeded = seed(db_path)
 
     port = _free_port()
     app = signed_in_dashboard_app(db_path, frontend_mode="dist")
@@ -196,11 +201,32 @@ def live_dashboard_url(postgres_server):
     else:
         pytest.fail("Live dashboard server did not start within 5 seconds.")
 
-    yield base_url
+    yield base_url, seeded
 
     server.should_exit = True
     thread.join(timeout=5)
     postgres_server.drop(db_name)
+
+
+@pytest.fixture(scope="session")
+def live_dashboard_url(postgres_server):
+    """Start a real uvicorn dashboard server with seeded test data."""
+    with _served(postgres_server, _seed_database) as (url, _):
+        yield url
+
+
+@pytest.fixture(scope="session")
+def filled(postgres_server, tmp_path_factory):
+    """A dashboard whose every page has something to show, and what the parameters of its addresses are."""
+    with _served(postgres_server, lambda database: one_box_support.fill(database, tmp_path_factory.mktemp("harbour"))) as served:
+        yield served
+
+
+@pytest.fixture(scope="session")
+def bare(postgres_server):
+    """A dashboard whose pages have nothing to show, and what the parameters of its addresses are."""
+    with _served(postgres_server, one_box_support.bare) as served:
+        yield served
 
 
 # ---------------------------------------------------------------------------
@@ -2198,6 +2224,191 @@ class TestTheLook:
             answer = page.request.get(name)
             assert name.startswith(live_dashboard_url) and answer.status == 200
             assert answer.headers["content-type"].startswith("image/svg+xml")
+
+
+class TestOneThingOneBox:
+    """docs/design/look/README.md, "One thing, one box", on every route: how a page is divided (one_box_support.py says the rules)."""
+
+    ROUTES = one_box_support.routes()
+
+    #: What a page of a route holds only by the rest of its address: something opened, another list, one narrowed until nothing is left.
+    ALSO = {
+        "an opened task": "/projects/:projectId/backlog?task=harbour-later-9",
+        "an opened finding": "/projects/:projectId/findings?finding=HAR-F1",
+        "every finding": "/projects/:projectId/findings?state=all",
+        "a project's workers": "/machines?project=:projectId",
+        "a project's resources": "/machines/resources?project=:projectId",
+        "a project's waits": "/machines/resources?project=:projectId&tab=waits",
+        "a resource of a project": "/machines/resources/:resourceName?project=:projectId",
+        "a worker's resource": "/machines/resources/gpu?worker=:workerName",
+        "a picked step": "/tasks/:taskId/activity?run=run-28",
+        "a task's path": "/projects/:projectId/settings/workflow?task=:taskId",
+        "a task in the backlog": "/tasks/harbour-later-1",
+        "a finished sprint": "/sprints/harbour-past-1",
+        "nowhere": "/no/such/page",
+        "a task that is gone": "/tasks/gone",
+    }
+
+    #: What a page shows somebody else, or once something broke: its address, and what the server says instead, by the API's path.
+    INSTEAD = {
+        "nobody signed in": ("/", "session", None),
+        "no projects yet": ("/", "workspace", {"projects": []}),
+        "the people, to a member": ("/people", "session", {"is_administrator": False}),
+        "the workers, to a member": ("/machines", "session", {"is_administrator": False}),
+        "a worker, to a member": ("/machines/workers/:workerName", "session", {"is_administrator": False}),
+        "roles that cannot be used": ("/projects/:projectId/settings/roles", "projects/harbour/definitions", {"broken": [
+            {"kind": "role", "id": "pilot", "name": "Pilot", "origin": "changed", "reason": "It names no model.", "text": "x"}]}),
+        "workflows that cannot be used": ("/roles-and-workflows", "definitions", {"broken": [
+            {"kind": "workflow", "id": "ferry", "name": "Ferry", "origin": "changed", "reason": "It has no step.", "text": "x"}]}),
+    }
+
+    #: The blocks of the pages that had a list, or what was opened from it, in several.
+    BLOCKS = {
+        "/projects/:projectId/backlog": ["Tasks of the backlog"],
+        "/projects/:projectId/backlog?task=harbour-later-9": ["Tasks of the backlog", "HAR-32"],
+        "/projects/:projectId/findings": ["Findings"],
+        "/projects/:projectId/findings?finding=HAR-F1": ["Findings", "HAR-F1"],
+        "/projects/:projectId/activity": ["Activity"],
+        "/projects/:projectId/finished-sprints": ["Finished sprints"],
+        "/projects/:projectId/settings/workflow": ["Standard Development", "Which workflow is used"],
+        "/projects/:projectId/settings/roles": ["Roles"],
+        "/projects/:projectId/settings/people": ["People"],
+        "/projects/:projectId/settings/notes": ["Notes", "Given to steps"],
+        "/sprints/:sprintId": ["Needs you", "Tasks", "Sprint"],
+        "/sprints/:sprintId/activity": ["Activity", "Sprint"],
+        "/tasks/:taskId/timeline": ["Steps"],
+        "/tasks/:taskId/activity?run=run-28": ["Steps", "Review"],
+        "/machines": ["Workers"],
+        "/machines/resources?project=:projectId": ["Resources"],
+        "/people": ["People"],
+        "/:key": ["What has the key HAR-900"],
+    }
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    @staticmethod
+    def _open(page: Page, served: tuple[str, dict[str, str]], pattern: str) -> None:
+        url, given = served
+        failed: list[str] = []
+        page.on("response", lambda response: failed.append(response.url) if response.status >= 500 else None)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(url + one_box_support.address(pattern, given))
+        page.wait_for_load_state("networkidle")
+        expect(page.locator("h1").first).to_be_visible()
+        assert failed == [], "the page could not read what it shows"
+
+    @staticmethod
+    def _said(page: Page, found: list[str]) -> None:
+        """Fails with the page and with every fault, each of which names its block: whole, in a log that cuts a comparison short."""
+        if found:
+            pytest.fail("\n  ".join([page.url, *found]), pytrace=False)
+
+    def _is_divided(self, page: Page) -> None:
+        """At a desktop's width and at a phone's."""
+        found = []
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(60)
+            found += [f"at {width}px, {fault}" for fault in one_box_support.faults(page)]
+        self._said(page, found)
+
+    @pytest.mark.parametrize("route", ROUTES)
+    def test_with_something_to_show(self, page: Page, filled, route: str) -> None:
+        self._open(page, filled, self.ROUTES[route])
+        # An address of something that is not there would show nothing of the route's own page.
+        expect(page.locator("h1").first).not_to_have_text(re.compile("^There is no|^Nothing is at|could not be shown"))
+        self._is_divided(page)
+        self._said(page, list(one_box_support.reach_of_the_filters(page)))
+
+    @pytest.mark.parametrize("route", ROUTES)
+    def test_with_nothing_to_show(self, page: Page, bare, route: str) -> None:
+        self._open(page, bare, self.ROUTES[route])
+        self._is_divided(page)
+
+    @pytest.mark.parametrize("where", ALSO)
+    def test_what_an_address_opens(self, page: Page, filled, where: str) -> None:
+        self._open(page, filled, self.ALSO[where])
+        self._is_divided(page)
+        self._said(page, list(one_box_support.reach_of_the_filters(page)))
+
+    @pytest.mark.parametrize("state", INSTEAD)
+    def test_what_somebody_else_sees_and_what_broke(self, page: Page, filled, state: str) -> None:
+        pattern, asked, instead = self.INSTEAD[state]
+
+        def answer(route) -> None:
+            if instead is None:
+                route.fulfill(status=401, json={"error": "Sign in first.", "code": "unauthorized"})
+            else:
+                had = route.fetch()
+                route.fulfill(response=had, json={**had.json(), **instead})
+
+        page.route(f"{filled[0]}/api/v1/{asked}", answer)
+        self._open(page, filled, pattern)
+        self._is_divided(page)
+
+    @pytest.mark.parametrize("pattern", BLOCKS)
+    def test_what_belongs_together_is_one_block(self, page: Page, filled, pattern: str) -> None:
+        self._open(page, filled, pattern)
+        names = [re.match(r'"([^"]*)"', name)[1] for name in one_box_support.divided(page)["blocks"]]
+        assert names == self.BLOCKS[pattern], page.url
+
+    @pytest.mark.parametrize("fault", one_box_support.ON_PURPOSE)
+    def test_a_fault_made_on_purpose_is_found(self, page: Page, filled, fault: str) -> None:
+        pattern, _, said = one_box_support.ON_PURPOSE[fault]
+        self._open(page, filled, pattern)
+        assert one_box_support.faults(page) == [], page.url
+        one_box_support.break_on_purpose(page, fault)
+        found = []
+        # What looks right is found by use.
+        for each in chain(one_box_support.faults(page), one_box_support.reach_of_the_filters(page)):
+            found.append(each)
+            if each.startswith(said):
+                break
+        else:
+            pytest.fail("\n  ".join([f"not found: {said}", *found]), pytrace=False)
+        print("\n".join(found))
+
+    def test_a_list_in_two_blocks_is_given_away_by_its_filter(self, page: Page, filled) -> None:
+        self._open(page, filled, "/projects/:projectId/activity")
+        page.evaluate("""() => {
+            const other = document.querySelector("main .section").cloneNode(false);
+            other.innerHTML = "<div class=section-heading><h2 class=section-heading__title>Yesterday</h2></div><p>12 sailings</p>";
+            document.querySelector("main .section").after(other);
+            document.querySelector("main [role=search] input").addEventListener("input", () => other.querySelector("p").replaceChildren("None"));
+        }""")
+        found = next(one_box_support.reach_of_the_filters(page), "nothing")
+        assert found.startswith('a filter apart from its list: "Filter activity" is in "Activity" (which has no title), and what it filters in "Yesterday"')
+
+    @pytest.mark.parametrize("boats", [
+        '{ name: "boats", pattern: "/boats", level: "workspace", title: "Boats" },',
+        "{name:'boats',pattern:'/boats'},",
+        '{\n    name: "boats",\n    pattern: "/boats",\n    only: ({ key }) => ![undefined, "x"].includes({ key }.key),\n  },',
+        '// Where the boats are.\n  { name: "boats",\n    pattern: "/boats" },',
+    ], ids=["one line", "one line, close", "several lines", "two lines"])
+    def test_a_route_is_read_however_its_lines_are_broken(self, boats: str) -> None:
+        table = 'const x = 1;\nexport const ROUTES = [\n  { name: "ferries", pattern: "/ferries/:ferryId" },\n  %s\n];\nconst y = 2;\n'
+        assert one_box_support.routes(table % boats) == {"ferries": "/ferries/:ferryId", "boats": "/boats"}
+
+    @pytest.mark.parametrize("boats", [
+        '{ pattern: "/boats", name: "boats" },', '{ name: "boats", pattern: BOATS },', '{ name: "boats", pattern: "/boats" + "/all" },',
+        '{ name: "boats", level: "workspace", pattern: "/boats" },', '{ name: "boats", pattern: `/${BOATS}` },', '...BOATS,', '{ ...BOATS },', 'route("boats", "/boats"),', 'BOATS,',
+    ])
+    def test_a_route_that_is_not_read_is_refused_with_its_text(self, boats: str) -> None:
+        with pytest.raises(AssertionError, match="routes.js is written in a way this does not read: .*(boats|BOATS)"):
+            one_box_support.routes('export const ROUTES = [\n  { name: "ferries", pattern: "/ferries" },\n  %s\n];\n' % boats)
+
+    def test_a_table_of_routes_that_is_somewhere_else_or_has_one_name_twice_is_refused(self) -> None:
+        with pytest.raises(AssertionError, match="has no table"):
+            one_box_support.routes('export const ROUTES = [{ name: "ferries", pattern: "/ferries" }].concat(BOATS);\n')
+        with pytest.raises(AssertionError, match="one name"):
+            one_box_support.routes('export const ROUTES = [\n  { name: "a", pattern: "/a" },\n  { name: "a", pattern: "/b" },\n];\n')
+
+    def test_an_address_that_needs_something_unknown_is_not_passed_over(self) -> None:
+        with pytest.raises(AssertionError, match="/ferries/:ferryId needs ferryId"):
+            one_box_support.address("/ferries/:ferryId", one_box_support.FILLED)
 
 
 class TestAPickedStep:

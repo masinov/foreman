@@ -75,7 +75,7 @@ describe("The people page", () => {
     };
     const { fetchImpl, table } = await openPeople(routes);
 
-    fireEvent.click(within(section(/^Accounts/)).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.click(within(form).getByRole("button", { name: "Add person" }));
     expect(within(form).getByText("A person needs a login.")).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("The people page", () => {
     const routes = accessRoutes();
     routes["POST /api/v1/people"] = issuedLink({ ...ANA, is_administrator: true });
     const { fetchImpl } = await openPeople(routes);
-    fireEvent.click(within(section(/^Accounts/)).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.change(within(form).getByLabelText(/^Login/), { target: { value: "cy" } });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Cy Example" } });
@@ -119,7 +119,7 @@ describe("The people page", () => {
     const routes = accessRoutes();
     routes["POST /api/v1/people"] = reply(400, { error: "There is already a person with the login ana", code: "invalid_request" });
     await openPeople(routes);
-    fireEvent.click(within(section(/^Accounts/)).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.change(within(form).getByLabelText(/^Login/), { target: { value: "ana" } });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Ana Again" } });
@@ -197,7 +197,7 @@ describe("The people page", () => {
     routes[`POST /api/v1/people/${ADA.id}/administrator`] = reply(400, { error: sentence, code: "invalid_request" });
     await openPeople(routes);
     choose("Ada Lovelace", "Stop being administrator");
-    expect(await within(section(/^Accounts/)).findByRole("alert")).toHaveTextContent(sentence);
+    expect(await within(section("People")).findByRole("alert")).toHaveTextContent(sentence);
   });
 });
 

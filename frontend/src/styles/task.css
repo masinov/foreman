@@ -565,9 +565,69 @@
   font-size: var(--font-size-mono);
 }
 
-/* A run's facts, beside its story: label and value rows, then the one
-   download. A run named in a fact (the one before, the next) is picked in
-   place, as a file is on Changes. */
+/* The step that was picked is one block: its story, and beside it its facts,
+   label and value rows, then the one download. A run named in a fact (the one
+   before, the next) is picked in place, as a file is on Changes. */
+.run-output__told {
+  min-width: 0;
+}
+
+.section.run-output:has(> .run-facts) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--details-width);
+  padding-bottom: 0;
+}
+
+.run-output:has(> .run-facts) > .section-heading {
+  grid-column: 1 / -1;
+}
+
+.section.run-output:has(> .run-facts) > .run-output__told {
+  margin-top: 0;
+  padding-block: var(--block-space) var(--block-space-end);
+  padding-right: var(--block-padding);
+}
+
+.run-facts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: calc(-1 * var(--block-padding));
+  padding: var(--block-space) var(--block-padding) var(--block-space-end);
+  border-left: var(--line-width) solid var(--color-line);
+}
+
+/* No room for both: the facts go under the story. */
+@container page (max-width: 1099px) {
+  .section.run-output:has(> .run-facts) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section.run-output:has(> .run-facts) > .run-output__told {
+    padding-right: 0;
+  }
+
+  .run-facts {
+    margin-left: calc(-1 * var(--block-padding));
+    border-top: var(--line-width) solid var(--color-line);
+    border-left: 0;
+  }
+}
+
+.page--beside .section.run-output.run-output {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page--beside .section.run-output.run-output > .run-output__told {
+  padding-right: 0;
+}
+
+.page--beside .run-facts {
+  margin-left: calc(-1 * var(--block-padding));
+  border-top: var(--line-width) solid var(--color-line);
+  border-left: 0;
+}
+
 .run-facts__pick {
   text-decoration: none;
 }

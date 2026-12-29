@@ -15,7 +15,7 @@ import { LinesChanged } from "../../ui/LinesChanged";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
-import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
+import { DetailsList } from "../../ui/WithDetails";
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
 import { narrate } from "./runWords";
@@ -208,7 +208,8 @@ function FactValue({ fact, task, onPick }) {
  * The picked run, one shape for every kind of step (owner, 2026-11-22): on
  * the left what happened, in order, each line a time, what happened, and
  * what it ran, wrote or printed, beginning with the prompt an agent was
- * sent; on the right the step's facts and the transcript to download.
+ * sent; on the right the step's facts and the transcript to download, a part
+ * of the same block.
  */
 function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
   const output = useResource(["run-output", run.id], (client, options) => getRunOutput(client, run.id, options));
@@ -233,33 +234,17 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
   const attempt = attemptOf(run, transcript);
   const facts = data ? stepFacts(run, transcript, { previous, next, task, repo: data }) : [];
   return (
-    <WithDetails
+    <Section
+      id="run-output"
       className="run-output"
-      label="About this step"
-      details={
-        data ? (
-          <DetailsGroup className="run-facts" title="Details">
-            <DetailsList
-              rows={facts.map((fact) => ({
-                key: fact.key,
-                term: fact.term,
-                value: <FactValue fact={fact} task={task} onPick={onPick} />,
-              }))}
-            />
-            <DownloadTranscript task={task} run={run} output={data} />
-          </DetailsGroup>
-        ) : null
+      title={humanize(run.step)}
+      note={
+        <span className="run-output__note">
+          {attempt > 1 ? <span>attempt {attempt}</span> : null} <Figures>{formatDayTime(run.started_at)}</Figures>
+        </span>
       }
     >
-      <Section
-        id="run-output"
-        title={humanize(run.step)}
-        note={
-          <span className="run-output__note">
-            {attempt > 1 ? <span>attempt {attempt}</span> : null} <Figures>{formatDayTime(run.started_at)}</Figures>
-          </span>
-        }
-      >
+      <div className="run-output__told">
         {output.error ? (
           <p className="notice notice--error" role="alert">
             {output.error}
@@ -286,8 +271,20 @@ function RunOutput({ run, task, previous, next, onPick, pulse = 0 }) {
         ) : data ? (
           <p className="empty">This run recorded nothing to read.</p>
         ) : null}
-      </Section>
-    </WithDetails>
+      </div>
+      {data ? (
+        <aside className="run-facts" aria-label="About this step">
+          <DetailsList
+            rows={facts.map((fact) => ({
+              key: fact.key,
+              term: fact.term,
+              value: <FactValue fact={fact} task={task} onPick={onPick} />,
+            }))}
+          />
+          <DownloadTranscript task={task} run={run} output={data} />
+        </aside>
+      ) : null}
+    </Section>
   );
 }
 

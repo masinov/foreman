@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 
 import { Page } from "../../ui/Page";
+import { Group } from "../../ui/Group";
 import { Section } from "../../ui/Section";
 import { PageHead } from "../../ui/PageHead";
 import { createFinder } from "../../api/find";
@@ -45,11 +46,13 @@ export function KeyPage({ params, placeOf = placeOfFound }) {
   return (
     <Page>
       <PageHead title={`${params.key.toUpperCase()} is in several projects`} />
-      {items.map((item) => (
-        <Section key={item.id} id={`found-in-${item.projectId}`} title={names[item.projectId]}>
-          <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />
-        </Section>
-      ))}
+      <Section label={`What has the key ${params.key.toUpperCase()}`}>
+        {items.map((item) => (
+          <Group key={item.id} id={`found-in-${item.projectId}`} title={names[item.projectId]}>
+            <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />
+          </Group>
+        ))}
+      </Section>
     </Page>
   );
 }
