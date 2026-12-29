@@ -2316,6 +2316,8 @@ class TestOneThingOneBox:
     @pytest.mark.parametrize("route", ROUTES)
     def test_with_something_to_show(self, page: Page, filled, route: str) -> None:
         self._open(page, filled, self.ROUTES[route])
+        # An address of something that is not there would show nothing of the route's own page.
+        expect(page.locator("h1").first).not_to_have_text(re.compile("^There is no|^Nothing is at|could not be shown"))
         self._is_divided(page)
         self._said(page, one_box_support.reach_of_the_filters(page))
 

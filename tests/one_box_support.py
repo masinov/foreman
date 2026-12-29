@@ -19,7 +19,7 @@ from foreman.domain.notes import Note
 from foreman.domain.resources import MakingTask, Resource
 from foreman.domain.transitions import Transition
 from foreman.domain.workers import Worker
-from foreman.mutations import people
+from foreman.mutations import people, resources
 from foreman.store import ForemanStore
 from look_support import HELPERS
 
@@ -70,7 +70,7 @@ const titleOf = (block) => {
     const by = document.getElementById(block.getAttribute("aria-labelledby") ?? "");
     if (by && block.contains(by)) return seen(by) ? by : null;
     const top = block.getBoundingClientRect().top;
-    return every(block, "h1, h2, h3").find((each) => within(each) === block && !each.closest(".group") && each.getBoundingClientRect().top - top < 40) ?? null;
+    return every(block, "h1, h2, h3").find((each) => within(each) === block && !each.closest(".group, .board") && each.getBoundingClientRect().top - top < 40) ?? null;
 };
 const name = (block) => {
     const title = titleOf(block);
@@ -315,7 +315,8 @@ def repository(folder: Path) -> Path:
     """A checkout whose branch ``feat/seats`` changed files in more than one folder."""
 
     def git(*words: str) -> None:
-        subprocess.run(["git", "-C", str(folder), *words], check=True, capture_output=True)
+        who = ("-c", "user.name=Tester", "-c", "user.email=tester@example.com", "-c", "commit.gpgsign=false")
+        subprocess.run(["git", "-C", str(folder), *who, *words], check=True, capture_output=True)
 
     git("init", "-q")
     git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -400,9 +401,16 @@ def fill(database: str, folder: Path) -> dict[str, str]:
                 detail="It is read once for each row, and once would do.", evidence="Read `fares.py`.", path="src/fares.py", found_commit="b232eb1aa0c0ffee",
                 introduced_by="harbour-past-1-1" if number == 0 else None, **decided))
 
+        # A step holds it, and two wait their turn.
+        staging = resources.add_resource(store, "staging", holders=1, host_level=True).id
+        resources.use_server_resource(store, "staging", "harbour")
+        for number in (1, 3, 4):
+            store.take_resources(project_id="harbour", task_id=f"harbour-now-{number}", step="test", holder_id="engine", lease_token="t",
+                                 needs=("staging",), plans=((staging,),), lease_seconds=86_400, lapse_seconds=86_400)
+
         for number, (state, about) in enumerate([
             ("reported", ("project", None)), ("reported", ("backend", "codex")), ("kept", ("project", None)), ("kept", ("worker", "w-studio")),
-            ("kept", ("resource", "r-staging")), ("discarded", ("project", None)),
+            ("kept", ("resource", staging)), ("discarded", ("project", None)),
         ]):
             when = _DAY.format(18, 9, number)
             store.save_note(Note(
@@ -414,7 +422,6 @@ def fill(database: str, folder: Path) -> dict[str, str]:
         for name in ("studio", "yard"):
             store.save_worker(Worker(id=f"w-{name}", name=name, labels=["windows"], project_ids=["harbour"], credential_hash=name, created_by="tester",
                                      created_at=_DAY.format(1, 8, 0), enrolled_at=_DAY.format(1, 8, 0), last_seen_at=_DAY.format(24, 8, 0)))
-        store.save_resource(Resource(id="r-staging", name="staging", place="server"))
         store.save_resource(Resource(id="r-gpu", name="gpu", place="worker", worker_id="w-studio"))
         store.save_resource(Resource(id="r-bucket", name="bucket", place="project", project_id="harbour", reported_by="agent:developer",
                                      made_by_task=MakingTask("harbour-now-5", store.get_task("harbour-now-5").task_key or "", "harbour"), remove_how="dropdb bucket"))
