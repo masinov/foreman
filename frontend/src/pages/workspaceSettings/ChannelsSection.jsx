@@ -148,7 +148,7 @@ export function ChannelsSection() {
     <Section
       id="channels-title"
       title="Notification channels"
-      actions={canAdd ? <Button small icon="plus" onClick={() => setAdding(true)}>Add channel</Button> : null}
+      actions={canAdd ? <Button icon="plus" onClick={() => setAdding(true)}>Add channel</Button> : null}
     >
       {readOnly.size > 0 ? (
         <p className="notice">
@@ -175,7 +175,7 @@ export function ChannelsSection() {
           rows={channels.data?.channels ?? []}
           placeholderRows={placeholder ? 2 : null}
           columns={[
-            { key: "name", header: "Channel", render: (channel) => channel.name },
+            { key: "name", header: "Channel", className: "row-subject", render: (channel) => channel.name },
             { key: "project", header: "Project", phone: "opened", className: "secondary", render: (channel) => channel.project_name },
             { key: "kind", header: "Kind", phone: "opened", className: "secondary", render: (channel) => humanize(channel.kind) },
             {
@@ -197,7 +197,7 @@ export function ChannelsSection() {
               actions: true,
               render: (channel) =>
                 readOnly.has(channel.project_id) ? null : (
-                  <Button small variant="danger" aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
+                  <Button variant="danger" aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
                     Remove
                   </Button>
                 ),

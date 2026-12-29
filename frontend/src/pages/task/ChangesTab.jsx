@@ -182,19 +182,24 @@ function FileDiff({ taskId, file, head, onBack }) {
   const rows = useMemo(() => (text === null ? [] : parseDiff(text)), [text]);
   return (
     <>
-      <div className="task-diff__head">
-        {/* Where the list is over the diff, the way back to it. */}
-        <Button small variant="ghost" icon="up" className="task-diff__back" onClick={onBack}>
+      {/* Where the list is over the diff, the way back to it. */}
+      <div className="with-opened__back">
+        <Button variant="ghost" icon="up" onClick={onBack}>
           Files
         </Button>
-        <h2 className="task-diff__path" id="task-diff" tabIndex={-1}>
-          <Mono>{file.path}</Mono>
-        </h2>
-        <span className="task-diff__lines">
-          <FileLines file={file} />
-        </span>
-        <CopyButton small variant="ghost" icon="link" text={file.path} label="Copy path" />
       </div>
+      <Section
+        className="task-diff"
+        id="task-diff"
+        tabIndex={-1}
+        title={<Mono>{file.path}</Mono>}
+        actions={
+          <>
+            <FileLines file={file} />
+            <CopyButton variant="ghost" icon="link" text={file.path} label="Copy path" />
+          </>
+        }
+      >
       {file.old_path ? (
         <p className="task-diff__said quiet">
           renamed from <Mono>{file.old_path}</Mono>
@@ -216,6 +221,7 @@ function FileDiff({ taskId, file, head, onBack }) {
         </p>
       ) : null}
       {rows.length ? <DiffLines rows={rows} /> : null}
+      </Section>
     </>
   );
 }
@@ -285,7 +291,7 @@ export function ChangesTab({ task, changes, sawDiff }) {
     // Beside the list, only a diff scrolled past its start is brought back to it.
     if (!under && at.top >= 0) return;
     diff.scrollIntoView?.({ block: "start" });
-    if (under) diff.querySelector("h2")?.focus({ preventScroll: true });
+    if (under) diff.querySelector(".task-diff")?.focus({ preventScroll: true });
   }, [picks]);
 
   function pick(path) {
@@ -382,9 +388,9 @@ export function ChangesTab({ task, changes, sawDiff }) {
           hideHeader
         />
       </Section>
-      <section className="task-changes__diff" aria-labelledby="task-diff" ref={diffRef}>
+      <div className="task-changes__diff" ref={diffRef}>
         <FileDiff key={selected.path} taskId={task.id} file={selected} head={data.head?.sha ?? null} onBack={backToFiles} />
-      </section>
+      </div>
     </div>
   );
 }

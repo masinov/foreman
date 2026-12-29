@@ -212,7 +212,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         fill: true,
         render: (task) => (
           <>
-            <CellLine>{link(task)}</CellLine>
+            <CellLine title>{link(task)}</CellLine>
             {task.filed_from ? (
               <p className="cell-under">
                 <FiledFrom task={task} />
@@ -230,10 +230,10 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         atEnd: true,
         render: (task) => (
           <span className="row-buttons">
-            <Button small disabled={busy} aria-label={`Accept ${task.title}`} onClick={() => accept(task)}>
+            <Button disabled={busy} aria-label={`Accept ${task.title}`} onClick={() => accept(task)}>
               Accept
             </Button>
-            <Button variant="ghost" small disabled={busy} aria-label={`Decline ${task.title}`} onClick={() => setDeclining(task)}>
+            <Button variant="ghost" disabled={busy} aria-label={`Decline ${task.title}`} onClick={() => setDeclining(task)}>
               Decline
             </Button>
           </span>
@@ -257,7 +257,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       render: (task) => <Figures quiet>{task.priority ?? 0}</Figures>,
     },
     keyColumn,
-    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine>{link(task)}</CellLine> },
+    { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine title>{link(task)}</CellLine> },
     ...(tight
       ? []
       : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),

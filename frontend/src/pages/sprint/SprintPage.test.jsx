@@ -533,7 +533,7 @@ describe("the board", () => {
     await renderBoard();
     const merge = await screen.findByRole("region", { name: "Merge approval" });
     expect(within(merge).queryByText("FOR-14")).toBeNull();
-    expect(merge.querySelector(".board__count--attention")).toHaveTextContent("1");
+    expect(merge.querySelector(".waiting")).toHaveTextContent("1");
   });
 
   it("approves from a card and reloads", async () => {

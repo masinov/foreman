@@ -87,10 +87,10 @@ export function ProposalCard({ proposalId }) {
       ) : null}
       {waiting ? (
         <div className="proposal__actions">
-          <Button small variant="primary" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
+          <Button variant="primary" disabled={Boolean(pending)} onClick={() => decide("confirm")}>
             {pending === "confirm" ? "Applying" : "Confirm"}
           </Button>
-          <Button small variant="ghost" disabled={Boolean(pending)} onClick={() => decide("decline")}>
+          <Button variant="ghost" disabled={Boolean(pending)} onClick={() => decide("decline")}>
             {pending === "decline" ? "Declining" : "Not now"}
           </Button>
         </div>

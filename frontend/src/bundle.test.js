@@ -4,6 +4,7 @@
 // too, Foreman serves (ADR-0020, docs/design/look/README.md). This builds the
 // bundle as `foreman dashboard` does and reads what comes out.
 
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { build } from "vite";
@@ -61,6 +62,17 @@ describe("the built bundle", () => {
     }
     for (const face of ["hanken-grotesk", "geist-mono", "fraunces"]) {
       expect(text(`assets/${face}-OFL.txt`)).toContain("SIL OPEN FONT LICENSE");
+    }
+  });
+
+  it("carries the frame's pattern as files of its own, as the design has them", () => {
+    const css = named(".css").map(text).join("\n");
+    const drawn = [...css.matchAll(/url\(\s*["']?([^"')]+\.svg)/g)].map(([, address]) => address);
+    expect(new Set(drawn).size).toBe(3);
+    for (const name of ["arcs-bar", "arcs-header", "arcs-sign-in"]) {
+      const address = drawn.find((entry) => entry.startsWith(`/assets/${name}-`));
+      expect(address, name).toBeDefined();
+      expect(text(address.slice(1))).toBe(readFileSync(`${root}/../docs/design/look/${name}.svg`, "utf8"));
     }
   });
 

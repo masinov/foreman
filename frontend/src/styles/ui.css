@@ -1,6 +1,4 @@
-/* Primitives (docs/design/look/09-components.html). A rule that sets the
-   popover's or the selected ground makes quiet text secondary on it, so that
-   it can be read there (tokens.css, Text). */
+/* Primitives (docs/design/look/README.md, "Components"). */
 
 /* Button */
 .button {
@@ -13,25 +11,32 @@
   padding: 0 var(--control-padding);
   border: var(--line-width) solid var(--color-border-control);
   border-radius: var(--radius-control);
-  background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  color: var(--color-text);
+  background: var(--color-raised);
+  color: var(--color-text-strong);
   font-family: var(--font-sans);
   font-size: var(--font-size-button);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-strong);
   line-height: calc(var(--control-height) - 2 * var(--line-width));
   white-space: nowrap;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-  background: var(--color-ordinary-hover);
+  background: var(--color-raised-hover);
 }
 
-.button:disabled,
-.button[aria-disabled="true"] {
-  opacity: var(--opacity-disabled);
+/* What cannot be pressed now has no ground of its own, and its words can be read. */
+.button.button:disabled,
+.button.button[aria-disabled="true"],
+.menu__trigger.menu__trigger--button:disabled {
+  border-color: var(--color-line);
+  background: none;
+  color: var(--color-text-quiet);
   cursor: default;
+}
+
+.button.button--ghost:disabled {
+  border-color: transparent;
 }
 
 /* The words give the button its baseline, not the icon before them. */
@@ -50,7 +55,11 @@
   border-radius: var(--radius-control);
 }
 
-/* At most one in a view: the thing to do. */
+.field__input:not(.select):focus-visible {
+  border-radius: var(--radius-field);
+}
+
+/* What a person is asked to do: in Needs you, in what is opened, and the one that confirms a dialog. */
 .button--primary {
   border-color: transparent;
   background: var(--color-primary);
@@ -71,7 +80,7 @@
 
 .button--ghost:hover:not(:disabled) {
   background: var(--color-hover);
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* What stops work or cannot be undone: red words. The red ground is only on
@@ -90,30 +99,9 @@
   background: var(--color-danger-hover);
 }
 
-.button--small {
-  height: var(--control-height-small);
-  padding-inline: var(--control-padding-small);
-  border-radius: var(--radius-item);
-  font-size: var(--font-size-button-small);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
-}
-
-.button--small:focus-visible {
-  border-radius: var(--radius-item);
-}
-
-.button--ghost.button--small {
-  padding-inline: var(--space-2);
-}
-
 /* Only an icon; its name is its aria-label. */
 .button--icon-only {
   width: var(--control-height);
-  padding-inline: 0;
-}
-
-.button--icon-only.button--small {
-  width: var(--control-height-small);
   padding-inline: 0;
 }
 
@@ -132,14 +120,14 @@
 /* A key to press, drawn as its cap. */
 .kbd {
   flex: none;
-  min-width: calc(var(--line-height-label) + 2 * var(--line-width));
+  min-width: calc(var(--line-height-small) + 2 * var(--line-width));
   padding: 0 var(--space-1);
   border: var(--line-width) solid var(--color-border-control);
   border-radius: var(--radius-code);
   color: var(--color-text-quiet);
   font-family: inherit;
   font-size: var(--font-size-key-cap);
-  line-height: var(--line-height-label);
+  line-height: var(--line-height-small);
   text-align: center;
 }
 
@@ -177,8 +165,8 @@
   font-size: var(--font-size-mono);
 }
 
-/* A smaller face on the same baseline would make its line, and the row, taller. */
-.table .mono:not(.cell-line__text) {
+/* A smaller face on the same baseline would make its line, and the row or the band, taller. */
+:is(.table, .section-heading) .mono:not(.cell-line__text) {
   line-height: 1;
 }
 
@@ -224,77 +212,54 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* To be looked at, or decided: the strong text, and no colour. */
 .status--attention {
-  color: var(--color-attention);
+  color: var(--color-text-strong);
   font-weight: var(--font-weight-medium);
 }
 
-/* With its dot, where there is no column to say it: the dot has the colour. */
-.status--dot {
-  color: inherit;
-  font-weight: inherit;
-}
-
-/* Inline, not a flex box: a flex box takes its baseline from its first item,
-   the dot, and would sit lower than the text beside it. */
-.status__dot {
-  display: inline-block;
+/* The white number of what waits for a person: on a block's title, a tab, an entry of the bar. */
+.waiting {
+  display: inline-grid;
   flex: none;
-  margin-right: var(--space-2);
-  vertical-align: middle;
-  width: var(--status-dot-size);
-  height: var(--status-dot-size);
-  border-radius: var(--radius-round);
-  background: var(--color-text-quiet);
+  place-items: center;
+  min-width: var(--waiting-size);
+  height: var(--waiting-size);
+  padding-inline: var(--waiting-padding);
+  border-radius: var(--waiting-radius);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: var(--font-size-waiting);
+  font-weight: var(--font-weight-strong);
+  line-height: 1;
 }
 
-.status--running .status__dot {
-  background: var(--color-running);
-}
-
-.status--failed .status__dot {
-  background: var(--color-danger);
-}
-
-.status--attention .status__dot {
-  background: var(--color-attention);
-}
-
-/* The page's blocks (docs/design/look/README.md, "The second round";
-   ui/Page.jsx). They use the whole width: a line and a band run from edge to
-   edge, so nothing around the blocks has a padding, and each keeps its text on
-   the page's gutter. --bleed is how far a table goes past it, to the edges. */
+/* The page: its blocks, one under the other, as far from each other as from the
+   frame (docs/design/look/README.md, "Distance and shape"). A tab's content is
+   a stack inside the page's. */
 .page-stack {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  gap: var(--block-gap);
   min-width: 0;
+  padding: var(--block-gap);
 }
 
-.section,
-.page-head,
-.title-row,
-.page-stack > .notice,
-.page-stack > .empty,
-.page-stack > .list-pager {
-  padding-inline: var(--page-gutter);
+.page-stack .page-stack {
+  flex: none;
+  padding: 0;
 }
 
-.page-stack > .notice,
-.page-stack > .empty {
-  padding-block: var(--space-3);
-}
-
-/* What a page says before its first section. */
+/* What stands on the page itself: a title, a goal, and on a phone the state and the actions. */
 .page-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding-block: var(--details-space) var(--space-4);
+  gap: var(--space-1);
 }
 
-.page-head:empty {
-  display: none;
+.page-head__acts {
+  margin-bottom: var(--space-1);
 }
 
 .page-head__acts,
@@ -315,22 +280,17 @@
   overflow-wrap: anywhere;
 }
 
-/* A task's title, its facts under it, and what may be done at its right. */
+/* A task's title, and what may be done at its right. */
 .title-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
-  min-height: var(--title-row-height);
-  padding-block: var(--space-3);
 }
 
 .title-row__words {
   flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
   min-width: min(100%, var(--title-min-width));
 }
 
@@ -343,87 +303,71 @@
   max-width: 100%;
 }
 
-/* A section: its band, and what is under it. */
+/* A block: one thing, with a border round it and its title on its band. What it
+   holds stands on one left edge; a table reaches the border by --bleed. */
 .section {
-  --bleed: var(--page-gutter);
+  --bleed: var(--block-padding);
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding-bottom: var(--section-space-end);
+  padding: 0 var(--block-padding) var(--block-space-end);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-block);
+  background: var(--color-block);
 }
 
-/* A table's last row ends its section, as a band ends the one before it. */
-.section:has(> .table-scroll:last-child),
-.section:has(> .section-heading:last-child),
-.section:has(> :is(.settings-section__rows, .settings-columns):last-child) {
+/* A table has its own distance to the border under it, and a folded block is its band alone. */
+.section:has(> .table-scroll:last-child, > :last-child > .table-scroll:last-child),
+.section:has(> .section-heading:last-child) {
   padding-bottom: 0;
 }
 
-.section > .section-heading + :not(.table-scroll) {
-  margin-top: var(--space-4);
+.section > .section-heading + :not(.table-scroll),
+.section > .table-scroll + :not(.table-scroll),
+.section--plain > :first-child:not(.table-scroll, .visually-hidden, .board-frame, :has(> .table-scroll)),
+.section--plain > .visually-hidden:first-child + :not(.table-scroll) {
+  margin-top: var(--block-space);
 }
 
-.section > .section-heading + :is(.notice, .empty) {
-  margin-top: var(--space-2);
+/* What reaches the border keeps the corners. */
+.section > .table-scroll:last-child {
+  border-end-start-radius: var(--radius-block);
+  border-end-end-radius: var(--radius-block);
 }
 
-.section > .section-heading + :is(.settings-section__rows, .settings-columns) {
-  margin-top: 0;
+.section--plain > .table-scroll:first-child,
+.section--plain > .visually-hidden:first-child + .table-scroll {
+  border-start-start-radius: var(--radius-block);
+  border-start-end-radius: var(--radius-block);
 }
 
-.section > .table-scroll + :not(.table-scroll) {
-  margin-top: var(--space-3);
+/* What waits for a person: the lightest block. No other is as light. */
+.section--needs {
+  /* Quiet is too dark on this ground (contrast.test.js). */
+  --color-text-quiet: var(--color-text-secondary);
+  border-color: var(--color-needs-line);
+  background: var(--color-needs);
 }
 
-/* With no band: a line over it, unless what is before it has one. */
-.section--plain {
-  padding-top: var(--space-4);
-  border-top: var(--line-width) solid var(--color-line-frame);
+.section.section--needs > .section-heading {
+  border-color: var(--color-needs-line);
+  background: var(--color-needs-band);
 }
 
-.section--plain:has(> .table-scroll:first-child),
-.section--plain:has(> .visually-hidden:first-child + .table-scroll) {
-  padding-top: 0;
-}
-
-.page-stack > .section--plain:first-child,
-.with-details__main > .section--plain:first-child,
-.with-details__aside > .section--plain:first-child,
-.tabs + .section--plain,
-.control-line + .section--plain,
-.tabs + .page-stack > .section--plain:first-child {
-  border-top: 0;
-}
-
-/* The main column and the details column beside it, whose line falls from the
-   line over it to the end of the page. */
+/* The main column and what is around it, each as long as what it holds. */
 .with-details {
-  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--details-width);
+  align-items: start;
+  gap: var(--block-gap);
 }
 
-.with-details__main {
-  min-width: 0;
-}
-
+.with-details__main,
 .with-details__aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
   min-width: 0;
-  border-left: var(--line-width) solid var(--color-line-frame);
-}
-
-.with-details__aside > .section > .section-heading + :not(.table-scroll) {
-  margin-top: var(--space-3);
-}
-
-.with-details__aside > .section:not(:has(> .table-scroll:last-child)) {
-  padding-bottom: var(--space-4);
-}
-
-@container page (min-width: 1600px) {
-  .with-details {
-    grid-template-columns: minmax(0, 1fr) var(--details-width-wide);
-  }
 }
 
 /* A column of lists, not only of facts, has a third of the page. */
@@ -431,38 +375,23 @@
   grid-template-columns: minmax(0, 2fr) minmax(var(--details-width), 1fr);
 }
 
-@container page (max-width: 1099px) {
-  .with-details {
-    display: block;
-  }
-
-  .with-details__aside {
-    border-left: 0;
-  }
-
-  .with-details__aside > .section--plain:first-child {
-    border-top: var(--line-width) solid var(--color-line-frame);
-  }
-}
-
 /* A list and what was opened from it (ui/WithOpened.jsx): the list has the whole
-   width until something is. The line between them is the list's, so that it falls
-   to the end of the page; what is opened stays in the window and scrolls on its own. */
+   width until something is. What is opened stays in the window and scrolls on its own. */
 .with-details.with-opened:not(.with-opened--open) {
-  display: block;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.with-opened--open > .with-details__main {
-  border-right: var(--line-width) solid var(--color-line-frame);
+.with-details.with-opened--open {
+  /* What is opened gives way before the columns of the list do. */
+  grid-template-columns: minmax(var(--opened-list-width), 1fr) minmax(0, var(--opened-width));
 }
 
-.with-opened__aside.with-details__aside {
+.with-opened__aside {
   position: sticky;
-  top: var(--strip-height);
-  align-self: start;
-  max-height: calc(100vh - var(--strip-height));
+  top: calc(var(--strip-height) + var(--block-gap));
+  max-height: calc(100vh - var(--strip-height) - 2 * var(--block-gap));
   overflow-y: auto;
-  border-left: 0;
+  border-radius: var(--radius-block);
 }
 
 .with-opened > :focus {
@@ -472,28 +401,21 @@
 
 .with-opened > :focus-visible {
   outline: var(--line-width) solid var(--color-focus);
-  outline-offset: calc(-1 * var(--line-width));
+  border-radius: var(--radius-block);
 }
 
 .with-opened__back {
   display: none;
 }
 
-.with-opened__close {
-  margin-right: calc(-1 * var(--space-2));
-}
-
-.with-opened__pager {
-  padding-inline: var(--page-gutter);
-}
-
-/* The room a phone has, and no more: one of the two at a time, what is opened as a page of its own. */
-@container page (min-width: 761px) and (max-width: 1099px) {
-  .with-details.with-opened--open {
-    display: grid;
+@container page (max-width: 1099px) {
+  .with-details,
+  .with-details.with-details--wide {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
+/* The room a phone has, and no more: one of the two at a time, what is opened as a page of its own. */
 @container page (max-width: 760px) {
   .page-stack > :is(.tabs, .control-line):has(~ .with-opened--open),
   .with-opened--open > .with-details__main,
@@ -501,14 +423,19 @@
     display: none;
   }
 
-  .with-opened__aside.with-details__aside {
+  .with-details.with-opened--open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .with-opened__aside {
     position: static;
     max-height: none;
+    overflow: visible;
   }
 
   .with-opened__back {
     display: block;
-    padding: var(--space-1) calc(var(--page-gutter) - var(--space-2));
+    margin-left: calc(-1 * var(--space-2));
   }
 }
 
@@ -517,105 +444,71 @@
     flex-basis: 100%;
     min-width: 0;
   }
-
-  .page-title--row {
-    font-size: var(--font-size-title-phone);
-    line-height: var(--line-height-title-phone);
-  }
-
-  .page-head__acts .button:not(.button--icon-only),
-  .title-row__actions .button:not(.button--icon-only) {
-    height: var(--control-height-touch);
-    line-height: calc(var(--control-height-touch) - 2 * var(--line-width));
-  }
 }
 
-/* The side bar beside the page takes the details column's place
-   (docs/design/look/17-manager.html), however wide the page still is: the
-   details go under the main column, as where there is no room for them, and
-   what was opened from a list takes the list's. They come back when it closes. */
-.page--beside .with-details {
-  display: block;
-}
-
-.page--beside .with-details__aside {
-  border-left: 0;
-}
-
-.page--beside .with-details__aside > .section--plain:first-child {
-  border-top: var(--line-width) solid var(--color-line-frame);
+/* The side bar beside the page takes the details column's place, however wide
+   the page still is: the details go under the main column, as where there is no
+   room for them, and what was opened from a list takes the list's. They come
+   back when it closes. */
+.page--beside .with-details.with-details {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .page--beside :is(.tabs, .control-line):has(~ .with-opened--open),
-.page--beside .with-details.with-opened--open > .with-details__main,
+.page--beside .with-opened--open > .with-details__main,
 .page--beside .with-opened--open .with-opened__close {
   display: none;
 }
 
-.page--beside .with-details.with-opened--open {
-  display: block;
-}
-
-.page--beside .with-opened__aside.with-details__aside {
+.page--beside .with-opened__aside {
   position: static;
   max-height: none;
+  overflow: visible;
 }
 
 .page--beside .with-opened__back {
   display: block;
-  padding: var(--space-1) calc(var(--page-gutter) - var(--space-2));
+  margin-left: calc(-1 * var(--space-2));
 }
 
-/* The band a section begins with: the name, its count, and at the right what
-   may be done or what is known of it. */
+/* The band a block begins with, the same on every block of every page: the
+   title, its count, and at the right what may be done or what is known of it.
+   What has no room beside the title goes on on a line of its own: a title gives
+   no word up to it, and is broken only where one word is longer than the band. */
 .section-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-4);
+  gap: 0 var(--space-3);
   min-height: var(--band-height);
-  padding-block: var(--space-1);
-  background: var(--color-band);
-  border-block: var(--line-width) solid var(--color-line-frame);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.section-heading > * {
+  max-width: 100%;
 }
 
 .section > .section-heading {
-  margin-inline: calc(-1 * var(--page-gutter));
-  padding-inline: var(--page-gutter);
+  margin-inline: calc(-1 * var(--block-padding));
+  padding: var(--space-1) var(--band-padding-end) var(--space-1) var(--block-padding);
+  border-bottom: var(--line-width) solid var(--color-line);
+  border-radius: calc(var(--radius-block) - var(--line-width)) calc(var(--radius-block) - var(--line-width)) 0 0;
+  background: var(--color-band);
 }
 
-/* A line is there already: the top bar's, the tabs', or the band's before it. */
-.page-stack > .section:first-child > .section-heading:first-child,
-.with-details__main > .section:first-child > .section-heading:first-child,
-.with-details__aside > .section:first-child > .section-heading:first-child,
-.with-opened__aside > .section:nth-child(2) > .section-heading:first-child,
-.settings-columns__column > .section:first-child > .section-heading:first-child,
-.tabs + .section > .section-heading:first-child,
-.control-line + .section > .section-heading:first-child,
-.section:has(> .section-heading:last-child) + .section > .section-heading:first-child {
-  min-height: var(--band-height-first);
-  border-top: 0;
+.section > .section-heading:last-child {
+  border-bottom: 0;
+  border-radius: calc(var(--radius-block) - var(--line-width));
 }
 
-@container page (max-width: 1099px) {
-  .with-details__aside > .section:first-child > .section-heading:first-child {
-    border-top: var(--line-width) solid var(--color-line-frame);
-  }
-}
-
-.page--beside .with-details:not(.with-opened) > .with-details__aside > .section:first-child > .section-heading:first-child {
-  border-top: var(--line-width) solid var(--color-line-frame);
-}
-
-/* A dialog has no bands: a group in it has its name alone. */
-.dialog .section-heading {
-  background: none;
-  border-block: 0;
-}
-
+/* A line of it is as high as a button is, with one in it or not. */
 .section-heading__title {
-  font-size: var(--font-size-body);
+  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-body);
 }
 
 /* What is quiet or code in a heading is not as heavy as its name. */
@@ -628,34 +521,18 @@
   font-weight: var(--font-weight-medium);
 }
 
-/* A count beside a label is a figure, not another word of the label: it is
-   set a little smaller and a fixed distance apart, on the label's baseline.
-   The distance is a margin, not a space character, so it does not change
-   with the font. */
+/* A count is a figure, not another word of the title: a margin parts them, not
+   a space character, so the distance does not change with the font. */
 .section-heading__count,
 .tabs__count {
   margin-left: var(--count-gap);
+  color: var(--color-text-quiet);
   font-weight: var(--font-weight-regular);
 }
 
-.tabs__count {
-  font-size: var(--font-size-label);
-}
-
-.section-heading__count {
-  color: var(--color-text-quiet);
-}
-
-.section-heading__count--attention {
-  color: var(--color-attention);
-}
-
-.tabs__count {
-  color: var(--color-text-quiet);
-}
-
-.tabs__count--attention {
-  color: var(--color-attention);
+.section-heading .waiting,
+.tabs .waiting {
+  margin-left: var(--count-gap);
 }
 
 .section-heading__note {
@@ -666,33 +543,42 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  justify-content: flex-end;
+  gap: 0 var(--icon-gap);
+  min-height: var(--control-height);
   margin-left: auto;
   color: var(--color-text-secondary);
 }
 
-/* A band, and the top bar, has small buttons. */
-.section-heading .button,
-.section-heading .menu__trigger--button,
-.opened__buttons .menu__trigger.menu__trigger--button,
-.strip__acts .button,
-.strip__acts .menu__trigger--button {
-  height: var(--control-height-small);
-  padding-inline: var(--control-padding-small);
-  border-radius: var(--radius-item);
-  font-size: var(--font-size-button-small);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+/* A block's action is words only in its band; the last one's end on the text's right edge. */
+.section-heading__actions > .button--ordinary,
+.section-heading__actions > .button--ghost {
+  padding-inline: calc(var(--space-2) - var(--line-width));
 }
 
-.section-heading .button--icon-only,
-.section-heading .menu__trigger--icon,
-.strip__acts .menu__trigger--icon {
-  width: var(--control-height-small);
-  padding-inline: 0;
+.section-heading__actions > .button--ordinary:not(:hover, [aria-pressed="true"]),
+.section-heading__actions > .menu > .menu__trigger:not(:hover, [aria-expanded="true"]) {
+  border-color: transparent;
+  background: none;
+  color: var(--color-text-secondary);
 }
 
-/* Tabs: text over the frame's line, which runs to the edges of the page; the
-   current one has a line of the text's colour that covers it. The line is
+/* So does a fact. */
+.section-heading__actions > :last-child:not(.button, .band-link, .copy, .menu, .select, .select-with-icon) {
+  margin-right: calc(var(--block-padding) - var(--band-padding-end));
+}
+
+/* A fold in a dialog, and a list's name there, is a line of text: a dialog has no blocks. */
+.dialog .section-heading {
+  min-height: var(--control-height);
+}
+
+.dialog .section-heading__title {
+  font-size: var(--font-size-body);
+}
+
+/* Tabs stand on the page, right under the top bar or the title they belong to,
+   on a line; the current one has a line of the text's colour over it. The line is
    drawn under the tabs and under their controls, each as wide as it can be:
    on one row it is one line, and where the controls go to a row of their own
    the tabs keep theirs right under them (FOR-F420). */
@@ -702,16 +588,23 @@
   align-items: stretch;
 }
 
+.page-stack > .tabs:first-child {
+  margin-top: calc(-1 * var(--block-gap));
+}
+
+:is(.page-head, .title-row) + .tabs {
+  margin-top: calc(-1 * var(--tabs-lift));
+}
+
 .tabs__nav,
 .tabs__controls {
   min-height: var(--tab-height);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
+  border-bottom: var(--line-width) solid var(--color-line);
 }
 
 .tabs__nav {
   flex: 999999 0 auto;
   max-width: 100%;
-  padding-inline: var(--page-gutter);
 }
 
 .tabs__list {
@@ -729,15 +622,12 @@
   align-items: center;
   height: calc(var(--tab-height) - var(--line-width));
   color: var(--color-text-secondary);
-}
-
-.tabs__link:hover {
-  color: var(--color-text);
-}
-
-.tabs__link--current {
-  color: var(--color-text);
   font-weight: var(--font-weight-medium);
+}
+
+.tabs__link:hover,
+.tabs__link--current {
+  color: var(--color-text-strong);
 }
 
 .tabs__link--current::after {
@@ -746,7 +636,7 @@
   inset-inline: 0;
   bottom: calc(-1 * var(--line-width));
   height: var(--line-width-tab);
-  background: var(--color-text);
+  background: var(--color-text-strong);
 }
 
 /* The current tab's own controls, at the line's right. */
@@ -755,17 +645,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: flex-end;
+  gap: var(--icon-gap);
   max-width: 100%;
-  padding: var(--space-1) var(--page-gutter) var(--space-1) var(--page-gutter);
-}
-
-.tabs__controls .button,
-.tabs__controls .select {
-  height: var(--control-height-small);
-  border-radius: var(--radius-item);
-  font-size: var(--font-size-button-small);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
+  padding-block: var(--space-1);
 }
 
 .tabs__label {
@@ -776,32 +659,12 @@
   width: auto;
 }
 
-.page-stack > .list-pager {
-  margin-top: 0;
-  padding-block: var(--space-1) var(--page-space-end);
-}
-
-/* The controls of a page without tabs, over the line that tabs would draw. */
+/* What a list is filtered by, over it. */
 .control-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--control-line-height);
-  padding: var(--space-1) var(--page-gutter) var(--space-1) var(--page-gutter);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-}
-
-/* A field in it stands as far from the line as it does under the tabs. */
-.control-line:has(> .control-line__filter) {
-  padding-block: var(--space-2);
-}
-
-/* Under the tabs it has room around it: it holds full-size controls. */
-.tabs + .control-line {
-  gap: var(--space-2);
-  min-height: calc(var(--control-height) + 2 * var(--space-3) + var(--line-width));
-  padding-block: var(--space-3);
 }
 
 .control-line__label {
@@ -819,10 +682,9 @@
   gap: var(--space-1);
 }
 
-.filter-group__option[aria-pressed="true"] {
+.button[aria-pressed="true"] {
   background: var(--color-selected);
-  --color-text-quiet: var(--color-text-secondary);
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* As wide as what was chosen, not as the longest choice. */
@@ -844,21 +706,30 @@
 }
 
 @media (max-width: 760px) {
+  .tabs__controls {
+    justify-content: flex-start;
+  }
+
   .control-line__label {
     display: none;
   }
 
-  .control-line__filter {
-    flex: 1 1 100%;
-  }
-
+  .control-line__filter,
   .control-line__actions {
     flex: 1 1 100%;
   }
+
+  /* Facts and names that lead somewhere are as far apart as a finger needs. */
+  .details-list,
+  .detail-refs {
+    row-gap: var(--space-4);
+  }
 }
 
-/* Facts as label and value, one per row. */
+/* Facts as label and value, one per row, close to each other. */
 .details-list {
+  display: grid;
+  row-gap: var(--row-padding);
   margin: 0;
 }
 
@@ -866,7 +737,6 @@
   display: grid;
   grid-template-columns: var(--details-label-width) minmax(0, 1fr);
   gap: var(--space-3);
-  padding-block: var(--details-row-padding);
 }
 
 .details-list__row dt {
@@ -886,11 +756,10 @@
   color: var(--color-text);
 }
 
-/* Table: one header line, faint lines between rows, none after the last. Its
-   columns are a grid the rows share (ui/Table.jsx sets --table-columns): each
-   as wide as what it holds, and what is left shared between them. A row runs
-   past the text by --bleed on both sides, which in a section is to the edges
-   of the page. */
+/* Table: its columns named once, and rows parted by space. Its columns are a
+   grid the rows share (ui/Table.jsx sets --table-columns): each as wide as what
+   it holds, and what is left shared between them. A row runs past the text by
+   --bleed on both sides, which in a block is to its border. */
 .table-scroll {
   position: relative; /* holds a visually hidden header in: it widened the page */
   margin-inline: calc(-1 * var(--bleed));
@@ -926,15 +795,51 @@
 
 .table > thead > tr {
   align-items: center;
-  min-height: var(--row-height-header);
+  padding-block: var(--names-space) var(--space-1);
+}
+
+.table > tbody {
+  padding-block: var(--rows-space) var(--rows-space-end);
+}
+
+/* The names of the columns are the band of a block that is its table alone
+   (.section--names), or whose tab names it already (.section--plain). */
+.section--plain > .table-scroll:first-child > .table > thead:not(.visually-hidden) > tr,
+.section--plain > .visually-hidden:first-child + .table-scroll > .table > thead:not(.visually-hidden) > tr,
+.section--plain > :first-child > .table-scroll > .table > thead:not(.visually-hidden) > tr,
+.section--names > .table-scroll > .table > thead:not(.visually-hidden) > tr {
+  min-height: var(--band-height);
+  padding-block: 0;
+  border-bottom: var(--line-width) solid var(--color-line);
+  background: var(--color-band);
+}
+
+/* With a title it is one band: the title stands over the name of the first column. */
+@media (min-width: 761px) {
+  .section--names > .section-heading {
+    z-index: 1;
+    align-self: flex-start;
+    margin-bottom: calc(-1 * var(--band-height));
+    border-bottom: 0;
+    border-end-end-radius: 0;
+    background: none;
+  }
+
+  .section--names > .table-scroll {
+    border-radius: calc(var(--radius-block) - var(--line-width));
+  }
+
+  .section--names > .table-scroll > .table > thead > tr > :first-child {
+    visibility: hidden;
+  }
 }
 
 .table th {
   padding: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   font-weight: var(--font-weight-regular);
-  line-height: var(--line-height-label);
+  line-height: var(--line-height-small);
   text-align: left;
   white-space: nowrap;
 }
@@ -943,11 +848,24 @@
   /* A table in a cell stays in it. */
   --bleed: calc(0 * var(--space-1));
   padding: var(--row-padding) 0;
+  color: var(--color-text-secondary);
 }
 
 /* A row with a button in it is a little taller, not as tall as the button and the padding. */
 .table td:has(.button) {
-  padding-block: var(--row-padding-with-button);
+  padding-block: calc(var(--row-padding) - var(--space-1));
+}
+
+/* What a row is about is its strongest text, a link or not. */
+.table .row-link,
+.table .row-name:not(.quiet),
+.table .row-subject:not(th) {
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-medium);
+}
+
+.table .quiet {
+  font-weight: var(--font-weight-regular);
 }
 
 .table td[colspan="2"] {
@@ -983,34 +901,33 @@
   white-space: nowrap;
 }
 
-/* The line over a row starts and ends with the text; the one under the column
-   labels runs from edge to edge. */
-.table > tbody > tr::before {
-  content: "";
-  position: absolute;
-  inset: 0 var(--bleed) auto;
-  height: var(--line-width);
-  background: var(--color-line-row);
+/* What runs now: a blue part of the list, from border to border. */
+.table > tbody > .table__row--running {
+  margin-block: var(--row-padding);
+  padding-block: calc(var(--row-padding-running) - var(--row-padding));
+  border-block: var(--line-width) solid var(--color-running-line);
+  background: var(--color-running-ground);
 }
 
-.table > thead:not(.visually-hidden) + tbody > tr:first-child::before {
-  inset-inline: 0;
+.table > tbody > .table__row--running + .table__row--running {
+  margin-top: calc(-1 * var(--row-padding) - var(--line-width));
 }
 
-.table > .visually-hidden + tbody > tr:first-child::before,
-.table > tbody > .table__detail-row::before {
-  content: none;
+/* The band's line, or the block's border, is there already. */
+.table > tbody > .table__row--running:first-child {
+  margin-top: calc(-1 * var(--rows-space));
+  border-top: 0;
 }
 
-/* Things to pick from beside what they show (a task's files): rows as tall as
-   the side bar's, with no line between them. */
+.table > tbody > .table__row--running:last-child {
+  margin-bottom: calc(-1 * var(--rows-space-end));
+  border-bottom: 0;
+}
+
+/* Things to pick from beside what they show (a task's files): rows as tall as the left bar's. */
 .table--compact > tbody > tr > td {
   height: var(--node-height);
   padding-block: calc((var(--node-height) - var(--line-height-body)) / 2);
-}
-
-.table--compact > tbody > tr::before {
-  content: none;
 }
 
 /* Each row shares its own width out: a word in one of them takes no room in the others. */
@@ -1134,11 +1051,6 @@
     order: 2;
   }
 
-  /* The column labels are not there, nor the line under them. */
-  .table--lines > thead:not(.visually-hidden) + tbody > tr:first-child::before {
-    content: none;
-  }
-
   .table.table--lines > tbody > tr > td {
     order: 3;
     width: auto;
@@ -1177,7 +1089,7 @@
   .table.table--lines > tbody > tr > .table__cell--opens {
     order: 1;
     align-self: center;
-    margin-block: calc(-1 * var(--space-1));
+    margin-top: calc(-1 * var(--space-1));
     margin-right: calc(-1 * var(--icon-gap));
   }
 
@@ -1243,7 +1155,6 @@
 
 .table > tbody > .table__row--selected {
   background-color: var(--color-selected);
-  --color-text-quiet: var(--color-text-secondary);
 }
 
 /* A name and what is known of it beside it, parted by space. */
@@ -1301,7 +1212,15 @@
   text-overflow: ellipsis;
 }
 
-/* A title goes on on a second line before it is cut; on a phone it is read whole. */
+/* A title goes on on a second line before it is cut; on a phone it is read whole, but where the row opens to it. */
+.cell-line--cut.cell-line--title > a {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 @media (min-width: 761px) {
   .cell-line--title > a {
     display: -webkit-box;
@@ -1393,11 +1312,11 @@ button.row-link:disabled {
 }
 
 .menu__trigger:hover:not(:disabled) {
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 .menu__trigger:disabled {
-  opacity: var(--opacity-disabled);
+  color: var(--color-text-quiet);
   cursor: default;
 }
 
@@ -1409,15 +1328,14 @@ button.row-link:disabled {
   /* As wide as its longest item, never narrower than its button, and never wider than the viewport. */
   width: max-content;
   min-width: 100%;
-  max-width: calc(100vw - 2 * var(--page-gutter));
+  max-width: calc(100vw - 2 * var(--block-gap));
   max-height: var(--menu-max-height);
   overflow-y: auto;
   margin: 0;
   padding: var(--space-1);
   list-style: none;
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
   color: var(--color-text);
@@ -1440,10 +1358,10 @@ button.row-link:disabled {
 
 .menu__heading,
 .menu__note {
-  padding: var(--details-row-padding) var(--control-padding-small);
+  padding: var(--menu-item-padding) var(--field-padding);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
 .menu__note {
@@ -1465,9 +1383,9 @@ button.row-link:disabled {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: var(--control-padding-small);
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--control-padding-small);
+  gap: var(--field-padding);
+  min-height: var(--menu-item-height);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--field-padding);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -1503,7 +1421,7 @@ button.row-link:disabled {
 
 .menu__detail {
   margin-left: auto;
-  color: var(--color-attention);
+  color: var(--color-text-secondary);
 }
 
 .menu__item .kbd {
@@ -1518,7 +1436,7 @@ button.row-link:disabled {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: var(--dialog-top) var(--page-gutter) calc(2 * var(--space-5));
+  padding: var(--dialog-top) var(--block-gap) calc(2 * var(--space-5));
   background: var(--color-backdrop);
   /* A dialog taller than the window scrolls with its backdrop, so its
      buttons can always be reached. */
@@ -1534,8 +1452,7 @@ button.row-link:disabled {
   max-width: var(--dialog-width);
   padding: calc(var(--space-4) + var(--space-1));
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-dialog);
   box-shadow: var(--shadow-dialog);
 }
@@ -1554,7 +1471,8 @@ button.row-link:disabled {
 }
 
 .dialog__title {
-  font-size: var(--font-size-dialog-title);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1566,9 +1484,9 @@ button.row-link:disabled {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--control-height-small);
-  height: var(--control-height-small);
-  margin: calc((var(--line-height-body) - var(--control-height-small)) / 2) calc(-1 * var(--space-1)) calc((var(--line-height-body) - var(--control-height-small)) / 2) 0;
+  width: var(--control-height);
+  height: var(--control-height);
+  margin: calc((var(--line-height-body) - var(--control-height)) / 2) calc(-1 * var(--space-1)) calc((var(--line-height-body) - var(--control-height)) / 2) 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-item);
@@ -1584,12 +1502,12 @@ button.row-link:disabled {
 }
 
 .dialog__close:disabled {
+  color: var(--color-text-quiet);
   cursor: default;
-  opacity: var(--opacity-disabled);
 }
 
 .dialog__description {
-  margin-top: calc(var(--details-row-padding) - var(--space-4));
+  margin-top: calc(-1 * var(--space-2));
   color: var(--color-text-secondary);
 }
 
@@ -1616,14 +1534,15 @@ button.row-link:disabled {
   margin-right: auto;
 }
 
-/* A page that holds one thing: a card in the middle of it (ui/CentredCard.jsx). */
+/* A page that holds one thing (ui/CentredCard.jsx): its block in the middle of
+   the page or, for somebody who is not signed in, a form over the frame's pattern. */
 .centred {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5) var(--page-gutter) var(--centred-lift);
+  padding: var(--block-gap);
 }
 
 .centred__column {
@@ -1633,25 +1552,39 @@ button.row-link:disabled {
   max-width: var(--centred-card-width);
 }
 
+@media (max-width: 760px) {
+  .centred__column:has(> .section) {
+    max-width: none;
+  }
+}
+
 .centred__foot {
   margin-top: var(--space-4);
-  color: var(--color-text-quiet);
+  color: var(--color-text-secondary);
   text-align: center;
 }
 
 .centred-card {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-5);
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-dialog);
-  background: var(--color-raised);
   overflow-wrap: anywhere;
 }
 
+.centred-card.section > .section-heading + * {
+  margin-top: 0;
+}
+
+.centred-card--form {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-5);
+  border: var(--line-width) solid var(--color-frame-line);
+  border-radius: var(--radius-dialog);
+  background: var(--color-block);
+}
+
 .centred-card__title {
-  font-size: var(--font-size-dialog-title);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
 }
 
@@ -1666,11 +1599,12 @@ button.row-link:disabled {
 }
 
 .centred-card__form .field {
-  gap: var(--details-row-padding);
+  gap: var(--space-2);
 }
 
 .centred-card__form .field__label {
   color: var(--color-text);
+  font-weight: var(--font-weight-medium);
 }
 
 .centred-card .field__input,
@@ -1680,10 +1614,6 @@ button.row-link:disabled {
 
 .centred-card .button {
   line-height: calc(var(--control-height-large) - 2 * var(--line-width));
-}
-
-.centred-card .notice {
-  padding-block: 0;
 }
 
 /* The one thing to do on the page: as wide as the fields above it. */
@@ -1734,11 +1664,11 @@ legend.field__label {
 }
 
 .field__input {
-  height: var(--control-height);
+  height: var(--field-height);
   min-width: 0;
-  padding: 0 var(--control-padding-small);
-  border: var(--line-width) solid var(--color-border-control);
-  border-radius: var(--radius-control);
+  padding: 0 var(--field-padding);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-field);
   background: var(--color-field);
   color: var(--color-text);
   font-family: var(--font-sans);
@@ -1777,14 +1707,10 @@ legend.field__label {
 
 .unit-input__unit {
   position: absolute;
-  inset: 0 calc(var(--control-padding-small) + var(--line-width)) 0 auto;
+  inset: 0 calc(var(--field-padding) + var(--line-width)) 0 auto;
   color: var(--color-text-quiet);
-  line-height: var(--control-height);
+  line-height: var(--field-height);
   pointer-events: none;
-}
-
-.unit-input > .field__input:disabled + .unit-input__unit {
-  opacity: var(--opacity-disabled);
 }
 
 .field__input::placeholder {
@@ -1797,7 +1723,8 @@ legend.field__label {
 }
 
 .field__input:disabled {
-  opacity: var(--opacity-disabled);
+  border-color: transparent;
+  color: var(--color-text-quiet);
 }
 
 /* A field one types into has the focus's border and ring however it got it. */
@@ -1809,9 +1736,9 @@ legend.field__label {
 
 /* What filters a list, with the glass before its words. */
 .field > .field__input[type="search"] {
-  padding-left: calc(var(--control-padding-small) + var(--icon-size) + var(--space-2));
+  padding-left: calc(var(--field-padding) + var(--icon-size) + var(--space-2));
   background-image: var(--image-search);
-  background-position: var(--control-padding-small) center;
+  background-position: var(--field-padding) center;
   background-repeat: no-repeat;
   background-size: var(--icon-size);
 }
@@ -1819,28 +1746,26 @@ legend.field__label {
 /* A choice from a list is a button that says what was chosen. */
 .select {
   appearance: none;
+  height: var(--control-height);
+  border-color: var(--color-border-control);
+  border-radius: var(--radius-control);
   padding-inline: var(--control-padding) var(--space-6);
-  background-color: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
+  background-color: var(--color-raised);
   background-image: var(--image-select);
   background-position: right var(--space-2) center;
   background-repeat: no-repeat;
   background-size: var(--icon-size);
+  color: var(--color-text-strong);
   font-size: var(--font-size-button);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-strong);
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
-/* Among small buttons: as tall as they are, and as wide as what it says. */
-.select--small {
+/* Among buttons: as wide as what it says. */
+.select--fitted {
   field-sizing: content;
   max-width: var(--menu-note-width);
-  height: var(--control-height-small);
-  padding-left: var(--control-padding-small);
-  border-radius: var(--radius-item);
-  font-size: var(--font-size-button-small);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
 }
 
 .select-with-icon {
@@ -1851,25 +1776,25 @@ legend.field__label {
 }
 
 .select-with-icon > .icon {
+  color: var(--color-text-strong);
   position: absolute;
   top: 50%;
-  left: var(--control-padding-small);
+  left: var(--field-padding);
   transform: translateY(-50%);
   pointer-events: none;
 }
 
 .select-with-icon > .select {
   max-width: min(100%, var(--menu-note-width));
-  padding-left: calc(var(--control-padding-small) + var(--icon-size) + var(--icon-gap));
+  padding-left: calc(var(--field-padding) + var(--icon-size) + var(--icon-gap));
 }
 
 .select:hover:not(:disabled) {
-  background-color: var(--color-ordinary-hover);
+  background-color: var(--color-raised-hover);
 }
 
 .select option {
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
   color: var(--color-text);
   font-weight: var(--font-weight-regular);
 }
@@ -1880,7 +1805,7 @@ legend.field__label {
   width: var(--checkbox-size);
   height: var(--checkbox-size);
   margin: 0;
-  border: var(--line-width-checkbox) solid var(--color-border-checkbox);
+  border: var(--line-width-checkbox) solid var(--color-border-control);
   border-radius: var(--radius-code);
   background: transparent center / 100% no-repeat;
   vertical-align: var(--checkbox-drop);
@@ -2077,6 +2002,95 @@ label > .checkbox {
   border: 0;
 }
 
+@media (max-width: 760px) {
+  :is(.expander, .button.expander, .table .button.expander) {
+    align-items: center;
+    min-height: var(--control-height-touch);
+  }
+}
+
+/* What a finger touches is as high as a button, however low its words are: the area
+   lies over the line and moves nothing (docs/design/look/README.md, "On a phone"). */
+@media (max-width: 760px) {
+  :is(
+    .row-link,
+    .needs-you__others,
+    .file-pick,
+    .folder-crumbs__step,
+    .wf-link,
+    .timeline__open,
+    .board__fold,
+    .work-status__toggle,
+    .checkbox,
+    .section-heading__fold,
+    .details-list a
+  ) {
+    position: relative;
+  }
+
+  :is(
+    .row-link,
+    .needs-you__others,
+    .file-pick,
+    .folder-crumbs__step,
+    .wf-link,
+    .timeline__open,
+    .board__fold,
+    .work-status__toggle,
+    .checkbox,
+    .section-heading__fold,
+    .details-list a
+  )::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: max(100%, var(--control-height-touch));
+    transform: translateY(-50%);
+  }
+
+  /* A choice with its words is touched on all of its row, which the next one does not reach into. */
+  label:has(> .checkbox) {
+    padding-block: calc((var(--control-height-touch) - var(--line-height-body)) / 2);
+  }
+
+  /* Of two lines that each lead somewhere, one is reached from above and the other from below. */
+  :is(.cell-line, .work__name) > .row-link::after,
+  .cell-line .work-status__toggle::after {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+
+  :is(.cell-under, .work__about > p) > .row-link::after {
+    top: 0;
+    transform: none;
+  }
+
+  /* A question has no link of its own: the one under it is reached from its last line up, and Answer below it is free. */
+  .cell-under.needs-you__under > .row-link::after {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+
+  /* A name cut after some lines cuts the area too: there the whole item is touched. */
+  .aside-list__item:has(> .recent__about > .row-link, > .sprint__finding) {
+    position: relative;
+  }
+
+  .recent__about > .row-link,
+  .row-link.sprint__finding {
+    position: static;
+  }
+
+  .recent__about > .row-link::after,
+  .row-link.sprint__finding::after {
+    inset: 0;
+    height: auto;
+    transform: none;
+  }
+}
+
 /* Caret: the small angle of what opens or folds, in the colour of its words. */
 .caret {
   color: inherit;
@@ -2105,7 +2119,7 @@ label > .checkbox {
 
 /* Logo: the name, in its own typeface */
 .logo {
-  color: var(--color-text);
+  color: var(--color-text-strong);
   font-family: var(--font-logo);
   font-size: var(--logo-size);
   font-weight: var(--font-weight-strong);
@@ -2138,13 +2152,6 @@ label > .checkbox {
   padding: 0;
 }
 
-.menu__trigger--button.menu__trigger--icon.menu__trigger--small {
-  width: var(--control-height-small);
-  height: var(--control-height-small);
-  border-radius: var(--radius-item);
-  line-height: calc(var(--control-height-small) - 2 * var(--line-width));
-}
-
 .dialog--wide {
   max-width: var(--dialog-width-wide);
 }
@@ -2158,6 +2165,10 @@ label > .checkbox {
 
 /* Checks: tests, review and commit, each word in the colour of its result */
 .checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
   white-space: nowrap;
   color: var(--color-text-secondary);
 }
@@ -2171,56 +2182,56 @@ label > .checkbox {
 }
 
 .checks__attention {
-  color: var(--color-attention);
-}
-
-/* A quiet link at the right of a section heading, to the fuller view. */
-.section-link {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-label);
+  color: var(--color-text-strong);
 }
 
 /* A menu opened from an ordinary button, beside other buttons */
 .menu__trigger.menu__trigger--button {
   height: var(--control-height);
-  padding: 0 var(--control-padding-small) 0 var(--control-padding);
+  padding: 0 var(--field-padding) 0 var(--control-padding);
   border: var(--line-width) solid var(--color-border-control);
   border-radius: var(--radius-control);
-  background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  color: var(--color-text);
+  background: var(--color-raised);
+  color: var(--color-text-strong);
   font-size: var(--font-size-button);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-strong);
   line-height: calc(var(--control-height) - 2 * var(--line-width));
 }
 
-.menu__trigger.menu__trigger--button:hover:not(:disabled) {
-  background: var(--color-ordinary-hover);
+/* The one white button of what was opened, when it is a choice. */
+.menu__trigger.menu__trigger--primary {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
-/* A choice of how one list is shown, on the tabs' line: its words and an angle. */
+.menu__trigger.menu__trigger--primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.menu__trigger.menu__trigger--button:not(.menu__trigger--primary):hover:not(:disabled) {
+  background: var(--color-raised-hover);
+}
+
+/* Words only, or three dots with nothing around them. */
 .menu__trigger.menu__trigger--ghost {
-  height: var(--control-height-small);
+  height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-item);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-button-small);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--control-height-small);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--control-height);
 }
 
-/* Three dots with nothing around them, beside other icons. */
 .menu__trigger--ghost.menu__trigger--icon {
-  height: var(--control-height);
   padding: 0;
-  border-radius: var(--radius-control);
-  line-height: var(--control-height);
 }
 
 .menu__trigger.menu__trigger--ghost:hover:not(:disabled),
 .menu__trigger.menu__trigger--ghost[aria-expanded="true"] {
   background: var(--color-hover);
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* A list of things to tick, inside a dialog */
@@ -2317,7 +2328,7 @@ label > .checkbox {
    side bar, which takes the right. */
 .toast-region {
   position: fixed;
-  inset-inline: var(--page-gutter);
+  inset-inline: var(--block-gap);
   bottom: var(--space-4);
   z-index: var(--layer-toast);
   display: flex;
@@ -2332,8 +2343,7 @@ label > .checkbox {
   max-width: var(--toast-max-width);
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
   color: var(--color-text);
@@ -2365,10 +2375,10 @@ body:has(.manager-slot--over) .toast-region {
   bottom: calc(var(--space-4) + var(--toast-manager-clearance));
 }
 
-/* Phone width: across the bottom, inside the gutter. */
+/* Phone width: across the bottom, on the blocks' edges. */
 @media (max-width: 760px) {
   .toast-region {
-    inset-inline: var(--page-gutter);
+    inset-inline: var(--block-gap);
   }
 
   .toast {
@@ -2379,7 +2389,8 @@ body:has(.manager-slot--over) .toast-region {
 
 /* A fact in a list (ui/FactRow): what it is, then a quiet line with what is
    known about it and, at its end, what a user can do. The actions keep
-   together; at phone width they wrap onto a line of their own. */
+   together, their words on the row's edge; on a phone they have a line of
+   their own. */
 .fact-row__title {
   overflow-wrap: anywhere;
 }
@@ -2388,6 +2399,7 @@ body:has(.manager-slot--over) .toast-region {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: baseline;
   gap: var(--space-1) var(--space-3);
   color: var(--color-text-quiet);
 }
@@ -2398,43 +2410,15 @@ body:has(.manager-slot--over) .toast-region {
 }
 
 .fact-row__actions {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-left: auto;
-  color: var(--color-text);
+  gap: var(--space-1);
+  margin-inline: auto calc(-1 * var(--space-2) - var(--line-width));
 }
 
-/* On a phone a control keeps its size but answers the finger over at least
-   36px of height; what one types or picks from is as tall as that. */
 @media (max-width: 760px) {
-  .button,
-  .menu__trigger--ghost,
-  .menu__trigger--button {
-    position: relative;
-  }
-
-  .button::after,
-  .menu__trigger--ghost::after,
-  .menu__trigger--button::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    inset-inline: 0;
-    height: var(--control-height-touch);
-    transform: translateY(-50%);
-  }
-
-  .field__input:not(.field__input--multiline) {
-    height: var(--control-height-touch);
-  }
-
-  .unit-input__unit {
-    line-height: var(--control-height-touch);
-  }
-
-  /* First on a line of its own under the tabs, its words stand on the page's edge. */
-  .tabs__controls > .menu:first-child > .menu__trigger--ghost {
-    margin-left: calc(-1 * var(--space-2));
+  .fact-row__actions {
+    flex-basis: 100%;
+    margin-inline: calc(-1 * var(--space-2) - var(--line-width));
   }
 }

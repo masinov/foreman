@@ -1,6 +1,6 @@
 /* Motion. Something moves only when something is happening: a control
-   answers the pointer, a list row shows where you are, a running step
-   breathes, a menu or dialog arrives. Durations and distances are tokens.
+   answers the pointer, a list row shows where you are, a menu or dialog
+   arrives. Durations and distances are tokens.
    All of it is off for anyone who asks for reduced motion. */
 
 a,
@@ -26,11 +26,6 @@ a,
   }
 }
 
-/* Working: the status dot breathes while something is running. */
-.status--running .status__dot {
-  animation: breathe var(--motion-breathe) ease-in-out infinite;
-}
-
 /* Arriving: menus and dialogs rise into place, the manager slides in. */
 .menu__list,
 .dialog {
@@ -47,17 +42,6 @@ a,
 
 .bar--drawer {
   animation: slide-in-left var(--motion-enter) ease-out;
-}
-
-@keyframes breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
 }
 
 /* Arriving in a list: a row that was not there a moment ago opens into

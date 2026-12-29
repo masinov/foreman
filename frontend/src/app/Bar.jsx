@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 
 import { Icon } from "../ui/Icon";
+import { Waiting } from "../ui/Waiting";
 import { Logo } from "../ui/Logo";
 import { paths } from "./paths";
 import { ProjectSwitcher } from "./ProjectSwitcher";
@@ -20,11 +21,7 @@ function Entry({ place, selected }) {
         <Icon name={place.icon} />
         <span className="node__label">{place.label}</span>
         {place.count ? (
-          <span className="node__count node__count--attention">
-            <span className="visually-hidden">, </span>
-            {place.count}
-            <span className="visually-hidden"> need you</span>
-          </span>
+          <Waiting count={place.count} before=", " after=" need you" />
         ) : null}
       </Link>
     </li>
@@ -65,6 +62,7 @@ export function Bar({ navigation, drawerHead = null, onHide, hideRef }) {
         </div>
       )}
       <nav className="bar__scroll" aria-label={inProject ? (project?.name ?? "Project") : "Workspace"} ref={root}>
+        <div className="bar__menu">
         {inProject ? (
           <>
             <Link className="bar__back" href={paths.workspace()}>
@@ -79,6 +77,7 @@ export function Bar({ navigation, drawerHead = null, onHide, hideRef }) {
             <Entry key={place.id} place={place} selected={selected} />
           ))}
         </ul>
+        </div>
       </nav>
       <div className="bar__foot">
         <UserMenu />

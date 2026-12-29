@@ -1,7 +1,7 @@
 .scopes {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--choice-gap);
   margin: 0;
   padding: 0;
   border: 0;
@@ -9,7 +9,7 @@
 
 .scopes__option {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
 }
 

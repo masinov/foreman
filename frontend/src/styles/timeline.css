@@ -1,21 +1,24 @@
-/* A task's timeline (pages/task/TimelineTab.jsx; docs/design/look/05): a row
-   per visit, the step, who and when at the left, and what happened beside it,
-   each fact after who established it. The lines between the rows run from edge
-   to edge, and the one between the two columns falls to the end of the page.
-   A sprint's workflow lists its visits in the same rows. */
+/* A task's timeline (pages/task/TimelineTab.jsx): a row per visit, the step, who
+   and when at the left, and what happened beside it, each fact after who
+   established it. Space parts the rows. A sprint's workflow lists its visits in
+   the same rows. */
 .timeline__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.timeline__about + .timeline__rows {
+  margin-top: var(--item-gap);
+}
+
 .timeline__row {
   display: grid;
   grid-template-columns: var(--timeline-at-width) minmax(0, 1fr);
-}
-
-.timeline__row + .timeline__row {
-  border-top: var(--line-width) solid var(--color-line-frame);
+  column-gap: var(--space-5);
 }
 
 .timeline__at,
@@ -23,22 +26,19 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding-block: var(--space-4) var(--section-space-end);
   overflow-wrap: anywhere;
 }
 
 .timeline__at {
   align-items: flex-start;
-  padding-inline: var(--page-gutter);
 }
 
 .timeline__what {
-  gap: var(--details-row-padding);
-  padding-inline: var(--page-gutter);
-  border-left: var(--line-width) solid var(--color-line-frame);
+  gap: var(--space-1);
 }
 
 .timeline__step {
+  color: var(--color-text-strong);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-strong);
 }
@@ -116,7 +116,6 @@
 }
 
 .timeline__about {
-  padding-bottom: var(--space-1);
   color: var(--color-text-secondary);
 }
 
@@ -198,28 +197,10 @@
   color: var(--color-text-secondary);
 }
 
-/* The band of a task's timeline; its rows are under it. */
-.task-timeline:has(+ .timeline__rows):has(> .timeline__about) {
-  padding-bottom: var(--space-3);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-}
-
-/* The line between the two columns falls to the end of the page. */
-.task-timeline + .timeline__rows {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.task-timeline + .timeline__rows > :last-child {
-  flex: 1 0 auto;
-}
-
 .timeline__placeholder {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--space-5) var(--page-gutter);
 }
 
 .timeline__given {
@@ -230,6 +211,15 @@
 
 .timeline__line {
   display: block;
+}
+
+/* Alone in its line, a link is touched on all of a line as high as a button. */
+@media (max-width: 760px) {
+  .timeline__line > .timeline__link {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-height-touch);
+  }
 }
 
 /* A name keeps its words whole. */
@@ -254,23 +244,14 @@
   color: var(--color-text);
 }
 
-@media (max-width: 760px) {
+/* Two columns of a page with no room for them leave the facts one word a line, beside the left bar too. */
+@container page (max-width: 760px) {
   .timeline__row {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-2);
   }
 
-  .timeline__at {
-    padding-bottom: 0;
-  }
-
-  .timeline__what {
-    padding-top: var(--space-2);
-    border-left: 0;
-  }
-}
-
-/* On a phone who established a fact stands over it, so the fact has the line. */
-@media (max-width: 760px) {
+  /* Who established a fact stands over it, so the fact has the line. */
   .timeline__fact,
   .timeline__condition {
     grid-template-columns: minmax(0, 1fr);

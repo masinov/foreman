@@ -119,21 +119,20 @@ export function TimelineTab({ task, revision }) {
       ) : null}
       <Section
         id="task-timeline"
-        className="task-timeline"
         title="Steps"
         count={rows.length || undefined}
         note={<Pinned timeline={data} />}
         actions={
           <>
             {hidden ? (
-              <Button small variant="ghost" className="expander" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
+              <Button variant="ghost" className="expander" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
                 <Caret direction={all ? "up" : "down"} />
                 {all ? "Show only the latest" : `Show the ${hidden} earlier`}
                 {overrides ? `, with ${plural(overrides, "move")} by a person` : ""}
               </Button>
             ) : null}
             {data.instance ? (
-              <Link className="section-link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
+              <Link className="band-link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
                 See its path on the workflow
               </Link>
             ) : null}
@@ -148,14 +147,14 @@ export function TimelineTab({ task, revision }) {
           </p>
         )}
         {apart}
+        {rows.length ? (
+          <ol className="timeline__rows" id={listId} aria-label="Timeline">
+            {shown.map((row) => (
+              <TimelineRow key={row.key} row={row} rows={rows} task={task} ended={ended && row === last} />
+            ))}
+          </ol>
+        ) : null}
       </Section>
-      {rows.length ? (
-        <ol className="timeline__rows" id={listId} aria-label="Timeline">
-          {shown.map((row) => (
-            <TimelineRow key={row.key} row={row} rows={rows} task={task} ended={ended && row === last} />
-          ))}
-        </ol>
-      ) : null}
     </>
   );
 }

@@ -101,7 +101,7 @@ export function StepsTable({ workflow, path = null, pathHeader = "", decidedBy =
     {
       key: "step",
       header: "Step",
-      className: "wf-steps__step",
+      className: "row-subject",
       render: (step) =>
         path?.steps[step.id]?.now ? (
           <span aria-current="step">

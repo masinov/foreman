@@ -247,7 +247,6 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
         const open = opened.has(resource.id);
         return (
           <Button
-            small
             iconOnly
             variant="ghost"
             icon={open ? "chevron-up" : "chevron-down"}

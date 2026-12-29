@@ -24,6 +24,7 @@ import {
   testsWords,
 } from "./taskWords";
 import { checksBeforeWords, passedLaterSentences, planChecksWords, runBy, runResult, runSeconds, testRunSentence } from "../shared/activityWords";
+import { NeedsDecision } from "./NeedsDecision";
 
 /** The calls behind the two buttons, per kind of decision. */
 const CALLS = {
@@ -125,7 +126,7 @@ function StepBeforeFacts({ task }) {
         </Fact>
       ) : null}
       <li className="decision__fact">
-        <Link href={paths.taskActivity(task.id)}>Read its output under Activity</Link>
+        <Link className="row-link" href={paths.taskActivity(task.id)}>Read its output under Activity</Link>
       </li>
     </>
   );
@@ -207,7 +208,7 @@ function VersionFacts({ seen, onLook }) {
             </>
           ) : null}
           {". "}
-          <Button variant="ghost" small onClick={onLook}>
+          <Button variant="ghost" onClick={onLook}>
             {merge ? <span>Look at <Mono>{now}</Mono></span> : "Look at the new plan"}
           </Button>
         </li>
@@ -217,7 +218,7 @@ function VersionFacts({ seen, onLook }) {
 }
 
 /**
- * The decision, between two lines under the title, only while the task waits for a
+ * The decision, Needs you under the title, only while the task waits for a
  * person: the question, the facts that bear on it, a way to send it back
  * (asking for the words that go with it) and the one primary button.
  * `onDecided(sentence)` runs once the API accepted the decision.
@@ -266,11 +267,9 @@ export function Decision({ task, checks, seen = null, onDecided }) {
   }
 
   return (
-    <section className="decision" aria-labelledby="task-decision">
+    <NeedsDecision>
       <div className="decision__body">
-        <h2 className="decision__question" id="task-decision">
-          {decision.question}
-        </h2>
+        <h3 className="decision__question" id="task-question">{decision.question}</h3>
         {decision.detail ? <p className="decision__detail">{decision.detail}</p> : null}
         <ul className="decision__facts">
           <Facts kind={decision.kind} task={task} checks={checks} />
@@ -305,6 +304,6 @@ export function Decision({ task, checks, seen = null, onDecided }) {
           onDecided(done?.sendBack ?? decisionSentence(taskName(task), result, { sentBack: true }));
         }}
       />
-    </section>
+    </NeedsDecision>
   );
 }

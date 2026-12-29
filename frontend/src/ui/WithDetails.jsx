@@ -4,13 +4,12 @@ import { Section } from "./Section";
 
 /**
  * A page's main column and, beside it, the details column
- * (docs/design/look/README.md, "Details column"): 300px, or
- * 400px on a wide page; with `wide` a third of the page, for one that holds lists
- * and not only facts. Its line falls from the line above (the tabs') to the
- * end of the page. Below 1100px of page, and while the side bar is beside the
- * page, it goes under the main column.
+ * (docs/design/look/README.md, "Distance and shape"): 300px; with `wide` a third
+ * of the page, for one that holds lists and not only facts. Each is as long as
+ * its blocks. Below 1100px of page, and while the side bar is beside the page,
+ * it goes under the main column.
  *
- * `children` are the main column's sections, what waits for the reader first;
+ * `children` are the main column's blocks, what waits for the reader first;
  * `details` are DetailsGroups. `label` names the column.
  */
 export function WithDetails({ details, label = "Details", wide = false, className = "", children }) {
@@ -24,7 +23,7 @@ export function WithDetails({ details, label = "Details", wide = false, classNam
   );
 }
 
-/** A group of the details column, which begins with its band. Takes what Section takes. */
+/** A block of the details column. Takes what Section takes. */
 export function DetailsGroup({ className = "", ...section }) {
   return <Section className={["details-group", className].filter(Boolean).join(" ")} {...section} />;
 }

@@ -11,13 +11,12 @@ import { paths } from "../../app/paths";
 import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { ControlLine } from "../../ui/ControlLine";
-import { Disclosure } from "../../ui/Disclosure";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { BESIDE, Table } from "../../ui/Table";
-import { formatNear, plural } from "../../ui/format";
+import { formatNear } from "../../ui/format";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { DetailsGroup, DetailsList, WithDetails } from "../../ui/WithDetails";
 import { WriteNoteDialog } from "../shared/NoteDialogs";
@@ -151,6 +150,16 @@ function MachinesNotes({ notes, seesMachines, row }) {
   );
 }
 
+/** What was discarded or has ended: its band alone, until a person opens it. */
+function EarlierNotes({ count, open, children }) {
+  const [shown, setShown] = useState(open);
+  return (
+    <Section title="Earlier notes" count={count} note="discarded or ended" expanded={shown} onToggle={setShown}>
+      {shown ? children : null}
+    </Section>
+  );
+}
+
 /**
  * The project's notes, a tab of its Settings (docs/design/look/21-notes.html;
  * ADR-0053 decision 7): those that wait for a person, then the kept ones, then
@@ -255,7 +264,6 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
             <Button
               key={entry.key}
               variant="ghost"
-              small
               className="filter-group__option"
               aria-pressed={entry.key === filter}
               onClick={() => setFilter(entry.key)}
@@ -295,21 +303,13 @@ export function NotesTab({ projectId, writing, onWritingEnd, onMayWrite }) {
             </Section>
           ) : null}
           {list.data && !waiting.length && !keptOnes.length ? (
-            <Section>
-              <p className="empty">{FILTERS.find((entry) => entry.key === filter).none}</p>
-            </Section>
+            <p className="empty">{FILTERS.find((entry) => entry.key === filter).none}</p>
           ) : null}
           {earlier.length ? (
             // A new key opens it for a note that was just looked up and is in it.
-            <Section label="Earlier notes">
-              <Disclosure
-                key={earlier.some((note) => note.id === namedId) ? namedId : "earlier"}
-                defaultOpen={earlier.some((note) => note.id === namedId)}
-                summary={`${plural(earlier.length, "earlier note")}, discarded or ended`}
-              >
-                {table("Earlier notes", earlier)}
-              </Disclosure>
-            </Section>
+            <EarlierNotes key={earlier.some((note) => note.id === namedId) ? namedId : "earlier"} count={earlier.length} open={earlier.some((note) => note.id === namedId)}>
+              {table("Earlier notes", earlier)}
+            </EarlierNotes>
           ) : null}
         </WithDetails>
       </Page>

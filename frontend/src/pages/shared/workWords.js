@@ -43,7 +43,7 @@ const byAndSince = (work, at) => [work.by ? `by ${work.by}` : "", at ? `since ${
 /** The state's word, its line and its detail, by the state the API gives it. */
 const STATES = {
   blocked: (work, at) => ({
-    tone: "attention",
+    tone: "failed",
     text: work.scope === "workspace" ? "Workspace blocked" : "Blocked",
     line: work.scope === "workspace" ? "Workspace blocked" : work.ready_to_finish ? "Blocked, ready to finish" : since("Blocked", at),
     detail: [because(`Blocked ${byAndSince(work, at)}`.trim(), work.reason), work.ready_to_finish ? "Every task is done or cancelled." : ""],
@@ -87,7 +87,8 @@ const STATES = {
  * `{ tone, text, line, detail }` for a sprint's `work` (the API's status line),
  * or for no active sprint (`null`). `text` is the state in a word, `detail` what
  * a hover or a tap adds to it, and `line` the state in one line for a list.
- * Without a worker nothing goes on, whatever the state: that is the word then.
+ * Without a worker nothing goes on, whatever the state: that is the word then,
+ * and it has not the blue of what runs.
  */
 export function workWords(work, now = new Date()) {
   const state = STATES[work?.state] ?? STATES.not_started;
@@ -95,7 +96,7 @@ export function workWords(work, now = new Date()) {
   const sentences = detail.filter(Boolean);
   if (!work?.no_worker) return { tone, text, line, detail: sentences.join(" ") };
   const before = [text, ...sentences].map((words) => words.replace(/\.$/, "")).join(". ");
-  return { tone, text: "No worker", line: joined(line, "no worker"), detail: `${before}. No worker runs this project.` };
+  return { tone: "attention", text: "No worker", line: joined(line, "no worker"), detail: `${before}. No worker runs this project.` };
 }
 
 /**

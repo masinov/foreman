@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { acceptFrozenFiles } from "../../api/tasks";
+import { Button } from "../../ui/Button";
 import { FactRow } from "../../ui/FactRow";
 import { Mono } from "../../ui/Mono";
 import { humanize, plural } from "../../ui/format";
@@ -68,9 +69,9 @@ export function FrozenFiles({ task, onChanged }) {
                 actions={
                   touched && canAccept
                     ? [
-                        <button key="accept" type="button" className="row-link" disabled={accepting !== null} onClick={() => accept([path])}>
+                        <Button key="accept" variant="ghost" disabled={accepting !== null} onClick={() => accept([path])}>
                           {accepting === path ? "Accepting…" : "Accept"}
-                        </button>,
+                        </Button>,
                       ]
                     : []
                 }
@@ -81,9 +82,9 @@ export function FrozenFiles({ task, onChanged }) {
       </ul>
       {canAccept && touchedBy.size > 1 ? (
         <p>
-          <button type="button" className="row-link" disabled={accepting !== null} onClick={() => accept([...touchedBy.keys()], true)}>
+          <Button disabled={accepting !== null} onClick={() => accept([...touchedBy.keys()], true)}>
             {accepting === "all" ? "Accepting…" : `Accept all ${touchedBy.size} changes`}
-          </button>
+          </Button>
         </p>
       ) : null}
     </div>

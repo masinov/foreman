@@ -93,6 +93,7 @@ b {
 }
 
 .page-title {
+  color: var(--color-text-strong);
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-strong);
   letter-spacing: var(--letter-spacing-title);
@@ -119,11 +120,6 @@ b {
   color: var(--color-text-secondary);
 }
 
-.attention {
-  color: var(--color-attention);
-  font-weight: var(--font-weight-medium);
-}
-
 /* A word in the colour of what it says. The word carries the meaning; what
    passed is said in the text's own colour. */
 .tone-passed {
@@ -138,8 +134,11 @@ b {
   color: var(--color-danger);
 }
 
+/* What waits for a person has no colour: it is the strong text. */
+.attention,
 .tone-attention {
-  color: var(--color-attention);
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-medium);
 }
 
 .tone-running {
@@ -147,14 +146,9 @@ b {
 }
 
 /* Empty states say what is true and what happens next. */
-.empty {
-  color: var(--color-text-secondary);
-  padding-block: var(--space-2);
-}
-
+.empty,
 .notice {
   color: var(--color-text-secondary);
-  padding-block: var(--space-2);
 }
 
 .notice--error {

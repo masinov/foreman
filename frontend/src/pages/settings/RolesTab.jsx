@@ -41,7 +41,7 @@ export function RolesTab({ projectId = null }) {
       id="project-roles"
       title="Roles"
       count={roles.length}
-      actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New role</Button> : null}
+      actions={canEdit ? <Button icon="plus" onClick={() => setStarting(true)}>New role</Button> : null}
     >
       {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
       <BrokenDefinitions kind="role" projectId={projectId} broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
@@ -55,7 +55,7 @@ export function RolesTab({ projectId = null }) {
             className: "definition__nowrap",
             render: (role) => (
               <>
-                <span className="definition__name">{role.name}</span>
+                <span className="row-subject definition__name">{role.name}</span>
                 {ORIGIN[role.origin] ? <span className="quiet"> {ORIGIN[role.origin]}</span> : null}
               </>
             ),
@@ -87,7 +87,7 @@ export function RolesTab({ projectId = null }) {
                 header: <span className="visually-hidden">Actions</span>,
                 actions: true,
                 render: (role) => (
-                  <Button small aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+                  <Button aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
                       Edit
                   </Button>
                 ),

@@ -178,19 +178,18 @@ export function RestsOn({ task, onChanged }) {
                 actions={
                   changed
                     ? [
-                        <button key="diff" type="button" className="row-link rests-on__diff" onClick={() => setDiff(item)}>
+                        <Button key="diff" variant="ghost" onClick={() => setDiff(item)}>
                           See what changed
-                        </button>,
-                        <button
+                        </Button>,
+                        <Button
                           key="read"
-                          type="button"
-                          className="row-link rests-on__read"
+                          variant="ghost"
                           title={changed.default_commit ? `Marks it read at ${shortCommit(changed.default_commit)}, the default branch now` : undefined}
                           disabled={marking === key}
                           onClick={() => markRead(item)}
                         >
                           Mark as read
-                        </button>,
+                        </Button>,
                       ]
                     : []
                 }

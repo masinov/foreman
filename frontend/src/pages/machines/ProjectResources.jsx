@@ -45,7 +45,6 @@ export function PlaceFilter({ filter, onChange }) {
         <Button
           key={entry.key}
           variant="ghost"
-          small
           className="filter-group__option"
           aria-pressed={entry.key === filter}
           onClick={() => onChange(entry.key)}
@@ -75,15 +74,8 @@ export function ProjectResources({ projectId, filter, waits }) {
       </p>
     );
   }
-  return (
-    <Section>
-      {waits ? (
-        resources.data && <Waits resources={resources.data} shown={shown} href={href} />
-      ) : (
-        <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />
-      )}
-    </Section>
-  );
+  if (!waits) return <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
+  return resources.data ? <Waits resources={resources.data} shown={shown} href={href} /> : null;
 }
 
 /** The tab Resources: each resource with who holds it and who waits. */
@@ -98,12 +90,9 @@ function Now({ resources, shown, filter, placeholder, href }) {
         </p>
       ) : null}
       {shown.length || placeholder ? (
-        <ResourceTable
-          caption="Resources"
-          resources={shown}
-          placeholder={placeholder}
-          href={href}
-        />
+        <Section>
+          <ResourceTable caption="Resources" resources={shown} placeholder={placeholder} href={href} />
+        </Section>
       ) : null}
       {resources && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
     </>
@@ -120,7 +109,11 @@ function Waits({ resources, shown, href }) {
     const all = shown.length === resources.length;
     return <p className="empty">No step has waited for {all ? "a resource" : "one of these"} this sprint.</p>;
   }
-  return <WaitsTable resources={shown} href={href} />;
+  return (
+    <Section>
+      <WaitsTable resources={shown} href={href} />
+    </Section>
+  );
 }
 
 /**
@@ -161,7 +154,7 @@ export function ProjectResource({ projectId, name }) {
         <Notes
           about={{ kind: ABOUT.resource, id: resource.id }}
           title="Notes about this resource"
-empty="No notes yet."
+          empty="No notes yet."
           projects={[{ id: projectId, name: project?.name ?? projectId }]}
           projectNames={{ [projectId]: project?.name ?? projectId }}
           writeAbout={writable ? `resource:${resource.name}` : null}

@@ -192,7 +192,7 @@ export function PeopleSection() {
       id="people-title"
       title="Accounts"
       count={people.data?.length}
-      actions={<Button small icon="plus" onClick={() => setAdding(true)}>Add a person</Button>}
+      actions={<Button icon="plus" onClick={() => setAdding(true)}>Add a person</Button>}
     >
       {people.error ? (
         <p className="notice notice--error" role="alert">
@@ -230,7 +230,6 @@ export function PeopleSection() {
               if (person.disabled) {
                 return (
                   <Button
-                    small
                     disabled={busy}
                     aria-label={`Enable ${person.name}`}
                     onClick={() => change(person, () => enablePerson(client, person.id))}
@@ -242,7 +241,6 @@ export function PeopleSection() {
               return (
                 <span className="row-buttons">
                   <Button
-                    small
                     disabled={busy}
                     aria-label={`New password link for ${person.name}`}
                     onClick={() => setResetting(person)}
@@ -250,7 +248,6 @@ export function PeopleSection() {
                     New password link
                   </Button>
                   <MoreMenu
-                    small
                     label={person.name}
                     triggerLabel={`More for ${person.name}`}
                     disabled={busy}

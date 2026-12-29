@@ -89,17 +89,17 @@ export function NoteActions({ note, decide }) {
   return (
     <>
       {kept ? null : (
-        <Button small aria-disabled={decide.busy} aria-label={`${wrong ? "Keep anyway" : "Keep"}, ${note.note_key}`} onClick={decide.onKeep}>
+        <Button aria-disabled={decide.busy} aria-label={`${wrong ? "Keep anyway" : "Keep"}, ${note.note_key}`} onClick={decide.onKeep}>
           {wrong ? "Keep anyway" : "Keep"}
         </Button>
       )}
       {/* One that is tied to a finding has its fix already; one reported wrong is decided first. */}
       {kept || wrong || note.finding ? null : (
-        <Button small variant="ghost" aria-label={`Make a fix, ${note.note_key}`} onClick={decide.onFix}>
+        <Button variant="ghost" aria-label={`Make a fix, ${note.note_key}`} onClick={decide.onFix}>
           Make a fix
         </Button>
       )}
-      <Button small variant="ghost" aria-label={`Discard, ${note.note_key}`} onClick={decide.onDiscard}>
+      <Button variant="ghost" aria-label={`Discard, ${note.note_key}`} onClick={decide.onDiscard}>
         Discard
       </Button>
     </>

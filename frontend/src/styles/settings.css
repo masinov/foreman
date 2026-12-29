@@ -1,48 +1,41 @@
 .settings-section__rows {
   display: flex;
   flex-direction: column;
+  gap: var(--item-gap);
   margin: 0;
 }
 
-/* Two columns with a line between them, which falls to the end of the longer one. */
+/* Two columns of blocks, or of one block's rows. */
 .settings-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--block-gap);
 }
 
+/* In a block they stand under the text of the blocks over it. */
 .section > .settings-columns {
-  margin-inline: calc(-1 * var(--page-gutter));
-}
-
-.section > .settings-columns > .settings-columns__column {
-  padding-inline: var(--page-gutter);
+  column-gap: calc(var(--block-gap) + 2 * (var(--block-padding) + var(--line-width)));
 }
 
 .settings-columns__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
   min-width: 0;
 }
 
-.settings-columns__column + .settings-columns__column {
-  border-left: var(--line-width) solid var(--color-line-frame);
-}
-
-/* A row's line runs from edge to edge of its column (docs/design/look/07-settings.html). */
+/* A group's names are as wide as each other, and its values stand beside them. */
 .setting-row {
   display: grid;
   grid-template-columns: var(--setting-name-width) minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   align-items: start;
-  margin-inline: calc(-1 * var(--page-gutter));
-  padding: var(--setting-row-padding) var(--page-gutter);
-}
-
-.setting-row + .setting-row {
-  border-top: var(--line-width) solid var(--color-line-row);
 }
 
 .setting-row__label {
   margin: 0;
-  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
+  padding-block: calc((var(--field-height) - var(--line-height-body)) / 2);
   color: var(--color-text-secondary);
 }
 
@@ -55,7 +48,7 @@
   /* A path or a command has no spaces to break at. */
   overflow-wrap: anywhere;
   justify-content: center;
-  min-height: var(--control-height);
+  min-height: var(--field-height);
 }
 
 .setting-row__control {
@@ -73,7 +66,7 @@
 
 /* On the line of the name at the left. */
 .setting-row__text {
-  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
+  padding-block: calc((var(--field-height) - var(--line-height-body)) / 2);
 }
 
 .setting-row__input--narrow {
@@ -93,8 +86,8 @@
 
 .setting-row__hint {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
 .setting-row__error {
@@ -137,6 +130,9 @@
 
 /* The form's controls are one group, so a member's are all off at once. */
 .settings__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -157,12 +153,6 @@
   color: var(--color-text-secondary);
 }
 
-/* Two columns under a table have no line over them yet. */
-.page-stack > .section + .settings-columns > .settings-columns__column > .section:first-child > .section-heading:first-child {
-  min-height: var(--band-height);
-  border-top: var(--line-width) solid var(--color-line-frame);
-}
-
 /* Little room for two: the names give way first, and one group's rows, with commands and paths, take the whole width. */
 @container page (max-width: 960px) {
   .settings-columns > .settings-columns__column > .section .setting-row {
@@ -172,11 +162,7 @@
 
   .section > .settings-columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .section > .settings-columns > .settings-columns__column + .settings-columns__column {
-    border-top: var(--line-width) solid var(--color-line-row);
-    border-left: 0;
+    gap: var(--item-gap);
   }
 }
 
@@ -186,16 +172,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .settings-columns__column + .settings-columns__column {
-    border-left: 0;
-  }
-
-  .settings-columns__column + .settings-columns__column > .section:first-child > .section-heading:first-child {
-    border-top: var(--line-width) solid var(--color-line-frame);
-  }
-}
-
-@container page (max-width: 760px) {
   .settings-columns > .settings-columns__column > .section .setting-row {
     grid-template-columns: var(--setting-name-width) minmax(0, 1fr);
   }
@@ -242,7 +218,7 @@
 .ticks {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--choice-gap) var(--space-4);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -251,7 +227,7 @@
 
 .ticks__label {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
 }
 
@@ -276,7 +252,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding-left: var(--space-5);
-  border-left: var(--line-width) solid var(--color-line-frame);
+  border-left: var(--line-width) solid var(--color-line-popover);
 }
 
 .wf-editor__heading {
@@ -355,7 +331,7 @@
 }
 
 .wf-graph__node {
-  fill: var(--color-ground);
+  fill: var(--color-raised);
   stroke: var(--color-text-secondary);
   stroke-width: var(--graph-line-width);
 }
@@ -396,7 +372,7 @@
 
 .wf-graph__who,
 .wf-graph__words {
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-graph__end .wf-graph__title {
@@ -408,10 +384,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-4);
-  padding-top: var(--space-2);
-  border-top: var(--line-width) solid var(--color-line-row);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-graph__legend-item {
@@ -464,7 +438,7 @@
 .wf-editor__meta {
   margin: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-editor__outcome {
@@ -516,14 +490,14 @@
 
 .wf-rule__word {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   flex: none;
 }
 
 .wf-rule__lead {
   width: var(--wf-rule-lead-width);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   flex: none;
 }
 
@@ -594,6 +568,6 @@
     padding-left: 0;
     padding-top: var(--space-4);
     border-left: 0;
-    border-top: var(--line-width) solid var(--color-line-frame);
+    border-top: var(--line-width) solid var(--color-line-popover);
   }
 }

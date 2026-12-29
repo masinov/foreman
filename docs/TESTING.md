@@ -477,12 +477,12 @@ is checked against, before a person sees it:
 2. Every step of the path and every node of the bar is a place: clicking it
    lands on a page that shows that path. No tab names.
 3. One way to each place; no two adjacent controls go to the same page.
-4. A section title stands over what it names, on the page's one left edge. It is
-   a short name; details and actions go beside it on the same row.
+4. A block's title stands on its band, over what it names and on one left edge
+   with it. It is a short name; its count and its actions are on the band too.
 5. A count is a figure beside its label: smaller, a fixed gap away, on the
-   baseline. Amber only when it counts things that wait for a person.
-6. A status is a word in its colour: amber needs a person, blue runs, red failed
-   or is blocked, quiet waits or is done. Green is only for lines added.
+   baseline. It is the white number only when it counts things that wait for a person.
+6. A status is a word in its colour: blue runs, red failed or is blocked, and
+   the rest is plain. Nothing is orange or yellow: what needs a person is in Needs you. Green is only for lines added.
 7. The same thing is said the same way on every page (checks, task counts,
    engine state).
 8. Text on one line shares a baseline (check at `--scale=3`); numbers sit
@@ -493,7 +493,7 @@ is checked against, before a person sees it:
 11. Never show an id, a placeholder or a filler line.
 12. Long lists say N of M and offer the rest; a pick shows its result beside
     the list.
-13. Empty states keep their container, with a sentence inside.
+13. A list with nothing in it says so in one sentence, or is not there.
 14. Icons accompany words.
 15. Hints say plainly what to type.
 
@@ -562,7 +562,9 @@ Playwright's Chromium. CI runs them in a job of their own (`browser` in
 test that would be skipped, for whatever reason, fails there. Foreman's test
 step does not run them, so run them yourself
 when you change the workspace, the project page, the task page's head or tabs,
-or the New sprint dialog. Playwright matches a link's name by a part of it:
+the New sprint dialog, or how anything is drawn: `-k TestTheLook` measures every
+route at five widths against `docs/design/look/README.md`
+(`tests/look_support.py`). Playwright matches a link's name by a part of it:
 give `exact=True` for a name that others contain. A review
 sandbox takes screenshots with `scripts/review_screenshots.py`, which uses
 the playwright package directly and does not need the plugin.

@@ -71,7 +71,7 @@ function ModelPicker({ label, value, models, defaultLabel, onChange, onRemove })
         />
       ) : null}
       {onRemove ? (
-        <Button small variant="ghost" onClick={onRemove}>
+        <Button variant="ghost" onClick={onRemove}>
           Remove {label.toLowerCase()}
         </Button>
       ) : null}
@@ -357,7 +357,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         />
       ))}
       <div className="field">
-        <Button small variant="ghost" onClick={() => setModels((all) => [...all, ""])}>
+        <Button variant="ghost" onClick={() => setModels((all) => [...all, ""])}>
           Add a model it moves up to
         </Button>
         {models.length > 1 ? (

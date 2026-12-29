@@ -7,7 +7,7 @@
 .close-ways {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--choice-gap);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -26,15 +26,12 @@
   min-width: 0;
 }
 
-/* The decision: between two lines that run to the edges of the page. */
+/* What a task waits for a person to decide (NeedsDecision.jsx), and what may be done with one in the backlog. */
 .decision {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-6);
-  padding-block: var(--space-4);
-  border-block: var(--line-width) solid var(--color-line-frame);
-  padding-inline: var(--page-gutter) var(--page-gutter);
 }
 
 /* Every decision has the same shape whatever it asks and however wide the
@@ -50,7 +47,7 @@
 .decision__question {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-medium);
-  color: var(--color-attention);
+  color: var(--color-text-strong);
   overflow-wrap: anywhere;
 }
 
@@ -93,9 +90,6 @@
   gap: var(--space-2);
 }
 
-.task-steps__step {
-  font-weight: var(--font-weight-medium);
-}
 
 .task-steps__step,
 .decision__fact .mono {
@@ -136,7 +130,7 @@
 .detail-refs {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--item-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -162,10 +156,6 @@
 /* In a label's row the two stand together, as a value does. */
 .details-list .detail-refs__line {
   justify-content: flex-start;
-}
-
-.details-group > .detail-refs {
-  padding-block: var(--details-row-padding);
 }
 
 .task-details__status {
@@ -196,36 +186,27 @@
   margin-top: var(--space-2);
 }
 
-/* A criterion a row: the tick of a verified one, its words, what else the review said. */
-.section > .section-heading + .criteria {
-  margin: 0 calc(-1 * var(--page-gutter));
-}
-
+/* The criteria, parted by space: each with its number or, once it is verified, a
+   tick, its words, and what else the review said. */
 .criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .criteria__item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-2);
-  padding: var(--criteria-row-padding) var(--page-gutter);
-  color: var(--color-text-secondary);
-}
-
-/* A place for the tick, once a criterion has one. */
-.criteria--marked > .criteria__item {
   grid-template-columns: var(--criteria-mark-width) minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  color: var(--color-text);
 }
 
 /* Where the column is narrow the review's word is under the criterion's. */
 @container page (max-width: 1099px) {
   .criteria__item {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .criteria--marked > .criteria__item {
     grid-template-columns: var(--criteria-mark-width) minmax(0, 1fr);
   }
 
@@ -234,19 +215,11 @@
   }
 }
 
-.criteria__item + .criteria__item {
-  border-top: var(--line-width) solid var(--color-line-row);
-}
-
-.criteria__item--verified {
-  color: var(--color-text);
-}
-
 .criteria__mark {
   display: flex;
   align-items: center;
   height: var(--line-height-body);
-  color: var(--color-added);
+  color: var(--color-text-quiet);
 }
 
 .criteria__words {
@@ -254,98 +227,72 @@
   overflow-wrap: anywhere;
 }
 
-/* Changes: the files hang from the tabs' line and the picked one's diff has the
-   rest of the page. The list keeps to the height of the window and scrolls on its
-   own, so picking a file never means scrolling past the list to reach its diff. */
+/* Changes: the files, and beside them the picked one's diff, two blocks. The list
+   keeps to the height of the window and scrolls on its own, so picking a file
+   never means scrolling past the list to reach its diff. */
 .task-changes {
-  flex: 1 0 auto;
   display: grid;
-  grid-template-columns: var(--changes-files-width) minmax(0, 1fr);
+  grid-template-columns: var(--details-width) minmax(0, 1fr);
   align-items: start;
+  gap: var(--block-gap);
 }
 
 .section.task-changes__files {
   position: sticky;
-  top: var(--strip-height);
-  max-height: calc(100vh - var(--strip-height));
-  padding-bottom: var(--space-5);
+  top: calc(var(--strip-height) + var(--block-gap));
+  max-height: calc(100vh - var(--strip-height) - 2 * var(--block-gap));
   overflow-y: auto;
-  scroll-margin-top: var(--strip-height);
+  scroll-margin-top: calc(var(--strip-height) + var(--block-gap));
 }
 
-/* The tabs' line is over both bands. */
-.task-changes__files > .section-heading:first-of-type {
-  min-height: calc(var(--band-height) - var(--line-width));
-  border-top: 0;
-}
-
-.task-changes__compared {
-  margin-bottom: var(--space-2);
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-}
-
-/* The line between the two falls to the end of the page. */
-.task-changes__diff {
-  align-self: stretch;
-  min-width: 0;
-  padding-bottom: var(--page-space-end);
-  border-left: var(--line-width) solid var(--color-line-frame);
-  scroll-margin-top: var(--strip-height);
-}
-
-.task-changes__diff > .notice,
-.task-changes__diff > .empty,
-.task-diff__said {
-  padding: var(--space-3) var(--page-gutter);
-}
-
-.task-diff__said {
-  padding-bottom: 0;
-  overflow-wrap: anywhere;
-}
-
-/* The band of the picked file: it stays in the window as its diff scrolls. */
-.task-diff__head {
+/* Its band stays as the files scroll under it. */
+.task-changes__files > .section-heading {
   position: sticky;
-  top: var(--strip-height);
+  top: 0;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  min-height: calc(var(--band-height) - var(--line-width));
-  padding-inline: var(--page-gutter) calc(var(--page-gutter) - var(--space-2));
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-  background: var(--color-band);
-}
-
-.task-diff__path {
-  min-width: 0;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-regular);
-  overflow-wrap: anywhere;
-}
-
-.task-diff__lines {
   flex: none;
 }
 
-.task-diff__head > .copy {
-  margin-left: auto;
+.task-changes__files > .folder-list {
+  margin-top: var(--space-1);
 }
 
-.button.task-diff__back {
-  display: none;
+/* The path is touched above and below its words, clear of the first row. */
+.task-changes__files > .folder-crumbs {
+  margin-block: var(--space-2);
 }
 
-.task-changes__diff > .diff-scroll {
-  padding-top: var(--space-2);
+.task-changes__compared {
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-small);
 }
 
-@container page (min-width: 1600px) {
-  .task-changes {
-    grid-template-columns: var(--details-width-wide) minmax(0, 1fr);
-  }
+.task-changes__diff {
+  min-width: 0;
+  scroll-margin-top: calc(var(--strip-height) + var(--block-gap));
+}
+
+/* The band of the picked file: it stays in the window as its diff scrolls. */
+.task-changes__diff > .section > .section-heading {
+  position: sticky;
+  top: var(--strip-height);
+  z-index: 1;
+}
+
+.section.task-diff {
+  padding-bottom: 0;
+}
+
+.task-diff > :is(.notice, .empty) {
+  padding-bottom: var(--block-space-end);
+}
+
+.task-diff__said {
+  overflow-wrap: anywhere;
+}
+
+.task-diff > .diff-scroll {
+  margin: var(--space-2) calc(-1 * var(--block-padding)) var(--rows-space-end);
 }
 
 /* No room for the two side by side: the list, then the diff, as tall as the
@@ -362,26 +309,6 @@
 
   .task-changes__diff {
     min-height: calc(100vh - var(--strip-height));
-    border-top: var(--line-width) solid var(--color-line-frame);
-    border-left: 0;
-  }
-
-  .button.task-diff__back {
-    display: inline-flex;
-    margin-left: calc(-1 * var(--space-2));
-  }
-}
-
-/* The path is read whole, on a line of its own under the controls. */
-@media (max-width: 760px) {
-  .task-diff__head {
-    flex-wrap: wrap;
-    padding-block: var(--space-2);
-  }
-
-  .task-diff__path {
-    order: 1;
-    flex-basis: 100%;
   }
 }
 
@@ -417,7 +344,7 @@
 
 .task-files__status,
 .task-files .task-files__lines {
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .task-files__status {
@@ -487,7 +414,7 @@
 }
 
 .diff {
-  width: max(100%, calc(2 * var(--diff-number-width) + var(--diff-sign-width) + var(--diff-longest, 0) * var(--diff-character) + var(--page-gutter)));
+  width: max(100%, calc(2 * var(--diff-number-width) + var(--diff-sign-width) + var(--diff-longest, 0) * var(--diff-character) + var(--block-padding)));
 }
 
 /* What is out of sight is not laid out; its height is what its lines will take. */
@@ -517,13 +444,18 @@
 
 .diff__line > .diff__sign {
   width: var(--diff-sign-width);
-  padding-left: var(--control-padding-small);
+  padding-left: var(--field-padding);
   white-space: pre;
   user-select: none;
 }
 
 .diff__text {
   white-space: pre;
+}
+
+/* A dialog's ground is lighter, and a line's green or red is on top of it. */
+.dialog .diff__line > .diff__number {
+  color: var(--color-text-secondary);
 }
 
 /* What was added and removed is a ground, and a sign for who does not see it. */
@@ -535,13 +467,6 @@
   background: var(--color-removed-ground);
 }
 
-/* Quiet is too dark on these two (contrast.test.js). Said for the numbers alone: a
-   property on every line of a long diff is work for the browser. */
-.diff__line--add > .diff__number,
-.diff__line--del > .diff__number {
-  color: var(--color-text-secondary);
-}
-
 .diff__line--hunk > td,
 .diff__line--note > td {
   padding-block: var(--space-2);
@@ -549,10 +474,6 @@
 }
 
 /* The two tables on Checks keep the same columns (ChecksTab.jsx). */
-.task-checks__check {
-  font-weight: var(--font-weight-medium);
-}
-
 .task-checks__detail {
   overflow-wrap: anywhere;
 }
@@ -755,10 +676,6 @@
 }
 
 /* Changes: where in the tree the list is, and the folders to narrow it to */
-.folder-crumbs {
-  margin-bottom: var(--space-2);
-}
-
 .folder-crumbs__list {
   display: flex;
   flex-wrap: wrap;
@@ -776,6 +693,13 @@
   color: var(--color-text-quiet);
 }
 
+/* On two lines, each step still has a finger's height of its own. */
+@media (max-width: 760px) {
+  .folder-crumbs__list {
+    row-gap: calc(var(--control-height-touch) - var(--line-height-body));
+  }
+}
+
 .folder-crumbs__step {
   padding: 0;
   border: 0;
@@ -785,36 +709,26 @@
   cursor: pointer;
 }
 
-/* A finger's height, without moving the path. */
-@media (max-width: 760px) {
-  .folder-crumbs__step {
-    margin-block: calc((var(--line-height-body) - var(--node-height-touch)) / 2);
-    padding-block: calc((var(--node-height-touch) - var(--line-height-body)) / 2);
-  }
-}
-
 .folder-crumbs__step:hover {
   color: var(--color-text);
 }
 
 .folder-list {
-  margin: 0 0 var(--space-2);
-  padding: 0 0 var(--space-2);
-  border-bottom: var(--line-width) solid var(--color-line-row);
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-/* A row like a file's: its ground reaches past its words. */
+/* A row like a file's: its ground reaches the block's border. */
 .folder-pick {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: calc(100% + 2 * var(--row-reach));
+  width: calc(100% + 2 * var(--bleed));
   height: var(--node-height);
-  margin-inline: calc(-1 * var(--row-reach));
-  padding: 0 var(--row-reach);
+  margin-inline: calc(-1 * var(--bleed));
+  padding: 0 var(--bleed);
   border: 0;
-  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-secondary);
   font: inherit;
@@ -828,13 +742,9 @@
   color: var(--color-text);
 }
 
-.folder-pick:focus-visible {
-  border-radius: var(--radius-control);
-}
-
 .folder-pick .quiet,
 .folder-pick__lines {
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .folder-pick__name {
@@ -865,9 +775,15 @@
 }
 
 .task-details__list li + li {
-  margin-top: var(--space-1);
+  margin-top: var(--item-gap);
 }
 
+/* Where each item leads somewhere, a finger has the height of a button for each. */
+@media (max-width: 760px) {
+  .task-details__list li + li {
+    margin-top: calc(var(--control-height-touch) - var(--line-height-body));
+  }
+}
 
 /* The developer's report, above the story of the develop step. */
 .run-report {
@@ -876,8 +792,6 @@
   gap: var(--space-1);
   max-width: var(--text-measure);
   margin-bottom: var(--space-4);
-  padding-bottom: var(--space-4);
-  border-bottom: var(--line-width) solid var(--color-line-row);
 }
 
 .run-report__title,
@@ -1032,7 +946,7 @@
 .question__options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--choice-gap);
   margin: var(--space-2) 0;
   padding: 0;
   border: 0;

@@ -1,8 +1,8 @@
 # How a dashboard page is laid out
 
 `docs/design/look/README.md` says how a page looks. This is what to build one
-from, in `frontend/src/ui/`, so that its lines and its left edge come out right
-without a rule of its own.
+from, in `frontend/src/ui/`, so that its blocks, their bands and the distance
+between them come out right without a rule of its own.
 
     <Page>
       <PageHead title="Backlog" state={…} actions={<Button …/>} />
@@ -12,6 +12,23 @@ without a rule of its own.
         <Section title="Requests" count={3} actions={…}>…</Section>
       </WithDetails>
     </Page>
+
+## A page from blocks
+
+1. Say what things the page holds. **One thing is one block**, and a block is a `Section`
+   (`NeedsYou`, `WorkBlock`, `DetailsGroup`, `SettingsSection` and `OpenedGroup` are made
+   of it or look the same).
+2. Give each block a `title`: a name of what it holds, with its `count` and, at the right of
+   the band, its `actions`. Only the open tab's one list has no title: the names of its
+   columns are its band. A title that repeats the page's or the tab's is not written.
+3. Put them one under the other in `Page`, or what happens now in `WithDetails` and what is around
+   it in its `details`. The distance between blocks is theirs (`--block-gap`). Give no block
+   a margin.
+4. On the page itself, outside every block, stand only the title and the goal of a sprint or a task (`PageHead`
+   with `titleOnPage`, `TitleRow`), the `Tabs`, a list's `ControlLine`, a notice, and the
+   sentence of a list with nothing in it (`.empty`).
+5. A block is never in a block. What a block has parts of are its rows, or a line between two of them.
+6. Add the route to `TestTheLook.ROUTES` in `tests/test_e2e.py` ("Checking it", below).
 
 ## One page for each level
 
@@ -34,12 +51,16 @@ without one.
 **What waits for a person is the first thing on a page**, at every width: `NeedsYou`
 (`pages/shared/NeedsYou.jsx`) is the first child of the main column, for every project, one
 project (`projectId`) or one sprint (`sprintId`). While nothing waits it is not there: no page says so.
+On a task it is its decision, between the title and the tabs: `NeedsDecision` (`pages/task/NeedsDecision.jsx`) is
+the same block. It has the only white buttons of a page, one in each item, with what is opened beside a list and
+the button that confirms a dialog.
 
 **Work that goes on** is a `WorkBlock` (`pages/shared/WorkBlock.jsx`): on a project's page its
 current sprint, on Projects a project. It has a name that leads to it, what it is about, its
 figures, and under them each task that runs, with where and for how long (`runningWords`). A task
 that waits, is blocked or has a question is not in it: the figures count it, Needs you has it if a person
-is needed, and the sprint's page lists it. With `saidBy` a task has the last thing its agent
+is needed, and the sprint's page lists it. Its band is the only one that is larger: the name (22px), the goal
+and the figures are one heading with the line under all three, and each running task is a blue part under it. With `saidBy` a task has the last thing its agent
 said too, in three lines and "Show all"; Projects does without. `useLastSaid`
 (`pages/shared/useLastSaid.js`) gives that: what the page read with the task (`running.said`), then each
 `agent.message` of the project's stream as it comes. While nothing was said, `stepDoing`
@@ -47,8 +68,8 @@ says what the step does ("Running the project's tests.").
 
 ## The parts of a page
 
-- **`Page`** stacks the blocks and is as tall as the window. It adds no distance:
-  each block has its own.
+- **`Page`** stacks the blocks, `--block-gap` from each other and from the frame: 20px, and
+  12px on a phone. A tab's content is one too, inside the page's.
 - **`PageHead`** (`ui/PageHead.jsx`) gives the top bar the page's title, the word of
   its `state` and its one or two main `actions`. The page has no second title under it.
   On a phone the bar holds the title alone, and the state and the actions are the
@@ -62,32 +83,39 @@ says what the step does ("Running the project's tests.").
 - **`TitleRow`** is for a task, whose title is too long for the bar: the bar has its
   path and key, and the page's first row has the title and its actions. What is known of
   the task is in its details column, not under the title.
-- **`Tabs`** draws its line from edge to edge. A tab's `controls` stand at its
+- **`Tabs`** stand on the page, on a line as wide as the blocks. A tab's `controls` stand at its
   right, or in a row of their own under the line where they do not fit.
-- **`Section`** begins with a band: its `title`, `count` (`attention` when it counts
-  what waits for a person), `note` (a fact, not an explanation) and `actions`, on the
-  band's ground between two lines, from edge to edge of its column. `hideTitle` keeps
-  the title for a screen reader only and `label` names a section without one; both draw
-  no band: a table right under its tabs.
-- **`WithDetails`** sets the details column beside the main one: 300px, or 400px
-  in a wide window. Its line falls to the end of the page. It goes by the page's
+- **`Section`** is a block: a border, corners of 8px, and first its band, 45px with the line
+  under it. The band has the `title` (15px, 600), its `count` (with `attention` the white number, when it counts
+  what waits for a person), a `note` (a fact, not an explanation) and its `actions`: words only
+  (`variant="ghost"`), whose words end on the text's right edge. What has no room beside the title
+  goes on on a line of its own, and the band is as high as that takes: a title is never broken inside a word for a note or a button. A
+  `Table` in it reaches the border; whatever else it holds stands on the title's left edge, 18px
+  from the border (14px on a phone). `needs` is the lightest ground, only for what waits for
+  a person. `names` is for a block that is its table alone and whose title names the first column (a
+  task's Steps): the names of the other columns stand in the band. `hideTitle` keeps the title for
+  a screen reader only and `label` names a block without one: both are the open tab's one list, whose
+  columns' names are the band. On a phone it has none.
+- **`Waiting`** (`ui/Waiting.jsx`) is the white number, the one sign of what waits for a person: on the
+  title of Needs you, on the bar's entry and on the tab it is about.
+- **`WithDetails`** sets the details column beside the main one: 300px, for facts to look up. With
+  `wide` it is a third of the page, where it holds lists of its own (Projects, a project). Each
+  column is as long as its blocks. It goes by the page's
   width, not the window's (below 1100px it is under the main column). While a side bar
   stands beside the page (`page--beside` on `main`, set by `Shell`) the column gives way to it
-  at any width: it is under the main one, and beside it again when the side bar closes. `DetailsGroup` is a section in it, with its band, and
+  at any width: it is under the main one, and beside it again when the side bar closes. `DetailsGroup` is a block in it, and
   `DetailsList` its rows; a list in it is an `aside-list`, a name and its state on a
-  line and what belongs to them under it. `wide` gives the column a third of the page, where it
-  holds lists of its own and not only facts (Projects, a project). Where it is under the main column a
+  line and what belongs to them under it. Where it is under the main column a
   phone shows all of it there: no page has a tab for its details.
-- **`WithOpened`** is a list with what was picked from it in the details column, from the
-  line where the list begins (Backlog's Tasks and Findings). The address says what is
+- **`WithOpened`** is a list with what was picked from it beside it, 352px wide and level with
+  the list's first line (Backlog's Tasks and Findings). The list keeps 418px: in a narrow page what is opened gives way. The address says what is
   open (`?task=`, `?finding=`): a row's title is a `Link` with `keepPlace`, so
   the back button closes it and the list does not move. It takes the focus to what
   opened, Escape or Close gives it back to the row (the element with the row's
   `data-place`). On a phone, in a page as narrow as one, and beside a side bar, what is open is a page of its own with a
   way back; the list is where it was read to when the side bar closes. `children(tight)` draws the list; `tight` says that it has less than
-  700px, so it leaves its last columns to the opened one. `OpenedGroup` is a section in it.
+  700px, so it leaves its last columns to the opened one. `OpenedGroup` is the block of what is open, with Close on its band.
   A menu in it floats over the page (`ui/Menu.jsx`), since the column scrolls and would cut it off.
-  A list of many rows asks for one line of each, and only the opened one is read whole.
 
 No subtitle, note, hint or tooltip explains the page, a section or a field, unless
 leaving it out would lead to a mistake. A list with nothing in it keeps its one sentence.
@@ -120,24 +148,37 @@ beside it), then the path, the state and the title are cut; a
 button never is. On a phone the bar is a drawer as large as the screen, with the same
 entries, and search opens over the top bar.
 
+**The arcs** are three tiles, `frontend/src/patterns/arcs-bar.svg` (the left bar), `arcs-header.svg` (the top
+bar) and `arcs-sign-in.svg`, the same as the design's; the build gives them to Foreman to serve. Both bars lay
+theirs from `--arcs-top` above the window, so that the lines of one go on in the other round
+the wordmark. They belong to the frame, which does not scroll. What is read lies over a
+ground that covers the lines, `--color-arcs-dimmed` behind the wordmark and the menu and
+`--color-arcs-gone` behind the words and buttons of the top bar and at the bar's foot. So a new thing in the top bar goes
+inside `.strip__words` (the page's title, state and actions) or `.strip__right`, which have that ground, and not beside them. On a phone the top
+bar has no pattern and the drawer has the left bar's.
+
 The top bar keeps its words on one line. What opens under it from inside it (the search's
 list, a menu, the state's detail) inherits that, so it sets `white-space: normal`: the rule
 is by `.strip` in `styles/shell.css`, and a new one is added there.
 
 ## Grounds, lines and edges
 
-There are three grounds: the frame (left bar and top bar), the page, and a section's band.
-They are tokens, and `styles/contrast.test.js` reads every text colour on each.
+The page is the darkest ground, a block is lighter, and its band lighter still; the frame is near
+black with a blue line. What stands on a block (an ordinary button, a board's card, a
+graph's step) is `--color-raised`, what floats `--color-popover`. Two grounds say something: blue
+(`--color-running-ground`) is what runs now, and the lightest block (`--color-needs`) what waits for a
+person. There is no orange and no yellow, for a warning either: a word says it. They are tokens, and
+`styles/contrast.test.js` reads every text colour on each ground it stands on. The quiet text is
+for blocks and bands; on the lightest band and on a selected item of a menu it is the secondary one.
 
-There is no greatest width: a page, its tabs, its bands and its tables reach the window's
-edge. The page itself has no padding; each block pads itself with `--page-gutter`. So a
-block is a direct child of `Page`, of a tab's `Page` or of `WithDetails`; a `.notice` or an
-`.empty` may stand between blocks and is padded the same way. A sentence somebody wrote
-keeps a readable width.
+There is no greatest width: the blocks take the whole window less the distance to its edges. A
+sentence somebody wrote keeps a readable width (`--text-measure`).
+
+A line is under a title and between the parts of one block. The rows of a table have none:
+space parts them.
 
 The page scrolls with the browser's own scrollbar, thin and grey (`base.css`). A page
-that scrolls has its lines end at it; one that does not keeps no room for it, and they
-reach the window's edge. What stops the page from scrolling (a dialog, the drawer) goes
+that does not scroll keeps no room for it. What stops the page from scrolling (a dialog, the drawer) goes
 through `ui/holdPage.js`, which keeps the scrollbar's room meanwhile, so nothing moves.
 
 ## The width of a table's columns
@@ -156,7 +197,7 @@ belongs to. Say what a column holds, not how wide it is:
 | `atEnd` | a button that shows always, at the row's end |
 | `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree, or `NEAR` for a short text in a table of few columns, whose share of a wide window would leave a gap |
 
-A row is as wide as its table and its text stands on the gutter. In a window of 1920px no
+A row is as wide as its block and its text stands on the title's left edge. In a window of 1920px no
 gap between two values is wider than about 320px, except before what stands at the row's end.
 
 With a side bar open a page can be 590px wide in a window of 1200px, and a table is not
@@ -183,6 +224,15 @@ value goes:
 | `"opened"` | under the row, after its header, when the row's "More of <name>" button is pressed (`rowName` when the row has no `name`) |
 | none | the second line |
 
+What leads somewhere or is pressed is at least 36px high for a finger. Buttons, fields and a menu's items are, by their
+tokens. A word that leads somewhere is lower and has an area over it, which moves
+nothing: the classes in the list at "What a finger touches" in `styles/ui.css`. A new kind of link in a row uses `row-link`,
+or joins that list. A choice (`Checkbox` or `Radio`) stands in a `label` with its words, right inside it: the label is
+then a row of its own of 36px, touched on all of it. A list of choices parts them by `--choice-gap`, which a phone has none of.
+The area over a word reaches 8px over and under its line, so what is pressed in two lines that follow each other needs 16px between
+them, or the second lies over the first: `.task-details__list` has it on a phone. What a row offers to do (`FactRow`'s
+`actions`) is a `Button`, not a `row-link`.
+
 A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
 a list whose first column is a short name (a task's Steps): the name is a column
 at the left, its `"value"` and `"end"` are beside it, and the rest under them.
@@ -201,17 +251,17 @@ inside a sentence is set in mono by `<WithCommits text commits />`.
 
 ## A long title in a list
 
-A title is never cut by its own words (at a colon, say): it is whole in one column, and
-where the column ends it has an ellipsis. Put it in a `CellLine` (`ui/Table.jsx`), whose
-links and `.cell-line__text` give way while the rest of the line keeps its width, and
+A title is never cut by its own words (at a colon, say): it is whole in one column, goes on on a
+second line where the column ends, and has an ellipsis only after that. Put it in a `CellLine` with `title` (`ui/Table.jsx`),
+whose links and `.cell-line__text` give way while the rest of the line keeps its width, and
 mark the column `fill`, so that it takes what the others leave. On a phone it is read
-whole, on as many lines as it takes; its facts are one line under it. Where the row opens to the rest of it (a finding), `cutOnPhone` keeps it to one
-line there too, and `whole` shows all of it while the row is open.
+whole, on as many lines as it takes; its facts are one line under it. Where the row opens to the rest of it (a finding), `cutOnPhone`
+keeps the two lines there too, and `whole` shows all of it while the row is open. Without `title` a `CellLine` is one line: what
+is said of the thing, under its name.
 
 ## What a list is filtered by, and what to do with a selection
 
-`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters under the page's
-tabs, over the same full-width line. Its `actions` stand at the right: how many rows are
+`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters, on the page over the list's block. Its `actions` stand at the right: how many rows are
 selected and what may be done with them. Give a `Field` in it the class
 `control-line__filter`. What makes something new (New task, Report finding) stays on the
 tabs' line.
@@ -222,7 +272,7 @@ A row of settings is a `SettingRow` (`pages/settings/SettingRow.jsx`): the name,
 field, and the hint or the error, which the field is described by. A name says what its
 field does: rename it rather than explain it. A `hint` is only for what a person would
 otherwise get wrong and be harmed by (what is overwritten or removed, what a command must
-write). A `SettingsSection` is a band with its rows, and `SettingsColumns` puts two columns of
+write). A `SettingsSection` is a block with its rows, a field right after its name, and `SettingsColumns` puts two columns of
 them side by side; `columns` on a section puts its own rows in two halves. In a page up to
 960px wide the halves are one, and up to 760px the columns are too. `UnitInput` shows
 a number's unit at the field's right end; the unit is not a part of the value, and a
@@ -252,7 +302,7 @@ agent has said nothing, in `stepDoing`, both there too; what it waits for of a r
 `doingWords.test.js`, which fails on a reason of `START_WAIT_REASONS` that has none.
 
 Rows whose order a person changes have a button for one place up and one for one place
-down, shown by a button on the band (Change order). The moved row keeps the focus, its new
+down, shown by a button on the block's band (Change order). The moved row keeps the focus, its new
 place is said in an `aria-live` line, and a button that can do nothing is `aria-disabled`,
 not `disabled`, which would lose the focus.
 
@@ -269,8 +319,8 @@ takes the room and is read whole.
 
 ## A list and what it shows, side by side
 
-A task's Changes (`task.css`, `.task-changes`) hangs its list from the tabs' line and
-gives the rest of the page to the picked file. Where the page is too narrow for both, the
+A task's Changes (`task.css`, `.task-changes`) is two blocks, the files and the diff of the picked one, which
+has the rest of the page. Where the page is too narrow for both, the
 list comes first: picking goes to what was picked and moves the focus there, and a button
 at its head goes back to the picked row. What must stop under the top bar when it is scrolled to has `scroll-margin-top` or `top` of `--strip-bottom`.
 
@@ -281,10 +331,10 @@ any other (Chinese, emoji) is measured as it is drawn.
 
 ## A page that holds one thing
 
-`CentredCard` (`ui/CentredCard.jsx`) is the raised card of `18-sign-in.html` in the middle
-of the page: signing in, setting a password, answering the command line's sign-in, an
-address with nothing at it. Give its one button or link `centred-card__submit`.
-`app/SignedOutFrame.jsx` puts the wordmark over it for somebody who is not signed in.
+`CentredCard` (`ui/CentredCard.jsx`) is a block in the middle of the page, with its title on its band: answering the
+command line's sign-in, an address with nothing at it. With `form` it is the form of `18-sign-in.html`, which has no
+band and corners of 12px: signing in, setting a password. Give its one button or link `centred-card__submit`.
+`app/SignedOutFrame.jsx` puts the wordmark over it for somebody who is not signed in, and the arcs over the whole window, cleared behind both.
 
 Two pages are built on it (`pages/status/`). `NothingHere` has nothing to show: its title says
 what is so, and its one link leads out. `CouldNotShow` is a thing that could not be read: what
@@ -294,7 +344,7 @@ it is, the server's sentence, Try again and the way out. Neither guesses at a re
 
 The Manager's and the Agent's share `styles/manager.css` and `PanelHead`
 (`pages/shared/PanelHead.jsx`): who it is with, about what, a menu and a close button on a
-ground of a band. Beside the page the bar is closed with the sign that opens it; over the
+band like a block's. Beside the page the bar is closed with the sign that opens it; over the
 page (a phone, a narrow window) with a cross, and its head is as tall as the top bar. Each
 message has its time at the left and its words beside it, a person's a weight heavier; a quiet
 line says the day where it changes. A proposal is a card with a line round it. The composer is
@@ -332,6 +382,20 @@ imports and an exported name nothing reads; `styles/rules.test.js` on a token no
 
 ## Checking it
 
+`TestTheLook` (`tests/test_e2e.py`) opens every route in a real browser at 1440, 1920, 1024, 760 and 390px and
+measures it with `tests/look_support.py`: each block's band, the distance between blocks and to
+the frame, that only Needs you is lightest, the contrast of every text with what it stands on, that
+nothing scrolls sideways, that no title is broken inside a word, and on a phone the height of what is touched.
+The data it opens a page with fills its bands: give a new block's `note` and `actions` the longest they can be. A form
+with choices is added to its `_CHOICES`, and what a page has only with some records or after a press (a changed
+document, what a step was given, a picked folder) to its `_STATES`. It reads the arcs from pictures: that no line breaks
+where two tiles meet, that they stay when the page scrolls, and the contrast of the frame's
+texts with the strongest line behind them. **A new route fails `test_every_route_is_measured` until it is in `ROUTES`**, with
+the data that gives its blocks something to hold. Foreman's test step does not run the browser tests:
+
+    npm --prefix frontend run build
+    ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestTheLook
+
 `scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at 1920 and
 1024px and the widths between as well (760 and 1100px, where the frame and the details column
-change), with the side bar open and closed.
+change), with the side bar open and closed, and with none, one and many of each list.

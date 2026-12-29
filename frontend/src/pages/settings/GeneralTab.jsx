@@ -15,7 +15,6 @@ import { UnitInput } from "../../ui/UnitInput";
 import { PolicyRules } from "./PolicyRules";
 import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { Page } from "../../ui/Page";
-import { Section } from "../../ui/Section";
 import { ReadOnlyRow, SettingRow, SettingsColumns, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
@@ -395,21 +394,19 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
         </fieldset>
 
         {readOnly ? null : (
-          <Section>
-            <div className="settings__actions">
-              <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
-                {saving ? "Saving…" : "Save changes"}
-              </Button>
-              <Button type="reset" variant="ghost" disabled={!dirty || saving}>
-                Discard
-              </Button>
-              {notice ? (
-                <span className="notice notice--error" role="alert">
-                  {notice.text}
-                </span>
-              ) : null}
-            </div>
-          </Section>
+          <div className="settings__actions">
+            <Button type="submit" variant="ordinary" disabled={!dirty || saving}>
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
+            <Button type="reset" variant="ghost" disabled={!dirty || saving}>
+              Discard
+            </Button>
+            {notice ? (
+              <span className="notice notice--error" role="alert">
+                {notice.text}
+              </span>
+            ) : null}
+          </div>
         )}
       </form>
 

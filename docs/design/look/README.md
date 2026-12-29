@@ -47,6 +47,19 @@ source is left out: a page never shows an invented or an empty value.
 A page with no drawing (People, Roles, a resource, a dialog) follows the rules
 below and the nearest drawing.
 
+**Built** (2026-12-29, FOR-412 and FOR-413): one page per level, and on every page the
+frame with its arcs, blocks and their bands, distance, type, colour, buttons, side
+bars, dialogs, and the pages of a person who is not signed in.
+`frontend/src/styles/tokens.css` has the values, and
+`docs/guide/dashboard-page-layout.md` says how a page is made of them. `TestTheLook`
+in `tests/test_e2e.py` measures every route in a browser: the bands, the distances, the
+grounds, the contrast, the arcs, and on a phone what is touched. **Still to be built** of "One thing, one
+box": a list with its filter and its groups in one block, what is opened with all
+that belongs to it in one, no heading that repeats the open tab, and the test that
+holds these. Until then each of them is a block of its own.
+Where the product differs from a drawing, `docs/guide/conflicts-spec-design-code.md`
+says so.
+
 ## One page per level
 
 Everything, a project, a sprint, a task: four levels, one page each. A page shows
@@ -97,8 +110,8 @@ thing: where it begins and ends, what it is called, what belongs to it.
   page's own shows five and folds the rest; with none it says so in a sentence, or
   goes.
 
-An automatic test holds the parts of this that can be measured
-(`frontend/`, the one-box test): no tab or filter apart from its content, no block
+An automatic test is to hold the parts of this that can be measured
+(the one-box test, still to be built): no tab or filter apart from its content, no block
 without a title that is not the open tab's one list, no heading that repeats the
 tab.
 

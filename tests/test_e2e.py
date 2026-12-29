@@ -30,6 +30,7 @@ import socket
 import threading
 import time
 import unittest
+from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
@@ -40,6 +41,7 @@ except ImportError as exc:  # pragma: no cover - exercised in minimal envs.
 from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import MakingTask, Resource
 from foreman.store import ForemanStore
+import look_support
 from sign_in_support import signed_in_dashboard_app
 
 # ---------------------------------------------------------------------------
@@ -304,7 +306,7 @@ class TestTheFrame:
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024])
     def test_the_frame_s_lines_go_on_in_the_left_bar(self, page: Page, live_dashboard_url: str, width: int) -> None:
-        """The line under the top bar goes on under the wordmark, and one is over the signed-in person (FOR-F477)."""
+        """The line under the top bar goes on under the wordmark (FOR-F477)."""
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard/projects/{_PROJECT_ID}")
         expect(page.locator(".bar__foot")).to_be_visible()
@@ -312,7 +314,7 @@ class TestTheFrame:
             const box = (name) => document.querySelector(name).getBoundingClientRect();
             const line = (name, side) => { const style = getComputedStyle(document.querySelector(name)); return [style[`border${side}Width`], style[`border${side}Color`]].join(" "); };
             return box(".bar__head").bottom === box(".strip").bottom && box(".bar__head").right >= box(".strip").left - 1
-                && line(".bar__head", "Bottom") === line(".strip", "Bottom") && line(".bar__foot", "Top") === line(".strip", "Bottom");
+                && line(".bar__head", "Bottom") === line(".strip", "Bottom");
         }""")
 
     @pytest.mark.parametrize("width", [1920, 1280, 1024, 761])
@@ -368,22 +370,6 @@ class TestTheFrame:
         detail = page.locator(".strip .work-status__detail")
         expect(detail).to_contain_text("The database is being moved")
         assert detail.evaluate("(el) => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth")
-
-    def test_a_band_runs_from_the_left_bar_to_the_window_s_edge(self, page: Page, live_dashboard_url: str) -> None:
-        page.set_viewport_size({"width": 1920, "height": 900})
-        page.goto(f"{live_dashboard_url}/dashboard")
-        expect(page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible()
-        edges = page.evaluate("""() => {
-            // Beside a details column, a band runs to that column, and the column's own to the edge.
-            const main = document.querySelector("main").getBoundingClientRect();
-            const column = document.querySelector("main .with-details__aside").getBoundingClientRect();
-            return [...document.querySelectorAll("main .section-heading")].map((each) => {
-                const box = each.getBoundingClientRect(), side = each.closest(".with-details__aside");
-                return [box.left - (side ? column.left + side.clientLeft : main.left), (side ? column.right : column.left) - box.right, innerWidth - main.right]
-                    .map(Math.round);
-            });
-        }""")
-        assert len(edges) > 3 and all(edge == [0, 0, 0] for edge in edges), edges
 
     def test_on_a_phone_the_drawer_has_the_bar_s_entries_and_search_opens(
         self, page: Page, live_dashboard_url: str
@@ -498,7 +484,8 @@ class TestNeedsYou:
     def test_a_long_question_on_a_phone_does_not_run_over_what_follows(self, page: Page, live_dashboard_url: str) -> None:
         asked = {
             "kind": "answer_question", "project_id": _PROJECT_ID, "project_name": "Harbour", "sprint_id": "s", "sprint_title": "A sprint",
-            "task_id": "t1", "task_key": "E2E-1", "task_title": "A task", "since": "2026-11-02T14:02:00Z",
+            "task_id": "t1", "task_key": "E2E-1", "task_title": "The review page, second half: a claim, a decision and what a change touched",
+            "since": "2026-11-02T14:02:00Z",
             "question": {"question": "May the two checks be corrected, and by whom? " * 30, "options": ["Yes", "No"]},
         }
         page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": [asked], "total": 1}))
@@ -507,6 +494,10 @@ class TestNeedsYou:
         words = page.locator(".needs-you").get_by_text(re.compile("^May the two checks"))
         expect(words).to_be_visible()
         assert words.evaluate("(words) => [getComputedStyle(words).overflow, words.clientHeight < 100]") == ["hidden", True]
+        # The task's title under it leads there too, and takes nothing of Answer's height, on one line or on two.
+        for width in (390, 760):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert look_support.measure(page)["touch"] == [], width
 
     @pytest.mark.parametrize("width", [390, 660, 760, 1100, 1440])
     @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}"], ids=["workspace", "project"])
@@ -560,7 +551,7 @@ class TestTheProjectsPages:
     def test_no_page_scrolls_sideways(self, page: Page, live_dashboard_url: str, place: str, width: int) -> None:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard{'' if place == 'workspace' else f'/projects/{_PROJECT_ID}{place}'}")
-        expect(page.get_by_role("main").locator("section").first).to_be_visible()
+        expect(page.get_by_role("main").locator("section, p").first).to_be_visible()
         page.wait_for_load_state("networkidle")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
@@ -656,6 +647,20 @@ class TestTheProjectsPages:
         expect(row).not_to_contain_text("Reading the endpoints.")
 
 
+#: An agent's question with two answers of one line and one of several.
+_ASKED = {
+    "blocked_kind": "question",
+    "question": {
+        "question": "Which store holds it?",
+        "options": ["Postgres", "A file", "Both for now: the file as it is, and Postgres for each record that is written from today on"],
+        "recommendation": {"option": 1, "why": "It is there."},
+        "role_id": "developer",
+        "step": "develop",
+        "asked_at": "2026-11-02T14:02:00Z",
+    },
+}
+
+
 class TestADecision:
 
     @pytest.mark.parametrize("width", [390, 1440])
@@ -664,24 +669,11 @@ class TestADecision:
         [
             (_TASK_BLOCKED_ID, {}),
             (_TASK_TODO_ID, {"in_backlog": True, "status": "todo"}),
-            (
-                _TASK_BLOCKED_ID,
-                {
-                    "blocked_kind": "question",
-                    "question": {
-                        "question": "Which store holds it?",
-                        "options": ["Postgres", "A file"],
-                        "recommendation": {"option": 1, "why": "It is there."},
-                        "role_id": "developer",
-                        "step": "develop",
-                        "asked_at": "2026-11-02T14:02:00Z",
-                    },
-                },
-            ),
+            (_TASK_BLOCKED_ID, _ASKED),
         ],
         ids=["decision", "backlog", "question"],
     )
-    def test_stands_between_two_lines_from_edge_to_edge(
+    def test_is_a_block_of_its_own_between_the_title_and_the_tabs(
         self, page: Page, live_dashboard_url: str, task_id: str, changes: dict, width: int
     ) -> None:
         def as_waiting(route) -> None:
@@ -695,30 +687,21 @@ class TestADecision:
         expect(decision).to_be_visible()
         assert (decision.get_attribute("class") == "decision decision--question") == ("question" in changes)
         drawn = decision.evaluate("""(el) => {
-            const main = el.closest("main").getBoundingClientRect(), box = el.getBoundingClientRect();
-            const line = (node, side) => {
-                const style = getComputedStyle(node);
-                return [style[`border${side}Width`], style[`border${side}Style`], style[`border${side}Color`]].join(" ");
-            };
-            const next = el.nextElementSibling;
+            const block = el.closest(".section"), box = block.getBoundingClientRect(), main = el.closest("main").getBoundingClientRect();
+            const title = document.querySelector("h1").getBoundingClientRect(), tabs = document.querySelector(".tabs").getBoundingClientRect();
             return {
-                lines: [line(el, "Top"), line(el, "Bottom")],
-                frame: line(next.querySelector(".tabs__nav"), "Bottom"),
-                // Nothing over it, or under it, draws a second one, and the tabs come right after it.
-                doubled: [
-                    getComputedStyle(el.previousElementSibling).borderBottomWidth,
-                    ...[next, ...next.children].map((node) => getComputedStyle(node).borderTopWidth),
-                ].filter((size) => size !== "0px"),
-                gap: next.getBoundingClientRect().top - box.bottom,
-                tabs: next.classList.contains("tabs"),
+                lightest: block.matches(".section--needs"),
+                named: block.querySelector(".section-heading__title").textContent,
+                white: block.querySelectorAll(".button--primary").length,
+                between: title.bottom <= box.top && box.bottom <= tabs.top,
                 edges: [box.left - main.left, main.right - box.right],
             };
         }""")
-        assert drawn["frame"].startswith("1px solid")
-        assert drawn["lines"] == [drawn["frame"], drawn["frame"]]
-        assert drawn["doubled"] == []
-        assert drawn["tabs"] and abs(drawn["gap"]) < 0.5
-        assert drawn["edges"] == [0, 0]
+        gap = 12 if width == 390 else 20
+        # Work that was accepted waits for nobody: it is planned when somebody wants to.
+        waits = "in_backlog" not in changes
+        assert drawn.pop("named").startswith("Needs you" if waits else "Plan this into a sprint?")
+        assert drawn == {"lightest": waits, "white": 1 if waits else 0, "between": True, "edges": [gap, gap]}
 
 
 class TestResourcesOnAPhone:
@@ -839,7 +822,8 @@ class TestSprintListAndBoard:
             const main = document.querySelector("main");
             return [main.querySelector(".tabs__link"), main.querySelector("h2"), main.querySelector("tbody td")].map(left);
         }""")
-        assert edges == [24, 24, 24]
+        # In a block the text stands 18px from the border.
+        assert edges == [20, 39, 39]
 
     def test_the_lists_stand_under_one_another(self, page: Page, live_dashboard_url: str) -> None:
         page.set_viewport_size({"width": 1440, "height": 844})
@@ -948,13 +932,13 @@ class TestSprintListAndBoard:
 
     def test_the_board_is_drawn_and_remembers_what_a_person_folds(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "/board", 1440)
-        # A heading is 13.5px (FOR-F419), 600, and the lines fall from the tabs' to the end of the page.
+        # The board is one block under the tabs, and each column's name is a band's title.
         heading = page.get_by_role("region", name="To do").get_by_role("heading")
-        assert heading.evaluate("el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]") == ["13.5px", "600"]
+        assert heading.evaluate("el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]") == ["15px", "600"]
         assert page.evaluate("""() => {
             const at = (selector) => document.querySelector(selector).getBoundingClientRect();
-            return [at(".board").top - at(".tabs").bottom, at(".page-stack").bottom - at(".board").bottom].map(Math.round);
-        }""") == [0, 0]
+            return Math.round(at(".sprint__board").top - at(".tabs").bottom);
+        }""") == 20
         develop = page.get_by_role("button", name="Show Develop")
         assert develop.evaluate("el => el.parentElement.getBoundingClientRect().width") == 40
         # By the keyboard, with the ring to be seen, and as it was left on the next visit.
@@ -1101,7 +1085,7 @@ class TestBacklogFindingsAndNotes:
             for (const box of main.querySelectorAll(".table-scroll, .with-details__aside")) if (box.scrollWidth > box.clientWidth) out.push(box.className);
             for (const each of main.querySelectorAll("button, select, input, a")) {
                 const at = each.getBoundingClientRect();
-                if (at.width && (at.right > window.innerWidth - 15 || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
+                if (at.width && (at.right > window.innerWidth - 12 || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
             }
             // A title is cut only where the rest of its row has no room to give.
             const wide = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return words.getBoundingClientRect().width; };
@@ -1172,7 +1156,7 @@ class TestBacklogFindingsAndNotes:
             const seen = [".tabs__link", ".control-line > :first-child", ".section-heading__title", row, "thead .checkbox"];
             return [...new Set(seen.map((each) => main.querySelector(each)).filter(Boolean)
                 .map((each) => Math.round(each.getBoundingClientRect().left - start)))];
-        }""", row) == [24]
+        }""", row) == [20, 39]
         # Select all stands level with its box.
         assert page.evaluate("""() => [...document.querySelectorAll(".select-all")].filter((label) => {
             const words = document.createRange();
@@ -1182,15 +1166,17 @@ class TestBacklogFindingsAndNotes:
         }).length""") == 0
 
     @pytest.mark.parametrize("width", [1440, 1024, 390])
-    def test_a_finding_is_one_line_that_opens_beside_the_list_or_as_a_page_of_its_own(
+    def test_a_finding_is_a_short_row_that_opens_beside_the_list_or_as_a_page_of_its_own(
         self, page: Page, live_dashboard_url: str, width: int
     ) -> None:
         self._open(page, live_dashboard_url, "findings", width)
         title = page.get_by_role("link", name=re.compile("^On a phone the sprint's Activity"))
-        assert title.bounding_box()["height"] <= 24
+        # A title goes on on a second line before it is cut, and beside a side bar or on a narrow page on two more.
+        lines = 4 if width == 1024 else 2
+        assert 20 < title.bounding_box()["height"] <= 20 * lines
         rows = page.locator(".findings__table > tbody > tr").evaluate_all(
             "(rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height))")
-        assert rows <= (41 if width > 390 else 63)
+        assert rows <= 20 * lines + (14 if width > 390 else 36)
         words = page.get_by_text(re.compile("LAST WORDS$"))
         opened = page.get_by_role("complementary", name="The opened finding")
         title.focus()
@@ -1205,12 +1191,12 @@ class TestBacklogFindingsAndNotes:
             expect(searchbox).to_be_hidden()
             page.get_by_role("button", name="Findings").click()
         else:
-            # Beside the list, from the same line to the right edge of the page.
+            # Beside the list, from the same line, a block's distance from it and from the window.
             assert page.evaluate("""() => {
                 const at = (selector) => document.querySelector(selector).getBoundingClientRect();
                 const list = at(".with-details__main"), aside = at(".with-details__aside");
                 return [aside.left - list.right, aside.top - list.top, innerWidth - aside.right].map(Math.round);
-            }""") == [0, 0, 0]
+            }""") == [20, 0, 20]
             expect(searchbox).to_be_visible()
             page.keyboard.press("Escape")
         expect(opened).to_have_count(0)
@@ -1414,7 +1400,8 @@ class TestSettingsWorkflowsAndMachines:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(url + where)
         page.wait_for_load_state("networkidle")
-        expect(page.get_by_role("main").locator(".section").first).to_be_visible()
+        # An empty list is a sentence on the page.
+        expect(page.get_by_role("main").locator(".section, p").first).to_be_visible()
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024, 390])
     @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
@@ -1430,9 +1417,7 @@ class TestSettingsWorkflowsAndMachines:
             for (const each of main.querySelectorAll("button, select, input, a")) {
                 const at = each.getBoundingClientRect(), box = each.closest(".table-scroll");
                 if (box && box.scrollWidth > box.clientWidth) continue;
-                // An icon's button reaches into the gutter, so that its icon is on the text's edge.
-                const gutter = each.matches(".button--icon-only") ? 10 : 13;
-                if (at.width && (at.right > window.innerWidth - gutter || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
+                if (at.width && (at.right > window.innerWidth - 12 || at.left < 0)) out.push(each.outerHTML.slice(0, 120));
             }
             return out;
         }""") == []
@@ -1470,15 +1455,15 @@ class TestSettingsWorkflowsAndMachines:
             // The details column and the second column of the settings have an edge of their own.
             const apart = "aside, .settings-columns__column + .settings-columns__column";
             for (const each of main.querySelectorAll(".section-heading__title")) if (!each.closest(apart)) seen.push(each);
-            for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines__tab table"))
+            for (const table of main.querySelectorAll(".section > .table-scroll table, .resources table, .machines-tab table"))
                 seen.push(table.querySelector("th"), table.querySelector("tbody td"));
             const textAt = (each) => {
                 const words = document.createRange();
                 words.selectNodeContents(document.createTreeWalker(each, NodeFilter.SHOW_TEXT).nextNode());
                 return Math.round(words.getBoundingClientRect().left - start);
             };
-            return [...new Set(seen.filter(Boolean).map(textAt))];
-        }""") == [24]
+            return [...new Set(seen.filter(Boolean).map(textAt))].filter((at) => at !== 20 && at !== 39);
+        }""") == []
 
     @pytest.mark.parametrize("where", PAGES.values(), ids=PAGES.keys())
     def test_no_value_is_far_from_the_one_it_belongs_to(self, page: Page, live_dashboard_url: str, where: str) -> None:
@@ -1513,9 +1498,9 @@ class TestSettingsWorkflowsAndMachines:
         expect(page.get_by_role("button", name="Write a note")).to_be_visible()
 
     @pytest.mark.parametrize(("width", "names", "fields"), [
-        (1920, [24, 869], [210, 1055]),
-        (1440, [24, 629], [210, 815]),
-        (1024, [24, 421], [166, 210, 563]),
+        (1920, [39, 873], [225, 1059]),
+        (1440, [39, 633], [225, 819]),
+        (1024, [39, 425], [181, 225, 567]),
     ])
     def test_the_fields_of_every_group_are_in_two_columns(
         self, page: Page, live_dashboard_url: str, width: int, names: list[int], fields: list[int]
@@ -1634,7 +1619,7 @@ class TestSettingsWorkflowsAndMachines:
     def test_a_phones_row_opens_to_what_it_has_no_room_for(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, self.PAGES["definitions"], 390)
         role = page.get_by_role("table", name="Roles").get_by_role("row").filter(has_text="Developer").first
-        assert role.bounding_box()["height"] <= 72
+        assert role.bounding_box()["height"] <= 84
         opens = page.get_by_role("button", name="More of Developer")
         opens.focus()
         page.keyboard.press("Enter")
@@ -1813,7 +1798,7 @@ class TestATasksChanges:
         assert 0 <= drawn["after"] <= 24 + 16
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
-    def test_the_list_hangs_from_the_tabs_line_and_keeps_the_left_edge(
+    def test_the_list_and_the_diff_are_two_blocks_under_the_tabs(
         self, page: Page, live_dashboard_url: str
     ) -> None:
         self._open(page, live_dashboard_url, 1440)
@@ -1826,14 +1811,14 @@ class TestATasksChanges:
                 return Math.round(range.getBoundingClientRect().left - left);
             };
             const box = (selector) => main.querySelector(selector).getBoundingClientRect();
-            const files = box(".task-changes__files"), diff = box(".task-changes__diff");
+            const files = box(".task-changes__files"), diff = box(".task-diff");
             return {
                 edges: ["h1", ".tabs__link", ".task-changes__compared", ".file-pick"].map(words),
                 under: [files, diff].map((part) => Math.round(part.top - box(".tabs").bottom)),
                 beside: Math.round(diff.left - files.right),
             };
         }""")
-        assert drawn == {"edges": [24, 24, 24, 24], "under": [0, 0], "beside": 0}
+        assert drawn == {"edges": [20, 20, 39, 39], "under": [20, 20], "beside": 20}
 
     def test_on_a_phone_a_file_is_reached_and_left_by_touch(self, browser, live_dashboard_url: str) -> None:
         context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
@@ -1844,7 +1829,7 @@ class TestATasksChanges:
             heading = page.get_by_role("heading", name=self.FILES[4])
             assert file.bounding_box()["y"] < page.get_by_role("group", name="Diff").bounding_box()["y"]
             file.tap()
-            expect(heading).to_be_focused()
+            expect(page.locator(".task-diff")).to_be_focused()
             expect(heading).to_be_in_viewport(ratio=1)
             page.get_by_role("button", name="Files", exact=True).tap()
             expect(file).to_be_focused()
@@ -1869,6 +1854,350 @@ class TestATasksChanges:
                 };
                 return drawn(el) || drawn(el.closest("tr") ?? el);
             }""")
+
+
+class TestTheLook:
+    """docs/design/look/README.md, measured on every route: blocks, bands, distances, contrast, and what a finger needs."""
+
+    _PROJECT = f"/dashboard/projects/{_PROJECT_ID}"
+    _LISTS = {
+        "the backlog": ("backlog", ""), "an opened task": ("backlog", "?task=E2E-382"),
+        "the findings": ("findings", ""), "an opened finding": ("findings", "?finding=E2E-F431"), "the notes": ("notes", ""),
+    }
+    _SPRINT = {"a sprint": "", "its board": "/board", "its activity": "/activity", "its checks": "/checks"}
+    _TASK = {"a task": "", "its timeline": "/timeline", "its reviews": "/checks", "its runs": "/activity"}
+    _PLAIN = {
+        "projects": "/dashboard", "a project": _PROJECT, "the finished sprints": f"{_PROJECT}/finished-sprints",
+        "a project's activity": f"{_PROJECT}/activity", "a waiting task": f"/dashboard/tasks/{_TASK_TODO_ID}",
+        "the command line": "/dashboard/device", "nowhere": "/dashboard/nowhere",
+    }
+    ROUTES = [*_PLAIN, *_LISTS, *_SPRINT, *_TASK, "its changes", *TestSettingsWorkflowsAndMachines.PAGES]
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    def _open(self, page: Page, url: str, where: str, width: int) -> None:
+        if where in self._LISTS:
+            tab, query = self._LISTS[where]
+            TestBacklogFindingsAndNotes()._open(page, url, tab, width, query=query)
+        elif where in self._SPRINT:
+            path = self._SPRINT[where]
+            if path in ("", "/board"):
+                TestSprintListAndBoard()._open(page, url, path, width)
+            else:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.goto(f"{url}/dashboard/sprints/{_SPRINT_ID}{path}")
+        elif where in self._TASK:
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/timeline", self._with_many_steps)
+            TestATasksPages()._open(page, url, self._TASK[where], width)
+        elif where == "its changes":
+            TestATasksChanges()._open(page, url, width, lines=[f"line {number}" for number in range(1, 30)])
+        elif where in self._PLAIN:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(url + self._PLAIN[where])
+        else:
+            TestSettingsWorkflowsAndMachines._open(page, url, TestSettingsWorkflowsAndMachines.PAGES[where], width)
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("main").locator("h1, h2, table, p").first).to_be_attached()
+        page.evaluate("document.fonts.ready.then(() => null)")
+
+    @staticmethod
+    def _with_many_steps(route) -> None:
+        """A task's timeline whose band has all it can have: the workflow, the steps folded away with a person's move among them, and a link."""
+        move = {"kind": "move", "at": "2024-12-15T22:41:06Z", "from_step": "test", "to_step": "develop", "outcome": "failure", "made_by": "step",
+                "actor": None, "reason": None, "subject": None, "run_id": None, "visit": None, "conditions": None, "rested_on": None,
+                "led_to": None, "passed_over": []}
+        by_a_person = {"made_by": "override", "outcome": "move", "actor": "ada", "reason": "Merge main into the branch first."}
+        entries = [{**move, "id": f"tr-{number}", "seq": number, **(by_a_person if number == 3 else {})} for number in range(1, 25)]
+        instance = {"id": "wfi-1", "owner_kind": "task", "owner_id": _TASK_BLOCKED_ID, "workflow_id": "development", "digest": "e7b224b90bd941a4",
+                    "chosen_by": "project", "rule_position": None, "rule_text": None, "started_at": "2024-12-15T22:40:51Z", "ended_at": None}
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "instance": instance, "entries": entries})
+
+    def test_every_route_is_measured(self) -> None:
+        """A page that is added is measured too: every route of the table in routes.js has one here."""
+        table = (Path(__file__).parents[1] / "frontend/src/app/routes.js").read_text(encoding="utf-8")
+        named = set(re.findall(r'^    name: "([a-z-]+)"', table, re.MULTILINE))
+        assert named == {
+            "workspace", "workspace-settings", "definitions", "people", "machines", "machines-resources", "machine-resource",
+            "worker", "set-password", "device", "project", "project-sprints", "project-backlog", "project-findings",
+            "project-notes", "project-activity", "project-resources", "project-resource", "project-finished", "project-settings",
+            "project-settings-workflow", "project-settings-roles", "project-settings-people", "project-settings-notes",
+            "sprint", "sprint-board", "sprint-activity", "sprint-checks", "task", "task-timeline", "task-changes",
+            "task-checks", "task-activity", "key",
+        }, "add the new route to TestTheLook.ROUTES, then here"
+
+    @pytest.mark.parametrize("where", ROUTES)
+    def test_every_block_has_its_band_and_its_distance(self, page: Page, live_dashboard_url: str, where: str) -> None:
+        """At every width, and on a phone every action is as high as a finger needs."""
+        self._open(page, live_dashboard_url, where, 1440)
+        broken = {}
+        for width in (1440, 1920, 1024, 760, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(60)
+            seen = look_support.measure(page)
+            seen.pop("blocks")
+            broken.update({f"{rule} at {width}": found for rule, found in seen.items() if found})
+        assert broken == {}
+
+    @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside the Manager"])
+    def test_a_band_with_no_room_goes_on_on_another_line(self, page: Page, live_dashboard_url: str, beside: bool) -> None:
+        """A workflow's name with a note and four things to do, in a page that is neither a phone's nor wide: no title gives letters up to them."""
+        def changed_here(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "workflows": [{**each, "origin": "changed"} for each in answer.json()["workflows"]]})
+
+        page.route(f"**/api/v1/projects/{_PROJECT_ID}/definitions", changed_here)
+        widths = (1200, 1280) if beside else (768, 800, 834, 900, 1024)
+        self._open(page, live_dashboard_url, "workflow", widths[0])
+        band = page.locator("#workflow-drawn").locator("..")
+        expect(band).to_contain_text("changed for this project")
+        if beside:
+            page.get_by_role("button", name="Manager", exact=True).click()
+            expect(page.locator(".manager-slot")).to_be_visible()
+        for width in widths:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(60)
+            seen = look_support.measure(page)
+            assert {rule: seen[rule] for rule in ("band", "gap", "sideways") if seen[rule]} == {}, width
+            # Its title is in one line, and what stands beside it in one more.
+            assert band.bounding_box()["height"] <= 80, width
+
+    def test_needs_you_is_the_lightest_block_and_the_first(self, page: Page, live_dashboard_url: str) -> None:
+        for where in ("projects", "a project", "a sprint", "a task"):
+            self._open(page, live_dashboard_url, where, 1440)
+            expect(page.locator(".section--needs")).to_have_count(1)
+            assert page.evaluate("""() => {
+                const needs = document.querySelector(".section--needs"), style = getComputedStyle(needs);
+                return [style.backgroundColor, style.borderTopColor, getComputedStyle(needs.querySelector(".section-heading")).backgroundColor,
+                    needs === document.querySelector("main .section")];
+            }""") == ["rgb(30, 35, 41)", "rgb(69, 77, 89)", "rgb(39, 45, 53)", True], where
+
+    #: What is on the frame, and what may be behind a text: half of the strongest line, or nearly nothing.
+    _FRAME = ".bar, .strip"
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024])
+    def test_the_frame_s_text_is_read_over_the_strongest_line(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        for where in ("projects", "a project", "a sprint", "a task", "a project's activity"):
+            self._open(page, live_dashboard_url, where, width)
+            texts = look_support.on_the_frame(page, self._FRAME)
+            assert len(texts) >= 7
+            assert [each for each in texts if each["worst"] < 4.5] == [], where
+
+    def test_on_a_phone_the_top_bar_is_plain_and_the_menu_has_the_pattern(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "a project", 390)
+        images = "(el) => [el, ...el.querySelectorAll('*')].map((each) => getComputedStyle(each).backgroundImage).filter((image) => image.includes('arcs-')).length"
+        assert page.locator(".strip").evaluate(images) == 0
+        page.locator(".strip__menu").first.click()
+        drawer = page.locator(".bar--drawer")
+        expect(drawer).to_be_visible()
+        assert drawer.evaluate(images) == 1
+        texts = look_support.on_the_frame(page, ".bar--drawer")
+        assert len(texts) >= 6 and [each for each in texts if each["worst"] < 4.5] == []
+
+    @pytest.mark.parametrize("width", [1920, 1440, 1024])
+    def test_the_arcs_are_one_band_and_stay_where_they_are(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        """From the window's right edge along the top bar, round the wordmark's corner and down to the left bar's foot."""
+        self._open(page, live_dashboard_url, "an opened finding", width)
+        page.get_by_role("main").evaluate("(main) => { main.style.minHeight = '3000px'; }")
+        before = look_support.frame_picture(page)
+        page.evaluate("scrollTo(0, 1500)")
+        assert page.evaluate("scrollY") == 1500
+        assert look_support.frame_picture(page) == before
+        seams = look_support.seams(page)
+        assert [each["name"] for each in seams if not each["whole"] or not each["lines"]] == [], seams
+        assert len(seams) == 2 + (width - 232 - 1) // 232 + 4
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    @pytest.mark.parametrize("where", ["", "set-password/s3cret"], ids=["sign in", "set a password"])
+    def test_signing_in_has_the_pattern_over_the_window_and_none_behind_the_form(
+        self, page: Page, live_dashboard_url: str, where: str, width: int
+    ) -> None:
+        page.route("**/api/v1/auth/password-links/*", lambda route: route.fulfill(
+            json={"login": "ada", "name": "Ada Lovelace", "has_password": True}))
+        page.route("**/api/v1/session", lambda route: route.fulfill(
+            status=401, json={"error": "Sign in first.", "code": "unauthorized"}))
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_dashboard_url}/dashboard/{where}")
+        expect(page.locator(".signed-out form")).to_be_visible()
+        page.evaluate("document.fonts.ready.then(() => null)")
+        seen = look_support.measure(page)
+        assert {rule: found for rule, found in seen.items() if found} == {}
+        texts = look_support.on_the_frame(page, ".signed-out__brand, .centred__foot")
+        assert texts and [each for each in texts if each["worst"] < 4.5] == []
+        # Every corner of the window has lines, and behind the wordmark there is next to nothing of them.
+        light = look_support.lightest(page, ".signed-out__brand .logo")
+        assert min(light["corners"]) >= 100 and light["behind"] <= 45, light
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_what_opens_over_a_page_is_read_and_reached(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        def holds(name: str) -> None:
+            seen = look_support.measure(page)
+            assert {rule: seen[rule] for rule in ("contrast", "touch", "sideways") if seen[rule]} == {}, name
+
+        self._open(page, live_dashboard_url, "a project", width)
+        page.get_by_role("button", name="New sprint").first.click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_be_visible()
+        # A dialog has no blocks in it.
+        assert dialog.evaluate("""(el) => [getComputedStyle(el).borderRadius, getComputedStyle(el).backgroundColor,
+            el.querySelectorAll(".section").length]""") == ["12px", "rgb(27, 32, 38)", 0]
+        holds("the dialog")
+        page.keyboard.press("Escape")
+        page.locator(".menu__trigger:visible").last.click()
+        expect(page.get_by_role("menu")).to_be_visible()
+        holds("a menu")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Manager", exact=True).click()
+        expect(page.locator(".manager-slot")).to_be_visible()
+        holds("the side bar")
+        if width == 390:
+            page.keyboard.press("Escape")
+            page.locator(".strip__menu").first.click()
+            expect(page.locator(".bar--drawer")).to_be_visible()
+            holds("the menu of a phone")
+
+    #: Every form and list with radio buttons or check boxes: where it is, what opens it, and how many choices it has at least.
+    _CHOICES = {
+        "a question's answers": ("a task", lambda page: None, 3),
+        "a role's tools": ("roles", lambda page: (
+            page.get_by_role("button", name=re.compile("^Edit")).first.click(), page.get_by_role("checkbox", name=re.compile("^Every tool")).uncheck()), 10),
+        "how a task ends": ("a waiting task", lambda page: page.get_by_role("button", name="Close", exact=True).click(), 2),
+        "what a task waits for": ("a sprint", lambda page: (
+            page.get_by_role("button", name="New task", exact=True).click(), page.get_by_text("Make it wait for other tasks").click()), 2),
+        "tasks for a sprint": ("the backlog", lambda page: (
+            page.goto(page.url.replace(f"projects/{_PROJECT_ID}/backlog", f"sprints/{_SPRINT_ID}")),
+            page.get_by_role("button", name="Add from backlog", exact=True).click()), 2),
+        "a token's scopes": ("workspace", lambda page: page.get_by_role("button", name="New token", exact=True).first.click(), 1),
+        "an administrator": ("people", lambda page: page.get_by_role("button", name="Add a person", exact=True).click(), 1),
+        "a note for every project": ("a worker", lambda page: page.get_by_role("button", name="Write a note", exact=True).click(), 1),
+    }
+
+    @pytest.mark.parametrize("what", _CHOICES)
+    def test_a_choice_is_touched_on_its_whole_row(self, page: Page, live_dashboard_url: str, what: str) -> None:
+        """On a phone: at least 36px each, on its words as on its box, and none of it the next one's."""
+        def asks(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), **_ASKED})
+
+        where, opens, count = self._CHOICES[what]
+        self._open(page, live_dashboard_url, where, 390)
+        if where == "a task":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}", asks)
+            page.reload()
+        opens(page)
+        choices = page.locator("label").filter(has=page.locator("input[type=checkbox], input[type=radio]"))
+        expect(choices.nth(count - 1)).to_be_visible()
+        seen = look_support.measure(page)
+        assert {rule: seen[rule] for rule in ("contrast", "touch", "sideways") if seen[rule]} == {}
+        assert min(choices.evaluate_all("(all) => all.map((each) => each.getBoundingClientRect().height)")) >= 36
+
+    #: Documents a merge changed, one after the other and before one that nothing changed, and frozen files a later step changed.
+    _RESTS_ON = {
+        "rests_on": [
+            {"path": f"docs/adr/ADR-00{number}-a-decision-with-a-rather-long-name.md", "heading": "2. What is kept", "commit": "4b19f07" + "0" * 33,
+             "changed": {"task_key": "E2E-7", "commit": "8d00b25" + "0" * 33, "default_commit": "9e00c26" + "0" * 33} if number < 53 else None}
+            for number in (51, 52, 53, 54)
+        ],
+        "frozen": {"step": "plan", "commit": "4b19f07" + "0" * 33, "head": "8d00b25" + "0" * 33, "files": ["tests/a.py", "tests/b.py", "tests/c.py"],
+                   "touched": [{"path": "tests/a.py", "step": "develop"}, {"path": "tests/b.py", "step": "develop"}]},
+    }
+
+    @staticmethod
+    def _with_what_it_was_given(route) -> None:
+        """A timeline of three visits, the last one given what the two before it said."""
+        def visit(step: str, *records: dict) -> dict:
+            run = {"id": f"run-{step}", "role_id": "developer", "backend": "claude_code", "model": "m", "cost_usd": 0.4, "started_at": "2024-12-15T22:41:06Z",
+                   "start_read_from": "step_started", "given": [], "sent": [], "added": [], "kept": {"run": True, "prompt": True, "events": True}}
+            parts = [{"name": name, "size": 2822, "place": "field", "digest": "fb32" * 16, "change": None, "records": found}
+                     for name, found in (("task_title", []), ("feedback", list(records)), ("branch_name", []))]
+            return {"kind": "visit", "step": step, "visit": 1, "shares_number": False, "run_id": run["id"], "runs": [run],
+                    "started_at": run["started_at"], "start_read_from": "step_started", "ended_at": "2024-12-15T22:51:06Z", "open": False,
+                    "started_from": None, "subject": None, "engine": [], "said": [], "moves": [], "move_out": None,
+                    "given": {"run_id": run["id"], "read_from": "prompt", "compared_with_visit": None, "compared_with_run": None, "parts": parts, "removed": []}}
+
+        handed_on = [{"kind": "run", "id": "run-test"}, {"kind": "run", "id": "run-develop"}, {"kind": "run", "id": "run-of-another-day"}]
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "entries": [visit("develop"), visit("test"), visit("review", *handed_on)]})
+
+    @staticmethod
+    def _given_opened(page: Page) -> None:
+        for fold in page.get_by_role("button", name=re.compile("^What it was given")).all():
+            fold.click()
+
+    @staticmethod
+    def _change_opened(page: Page) -> None:
+        page.get_by_role("button", name="See what changed").first.click()
+        expect(page.locator(".dialog .diff__line--add")).to_be_visible()
+
+    @staticmethod
+    def _folder_picked(page: Page) -> None:
+        for folder in ("frontend", "src", "app"):
+            page.locator(".folder-pick").filter(has_text=folder).click()
+
+    #: What the pages of these tests do not have by themselves: where it is, how it is opened, and what a finger then has to reach.
+    _STATES = {
+        "documents that changed": ("a task", lambda page: None, [("See what changed", 2), ("Mark as read", 2), ("Accept", 3)]),
+        "what changed in one": ("a task", _change_opened, []),
+        "what a step was given": ("its timeline", _given_opened, [("From Develop", 1), ("From Test", 1), ("From the run run-of-another-day", 1)]),
+        "a folder that was picked": ("its changes", _folder_picked, [("All files", 1), ("frontend", 1), ("src", 1)]),
+        "a finding with others under it": ("an opened finding", lambda page: None, [("E2E-F9", 3)]),
+    }
+
+    @pytest.mark.parametrize("what", _STATES)
+    def test_what_opens_in_a_page_is_touched_on_its_whole_height(self, page: Page, live_dashboard_url: str, what: str) -> None:
+        """On a phone, in the states that a page has only with some records: at least 36px each, and nothing else over them."""
+        def filled(**more: object):
+            def answer_with(route) -> None:
+                answer = route.fetch()
+                route.fulfill(response=answer, json={**answer.json(), **more})
+            return answer_with
+
+        where, opens, reached = self._STATES[what]
+        if where == "its changes":
+            changes = TestATasksChanges()
+            changes.FILES = [f"{folder}/part{number}.jsx" for folder in ("docs", "frontend/src/app", "frontend/src/ui", "tests") for number in range(9)]
+            changes._open(page, live_dashboard_url, 390, lines=["one", "two"])
+        else:
+            self._open(page, live_dashboard_url, where, 390)
+        if where == "a task":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}", filled(**self._RESTS_ON))
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/documents/diff?**", lambda route: route.fulfill(json={
+                "diff": "@@ -8,3 +8,3 @@\n one\n-two\n+three\n four\n", "truncated": False, "cap_chars": 200000, "total_chars": 40}))
+        elif where == "its timeline":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/timeline", self._with_what_it_was_given)
+        elif where == "an opened finding":
+            finding = next(each for each in _FINDINGS if each["finding_key"] == "E2E-F431")
+            under = [{"id": f"finding-9{number}", "finding_key": f"E2E-F9{number}", "title": "The same"} for number in range(3)]
+            page.route(f"**/api/v1/projects/{_PROJECT_ID}/findings/E2E-F431", lambda route: route.fulfill(json={**finding, "duplicates": under}))
+        if where != "its changes":
+            page.reload()
+            page.wait_for_load_state("networkidle")
+        expect(page.locator("main h2").filter(visible=True).first).to_be_visible()
+        opens(page)
+        for name, count in reached:
+            expect(page.locator("a, button").filter(has_text=re.compile(f"^{name}")).filter(visible=True)).to_have_count(count)
+        seen = look_support.measure(page)
+        assert {rule: seen[rule] for rule in ("band", "contrast", "touch", "sideways") if seen[rule]} == {}
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_what_a_press_came_to_is_as_far_from_the_frame_as_a_block(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "a sprint", width)
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/pause", lambda route: route.fulfill(status=409, json={"error": "It is paused already.", "code": "conflict"}))
+        page.get_by_role("button", name="Pause", exact=True).click()
+        expect(page.locator(".page-notice")).to_contain_text("It is paused already.")
+        assert look_support.measure(page)["gap"] == []
+
+    def test_the_pattern_is_served_by_foreman(self, page: Page, live_dashboard_url: str) -> None:
+        self._open(page, live_dashboard_url, "projects", 1440)
+        files = page.evaluate("performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => name.endsWith('.svg'))")
+        assert sorted(re.sub(r".*/(arcs-[a-z]+(?:-in)?).*", r"\1", name) for name in files) == ["arcs-bar", "arcs-header"]
+        for name in files:
+            answer = page.request.get(name)
+            assert name.startswith(live_dashboard_url) and answer.status == 200
+            assert answer.headers["content-type"].startswith("image/svg+xml")
 
 
 class TestAPickedStep:
@@ -1953,6 +2282,7 @@ class TestTheSideBarAndTheSmallPages:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"{live_dashboard_url}/dashboard/{path}")
         expect(page.locator(".with-details__aside")).to_be_visible()
+        expect(page.locator(".with-details__main > *").first).to_be_visible()
         assert page.evaluate(self._COLUMNS) == {"beside": True, "under": False, "sideways": False}
         toggle = page.get_by_role("button", name=bar, exact=True)
         toggle.click()

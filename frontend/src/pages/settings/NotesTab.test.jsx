@@ -60,13 +60,13 @@ async function open(options) {
 beforeEach(() => window.localStorage.clear());
 
 describe("the Notes tab", () => {
-  it("is a tab of the project's Settings, and its amber count is what waits", async () => {
+  it("is a tab of the project's Settings, and its white number is what waits", async () => {
     await open();
     const tabs = screen.getByRole("navigation", { name: "Project settings" });
     const tab = await within(tabs).findByRole("link", { name: "Notes 3" });
     expect(tab).toHaveAttribute("href", PAGE);
     expect(tab).toHaveAttribute("aria-current", "page");
-    expect(within(tab).getByText("3")).toHaveClass("tabs__count--attention");
+    expect(within(tab).getByText("3")).toHaveClass("waiting");
     const bar = within(screen.getByRole("navigation", { name: "Foreman" }));
     expect(bar.getByRole("link", { name: /^Settings/ })).toHaveAttribute("aria-current", "page");
     expect(bar.getByRole("link", { name: /^Backlog/ })).toHaveTextContent(/^Backlog$/);
@@ -111,9 +111,9 @@ describe("the Notes tab", () => {
     expect(actions("FOR-N8")).toEqual(["Discard"]);
   });
 
-  it("keeps what was discarded or has ended behind a line that opens, with nothing to do", async () => {
+  it("keeps what was discarded or has ended behind its band, which opens, with nothing to do", async () => {
     await open();
-    const line = await screen.findByRole("button", { name: "2 earlier notes, discarded or ended" });
+    const line = await screen.findByRole("button", { name: "Earlier notes 2 discarded or ended" });
     expect(screen.queryByText("Text of FOR-N6")).toBeNull();
     fireEvent.click(line);
     expect(item("FOR-N6")).toHaveTextContent(/Discarded by ana.*discarded: “No longer true”/);

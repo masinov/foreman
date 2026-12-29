@@ -178,6 +178,7 @@ export function Shell({ navigation, toggle = null, side = null, sideOpen = false
       ) : null}
       <div className="shell__column">
         <header className="strip">
+          <div className="strip__words">
           {(phone && !parent) || (!phone && hidden) ? (
             <button
               type="button"
@@ -195,6 +196,7 @@ export function Shell({ navigation, toggle = null, side = null, sideOpen = false
           <Path parent={parent} phone={phone} />
           <div className="strip__title" ref={setTitle} />
           <div className="strip__acts" ref={setActs} />
+          </div>
           <div className="strip__right">
             <div className="strip__find" onClick={onFindClick}>
               <Find projects={navigation.projects} project={navigation.project} fieldRef={findRef} onLeave={leaveFind} phone={phone} />

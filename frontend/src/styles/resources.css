@@ -64,16 +64,21 @@
 /* The list keeps the focus when what had it is gone; it is no control itself. */
 .resources:focus,
 .notes-tab:focus,
-.machines__tab:focus {
+.machines-tab:focus {
   outline: none;
   box-shadow: none;
 }
 
 .resources:focus-visible,
 .notes-tab:focus-visible,
-.machines__tab:focus-visible {
+.machines-tab:focus-visible {
   outline: var(--line-width) solid var(--color-focus);
   box-shadow: var(--focus-ring);
+}
+
+/* A list that is not a table alone begins as any block does. */
+.notes__list {
+  margin-block: calc(-0.5 * var(--item-gap));
 }
 
 /* Notes: about a machine or a resource, and a project's (docs/design/look/21-notes.html) */
@@ -108,24 +113,15 @@
   font-weight: var(--font-weight-regular);
 }
 
-/* A row as a table's: its ground runs from edge to edge. */
+/* A row as a table's: its ground runs from border to border. */
 .note {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
   margin-inline: calc(-1 * var(--bleed));
-  padding: var(--row-padding) var(--bleed);
-}
-
-.note + .note::before {
-  content: "";
-  position: absolute;
-  inset: 0 var(--bleed) auto;
-  height: var(--line-width);
-  background: var(--color-line-row);
+  padding: calc(var(--item-gap) / 2) var(--bleed);
 }
 
 .note:hover {
@@ -187,13 +183,4 @@
   .note__words {
     flex-basis: 100%;
   }
-}
-
-/* A list right under the tabs has its column labels under their line, as a table there has. */
-.section--plain:has(> :is(.resources, .machines__tab):first-child > .table-scroll:first-child) {
-  padding-top: 0;
-}
-
-.section:has(> :is(.resources, .machines__tab):last-child) {
-  padding-bottom: 0;
 }

@@ -95,7 +95,7 @@ export function TellAgent({ task, running, onSent }) {
         />
         <div className="manager__actions">
           <div className="manager__send">
-            <Button type="submit" small disabled={busy}>
+            <Button type="submit" disabled={busy}>
               {busy ? "Saving…" : "Save for next step"}
             </Button>
           </div>

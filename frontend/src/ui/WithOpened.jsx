@@ -122,7 +122,7 @@ export function OpenedGroup({ title, fact = null, onClose, children }) {
       actions={
         <>
           {fact}
-          <Button small iconOnly variant="ghost" icon="close" className="with-opened__close" aria-label="Close" onClick={onClose} />
+          <Button iconOnly variant="ghost" icon="close" className="with-opened__close" aria-label="Close" onClick={onClose} />
         </>
       }
     >

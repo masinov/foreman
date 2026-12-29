@@ -23,7 +23,7 @@ function BranchTests({ tests }) {
       {later ? (
         `${plural(later, "commit")} since the last tested one`
       ) : (
-        <span className={passed ? "tone-added" : "tone-failed"}>{passed ? "Pass" : "Fail"}</span>
+        <span className={passed ? undefined : "tone-failed"}>{passed ? "Pass" : "Fail"}</span>
       )}
       <p className="cell-under">
         <Mono>{shortSha(tests.commit)}</Mono>, {formatNear(tests.at)}:{" "}

@@ -16,16 +16,16 @@ import { useNeedsYou } from "./useNeedsYou";
 
 import "../../styles/lists.css";
 
-/** What may be done about an item, the main thing first: a question's options, or the rest. */
+/** What may be done about an item: a question's options or, with the one that is asked for last and white, the rest. */
 function Actions({ item, needs, onAsk, options = false }) {
   const actions = needs.actionsOf(item).filter((action) => Boolean(action.option) === options);
-  return actions.map((action) => {
+  const main = options ? null : actions[0];
+  return (options ? actions : actions.slice().reverse()).map((action) => {
     const doing = needs.pending === `${itemId(item)}:${action.key}`;
     return (
       <Button
         key={action.key}
-        variant={action.quiet && !action.href ? "ghost" : "ordinary"}
-        small
+        variant={options ? "ordinary" : action === main ? "primary" : "ghost"}
         className={action.option ? "needs-you__option" : ""}
         disabled={needs.pending !== null && !action.href}
         aria-label={action.option ? undefined : action.name}
@@ -87,7 +87,7 @@ function Item({ item, needs, onAsk, everyProject }) {
         <p className="needs-you__head">
           {everyProject ? <span>{item.project_name}</span> : null}
           {key ? <Figures quiet>{key}</Figures> : null}
-          <span className="needs-you__kind">{kindWords(item)}</span>
+          <span>{kindWords(item)}</span>
           <Figures quiet>{formatSince(item.since)}</Figures>
         </p>
         {asked ? (
@@ -141,7 +141,7 @@ export function NeedsYou({ projectId = null, sprintId = null, onChanged }) {
   const wrong = [notice?.text, list.error].filter(Boolean);
   if (!items?.length && !wrong.length) return null;
   return (
-    <Section className="needs-you" id="needs-you-title" title="Needs you" count={total || undefined} attention>
+    <Section needs className="needs-you" id="needs-you-title" title="Needs you" count={total || undefined} attention>
       {wrong.map((words) => (
         <p key={words} className="notice notice--error" role="alert">
           {words}

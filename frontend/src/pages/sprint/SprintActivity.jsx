@@ -104,7 +104,6 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
               <Button
                 key={entry.key}
                 variant="ghost"
-                small
                 className="filter-group__option"
                 aria-pressed={entry.key === filterKey}
                 onClick={() => setFilterKey(entry.key)}

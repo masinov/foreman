@@ -5,71 +5,93 @@
  * value is for. styles/rules.test.js and styles/contrast.test.js hold this.
  */
 :root {
-  /* Grounds. A page has three: the frame's (the bars around it), its own, and
-     the band a section begins with. Nothing else is tinted to group it. */
-  --color-ground: #121316;
-  --color-frame: #0b0c0e;
-  --color-band: #191a1e;
-  /* A thing of its own on the page: a board card, a message, a graph's step. */
-  --color-raised: #1a1b1f;
-  /* The search in the top bar. */
-  --color-search: #16171a;
-  /* What floats (a menu, a dialog, a toast), and the ordinary button. */
-  --color-popover: #1c1d21;
-  --color-field: #0c0d0f;
+  /* Grounds. The page, a block on it and the band a block begins with. */
+  --color-ground: #0a0b0d;
+  --color-block: #101215;
+  --color-band: #181b20;
+  /* What stands on a block: an ordinary button, a board card, a graph's step. */
+  --color-raised: #1b1e24;
+  --color-raised-hover: #252931;
+  /* What floats: a menu, a dialog, a toast. */
+  --color-popover: #1b2026;
+  --color-field: #0a0b0d;
+  /* What runs now: a part of a block, or a row. */
+  --color-running-ground: #131d29;
+  --color-running-line: #263a50;
+  /* What waits for a person: the lightest block, and no other has these three. */
+  --color-needs: #1e2329;
+  --color-needs-band: #272d35;
+  --color-needs-line: #454d59;
+  /* The frame: the left bar and the top bar. */
+  --color-frame: #090d12;
+  --color-frame-line: #24394b;
+  --color-frame-selected: #17324a;
+  --color-frame-field: #080d12;
   --color-hover: rgba(255, 255, 255, 0.035);
-  --color-selected: rgba(255, 255, 255, 0.07);
+  --color-selected: rgba(255, 255, 255, 0.06);
   --color-code: rgba(255, 255, 255, 0.06);
-  --color-backdrop: rgba(0, 0, 0, 0.3);
+  --color-backdrop: rgba(0, 0, 0, 0.45);
 
-  /* Text. The quiet one is read on the page, the frame, a band, a raised
-     thing, a field and a row under the pointer: it is three steps lighter than
-     the drawings' #7e8189, which falls under 4.5 to 1 on a band. On a popover
-     or a selected ground it still falls under it, so a rule that sets one of those grounds makes quiet text
-     secondary there (contrast.test.js). */
-  --color-text: #edeef0;
-  --color-text-secondary: #a4a7ae;
-  --color-text-quiet: #81848c;
+  /* The frame's pattern: one band of nine lines (docs/design/look/arcs-*.svg).
+     Its files name their own blues. */
+  --image-arcs-bar: url("../patterns/arcs-bar.svg");
+  --image-arcs-header: url("../patterns/arcs-header.svg");
+  --image-arcs-sign-in: url("../patterns/arcs-sign-in.svg");
+  /* How far above the window a tile begins, in the left bar and in the top bar alike, so that the bands join. */
+  --arcs-top: -88px;
+  --arcs-sign-in-size: 464px;
+  /* What lies over the lines: dimmed behind the wordmark and the menu, gone
+     behind the top bar's words and buttons, the bar's foot and the form of a
+     page that is not signed in. */
+  --color-arcs-dimmed: rgba(9, 13, 18, 0.55);
+  --color-arcs-gone: rgba(9, 13, 18, 0.9);
+  --arcs-fade: 28px;
+  --arcs-fade-menu: 120px;
+  --arcs-fade-foot: 48px;
+  --arcs-clearing: 400px 430px at 50% 47%;
 
-  /* Meaning. Colour marks what is not finished. */
-  --color-attention: #e3a93c;
-  --color-running: #6aa5ec;
-  --color-danger: #ea7070;
+  /* Text. The quiet one is read on everything but the needs band and a
+     selected item of a menu (contrast.test.js): what stands there is secondary. */
+  --color-text-strong: #f3f4f5;
+  --color-text: #d6d9dd;
+  --color-text-secondary: #a4a9b1;
+  --color-text-quiet: #868b94;
+
+  /* Meaning: a colour says one thing. */
+  --color-running: #7ab4f2;
+  --color-danger: #ef7b7b;
   --color-added: #58b98a;
   /* The lines of a diff: the green and the red at 10%. */
   --color-added-ground: rgba(88, 185, 138, 0.1);
-  --color-removed-ground: rgba(234, 112, 112, 0.1);
+  --color-removed-ground: rgba(239, 123, 123, 0.1);
 
-  /* The primary button, and the button that confirms what cannot be undone. */
+  /* The white button and the white number, and the button that confirms what cannot be undone. */
   --color-primary: #edeef0;
   --color-primary-hover: #ffffff;
   --color-on-primary: #111214;
-  --color-danger-hover: #f08585;
-  --color-ordinary-hover: #25262a;
+  --color-danger-hover: #f39292;
 
   /* Lines */
-  --color-line-frame: #2b2d32;
-  --color-line-row: #1e2024;
-  --color-line-popover: #2c2e33;
-  --color-line-drawing: #4a4d54;
-  --color-border-control: #303238;
-  --color-border-popover: #33353b;
-  --color-border-checkbox: #4b4e56;
+  --color-line: #2b2f36;
+  --color-line-popover: #363c45;
+  --color-line-drawing: #515963;
+  --color-border-control: #454d59;
   --line-width: 1px;
-  --line-width-tab: 1.5px;
+  --line-width-tab: 2px;
   --line-width-checkbox: 1.25px;
   /* How far an underline sits below the text of a link under the pointer. */
   --underline-offset: 3px;
 
   /* Focus: a border and a ring, on everything that takes the keyboard. */
-  --color-focus: #6aa5ec;
-  --focus-ring: 0 0 0 3px rgba(106, 165, 236, 0.22);
+  --color-focus: #7ab4f2;
+  --focus-ring: 0 0 0 3px rgba(122, 180, 242, 0.22);
 
   /* Shape: the radius grows with the thing. */
   --radius-code: 4px;
+  --radius-control: 5px;
   --radius-item: 6px;
-  --radius-control: 7px;
-  --radius-row: 8px;
+  --radius-field: 7px;
+  --radius-block: 8px;
   --radius-menu: 10px;
   --radius-dialog: 12px;
   --radius-round: 50%;
@@ -81,18 +103,20 @@
   /* Type */
   --font-sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --font-size-title: 20px;
-  /* The page's name in the top bar, and on a phone. */
-  --font-size-strip-title: 16px;
-  --font-size-strip-title-phone: 15px;
-  --font-size-title-phone: 18px;
-  --font-size-switcher-phone: 17px;
-  --font-size-dialog-title: 15px;
+  /* The levels: the name of a sprint, a task or the work, a page's in the top
+     bar, the path there, a task that runs, a block's title. */
+  --font-size-title: 22px;
+  --font-size-page: 21px;
+  --font-size-path: 16px;
+  --font-size-running: 15.5px;
+  --font-size-block-title: 15px;
+  --font-size-said: 14.5px;
   --font-size-body: 13.5px;
   --font-size-button: 13px;
-  --font-size-button-small: 12.5px;
-  --font-size-label: 12px;
-  --font-size-key-cap: 11px;
+  /* What is said of a thing, a column's name. */
+  --font-size-small: 12.5px;
+  --font-size-key-cap: 12px;
+  --font-size-waiting: 11px;
   /* Code beside text: a share of the size around it. */
   --font-size-mono: 0.89em;
   /* Code on its own: a diff. */
@@ -101,13 +125,13 @@
   --font-weight-medium: 500;
   --font-weight-strong: 600;
   --line-height-title: 28px;
-  --line-height-title-phone: 24px;
+  --line-height-path: 24px;
   --line-height-body: 20px;
   --line-height-prose: 22px;
-  --line-height-label: 16px;
-  --letter-spacing-title: -0.017em;
+  --line-height-small: 18px;
+  --letter-spacing-title: -0.015em;
   /* The longest comfortable line of prose. */
-  --text-measure: 70ch;
+  --text-measure: 104ch;
 
   /* Identity: the wordmark is the name set in its own typeface, and stays as
      it was (owner, 2026-12-26). */
@@ -119,10 +143,8 @@
   --logo-lift: -1px;
   /* Signed out, the wordmark stands alone above one form, with controls a
      size up from the dashboard's. */
-  --logo-size-large: 32px;
+  --logo-size-large: 34px;
   --centred-card-width: 340px;
-  /* The card stands a little over the middle of the page. */
-  --centred-lift: 80px;
   --control-height-large: 36px;
 
   /* Distance: steps of 4px */
@@ -133,39 +155,57 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* Controls */
-  --control-height: 30px;
-  --control-height-small: 26px;
+  /* Controls. A phone's are as tall as what a finger touches (the end of this file). */
+  --control-height: 28px;
+  --field-height: 30px;
   --control-height-touch: 36px;
-  --control-padding: 12px;
-  --control-padding-small: 10px;
+  --control-padding: 11px;
+  --field-padding: 10px;
   --opacity-disabled: 0.4;
   --field-multiline-height: 76px;
   --definition-text-height: 280px;
   --checkbox-size: 15px;
+  /* From one choice to the next, each a box and its words. On a phone each has this room of its own. */
+  --choice-gap: 8px;
   /* A check box and a radio button sit this far under the text's baseline. */
   --checkbox-drop: -2.5px;
   --image-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.2 8.3 2.6 2.5 5-5.6'/%3E%3C/svg%3E");
   --image-check-some: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E");
   --image-radio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='3' fill='%23111214'/%3E%3C/svg%3E");
-  --image-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2381848c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14'/%3E%3C/svg%3E");
-  --image-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23edeef0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
+  --image-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23868b94' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14'/%3E%3C/svg%3E");
+  --image-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f3f4f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
 
   /* Icons: one grid, one stroke */
   --icon-size: 16px;
   --icon-stroke: 1.5;
   --icon-gap: 6px;
 
-  /* The one dot that stays: the top bar's Work line and the side bar. */
-  --status-dot-size: 7px;
+  /* The white number of what waits for a person. */
+  --waiting-size: 18px;
+  --waiting-padding: 5px;
+  --waiting-radius: 9px;
+
+  /* The page: blocks this far from each other and from the frame, and their
+     text this far from their border. The band of every block is as tall. */
+  --block-gap: 20px;
+  --block-padding: 18px;
+  --band-height: 45px;
+  --band-padding-end: 10px;
+  --block-space: 12px;
+  --block-space-end: 15px;
+  /* The work's own band, which has its goal and its figures too. */
+  --work-space: 17px;
 
   /* Lists */
-  --row-padding-with-button: 9px;
-  --row-height-header: 30px;
-  --row-padding: 10px;
+  --item-gap: 12px;
+  --row-padding: 7px;
+  --row-padding-running: 10px;
+  --rows-space: 5px;
+  --rows-space-end: 8px;
+  --names-space: 10px;
   /* How far a row's ground goes past its text in a dialog, and a note's anywhere. */
   --row-reach: 12px;
-  --cell-gap: 16px;
+  --cell-gap: 14px;
   --column-min-width: 120px;
   --column-figure-width: 60px;
   --column-title-width: 640px; /* a long title, in one line */
@@ -175,31 +215,25 @@
   --placeholder-bar-height: 8px;
   --placeholder-bar-width: 60%;
   --details-width: 300px;
-  --details-width-wide: 400px;
-  --details-label-width: 84px;
+  --opened-width: 352px;
+  --opened-list-width: 418px;
+  --details-label-width: 92px;
   /* A phone's list whose rows are a name and what is beside it. */
   --phone-label-width: 100px;
-  --details-row-padding: 6px;
   --count-gap: 8px;
-  --band-height: 38px;
-  --band-height-first: 37px; /* where the line over it is there already */
-  --title-row-height: 64px;
-  /* How far a table goes past the text of what holds it; a section and a dialog say more. */
+  /* How far a table goes past the text of what holds it; a block and a dialog say more. */
   --bleed: 0px;
-  --tab-height: 40px;
-  --tab-gap: 24px;
-  --control-line-height: 44px;
+  --tab-height: 44px;
+  --tab-gap: 22px;
+  /* How far the tabs' line hangs under a page's title. */
+  --tabs-lift: 16px;
   --filter-width: 260px;
-  /* Under the last thing of a section, and of the page. */
   --title-min-width: 320px;
-  /* The longest line of a sprint's goal. */
-  --goal-measure: 860px;
-  --section-space-end: 20px;
-  --page-space-end: 40px;
-  --details-space: 14px;
 
   /* Menus, dialogs, toasts. A toast is lifted by the clearance where the
      manager side bar covers the page, so it sits above its composer. */
+  --menu-item-height: 30px;
+  --menu-item-padding: 6px;
   --menu-min-width: 240px;
   --menu-note-width: 320px;
   --menu-max-height: 60vh;
@@ -257,13 +291,13 @@
   --breakpoint-manager-overlay-with-bar: 1192px;
   /* A search narrower than this is its icon alone. */
   --breakpoint-search: 120px;
-  /* Over this width of page the details column is the wider one. */
-  --breakpoint-wide: 1599px;
-  --page-gutter: 24px;
-  --strip-height: 48px;
+  --strip-height: 56px;
+  --strip-padding: 20px;
   --bar-width: 232px;
   --path-step-min: 44px;
   --strip-title-min: 72px;
+  /* The search as its icon alone, and the longest name of the side bar's button. */
+  --strip-right-min: 130px;
   --search-width: 280px;
   --bar-padding: 20px;
   --node-height: 30px;
@@ -292,12 +326,10 @@
   /* Motion. Something moves only when something is happening. */
   --motion-fast: 120ms;
   --motion-enter: 160ms;
-  --motion-breathe: 1.6s;
   --motion-rise: 4px;
   --motion-slide: 12px;
 
   /* A task: the file list beside the diff, and a run's story */
-  --changes-files-width: 300px;
   /* A diff's columns: 44px for five digits at the most, the sign, and one
      character of the text. As many lines are laid out together as DiffLines says. */
   --diff-number-width: 44px;
@@ -338,15 +370,13 @@
   /* A setting: its name, its field by what it holds, and the room a unit takes in one. */
   --setting-name-width: 170px;
   --setting-name-width-narrow: 130px; /* where two columns have little room */
-  --setting-row-padding: 7px;
   --setting-number-width: 150px;
   --setting-text-width: 220px;
   --unit-width: 80px;
-  /* A criterion's tick, and the room over and under its words. */
+  /* The number or the tick of a criterion. */
   --criteria-mark-width: 16px;
-  --criteria-row-padding: 10px;
 
-  --steps-step-width: 112px;
+  --steps-step-width: 108px;
   --steps-by-width: 96px;
   --steps-took-width: 72px;
   --steps-spend-width: 56px;
@@ -358,12 +388,22 @@
 
 @media (max-width: 760px) {
   :root {
-    --page-gutter: 16px;
+    --block-gap: 12px;
+    --block-padding: 14px;
+    --strip-padding: 14px;
+    --control-height: var(--control-height-touch);
+    --field-height: var(--control-height-touch);
+    --menu-item-height: var(--control-height-touch);
+    --choice-gap: 0px;
+    --node-height: var(--node-height-touch);
+    --switcher-height: var(--node-height-touch);
+    --arcs-sign-in-size: 232px;
+    --rows-space: 9px;
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
     --board-column-width: 280px;
-    --filter-width: 212px; /* beside its band's title, on the same line */
-    --tab-gap: 18px;
+    --tab-gap: 16px;
+    --tabs-lift: 6px;
     --dialog-top: 48px;
   }
 }

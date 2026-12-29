@@ -5,7 +5,6 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  padding-top: var(--space-4);
 }
 
 /* The drawing keeps its own size, so its words are read; past the frame it scrolls.
@@ -47,11 +46,11 @@
 .wf-node__now,
 .wf-node__over {
   fill: var(--color-text-quiet);
-  stroke: var(--color-ground);
+  stroke: var(--color-block);
   stroke-width: var(--wf-halo-width);
   stroke-linejoin: round;
   paint-order: stroke;
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-edge__label--condition {
@@ -94,12 +93,12 @@
 
 .wf-node__kind {
   fill: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-node__count {
   fill: var(--color-text);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .wf-node__now {
@@ -113,7 +112,7 @@
   margin: 0;
   padding: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   list-style: none;
 }
 

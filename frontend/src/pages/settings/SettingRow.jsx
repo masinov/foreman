@@ -3,10 +3,10 @@ import React, { useId } from "react";
 import { Section } from "../../ui/Section";
 
 /**
- * One row of a settings section: what it is called at the left, the control
+ * One row of a settings block: what it is called at the left, the control
  * at the right, and the API's refusal under the control it is about. A name
  * says what a field does; a `hint`, under the control, is only for what would
- * otherwise be got wrong (docs/design/look/README.md, "The second round").
+ * otherwise be got wrong (docs/design/look/README.md, "No explaining").
  * `children(controlProps)` renders the control; the props tie it to the label,
  * the hint and the error. `group` is for a row whose control is not one
  * input (the label is then plain text). `spoken` describes the control to who
@@ -59,7 +59,7 @@ export function ReadOnlyRow({ label, children }) {
   );
 }
 
-/** Two columns of groups, or of one group's rows, with a line between them; one under the other where there is no room. */
+/** Two columns of blocks, or of one block's rows; one under the other where there is no room. */
 export function SettingsColumns({ children }) {
   return (
     <div className="settings-columns">

@@ -72,10 +72,12 @@ export function Criteria({ task, checks = null, onChanged }) {
       note={said && review.commit ? <>at <Mono>{review.commit}</Mono>, the branch has moved since</> : null}
     >
       {rows.length ? (
-        <ul className={verified ? "criteria criteria--marked" : "criteria"} aria-label="Criteria">
+        <ol className="criteria" aria-label="Criteria">
           {rows.map(({ text, check, status }, index) => (
-            <li key={index} className={status === "verified" ? "criteria__item criteria__item--verified" : "criteria__item"}>
-              {verified ? <span className="criteria__mark">{status === "verified" ? <Icon name="check" /> : null}</span> : null}
+            <li key={index} className="criteria__item">
+              <span className="criteria__mark" aria-hidden="true">
+                {status === "verified" ? <Icon name="check" /> : index + 1}
+              </span>
               <div className="criteria__words">
                 <InlineMarkdown text={text} />
                 {check ? <span className="quiet"> ({check.origin === "planner" ? "planner" : "filed"})</span> : null}
@@ -89,7 +91,7 @@ export function Criteria({ task, checks = null, onChanged }) {
               {status === "verified" ? <span className="visually-hidden">Verified</span> : status ? <ReviewWord status={status} /> : null}
             </li>
           ))}
-        </ul>
+        </ol>
       ) : (
         <p className="empty">No acceptance criteria were filed.</p>
       )}

@@ -92,7 +92,7 @@ function Steps({ task, workflow, checks }) {
       header: "Step",
       className: "task-steps__step",
       track: "minmax(var(--steps-step-width), 0.8fr)",
-      render: (row) => <span className={isRun(row) ? undefined : "quiet"}>{row.label}</span>,
+      render: (row) => <span className={isRun(row) ? "row-subject" : "quiet"}>{row.label}</span>,
     },
     {
       key: "result",
@@ -133,10 +133,11 @@ function Steps({ task, workflow, checks }) {
     <Section
       id="task-steps"
       title="Steps"
+      names={!earlier}
       count={rows.length ? `${reached} of ${rows.length}` : undefined}
       actions={
         earlier ? (
-          <Button small variant="ghost" className="expander" aria-expanded={all} onClick={() => setAll(!all)}>
+          <Button variant="ghost" className="expander" aria-expanded={all} onClick={() => setAll(!all)}>
             <Caret direction={all ? "up" : "down"} />
             {all ? "Show only the latest" : `Show the ${earlier} earlier`}
           </Button>
@@ -148,7 +149,7 @@ function Steps({ task, workflow, checks }) {
           {workflow.error}
         </p>
       ) : null}
-      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={all ? rows : rows.slice(earlier)} below={below} hideHeader /> : null}
+      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={all ? rows : rows.slice(earlier)} below={below} running={(row) => row.stage === "here" && Boolean(task.running)} /> : null}
     </Section>
   );
 }

@@ -1,12 +1,14 @@
-/* The frame: the bar, the top bar (the strip), the page container, the side bar's slot. */
+/* The frame: the bar, the top bar (the strip), the page container, the side bar's slot.
+   Its pattern is one band of lines (docs/design/look/README.md, "The frame"): it
+   runs along the top bar, turns behind the wordmark and comes down the bar. */
 .skip-link {
   position: absolute;
   left: var(--space-2);
   top: calc(-1 * var(--strip-height));
-  padding: var(--space-1) var(--space-2);
+  padding-inline: var(--space-3);
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
   border-radius: var(--radius-item);
+  line-height: var(--control-height);
   z-index: var(--layer-toast);
 }
 
@@ -26,8 +28,8 @@
 }
 
 /* The bar: one level's pages. Its line falls the whole height of the page;
-   what is in it stays in the window, and scrolls on its own between its head
-   and its foot. */
+   what is in it, its pattern too, stays in the window, and its entries scroll on
+   their own between its head and its foot. */
 .bar {
   position: relative;
   z-index: var(--layer-bar);
@@ -35,7 +37,7 @@
   align-self: stretch;
   width: var(--bar-width);
   background: var(--color-frame);
-  border-right: var(--line-width) solid var(--color-line-frame);
+  border-right: var(--line-width) solid var(--color-frame-line);
 }
 
 .bar__window {
@@ -44,6 +46,27 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  background: var(--image-arcs-bar) 0 var(--arcs-top);
+}
+
+/* The lines are dimmed behind the wordmark and the menu, as far as the menu goes, and come up again under it. */
+.bar__head,
+.bar__menu {
+  background: var(--color-arcs-dimmed);
+}
+
+.bar__menu {
+  position: relative;
+  padding: var(--space-3) var(--space-2) var(--space-4);
+}
+
+.bar__menu::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--arcs-fade-menu);
+  background: linear-gradient(var(--color-arcs-dimmed), transparent);
+  pointer-events: none;
 }
 
 .bar__head {
@@ -54,11 +77,12 @@
   height: var(--strip-height);
   gap: var(--space-3);
   padding: 0 var(--space-3) 0 var(--bar-padding);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
+  border-bottom: var(--line-width) solid var(--color-frame-line);
 }
 
 /* The wordmark is the way home. */
 .bar__home {
+  align-self: stretch;
   display: inline-flex;
   align-items: center;
   border-radius: var(--radius-code);
@@ -75,19 +99,17 @@
   border: 0;
   border-radius: var(--radius-control);
   background: none;
-  color: var(--color-text-secondary);
+  color: var(--color-text-strong);
   cursor: pointer;
 }
 
 .strip__menu:hover {
   background: var(--color-hover);
-  color: var(--color-text);
 }
 
 .bar__scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: var(--space-3) var(--space-2) var(--space-4);
   overflow-y: auto;
 }
 
@@ -96,14 +118,14 @@
   align-items: center;
   gap: var(--space-2);
   height: var(--node-height);
-  padding-inline: var(--control-padding-small);
-  border-radius: var(--radius-control);
-  color: var(--color-text-quiet);
+  padding-inline: var(--field-padding);
+  border-radius: var(--radius-item);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-button);
 }
 
 .bar__back:hover {
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 .bar__places {
@@ -113,12 +135,22 @@
 }
 
 .bar__foot {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
   height: var(--strip-height);
   padding-inline: var(--space-2);
-  border-top: var(--line-width) solid var(--color-line-frame);
+  background: var(--color-arcs-gone);
+}
+
+.bar__foot::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--arcs-fade-foot);
+  background: linear-gradient(transparent, var(--color-arcs-gone));
+  pointer-events: none;
 }
 
 /* The search in the top bar. It gives way to the page's title before anything
@@ -129,9 +161,8 @@
   display: flex;
   flex: 0 1000000 var(--search-width);
   justify-content: flex-end;
-  height: var(--control-height);
-  min-width: var(--control-height);
-  margin-left: auto;
+  height: var(--field-height);
+  min-width: var(--field-height);
 }
 
 .strip .strip__toggle {
@@ -141,7 +172,7 @@
 .find {
   flex: 0 1 var(--search-width);
   width: var(--search-width);
-  min-width: var(--control-height);
+  min-width: var(--field-height);
   container: search / inline-size;
 }
 
@@ -155,22 +186,23 @@
 
 .find .find__field {
   width: 100%;
-  background: var(--color-search);
-  border-color: var(--color-line-frame);
-  padding-inline: calc(var(--control-padding-small) + var(--icon-size) + var(--space-1)) var(--space-5);
+  background: var(--color-frame-field);
+  border-color: var(--color-frame-line);
+  padding-inline: calc(var(--field-padding) + var(--icon-size) + var(--space-1)) var(--space-5);
 }
 
 .find__icon {
   position: absolute;
-  top: calc((var(--control-height) - var(--icon-size)) / 2);
-  margin-left: calc((var(--control-height) - var(--icon-size)) / 2);
-  color: var(--color-text-quiet);
+  top: calc((var(--field-height) - var(--icon-size)) / 2);
+  margin-left: calc((var(--field-height) - var(--icon-size)) / 2);
+  color: var(--color-text-secondary);
   pointer-events: none;
 }
 
 .find__key {
+  border-color: var(--color-frame-line);
   position: absolute;
-  top: calc((var(--control-height) - var(--line-height-label)) / 2 - var(--line-width));
+  top: calc((var(--field-height) - var(--line-height-small)) / 2 - var(--line-width));
   right: var(--space-2);
   pointer-events: none;
 }
@@ -200,8 +232,7 @@
   padding: var(--space-1);
   overflow-y: auto;
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
 }
@@ -222,13 +253,13 @@
 .find__project {
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .find__note {
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   overflow-wrap: anywhere;
 }
 
@@ -268,7 +299,7 @@
 
 .found__what {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 /* An entry of the bar: its icon, its name, and what of it waits for the person. */
@@ -277,8 +308,8 @@
   align-items: stretch;
   min-height: var(--node-height);
   margin-bottom: var(--node-gap);
-  border-radius: var(--radius-control);
-  color: var(--color-text-secondary);
+  border-radius: var(--radius-item);
+  color: var(--color-text);
 }
 
 .node:hover {
@@ -286,8 +317,7 @@
 }
 
 .node--current {
-  background: var(--color-selected);
-  --color-text-quiet: var(--color-text-secondary);
+  background: var(--color-frame-selected);
 }
 
 .node__link {
@@ -297,27 +327,19 @@
   gap: var(--node-icon-gap);
   min-width: 0;
   padding-inline: var(--space-3);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-item);
   color: inherit;
-}
-
-.node__link .icon {
-  color: var(--color-text-quiet);
-}
-
-.node--current .node__link .icon {
-  color: var(--color-text);
 }
 
 .node .node__link:hover,
 .node--current .node__link {
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* The focus's border stays inside the bar, which scrolls and would cut it. */
 .bar :focus-visible {
   outline-offset: calc(-1 * var(--line-width));
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-item);
 }
 
 .node__label {
@@ -326,16 +348,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.node__count {
-  flex: none;
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-}
-
-.node__count--attention {
-  color: var(--color-attention);
 }
 
 /* The switcher: the project's name as a plain row, and the list it opens. */
@@ -352,11 +364,11 @@
   min-height: var(--switcher-height);
   padding: var(--space-1) var(--space-3);
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-item);
   background: none;
-  color: var(--color-text);
+  color: var(--color-text-strong);
   font: inherit;
-  font-size: var(--font-size-dialog-title);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
   text-align: left;
   cursor: pointer;
@@ -365,10 +377,6 @@
 .switcher__trigger:hover,
 .switcher__trigger[aria-expanded="true"] {
   background: var(--color-hover);
-}
-
-.switcher__trigger .icon {
-  color: var(--color-text-quiet);
 }
 
 .switcher__name {
@@ -390,8 +398,7 @@
   max-height: var(--menu-max-height);
   padding: var(--space-1);
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
 }
@@ -441,7 +448,7 @@
 .switcher__doing,
 .switcher__none {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .switcher__none {
@@ -462,13 +469,56 @@
   top: 0;
   z-index: var(--layer-strip);
   display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: calc(2 * var(--arcs-fade));
+  height: var(--strip-height);
+  padding-inline: var(--strip-padding);
+  background: var(--image-arcs-header) 0 var(--arcs-top) repeat-x var(--color-frame);
+  border-bottom: var(--line-width) solid var(--color-frame-line);
+  white-space: nowrap;
+}
+
+/* What the bar holds is in two groups, each on a ground that clears the pattern and fades into it. */
+.strip__words,
+.strip__right {
+  position: relative;
+  display: flex;
   align-items: center;
   gap: 0 var(--space-3);
-  height: var(--strip-height);
-  padding-inline: var(--page-gutter) var(--space-3);
-  background: var(--color-frame);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-  white-space: nowrap;
+  min-width: 0;
+}
+
+.strip__words {
+  flex: 0 1 auto;
+}
+
+/* The search gives way first, down to its icon; the side bar's button never. */
+.strip__right {
+  flex: 0 1000000 auto;
+}
+
+.strip__right:has(> .strip__toggle) {
+  min-width: var(--strip-right-min);
+}
+
+.strip__words::before,
+.strip__right::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  z-index: -1;
+}
+
+/* It begins as dim as the lines behind the wordmark, which these go on from. */
+.strip__words::before {
+  inset-inline: calc(-1 * var(--strip-padding)) calc(-1 * var(--arcs-fade));
+  background: linear-gradient(to right, var(--color-arcs-dimmed), var(--color-arcs-gone) var(--strip-padding), var(--color-arcs-gone) calc(100% - var(--arcs-fade)), transparent);
+}
+
+.strip__right::before {
+  inset-inline: calc(-1 * var(--arcs-fade)) calc(-1 * var(--strip-padding));
+  background: linear-gradient(to left, var(--color-arcs-gone) calc(100% - var(--arcs-fade)), transparent);
 }
 
 /* The bar is one line; what opens under it is read whole. */
@@ -476,7 +526,7 @@
   white-space: normal;
 }
 
-.strip > .strip__menu {
+.strip__words > .strip__menu {
   margin-left: calc(-1 * var(--space-2));
 }
 
@@ -484,8 +534,10 @@
   display: flex;
   flex: 0 1000 auto;
   align-items: baseline;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: var(--path-step-min);
+  font-size: var(--font-size-path);
+  line-height: var(--line-height-path);
 }
 
 .path__link {
@@ -506,8 +558,14 @@
   }
 }
 
+@media (max-width: 760px) {
+  .path__link {
+    line-height: var(--control-height);
+  }
+}
+
 .path__link:hover {
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* The way back, where the page's title is on the page. */
@@ -523,17 +581,23 @@
 }
 
 .path__slash {
-  color: var(--color-line-drawing);
+  color: var(--color-text-secondary);
 }
 
 .path__here {
   flex: none;
-  font-weight: var(--font-weight-medium);
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-strong);
 }
 
 .strip__title {
   flex: 0 1 auto;
   min-width: var(--strip-title-min);
+}
+
+/* What a press at the top of the page came to: said over the page's blocks, as far from the frame as they are. */
+.page-notice {
+  padding: var(--block-gap) var(--block-gap) 0;
 }
 
 .strip__title:empty,
@@ -544,8 +608,7 @@
 
 .strip .page-title {
   overflow: hidden;
-  font-size: var(--font-size-strip-title);
-  letter-spacing: var(--logo-tracking);
+  font-size: var(--font-size-page);
   text-overflow: ellipsis;
 }
 
@@ -581,8 +644,7 @@
   top: calc(100% + var(--space-1));
   padding: var(--space-2) var(--space-3);
   background: var(--color-popover);
-  --color-text-quiet: var(--color-text-secondary);
-  border: var(--line-width) solid var(--color-border-popover);
+  border: var(--line-width) solid var(--color-line-popover);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-menu);
 }
@@ -590,20 +652,22 @@
 .strip__acts .page-actions {
   flex: none;
   flex-wrap: nowrap;
+  gap: var(--icon-gap);
 }
 
-/* The search gives way first, down to its icon; the side bar's button never. */
-.strip__right {
-  display: contents;
+/* A button of the top bar has the bar's own ground. */
+.strip__acts .button--ordinary:not(:hover),
+.strip__acts .menu__trigger--button:not(:hover) {
+  background: none;
 }
 
-/* Words beside an icon. */
+/* Words beside an icon, whose edge is the bar's. */
 .button.strip__toggle {
   gap: var(--space-2);
-}
-
-.button.strip__toggle[aria-pressed="true"] {
+  margin-right: calc(-1 * var(--space-2));
   color: var(--color-text);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
 }
 
 .shell__body {
@@ -611,9 +675,8 @@
   align-items: flex-start;
 }
 
-/* The page is as wide as the window leaves it, and at least as tall: its lines
-   reach its edges, and one that falls to its end does. Each block in it keeps
-   its own distance from the edges (ui.css, "The page's blocks"). */
+/* The page is as wide as the window leaves it, and at least as tall. Its blocks
+   keep their distance from the frame (ui.css, "The page"). */
 .page {
   flex: 1 1 auto;
   display: flex;
@@ -636,8 +699,8 @@
   flex: 0 0 var(--manager-width);
   align-self: stretch;
   min-width: 0;
-  background: var(--color-frame);
-  border-left: var(--line-width) solid var(--color-line-frame);
+  background: var(--color-block);
+  border-left: var(--line-width) solid var(--color-line);
 }
 
 .manager-slot > * {
@@ -680,46 +743,51 @@
 }
 
 @media (max-width: 760px) {
-  .bar {
-    --node-height: var(--node-height-touch);
-    --switcher-height: var(--node-height-touch);
-  }
-
   .bar__head {
     justify-content: flex-start;
-    padding-inline: var(--page-gutter);
+    padding-inline: var(--strip-padding);
   }
 
-  .bar__scroll {
+  .bar__menu {
     padding-top: var(--space-1);
   }
 
-  .bar__back {
-    font-size: var(--font-size-button);
-  }
-
   .node__link {
-    font-size: var(--font-size-dialog-title);
+    font-size: var(--font-size-block-title);
   }
 
-  .switcher__trigger {
-    font-size: var(--font-size-switcher-phone);
+  /* A phone's top bar is plain: words and icons take all of it. */
+  .strip {
+    gap: var(--space-2);
+    background: var(--color-frame);
+  }
+
+  .strip__words::before,
+  .strip__right::before {
+    content: none;
+  }
+
+  .strip__right.strip__right {
+    flex: none;
+    min-width: 0;
+    margin-left: auto;
   }
 
   /* Its icon stands on the page's edge, and the finger has its height. */
-  .strip__menu {
+  .strip__menu,
+  .button.strip__toggle {
     width: var(--node-height-touch);
     height: var(--node-height-touch);
     margin-inline: calc((var(--icon-size) - var(--node-height-touch)) / 2);
   }
 
-  .strip > .strip__menu {
+  .strip__words > .strip__menu {
     margin-left: calc((var(--icon-size) - var(--node-height-touch)) / 2);
   }
 
-  .strip {
+  .strip__words,
+  .strip__right {
     gap: 0 var(--space-4);
-    padding-inline: var(--page-gutter);
   }
 
   .path {
@@ -729,23 +797,9 @@
     flex-shrink: 0;
   }
 
-  .strip .page-title,
   .path__here {
-    font-size: var(--font-size-strip-title-phone);
-    font-weight: var(--font-weight-strong);
-  }
-
-  .strip__right {
-    display: flex;
-    flex: none;
-    align-items: center;
-    margin-left: auto;
-  }
-
-  .button.strip__toggle {
-    width: var(--node-height-touch);
-    height: var(--node-height-touch);
-    margin-right: calc((var(--icon-size) - var(--node-height-touch)) / 2);
+    font-size: var(--font-size-page);
+    letter-spacing: var(--letter-spacing-title);
   }
 
   .strip__word {
@@ -757,8 +811,12 @@
   }
 
   /* The search is its icon, and over the whole top bar while it is used. */
+  .strip__right,
   .strip__find {
     position: static;
+  }
+
+  .strip__find {
     flex: none;
     height: auto;
   }
@@ -803,7 +861,7 @@
     z-index: var(--layer-menu);
     gap: var(--space-4);
     width: auto;
-    padding-inline: var(--page-gutter);
+    padding-inline: var(--strip-padding);
     background: var(--color-frame);
   }
 
@@ -834,8 +892,8 @@
   width: 100%;
   height: var(--node-height);
   padding-inline: var(--space-3);
-  border-radius: var(--radius-control);
-  color: var(--color-text-secondary);
+  border-radius: var(--radius-item);
+  color: var(--color-text);
 }
 
 .user-menu__name {
@@ -849,11 +907,17 @@
   bottom: calc(100% + var(--space-1));
 }
 
-/* Signed out (sign in, set a password): no bar; the wordmark over the card. */
+/* Signed out (sign in, set a password): no bar; the wordmark over the form, and
+   the frame's band over the whole window at twice its size, cleared behind them. */
 .signed-out {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  padding: var(--block-gap);
+  background:
+    radial-gradient(var(--arcs-clearing), var(--color-arcs-gone) 50%, transparent),
+    var(--image-arcs-sign-in) 50% 50% / var(--arcs-sign-in-size),
+    var(--color-frame);
 }
 
 .signed-out:focus {

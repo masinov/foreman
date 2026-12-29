@@ -10,7 +10,7 @@ export function doneWords(counts) {
 
 /**
  * How far a sprint is and what moves: "3 of 10 done, 2 running, 1 waiting", with
- * what waits for a person in amber. `running` is how many of its tasks have a
+ * what waits for a person in the strong text. `running` is how many of its tasks have a
  * step running now; where that is not known, nothing is said of either.
  */
 export function SprintProgress({ counts, running = null }) {

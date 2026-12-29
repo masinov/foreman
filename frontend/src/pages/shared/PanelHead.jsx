@@ -22,7 +22,7 @@ export function PanelHead({ title, titleId, about = null, menu = null, onClose, 
       <div className="manager__controls">
         {menu}
         {/* Beside the page it is folded away with the top bar's own sign; over the page it is closed. */}
-        <Button small={!overlay} variant="ghost" iconOnly icon={overlay ? "close" : "panel"} className="manager__close" aria-label="Close" title="Close" onClick={onClose} />
+        <Button variant="ghost" iconOnly icon={overlay ? "close" : "panel"} className="manager__close" aria-label="Close" title="Close" onClick={onClose} />
       </div>
     </div>
   );

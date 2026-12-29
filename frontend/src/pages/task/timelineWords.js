@@ -406,7 +406,7 @@ export function valueWords(value) {
   return Object.entries(value).map(([key, item]) => `${humanize(key).toLowerCase()} ${short(item)}`).join(", ");
 }
 
-/** The tone of an outcome that is over: only a failure has a colour, since amber is for what needs a person now. */
+/** The tone of an outcome that is over: only a failure has a colour. */
 export function pastTone(outcome) {
   return outcomeTone(outcome) === "failed" ? "failed" : "";
 }

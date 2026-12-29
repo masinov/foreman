@@ -88,7 +88,6 @@ export function PolicyRules({ rules, onChange, describedBy }) {
               </span>
               <Button
                 variant="ghost"
-                small
                 aria-label={`Remove the ${rule.taskType} rule for ${ruleDecisionLabel(rule.decision).toLowerCase()}`}
                 onClick={() => onChange(withoutRule(rules, rule))}
               >
@@ -108,7 +107,7 @@ export function PolicyRules({ rules, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button small icon="plus" onClick={() => setAdding(true)}>Add rule</Button>
+          <Button icon="plus" onClick={() => setAdding(true)}>Add rule</Button>
         </div>
       )}
     </div>

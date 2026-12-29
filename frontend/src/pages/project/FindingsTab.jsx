@@ -229,7 +229,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         header: "Finding",
         track: "minmax(var(--column-min-width), 1fr)",
         render: (finding) => (
-          <CellLine cutOnPhone>
+          <CellLine title cutOnPhone>
             <Link
               className="row-link"
               href={openedHref(finding)}
@@ -401,16 +401,14 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
             {group("When there is time", later, waiting.later, tight)}
             {decided.length ? <Section title="Decided" count={list.total - waiting.first - waiting.later}>{table("Decided", decided, { tight, states: true })}</Section> : null}
             {nothing ? (
-              <Section>
-                <p className="empty">
-                  {narrowed || stateFilter !== TO_DECIDE ? "No finding matches these filters." : "No finding to decide."}{" "}
-                  {stateFilter === ALL_STATES ? null : (
-                    <Link className="section-link" href={hrefWith({ state: ALL_STATES })} keepPlace>
-                      Look in all states
-                    </Link>
-                  )}
-                </p>
-              </Section>
+              <p className="empty">
+                {narrowed || stateFilter !== TO_DECIDE ? "No finding matches these filters." : "No finding to decide."}{" "}
+                {stateFilter === ALL_STATES ? null : (
+                  <Link className="row-link" href={hrefWith({ state: ALL_STATES })} keepPlace>
+                    Look in all states
+                  </Link>
+                )}
+              </p>
             ) : null}
             {list.items ? (
               <div className="with-opened__pager">
