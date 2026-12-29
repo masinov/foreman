@@ -1140,16 +1140,17 @@ class TestBacklogFindingsAndNotes:
                     const boxes = [...range.getClientRects()].filter((box) => box.width);
                     return [Math.min(...boxes.map((box) => box.left)), Math.max(...boxes.map((box) => box.right))];
                 });
-                // A kept note ends with who and when, together at the row's end (21-notes.html).
-                const end = table.caption.textContent === "Kept notes" ? words.length - 3 : words.length - 1;
+                // A kept note ends with who and when, together at the row's end (21-notes.html), and so does a task of the Backlog.
+                const end = words.length - ({ "Kept notes": 3, Backlog: 2 }[table.caption.textContent] ?? 1);
                 return words.slice(1, end).map((at, n) => Math.round(at[0] - words[n][1]));
             })""")
             assert gaps and max(gaps) <= 320, (table, gaps)
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024])
-    def test_a_kept_note_ends_with_who_and_when(self, page: Page, live_dashboard_url: str, width: int) -> None:
-        self._open(page, live_dashboard_url, "notes", width)
-        assert page.get_by_role("table", name="Kept notes").evaluate("""(table) => [...table.tBodies[0].rows].every((row) => {
+    @pytest.mark.parametrize("tab, table", [("notes", "Kept notes"), ("backlog", "Backlog")])
+    def test_a_row_ends_with_who_and_when(self, page: Page, live_dashboard_url: str, tab: str, table: str, width: int) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        assert page.get_by_role("table", name=table).evaluate("""(table) => [...table.tBodies[0].rows].every((row) => {
             const at = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return words.getBoundingClientRect(); };
             const [who, when] = [...row.cells].slice(-2).map(at), end = row.getBoundingClientRect().right;
             return end - when.right <= 25 && when.left - who.right <= 120 && when.left > who.right;
