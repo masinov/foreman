@@ -483,6 +483,10 @@
   .task-checks {
     --table-columns: 0.9fr 1fr 1.2fr auto auto !important;
   }
+
+  .task-steps {
+    --table-columns: auto minmax(0, 1fr) auto auto auto !important;
+  }
 }
 
 /* What a result says at length: up to a line one can read, as far apart as its parts. */

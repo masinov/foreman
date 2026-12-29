@@ -46,7 +46,7 @@ const blocks = () => [...document.querySelectorAll("main *")].filter((el) => sho
 _MEASURE = """(phone) => {
 %s
 const gap = phone ? 12 : 20, pad = phone ? 14 : 18;
-const found = { band: [], gap: [], ground: [], contrast: [], touch: [], sideways: [] };
+const found = { band: [], gap: [], ground: [], contrast: [], touch: [], sideways: [], cut: [], apart: [] };
 const main = document.querySelector("main"), all = blocks();
 if (document.documentElement.scrollWidth > innerWidth) found.sideways.push(`${document.documentElement.scrollWidth} in ${innerWidth}`);
 
@@ -64,6 +64,19 @@ const band = (name, el, title, edge) => {
     if (line !== 1 && !last && !block_names(el)) found.band.push(`${name}: no line`);
     if (el.scrollWidth > el.clientWidth + 1) found.band.push(`${name}: cut off`);
 };
+/* A title goes on on a second line before it is cut, and so does what stands under it: nothing has only the one
+   line its row began with, but a file's folders, whose name is whole beside them. */
+for (const el of document.querySelectorAll("main :not(.file-path__folders)")) {
+    if (el.scrollWidth <= el.clientWidth + 1 || !shown(el)) continue;
+    const style = getComputedStyle(el);
+    if (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap") found.cut.push(`${el.className}: ${says(el)}`);
+}
+/* What a row says stands together: the room that is left over is in one place of it, before its last group. */
+if (innerWidth >= 1440) for (const table of document.querySelectorAll("main table")) for (const row of table.tBodies[0]?.rows ?? []) {
+    const said = [...row.cells].filter((cell) => shown(cell) && cell.textContent.trim() && !cell.matches(".table__below")).map((cell) => [cell, words(cell)]);
+    const far = said.slice(1).filter(([, box], at) => box.left - said[at][1].right > 330).map(([cell]) => says(cell));
+    if (far.length > 1) found.apart.push(`${says(row)}: ${far.join(" | ")}`);
+}
 /* Every title is whole words, however little room there is beside a note or a button. */
 for (const title of document.querySelectorAll("main :is(h1, h2, h3, h4), .dialog :is(h1, h2, h3, h4)")) {
     const [word] = shown(title) ? broken(title, title.parentElement.clientWidth - 2 * pad) : [];

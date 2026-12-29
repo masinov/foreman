@@ -103,7 +103,7 @@ function ToDo({ tasks, source, engine, onReordered }) {
     titleColumn((task) => {
       const words = upperFirst(waitWords(task, engine));
       const { tone, title } = stateOf(task, engine);
-      return <TaskTitle task={task} under={words} underTitle={title || words} tone={tone} whole />;
+      return <TaskTitle task={task} under={words} underTitle={title || words} tone={tone} />;
     }),
     typeColumn(TRACKS.type),
     // Nothing yet: these hold the room they have in the lists beside this one.

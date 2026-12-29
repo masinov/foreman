@@ -1968,6 +1968,16 @@ class TestTheLook:
             broken.update({f"{rule} at {width}": found for rule, found in seen.items() if found})
         assert broken == {}
 
+    def test_a_title_cut_on_one_line_and_a_row_with_two_gaps_are_found(self, page: Page, live_dashboard_url: str) -> None:
+        """The two rules hold the other pages only if they see a fault that is there."""
+        self._open(page, live_dashboard_url, "a sprint", 1920)
+        seen = look_support.measure(page)
+        assert (seen["cut"], seen["apart"]) == ([], [])
+        page.add_style_tag(content=".cell-line--title > a { display: block !important; max-width: 40px; white-space: nowrap !important; }")
+        assert look_support.measure(page)["cut"]
+        page.add_style_tag(content="main td:nth-child(4) { transform: translateX(400px); } main td:nth-child(n + 5) { transform: translateX(800px); }")
+        assert look_support.measure(page)["apart"]
+
     @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside the Manager"])
     def test_a_band_with_no_room_goes_on_on_another_line(self, page: Page, live_dashboard_url: str, beside: bool) -> None:
         """A workflow's name with a note and four things to do, in a page that is neither a phone's nor wide: no title gives letters up to them."""

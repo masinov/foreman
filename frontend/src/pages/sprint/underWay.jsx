@@ -12,9 +12,9 @@ import { stateOf } from "./taskStage";
 
 /**
  * The column of a task's title, a link to it, with `under` as its second line where
- * there is one: `whole` where nothing else says it, up to two lines, in the colour of `tone`.
+ * there is one, in the colour of `tone`: it goes on on a second line as the title does.
  */
-export function TaskTitle({ task, after = null, under = "", underTitle = under, tone = "idle", whole = false }) {
+export function TaskTitle({ task, after = null, under = "", underTitle = under, tone = "idle" }) {
   const title = (
     <CellLine title>
       <Link className="row-link" href={paths.task(task.id)} title={task.title}>
@@ -27,7 +27,7 @@ export function TaskTitle({ task, after = null, under = "", underTitle = under, 
   return (
     <div className="cell-stack">
       {title}
-      <CellLine title={whole} cutOnPhone={!whole} className={tone === "idle" ? "cell-under" : `cell-under tone-${tone}`}>
+      <CellLine title className={tone === "idle" ? "cell-under" : `cell-under tone-${tone}`}>
         <span className="cell-line__text" title={underTitle}>
           {under}
         </span>
