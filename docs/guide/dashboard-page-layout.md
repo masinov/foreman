@@ -231,6 +231,8 @@ and how much end a step's row and an activity's together, and what is left over 
 
 With a side bar open a page can be 590px wide in a window of 1200px, and a table is not
 yet two lines there. A `track`'s smallest widths must fit that together, or the last columns are cut off.
+A share is a whole number (`97fr`, not `0.97fr`): where the last column that can still grow has less than `1fr`, the browser leaves the
+rest empty and the rows end before the block does.
 
 A command, a log and a diff scroll inside themselves and are never wrapped into a block; a short
 command in a sentence is a word of it. A long text somebody wrote folds (`LongText`).

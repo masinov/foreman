@@ -481,7 +481,7 @@
 /* Beside an open side bar the columns are as narrow as their words. */
 @container page (max-width: 760px) {
   .task-checks {
-    --table-columns: 0.9fr 1fr 1.2fr auto auto !important;
+    --table-columns: 9fr 10fr 12fr auto auto !important;
   }
 
   .task-steps {

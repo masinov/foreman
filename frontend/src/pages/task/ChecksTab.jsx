@@ -20,18 +20,18 @@ import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from
 // the columns after it as well, and what a result says at length (a review's own
 // words, the tests that failed) is under its row (`more`).
 const columnsOf = (said) => [
-  { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 1fr)", className: "row-subject", render: (row) => row.check },
+  { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 10fr)", className: "row-subject", render: (row) => row.check },
   {
     key: "result",
-    track: "minmax(var(--checks-result-width), 1fr)",
+    track: "minmax(var(--checks-result-width), 10fr)",
     header: "Result",
     className: "task-checks__result",
     // The size of a change has nothing beside it, and is one line.
     span: (row) => (row.key === "size" ? 2 : 1),
     render: (row) => <span className={RESULT_CLASS[row.tone] ?? "tone-idle"}>{row.result}</span>,
   },
-  { key: "detail", header: said, track: "minmax(var(--column-min-width), 1.2fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
-  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.7fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
+  { key: "detail", header: said, track: "minmax(var(--column-min-width), 12fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
+  { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 7fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
   { key: "took", header: "Took", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");

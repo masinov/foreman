@@ -77,6 +77,11 @@ if (innerWidth >= 1440) for (const table of document.querySelectorAll("main tabl
     const far = said.slice(1).filter(([, box], at) => box.left - said[at][1].right > 330).map(([cell]) => says(cell));
     if (far.length > 1) found.apart.push(`${says(row)}: ${far.join(" | ")}`);
 }
+/* A row's ground reaches its block's edge: no column leaves some of the width to nobody. */
+for (const table of document.querySelectorAll("main .section > .table-scroll > .table, main .section > .group > .table-scroll > .table")) {
+    const row = [...(table.tBodies[0]?.rows ?? [])].find(shown), block = table.closest(".section").getBoundingClientRect();
+    if (row && block.right - row.getBoundingClientRect().right > 1.6) found.apart.push(`${says(table)}: its rows end ${block.right - row.getBoundingClientRect().right}px before the block`);
+}
 /* Every title is whole words, however little room there is beside a note or a button. */
 for (const title of document.querySelectorAll("main :is(h1, h2, h3, h4), .dialog :is(h1, h2, h3, h4)")) {
     const [word] = shown(title) ? broken(title, title.parentElement.clientWidth - 2 * pad) : [];
