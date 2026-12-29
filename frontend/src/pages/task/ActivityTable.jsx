@@ -11,8 +11,8 @@ import "../../styles/activity.css";
 /**
  * A task's steps, newest first, one line each: when, the step, what happened, by
  * whom, the commit, how long and what it cost. A step's name is short, so what
- * happened has the room and is read whole, and on a phone it stands beside the
- * step. Why (a reviewer's reason, a failure, a person's reason) is on hover, and
+ * happened has the room and is read whole, and on a phone it stands after the
+ * step on its line. Why (a reviewer's reason, a failure, a person's reason) is on hover, and
  * under the list for the step that is picked. A sprint's, a project's and the
  * workspace's activity is ActivityFeed.
  *
@@ -36,7 +36,7 @@ export function ActivityTable({ caption, items, describe, rowKey, onPick, select
     },
     {
       key: "event",
-      phone: "first",
+      phone: "after",
       header: "What happened",
       track: "minmax(var(--column-min-width), 1.3fr)",
       className: "activity-table__event",

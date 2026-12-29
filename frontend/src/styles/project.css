@@ -73,7 +73,7 @@
 
 /* With the room of a wide window the goal is beside the title, not under it. */
 @media (min-width: 1680px) {
-  .finished__sprint {
+  .cell-stack.finished__sprint {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
     column-gap: var(--space-5);

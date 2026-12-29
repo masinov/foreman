@@ -127,7 +127,7 @@ export function TimelineTab({ task, revision }) {
             {hidden ? (
               <Button variant="ghost" className="expander" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
                 <Caret direction={all ? "up" : "down"} />
-                {all ? "Show only the latest" : `Show the ${hidden} earlier`}
+                {all ? "Show only the latest" : `Show ${hidden} earlier`}
                 {overrides ? `, with ${plural(overrides, "move")} by a person` : ""}
               </Button>
             ) : null}

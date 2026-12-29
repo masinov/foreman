@@ -70,7 +70,7 @@ export function underWayColumns(engine, tracks) {
     },
     typeColumn(tracks.type),
     // Where its step runs, and nothing while none does.
-    { key: "machine", header: "Machine", track: tracks.machine, render: (task) => <span className="quiet">{machineOf(task)}</span> },
+    { key: "machine", header: "Machine", track: tracks.machine, render: (task) => (machineOf(task) ? <span className="quiet">{machineOf(task)}</span> : null) },
     { key: "since", header: "For", numeric: true, track: tracks.took, render: (task) => <Figures quiet>{formatSince(sinceOf(task))}</Figures> },
     { key: "spend", header: "Spend", numeric: true, track: tracks.spend, render: (task) => <Spend amount={task.totals?.total_cost_usd ?? task.cost_usd} where="row" quiet /> },
   ];

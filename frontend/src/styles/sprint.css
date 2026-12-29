@@ -13,6 +13,13 @@
   gap: var(--space-1);
 }
 
+/* The titles of a sprint's tasks are what the page is read for: beside its details they have three lines. */
+@container page (min-width: 961px) {
+  .task-list .cell-line--title > .row-link {
+    -webkit-line-clamp: 3;
+  }
+}
+
 /* Who finished it by hand goes under a title that leaves it no room. */
 .task-list--done .cell-line--title {
   flex-wrap: wrap;
@@ -265,5 +272,10 @@
 @media (max-width: 760px) {
   .task-list:not(.under-way) .cell-line > .row-link {
     display: inline;
+  }
+
+  /* When, key, type, lines, how long and how much: closer together they are one line. */
+  .task-list--done > tbody > tr {
+    column-gap: var(--space-2);
   }
 }

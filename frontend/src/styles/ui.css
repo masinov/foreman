@@ -608,7 +608,6 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 0 var(--icon-gap);
   min-height: var(--control-height);
   color: var(--color-text-secondary);
@@ -1175,16 +1174,36 @@
     text-align: right;
   }
 
-  /* It opens the row: its mark is on the title's first line and ends at the block's edge, and it takes no height of the line. */
+  /* It opens the row: its mark is on the title's first line and ends at the block's edge. It takes
+     no height of the line, and is over what stands under it, for the finger. */
   .table.table--lines > tbody > tr > .table__cell--opens {
     order: 1;
     align-self: flex-start;
+    z-index: 1;
     margin-block: calc((var(--line-height-body) - var(--control-height-touch)) / 2);
     margin-right: calc(-1 * var(--icon-gap));
   }
 
+  /* A button at the row's end stands right under it. */
+  .table.table--lines > tbody > tr:has(> .table__actions) > .table__cell--opens {
+    margin-bottom: 0;
+  }
+
   .table.table--lines > tbody > tr > .table__cell--first {
     order: 3;
+  }
+
+  /* A short name, and beside it how it stands. */
+  .table.table--lines > tbody > tr > .table__cell--after {
+    order: 1;
+  }
+
+  .table.table--lines > tbody > tr:has(> .table__cell--after) > .table__cell--main {
+    flex: 0 1 auto;
+  }
+
+  .table.table--lines > tbody > .table__row--running {
+    padding-block: var(--row-padding-running);
   }
 
   /* As wide as what the others leave of the line, on as many lines as it needs. */
@@ -1199,8 +1218,9 @@
 
   .table.table--lines > tbody > tr > .table__cell--line {
     flex: 1 1 100%;
+    z-index: 1;
     order: 5;
-    margin: var(--space-1) 0 0;
+    margin: var(--space-2) 0 0;
   }
 
   .table--lines > tbody > tr > .table__cell--labelled[data-header]::before {

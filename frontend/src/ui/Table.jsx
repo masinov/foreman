@@ -46,7 +46,7 @@ import { DetailsList } from "./WithDetails";
  * it, one after the other from the left in the order of the columns. A column's `phone` says what is
  * otherwise: "main" is what the row is about (the first column, when none says so), "pick" the control before
  * it (the column's own, which picks every row, stands over the list as "Select
- * all"), "first" a status that is not the first column, "labelled" stands after its header, for a figure
+ * all"), "first" a status that is not the first column, "after" one that follows a short name on its line, "labelled" stands after its header, for a figure
  * that says nothing alone, "rest" takes the width
  * the others leave (an address, a path), "line" has a line of its own (buttons that always show), "opened" is under the row when it is opened there (a
  * button at the right of its first line opens it, named by `rowName(row)`): what

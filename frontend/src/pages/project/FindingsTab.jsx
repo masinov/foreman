@@ -59,7 +59,7 @@ const SEVERITY_OPTIONS = [
 ];
 
 const TRACKS = {
-  severity: "var(--finding-severity-width)",
+  severity: "max-content",
   key: "minmax(var(--finding-key-width), max-content)",
   state: "var(--finding-state-width)",
   by: "minmax(var(--finding-by-width), max-content)",

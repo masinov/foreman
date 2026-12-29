@@ -646,19 +646,10 @@
   white-space: nowrap;
 }
 
+/* A commit's subject is read whole, on as many lines as it needs. */
 .run-changes__subject {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Under the story, on a phone or a tablet, a finger cannot ask for the rest: it is read whole. */
-@container page (max-width: 1099px) {
-  .run-changes__subject {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
+  overflow-wrap: anywhere;
 }
 
 .run-facts__download {
