@@ -2354,7 +2354,7 @@ body:has(.manager-slot--over) .toast-region {
   bottom: calc(var(--space-4) + var(--toast-manager-clearance));
 }
 
-/* Phone width: across the bottom, inside the gutter. */
+/* Phone width: across the bottom, on the blocks' edges. */
 @media (max-width: 760px) {
   .toast-region {
     inset-inline: var(--block-gap);

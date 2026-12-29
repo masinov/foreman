@@ -575,3 +575,16 @@ were then.
   question is answered with its options on the project's and the sprint's page, and on the task from Projects.
   FOR-402's and FOR-403's bullets on Overview, on the sentence in the top bar and on the address of the finished sprints no longer hold.
   Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-413: the third look on every page, where a drawing or a rule could not be followed as it is. A
+  list's filter stays on the page and its groups are blocks of their own, as is what is opened with each of its parts: "one
+  thing, one box" joins them in its own task. A task's decision is a Needs you block between the title and the
+  tabs; work that is only accepted, which waits for nobody, has an ordinary block there. "To accept" in the Backlog
+  has ordinary buttons where drawing 19 has white ones: the README keeps white for Needs you, what is
+  opened and what confirms a dialog. On a phone a button and a field are drawn 36px high, and a word that leads
+  somewhere keeps its line and has an area of 36px over it. There a band has no column names, and a
+  long one takes two lines. A sentence for an empty list stands on the page, not in a block. A page
+  that holds one thing is an ordinary block for who is signed in, and the form of drawing 18, without a band, for who is not. In a
+  narrow page what is opened beside a list is less than 352px wide, so that the list keeps its titles. In a page between
+  761 and about 900px wide a sprint's lists still scroll inside themselves (FOR-394). The quiet
+  text of FOR-401's bullet no longer holds: it is the README's `#868b94`.
+  Chosen by the developer; the owner may change it.

@@ -37,8 +37,8 @@ export function TaskTitle({ task, after = null, under = "" }) {
 export const typeColumn = (track) => ({ key: "type", header: "Type", track, render: (task) => <span className="quiet">{humanize(task.task_type)}</span> });
 
 /**
- * The columns of the tasks under way, two lines each (docs/design/look/README.md,
- * "The second round"): what the task is doing in a word, its key, its title over
+ * The columns of the tasks under way, two lines each
+ * (docs/design/look/02-sprint.html): what the task is doing in a word, its key, its title over
  * its step and what it does or waits for, the machine, for how long, and what it
  * cost. `tracks` are the widths, by column, where other lists stand under this
  * one; with `tracks.type` the task's type is among them.

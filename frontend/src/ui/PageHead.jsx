@@ -10,11 +10,11 @@ import { createPortal } from "react-dom";
 export const HeadSlots = createContext(undefined);
 
 /**
- * The head of a page (docs/design/look/README.md, "The second round"): its
+ * The head of a page (docs/design/look/README.md, "The frame"): its
  * title, the word of its state and its main actions, which the page gives to
  * the top bar. On a phone the bar has room for the title alone: the state and
  * the actions are the page's first line. `children` are what the page says
- * before its first section (a sprint's goal), in the page at every width.
+ * before its first block (a sprint's goal), in the page at every width.
  *
  * With `titleOnPage` the title is over them, whole, and the bar has the way
  * back in its place: a sprint's, which somebody wrote and may be long.
