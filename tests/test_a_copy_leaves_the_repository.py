@@ -131,7 +131,7 @@ def test_what_reached_the_real_project_is_refused(
         prepare(real)
     copy = make_copy(real.store)
     client = _client(copy)
-    real.make_indexes_stale()
+    real.make_indexes_fresh()
     before, held = real.as_it_is(), rows(copy)
 
     with programs_started() as started:
