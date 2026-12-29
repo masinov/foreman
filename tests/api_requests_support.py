@@ -23,7 +23,7 @@ from foreman.domain.frozen import Frozen, FrozenPin
 from foreman.domain.notes import AUTHOR_RUN, REPORTED, Note
 from foreman.domain.models import Event, Run, Sprint, Task
 from foreman.engine.document_changes import EVENT_TYPE
-from foreman.engine.lock import EngineLock
+from foreman.engine.lock import ENGINE_RESOURCE_TYPE
 from foreman.history.records import RunRecords
 from foreman.mutations import Mutations
 from foreman.mutations.resources import add_resource
@@ -116,7 +116,11 @@ class At:
         self.save(_run(status="running", completed_at=None, outcome=None))
         if self.live:
             with ForemanStore(self.address) as store:
-                assert EngineLock(store=store, project_id="project-1", holder_id="engine").acquire()
+                # The lease alone: an ``EngineLock`` renews it, and stops this process once the database is gone.
+                assert store.acquire_lease(
+                    project_id="project-1", resource_type=ENGINE_RESOURCE_TYPE, resource_id="project-1",
+                    holder_id="engine", lease_token="token", duration_seconds=300,
+                )
 
     def at_a_gate(self) -> dict[str, str]:
         return self.task(
