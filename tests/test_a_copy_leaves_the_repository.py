@@ -9,14 +9,22 @@ does in its own process would be done to the real checkout. Here a copy
 from __future__ import annotations
 
 import ast
+import os
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
-from copy_support import RealProject, copies, git, programs_started, rows
+from api_requests_support import At, request_for
+from copy_support import RealProject, copies, programs_started, rows
+from foreman.api.app import API_PREFIXES, ROUTERS, create_dashboard_app
+from foreman.api.context import ApiContext
 from foreman.domain.models import Sprint
+from foreman.engine import control
 from foreman.store import ForemanStore
+from foreman.services import access
 from sign_in_support import signed_in_dashboard_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +32,7 @@ SENTENCE = (
     "This is a copy of the database, whose projects name the real repositories: "
     "nothing done here changes one or starts an agent."
 )
+NO_ENGINE = "No engine or worker runs on a copy of the database: its projects name the real repositories."
 
 
 @pytest.fixture
@@ -49,6 +58,33 @@ def an_agent_program(tmp_path: Path, monkeypatch) -> Path:
     claude.chmod(0o755)
     monkeypatch.setenv("PATH", str(programs), prepend=":")
     return noted
+
+
+@pytest.fixture
+def no_engine_starts(monkeypatch) -> list[list[str]]:
+    """The engines that would have been started, by their command lines."""
+
+    asked: list[list[str]] = []
+
+    def popen(command, **_kwargs):
+        asked.append(command)
+        return SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+
+    monkeypatch.setattr(control, "subprocess", SimpleNamespace(**{**vars(subprocess), "Popen": popen}))
+    return asked
+
+
+@pytest.fixture(autouse=True)
+def _a_channel_takes_what_is_sent(monkeypatch) -> None:
+    monkeypatch.setattr(access, "build_transport", lambda _to: SimpleNamespace(send=lambda *_: "HTTP 200"))
+
+
+def only_git(started: list[list[str]]) -> bool:
+    return all(command[0] == "git" for command in started)
+
+
+def changed(before: dict, after: dict) -> list[str]:
+    return sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
 
 
 def _client(address: str) -> TestClient:
@@ -97,14 +133,95 @@ def test_what_reached_the_real_project_is_refused(
     with programs_started() as started:
         answer = client.request(method, f"/api/v1{path}", json=body)
 
-    print(answer.status_code, answer.text)
-    print(git(real.repo, "log", "--oneline", "--all", "--decorate"))
-    print(started)
-    changed = sorted(name for name in before.keys() | real.as_it_is().keys() if before.get(name) != real.as_it_is().get(name))
-    assert not an_agent_program.exists()
-    assert changed == []
+    assert not an_agent_program.exists() and only_git(started)
+    assert changed(before, real.as_it_is()) == []
     assert rows(copy) == held
     assert (answer.status_code, answer.json()) == (409, {"error": SENTENCE, "code": "database_copy"})
+
+
+# --- Every request that can change something --------------------------------------------
+
+
+READ_ONLY = {"GET", "HEAD", "OPTIONS"}
+#: Every route of the API but those that only read, as the dashboard mounts them.
+ROUTES = sorted(
+    f"{method} {route.path}"
+    for module in ROUTERS
+    for route in module.build_router(ApiContext(db_path="", manager_enabled=True)).routes
+    for method in route.methods - READ_ONLY
+)
+#: What a worker and its step's agent ask: a copy takes no worker (FOR-411).
+A_WORKERS = tuple(route for route in ROUTES if route.split(" ")[1].startswith(("/worker/", "/gateway/")))
+#: What only a running engine can do, and a copy has none: said so, as where the live one is stopped.
+ASKS_A_RUNNING_ENGINE = ("POST /projects/{project_id}/engine/commands", "POST /tasks/{task_id}/steer")
+
+
+def _served(routes: list, prefix: str = "") -> set[str]:
+    """Every route an app answers but those that only read, a router's inside it too."""
+
+    found: set[str] = set()
+    for route in routes:
+        inside = getattr(route, "original_router", None) or getattr(route, "app", None)
+        if getattr(route, "methods", None):
+            found |= {f"{method} {prefix}{route.path}" for method in route.methods - READ_ONLY}
+        elif hasattr(inside, "routes"):
+            of = getattr(route, "include_context", None)
+            found |= _served(inside.routes, prefix + (of.prefix if of else route.path))
+        else:
+            raise AssertionError(f"which requests {route!r} answers is not known here")
+    return found
+
+
+def test_these_are_the_requests_the_dashboard_answers(database: str) -> None:
+    """One mounted beside the routers is found too, so ``ROUTES`` is every request there is."""
+
+    assert _served(create_dashboard_app(database).routes) == {
+        f"{method} {prefix}{path}" for prefix in API_PREFIXES for method, path in map(str.split, ROUTES)
+    }
+
+
+@pytest.mark.parametrize("route", [route for route in ROUTES if route not in A_WORKERS])
+def test_a_request_on_a_copy_changes_nothing_of_the_real_project(
+    database: str, real: RealProject, make_copy, an_agent_program: Path, no_engine_starts: list, route: str
+) -> None:
+    """The same request goes to the copy and then to the live database, which says what it does there.
+
+    What starts a program or changes the project on the live database is
+    refused on the copy, and the copy is as it was; any other is answered as
+    there. A route added later is asked too, and fails here until
+    ``api_requests_support.REQUESTS`` has a request the live database takes.
+    """
+
+    copy = make_copy(real.store)
+    before = real.as_it_is()
+    on_the_copy = At(_client(copy), copy, real, live=False)
+    request = request_for(route, on_the_copy)
+    assert changed(before, real.as_it_is()) == [], "readying the request changed the project"
+    held = rows(copy)
+
+    with programs_started() as started:
+        refused = on_the_copy.client.request(**request)
+
+    assert changed(before, real.as_it_is()) == []
+    assert only_git(started) and not an_agent_program.exists() and no_engine_starts == []
+    was_refused = refused.status_code == 409 and refused.json()["code"] == "database_copy"
+    if was_refused:
+        assert refused.json()["error"] in (SENTENCE, NO_ENGINE)
+        assert rows(copy) == held
+
+    on_the_live_one = At(_client(database), database, real, live=True)
+    request = request_for(route, on_the_live_one)
+    before = real.in_substance()
+    with programs_started() as started:
+        done = on_the_live_one.client.request(**request)
+
+    assert done.status_code < 400, f"REQUESTS needs a good request of {route}: {done.text}"
+    reaches = changed(before, real.in_substance()) or not only_git(started) or no_engine_starts
+    assert was_refused == bool(reaches), (refused.text, reaches, started)
+    if route in ASKS_A_RUNNING_ENGINE:
+        assert (refused.status_code, "is not running" in refused.text) == (400, True)
+    elif not was_refused:
+        assert refused.status_code == done.status_code, refused.text
 
 
 # --- No code writes a file or starts a program without asking -----------------------------
