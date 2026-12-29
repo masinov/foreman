@@ -31,7 +31,7 @@ export function BrokenDefinitions({ kind, projectId = null, broken, canEdit, onS
                   header: <span className="visually-hidden">Actions</span>,
                   actions: true,
                   render: (row) => (
-                    <Button small aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
+                    <Button aria-label={`Correct ${kind} ${row.id}`} onClick={() => setEditing(row.id)}>
                       Correct
                     </Button>
                   ),

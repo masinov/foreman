@@ -119,51 +119,53 @@ function WorkersTab({ workers, projectNames, placeholder }) {
   const states = (workers ?? []).map((worker) => workerState(worker));
   const count = (state) => states.filter((entry) => entry === state).length;
   return (
-    <div className="machines__tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
-      {workers ? (
-        <Facts
-          items={[
-            { key: "workers", value: plural(workers.length, "worker") },
-            { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
-            { key: "idle", value: `${count("idle")} idle` },
-            { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
-            count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
+    <Section>
+      <div className="machines__tab" ref={root} tabIndex={-1} role="group" aria-label="Workers">
+        {workers ? (
+          <Facts
+            items={[
+              { key: "workers", value: plural(workers.length, "worker") },
+              { key: "running", value: <span className={count("running") ? "tone-running" : undefined}>{count("running")} on a step</span> },
+              { key: "idle", value: `${count("idle")} idle` },
+              { key: "not-seen", value: <span className={count("not_seen") ? "tone-failed" : undefined}>{count("not_seen")} not seen</span> },
+              count("not_enrolled") ? { key: "not-enrolled", value: `${count("not_enrolled")} not enrolled yet` } : null,
+            ]}
+          />
+        ) : null}
+        <Table
+          caption="Workers"
+          className="workers"
+          rows={workers ?? []}
+          placeholderRows={placeholder ? 3 : null}
+          columns={[
+            {
+              key: "name",
+              header: "Worker",
+              track: NEAR,
+              render: (worker) => (
+                <Link className="row-link" href={paths.worker(worker.name)} data-place={worker.id}>
+                  {worker.name}
+                </Link>
+              ),
+            },
+            { key: "doing", header: "Doing", render: (worker) => <Doing worker={worker} projectNames={projectNames} /> },
+            { key: "projects", header: "Projects", phone: "opened", className: "secondary", render: (worker) => servesWords(worker, projectNames) },
+            { key: "offers", header: "Offers", phone: "opened", render: (worker) => <Offers worker={worker} /> },
+            {
+              key: "seen",
+              header: "Seen",
+              phone: "labelled",
+              numeric: true,
+              render: (worker) => (
+                <span className="secondary" title={formatDayTime(worker.last_seen_at) || undefined}>
+                  {seenWords(worker)}
+                </span>
+              ),
+            },
           ]}
         />
-      ) : null}
-      <Table
-        caption="Workers"
-        className="workers"
-        rows={workers ?? []}
-        placeholderRows={placeholder ? 3 : null}
-        columns={[
-          {
-            key: "name",
-            header: "Worker",
-            track: NEAR,
-            render: (worker) => (
-              <Link className="row-link" href={paths.worker(worker.name)} data-place={worker.id}>
-                {worker.name}
-              </Link>
-            ),
-          },
-          { key: "doing", header: "Doing", render: (worker) => <Doing worker={worker} projectNames={projectNames} /> },
-          { key: "projects", header: "Projects", phone: "opened", className: "secondary", render: (worker) => servesWords(worker, projectNames) },
-          { key: "offers", header: "Offers", phone: "opened", render: (worker) => <Offers worker={worker} /> },
-          {
-            key: "seen",
-            header: "Seen",
-            phone: "labelled",
-            numeric: true,
-            render: (worker) => (
-              <span className="secondary" title={formatDayTime(worker.last_seen_at) || undefined}>
-                {seenWords(worker)}
-              </span>
-            ),
-          },
-        ]}
-      />
-    </div>
+      </div>
+    </Section>
   );
 }
 
@@ -176,13 +178,15 @@ function ResourcesTab({ resources, projectNames, placeholder }) {
     );
   }
   return (
-    <ResourceTable
-      caption="Shared resources"
-      resources={resources}
-      placeholder={placeholder}
-      projectNames={projectNames}
-      href={paths.machineResource}
-    />
+    <Section>
+      <ResourceTable
+        caption="Shared resources"
+        resources={resources}
+        placeholder={placeholder}
+        projectNames={projectNames}
+        href={paths.machineResource}
+      />
+    </Section>
   );
 }
 
@@ -226,7 +230,7 @@ function ProjectChoice({ projects, projectId, mayLeaveOpen, hrefOf }) {
       <label className="visually-hidden" htmlFor={id}>
         Project
       </label>
-      <Select id={id} small value={projectId ?? ""} onChange={(event) => navigate(hrefOf(event.target.value || null), { keepPlace: true })}>
+      <Select id={id} fitted value={projectId ?? ""} onChange={(event) => navigate(hrefOf(event.target.value || null), { keepPlace: true })}>
         {mayLeaveOpen || !projectId ? <option value="">{mayLeaveOpen ? "Every project" : "Choose a project"}</option> : null}
         {projects.map((project) => (
           <option key={project.id} value={project.id}>
@@ -274,14 +278,10 @@ export function MachinesPage({ routeName }) {
   if (session.data && !administrator && !projectId) content = <p className="empty">{ADMINISTRATORS}</p>;
   else if (projectId && !onWorkers && session.data) content = <ProjectResources projectId={projectId} filter={filter} waits={onWaits} />;
   else if (administrator) {
-    content = (
-      <Section>
-        {onWorkers ? (
-          <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
-        ) : (
-          <ResourcesTab resources={shared.data} projectNames={projectNames} placeholder={placeholder} />
-        )}
-      </Section>
+    content = onWorkers ? (
+      <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} />
+    ) : (
+      <ResourcesTab resources={shared.data} projectNames={projectNames} placeholder={placeholder} />
     );
   }
   const error = session.error || (administrator && (onWorkers || !projectId) ? read.error : null);

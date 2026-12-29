@@ -57,7 +57,7 @@ function Turn({ turn, onRetry, canRetry }) {
           <p className="manager__failure" role="alert">
             <span>{turn.error}</span>
             {canRetry ? (
-              <Button variant="ghost" small onClick={onRetry}>
+              <Button variant="ghost" onClick={onRetry}>
                 Retry
               </Button>
             ) : null}
@@ -203,7 +203,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
       <div className="manager__thread" role="log" aria-live={streaming ? "off" : "polite"} aria-busy={streaming} ref={thread} onScroll={onThreadScroll}>
         {conversation.hasMore ? (
           <div className="manager__older">
-            <Button variant="ghost" small onClick={loadOlder} disabled={conversation.loadingOlder}>
+            <Button variant="ghost" onClick={loadOlder} disabled={conversation.loadingOlder}>
               {conversation.loadingOlder ? "Loading earlier messages" : "Earlier messages"}
             </Button>
             {conversation.olderError ? <span className="manager__error">{conversation.olderError}</span> : null}
@@ -212,7 +212,7 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
         {conversation.loadError ? (
           <p className="manager__failure" role="alert">
             <span>{conversation.loadError}</span>
-            <Button variant="ghost" small onClick={conversation.reloadHistory}>
+            <Button variant="ghost" onClick={conversation.reloadHistory}>
               Retry
             </Button>
           </p>
@@ -251,11 +251,11 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
             {page ? <span className="manager__where">You are on: {page}</span> : null}
             <div className="manager__send">
               {conversation.canStop ? (
-                <Button variant="ghost" small onClick={conversation.stop}>
+                <Button variant="ghost" onClick={conversation.stop}>
                   Stop
                 </Button>
               ) : null}
-              <Button type="submit" small disabled={!draft.trim() || streaming || !projectId}>
+              <Button type="submit" disabled={!draft.trim() || streaming || !projectId}>
                 {streaming ? "Replying" : "Send"}
               </Button>
             </div>

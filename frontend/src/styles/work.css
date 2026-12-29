@@ -1,65 +1,133 @@
-/* Work that goes on (pages/shared/WorkBlock.jsx): what it is and how far, then
-   each task that runs. */
-.work__about {
+/* Work that goes on (pages/shared/WorkBlock.jsx): its name, what it is for and its
+   figures are one heading on the block's band, then each task that runs. */
+.section.work {
+  padding: 0;
+}
+
+.work__band {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-6);
+  padding: var(--work-space) var(--band-padding-end) var(--space-4) var(--block-padding);
+  border-radius: calc(var(--radius-block) - var(--line-width)) calc(var(--radius-block) - var(--line-width)) 0 0;
+  background: var(--color-band);
+}
+
+.work__band:last-child {
+  border-radius: calc(var(--radius-block) - var(--line-width));
+}
+
+.work__about {
+  flex: 1 1 0;
+  min-width: 0;
   color: var(--color-text-secondary);
 }
 
+.work__name {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: var(--letter-spacing-title);
+  line-height: var(--line-height-title);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.work__name > .row-link {
+  color: var(--color-text-strong);
+}
+
 .work__about > .long-text {
-  max-width: var(--goal-measure);
-  line-height: var(--line-height-prose);
+  max-width: var(--text-measure);
+  margin-top: var(--space-1);
 }
 
 .work__figures {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-4);
-  margin: 0;
+  margin: var(--space-2) 0 0;
 }
 
 .work__figures > :first-child {
-  color: var(--color-text);
-  font-weight: var(--font-weight-medium);
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-strong);
 }
 
-.section > .work__about + .work__tasks {
-  margin-top: var(--space-4);
-}
-
-.section:has(> .work__tasks:last-child) {
-  padding-bottom: 0;
+/* What there is instead of a task that runs. */
+.section.work > :not(.work__band, .work__tasks) {
+  margin: 0;
+  padding: var(--block-space) var(--block-padding) var(--block-space-end);
+  border-top: var(--line-width) solid var(--color-line);
 }
 
 .work__tasks {
-  margin: 0 calc(-1 * var(--page-gutter));
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .work__task {
-  padding: var(--space-3) var(--page-gutter);
-  border-top: var(--line-width) solid var(--color-line-row);
+  padding: var(--space-3) var(--block-padding) var(--space-4);
+  border-top: var(--line-width) solid var(--color-line);
+}
+
+.work__task:last-child {
+  border-radius: 0 0 calc(var(--radius-block) - var(--line-width)) calc(var(--radius-block) - var(--line-width));
+}
+
+/* What runs now is a blue part of the block. */
+.work__task--running {
+  --color-text-quiet: var(--color-text-secondary);
+  border-color: var(--color-running-line);
+  background: var(--color-running-ground);
 }
 
 .work__title {
-  margin: 0;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-running);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-prose);
   overflow-wrap: anywhere;
 }
 
-.work__title .row-link {
+.work__title > .row-link {
   margin-right: var(--space-1);
-  font-weight: var(--font-weight-medium);
+  color: inherit;
+}
+
+.work__title .status {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}
+
+.work__where {
+  margin: 0;
+  color: var(--color-text-quiet);
 }
 
 /* What its agent said reads as prose. */
 .work__said {
   max-width: var(--text-measure);
-  color: var(--color-text-secondary);
+  color: var(--color-text);
+  font-size: var(--font-size-said);
+  line-height: var(--line-height-prose);
   overflow-wrap: anywhere;
 }
 
 .work__task > :is(.long-text, .work__said) {
   margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 760px) {
+  .work__band {
+    flex-wrap: wrap;
+  }
+
+  .work__about {
+    flex-basis: 100%;
+  }
+
+  .work__band > .section-heading__actions {
+    margin-left: calc(-1 * var(--space-2));
+  }
 }

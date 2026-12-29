@@ -45,16 +45,11 @@ export function KeyPage({ params, placeOf = placeOfFound }) {
   return (
     <Page>
       <PageHead title={`${params.key.toUpperCase()} is in several projects`} />
-      <Section>
-        {items.map((item) => (
-          <div key={item.id}>
-            <p id={`found-in-${item.projectId}`}>
-              {names[item.projectId]}
-            </p>
-            <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />
-          </div>
-        ))}
-      </Section>
+      {items.map((item) => (
+        <Section key={item.id} id={`found-in-${item.projectId}`} title={names[item.projectId]}>
+          <FoundList items={[item]} placeOf={placeOf} labelledBy={`found-in-${item.projectId}`} />
+        </Section>
+      ))}
     </Page>
   );
 }

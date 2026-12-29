@@ -37,15 +37,16 @@
   align-items: flex-start;
 }
 
+/* The name of a sprint to come or gone is what its item is about. */
+.sprint-line__title .row-link {
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-strong);
+}
+
 .sprint-line__move {
   display: inline-flex;
   flex: none;
   gap: var(--space-1);
-}
-
-/* What is finished is quieter than what is to come. */
-.sprint-line--finished .sprint-line__title {
-  color: var(--color-text-secondary);
 }
 
 /* The whole goal is on the sprint's page. */
@@ -78,7 +79,7 @@
 }
 
 .table__detail-row td {
-  padding: 0 0 var(--space-4);
+  padding: 0 0 var(--space-3);
 }
 
 .findings__escape-fields {
@@ -132,12 +133,4 @@
 .opened__under {
   display: block;
   color: var(--color-text-quiet);
-}
-
-.with-details__aside > .section.opened__criteria {
-  padding-bottom: 0;
-}
-
-.with-details__aside > .section.opened__criteria > .section-heading + .criteria {
-  margin: 0 calc(-1 * var(--page-gutter));
 }

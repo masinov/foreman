@@ -1,59 +1,52 @@
-/* Lists shared by the workspace and project pages: Needs you, and the details
-   column's lists. */
+/* Lists a block holds: what waits for a person, and names with what is known of
+   them. Space parts their items, never a line. */
 
 /* Under what a row is about: what it does, how far it is, why. */
 .cell-under {
   margin: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
-.cell-under .row-link {
+.cell-under .row-link.row-link {
   color: inherit;
+  font-weight: inherit;
 }
 
-/* In a band, the way to the page that has the rest. */
+/* In a band, the way to the page that has the rest: words only, as a button there is. */
 .band-link {
+  padding-inline: var(--space-2);
   color: var(--color-text-secondary);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+}
+
+.band-link:hover,
+.needs-you__others:hover {
+  color: var(--color-text-strong);
 }
 
 .needs-you__others {
   color: var(--color-text-secondary);
 }
 
-/* What waits for a person, one under the other: what is asked, and what may be
-   done at its right (docs/design/look/README.md, "What waits for a person"). */
+/* What waits for a person, one under the other: what it is, what is asked, and
+   what may be done at its right (docs/design/look/README.md, "What waits for a person"). */
 .needs-you__list,
 .aside-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--item-gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* A list with rows of its own has their room, as a table has. */
-.section.section > .section-heading + :is(.needs-you__list, .aside-list),
-.with-details__aside > .section.section > .section-heading + .aside-list {
-  margin-top: 0;
-}
-
-.section.section:has(> :is(.needs-you__list, .aside-list):last-child),
-.with-details__aside > .section.section:has(> .aside-list:last-child) {
-  padding-bottom: 0;
-}
-
 .needs-you__item {
   display: flex;
   align-items: center;
-  gap: var(--space-3) var(--space-5);
-  margin-inline: calc(-1 * var(--page-gutter));
-  padding: var(--space-3) var(--page-gutter);
-  background: var(--color-raised);
-}
-
-.needs-you__item + .needs-you__item,
-.aside-list__item + .aside-list__item {
-  border-top: var(--line-width) solid var(--color-line-row);
+  gap: var(--space-2) var(--space-5);
 }
 
 .needs-you__words {
@@ -67,18 +60,17 @@
   flex-wrap: wrap;
   gap: 0 var(--space-2);
   margin: 0;
-  color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
-}
-
-.needs-you__kind {
-  color: var(--color-attention);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
 .needs-you__what {
   max-width: var(--text-measure);
   margin: 0;
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-medium);
+  text-wrap: pretty;
 }
 
 /* A question may be a page long, and Answer leads to all of it. */
@@ -112,20 +104,15 @@
   display: block;
   max-width: 100%;
   height: auto;
-  min-height: var(--control-height-small);
-  padding-block: var(--space-1);
-  line-height: var(--line-height-label);
+  min-height: var(--control-height);
+  padding-block: calc((var(--control-height) - var(--line-height-small)) / 2 - var(--line-width));
+  line-height: var(--line-height-small);
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* The details column's lists: a name with a word at its right, and what is known of it under them. */
-.aside-list__item {
-  margin-inline: calc(-1 * var(--page-gutter));
-  padding: var(--details-space) var(--page-gutter);
-}
-
+/* A name with a word at its right, and what is known of it under them. */
 .aside-list__line {
   display: flex;
   align-items: baseline;
@@ -138,36 +125,25 @@
   overflow-wrap: anywhere;
 }
 
-/* As the value of a fact (the machines a project works on) it has no edge of its own to reach. */
-.details-list .aside-list__item {
-  margin-inline: 0;
-  padding: 0;
-}
-
-.details-list .aside-list__item + .aside-list__item {
-  margin-top: var(--space-2);
-  border-top: 0;
+/* As the value of a fact (the machines a project works on) they are closer together. */
+.details-list .aside-list {
+  gap: var(--space-2);
 }
 
 .button.list-more {
   align-self: flex-start;
-  margin-top: var(--space-2);
-  padding-inline: 0;
+  margin: var(--space-1) 0 0 calc(-1 * var(--space-2));
 }
 
 /* Under a paged list: more of it, and the way back to its first page. */
 .list-pager {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-5);
-  margin-top: var(--space-2);
+  gap: var(--space-1) var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
 }
 
-.list-pager .button {
-  padding-inline: 0;
-}
-
-/* On a phone what waits is over what it is of, with the button beside both. */
+/* On a phone what waits is over what may be done about it. */
 @media (max-width: 760px) {
   .needs-you__item {
     flex-direction: column;
@@ -180,13 +156,5 @@
 
   .needs-you__actions {
     justify-content: flex-start;
-  }
-
-  .needs-you__item .button {
-    min-height: var(--control-height-touch);
-  }
-
-  .needs-you__item .button:not(.needs-you__option) {
-    line-height: calc(var(--control-height-touch) - 2 * var(--line-width));
   }
 }

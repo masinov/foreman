@@ -7,18 +7,7 @@ describe("Status", () => {
     const { container } = render(<Status tone="running">Running</Status>);
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(container.firstChild).toHaveClass("status", "status--running");
-    expect(container.querySelector(".status__dot")).toBeNull();
-  });
-
-  it("has a dot where asked, the word carrying the meaning", () => {
-    const { container } = render(
-      <Status tone="running" dot>
-        Working on 2 tasks
-      </Status>,
-    );
-    expect(screen.getByText("Working on 2 tasks")).toBeInTheDocument();
-    expect(container.firstChild).toHaveClass("status--running", "status--dot");
-    expect(container.querySelector(".status__dot")).toHaveAttribute("aria-hidden", "true");
+    expect(container.firstChild.children).toHaveLength(1);
   });
 
   it("falls back to idle for an unknown tone", () => {

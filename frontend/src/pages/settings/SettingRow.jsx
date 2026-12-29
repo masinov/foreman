@@ -59,7 +59,7 @@ export function ReadOnlyRow({ label, children }) {
   );
 }
 
-/** Two columns of groups, or of one group's rows, with a line between them; one under the other where there is no room. */
+/** Two columns of blocks, or of one block's rows; one under the other where there is no room. */
 export function SettingsColumns({ children }) {
   return (
     <div className="settings-columns">

@@ -1,8 +1,7 @@
 /* The side bar on the right: the manager's conversation and, on a task, its
    agents' (docs/design/look/17-manager.html, 16-task-decision-and-agent.html).
-   Its head is a band, level with the page's first; then the thread, and the box to write in. */
+   Its head is a band, as a block's; then the thread, and the box to write in. */
 .manager {
-  --side-padding: calc(var(--space-4) + var(--space-1));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -14,32 +13,26 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--band-height-first);
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--side-padding);
+  min-height: var(--band-height);
+  padding: 0 var(--band-padding-end) 0 var(--block-padding);
   background: var(--color-band);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
+  border-bottom: var(--line-width) solid var(--color-line);
 }
 
-/* Beside a page its band is as tall as the page's first. */
 .manager__controls :is(.button, .menu__trigger) {
-  width: var(--control-height-small);
-  height: var(--control-height-small);
+  width: var(--control-height);
+  height: var(--control-height);
 }
 
-/* Over the page it stands in the top bar's place, and its buttons are for a finger. */
+/* Over the page it stands in the top bar's place. */
 .manager-slot--over .manager__head {
   min-height: var(--strip-height);
 }
 
-.manager-slot--over .manager__controls .button,
-.manager-slot--over .manager__controls .menu__trigger {
-  width: var(--control-height-touch);
-  height: var(--control-height-touch);
-}
-
 .manager__title {
   flex: none;
-  font-size: var(--font-size-body);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
 }
 
@@ -71,7 +64,7 @@
   gap: var(--message-gap);
   min-height: 0;
   /* The scrollbar stands in the margin: what is said keeps its right edge. */
-  padding: var(--side-padding) calc(var(--side-padding) - var(--scrollbar-size)) var(--side-padding) var(--side-padding);
+  padding: var(--block-padding) calc(var(--block-padding) - var(--scrollbar-size)) var(--block-padding) var(--block-padding);
   scrollbar-gutter: stable;
   overflow-y: auto;
 }
@@ -88,7 +81,7 @@
 
 .manager__at {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-button-small);
+  font-size: var(--font-size-small);
 }
 
 .manager__said {
@@ -101,7 +94,7 @@
 .manager__day {
   flex: none;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-button-small);
+  font-size: var(--font-size-small);
 }
 
 .manager__turn--user .manager__text,
@@ -180,10 +173,10 @@
 
 /* One box: the words, and under them what goes with them and the button that sends them. */
 .composer {
-  padding: var(--space-1) var(--space-2) var(--space-2) var(--details-space);
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-menu);
-  background: var(--color-search);
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-field);
+  background: var(--color-field);
 }
 
 .composer:focus-within {
@@ -194,7 +187,7 @@
 .composer .field__input--multiline,
 .composer .field__input--multiline:focus {
   height: var(--composer-height);
-  padding: var(--details-row-padding) 0;
+  padding: var(--space-2) 0;
   border: 0;
   outline: 0;
   background: none;
@@ -212,8 +205,8 @@
 .manager__where {
   min-width: 0;
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
   overflow-wrap: anywhere;
 }
 
@@ -232,8 +225,9 @@
   flex-direction: column;
   gap: var(--space-2);
   padding-bottom: var(--space-3);
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-menu);
+  border: var(--line-width) solid var(--color-line-popover);
+  border-radius: var(--radius-block);
+  background: var(--color-raised);
 }
 
 .proposal > :not(.proposal__head) {
@@ -242,12 +236,12 @@
 
 
 .proposal__head {
-  padding: var(--details-row-padding) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   color: var(--color-text);
 }
 
 .proposal__head:not(:last-child) {
-  border-bottom: var(--line-width) solid var(--color-line-frame);
+  border-bottom: var(--line-width) solid var(--color-line);
 }
 
 .proposal__rows {
@@ -393,8 +387,8 @@
   flex-wrap: wrap;
   gap: 0 var(--space-3);
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
 .agent__said-state {

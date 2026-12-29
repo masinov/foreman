@@ -4,12 +4,12 @@ import { Icon } from "./Icon";
 
 /**
  * A choice from a list: it looks like an ordinary button that says what was
- * chosen, and as `small` as a small one where it stands among those. `icon`
+ * chosen, and `fitted` as wide as that where it stands among buttons. `icon`
  * names an icon drawn before what was chosen. A ref reaches the list itself.
  */
-export const Select = forwardRef(function Select({ className = "", small = false, icon = null, children, ...rest }, ref) {
+export const Select = forwardRef(function Select({ className = "", fitted = false, icon = null, children, ...rest }, ref) {
   const select = (
-    <select ref={ref} className={["field__input", "select", small ? "select--small" : "", className].filter(Boolean).join(" ")} {...rest}>
+    <select ref={ref} className={["field__input", "select", fitted ? "select--fitted" : "", className].filter(Boolean).join(" ")} {...rest}>
       {children}
     </select>
   );

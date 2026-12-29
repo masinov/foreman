@@ -80,7 +80,7 @@ export function WorkflowsList() {
       id="workspace-workflows"
       title="Workflows"
       count={workflows.length}
-      actions={canEdit ? <Button small icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
+      actions={canEdit ? <Button icon="plus" onClick={() => setStarting(true)}>New workflow</Button> : null}
     >
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
       <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
@@ -97,7 +97,7 @@ export function WorkflowsList() {
             wraps: true,
             render: (workflow) => (
               <>
-                {workflow.name} <span className="quiet">{workflow.id}</span>
+                <span className="row-subject">{workflow.name}</span> <span className="quiet">{workflow.id}</span>
                 {DEFAULT_ORIGIN[workflow.origin] ? (
                   <span className="quiet"> {DEFAULT_ORIGIN[workflow.origin]}</span>
                 ) : null}
@@ -112,7 +112,6 @@ export function WorkflowsList() {
             render: (workflow) => (
               <Button
                 variant="ghost"
-                small
                 className="expander"
                 aria-expanded={drawn === workflow.id}
                 aria-label={`${plural(workflow.steps.length, "step")} of ${workflow.name}`}
@@ -139,7 +138,6 @@ export function WorkflowsList() {
                   actions: true,
                   render: (workflow) => (
                     <Button
-                      small
                       aria-label={`Edit workflow ${workflow.name}`}
                       onClick={() => setEditing({ id: workflow.id })}
                     >

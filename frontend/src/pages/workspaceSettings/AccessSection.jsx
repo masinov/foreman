@@ -222,7 +222,7 @@ export function AccessSection() {
     <Section
       id="access-title"
       title="Project tokens"
-      actions={canCreate ? <Button small icon="plus" onClick={() => setCreating(true)}>New token</Button> : null}
+      actions={canCreate ? <Button icon="plus" onClick={() => setCreating(true)}>New token</Button> : null}
     >
       {readOnly.size > 0 ? (
         <p className="notice">
@@ -287,7 +287,7 @@ export function AccessSection() {
               actions: true,
               render: (token) =>
                 !token.active || readOnly.has(token.project_id) ? null : (
-                  <Button small variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
+                  <Button variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
                     Revoke
                   </Button>
                 ),

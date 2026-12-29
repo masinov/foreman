@@ -104,7 +104,7 @@ function TaskChoice({ projectId, taskId, laid }) {
       </label>
       <Select
         id={id}
-        small
+        fitted
         icon="branch"
         value={taskId ?? ""}
         onChange={(event) => navigate(paths.projectSettingsWorkflow(projectId, event.target.value || null), { keepPlace: true })}
@@ -277,9 +277,9 @@ export function WorkflowTab({ projectId }) {
           </p>
         ) : null}
         {canChange && definitions.data && !definitions.data.broken?.length ? (
-          <Section>
+          <div className="page-actions">
             <Button onClick={() => setChanging(true)}>Use another workflow</Button>
-          </Section>
+          </div>
         ) : null}
         {change(null)}
       </Page>
@@ -314,7 +314,7 @@ export function WorkflowTab({ projectId }) {
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
       {brokenOnes}
       {warned ? (
-        <Section>
+        <Section title="Warnings">
           <WorkflowWarnings workflows={definitions.data?.workflows} />
           {ruleWarnings.map((warning) => (
             <p key={warning} className="notice">
@@ -333,15 +333,14 @@ export function WorkflowTab({ projectId }) {
             {canChange ? (
               <>
                 {isProjects ? (
-                  <Button small disabled={!own} onClick={() => setEditing({ id: definition.id })}>
+                  <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
                     Edit steps
                   </Button>
                 ) : null}
-                <Button small icon="plus" disabled={!definitions.data} onClick={() => setStarting(true)}>
+                <Button icon="plus" disabled={!definitions.data} onClick={() => setStarting(true)}>
                   New workflow
                 </Button>
                 <MoreMenu
-                  small
                   label="The project's workflow"
                   items={[{ key: "other", label: "Use another workflow", onSelect: () => setChanging(true) }]}
                 />
@@ -402,7 +401,7 @@ export function WorkflowTab({ projectId }) {
                 wraps: true,
                 render: (row) => (
                   <>
-                    {row.name} <span className="quiet">{row.id}</span>
+                    <span className="row-subject">{row.name}</span> <span className="quiet">{row.id}</span>
                   </>
                 ),
               },
@@ -414,7 +413,7 @@ export function WorkflowTab({ projectId }) {
                     header: <span className="visually-hidden">Actions</span>,
                     actions: true,
                     render: (row) => (
-                      <Button small aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                      <Button aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
                           Edit
                       </Button>
                     ),

@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { Select } from "./Select";
 
 describe("Select", () => {
-  it("is the same list with an icon before it and as a small one, reached by its ref", () => {
+  it("is the same list with an icon before it and as wide as its choice, reached by its ref", () => {
     const ref = createRef();
     const { container } = render(
-      <Select ref={ref} small icon="branch" aria-label="Show a task's path" defaultValue="b">
+      <Select ref={ref} fitted icon="branch" aria-label="Show a task's path" defaultValue="b">
         <option value="a">One</option>
         <option value="b">Two</option>
       </Select>,
@@ -16,7 +16,7 @@ describe("Select", () => {
     const list = screen.getByRole("combobox", { name: "Show a task's path" });
     expect(ref.current).toBe(list);
     expect(list).toHaveValue("b");
-    expect(list).toHaveClass("select--small");
+    expect(list).toHaveClass("select--fitted");
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 

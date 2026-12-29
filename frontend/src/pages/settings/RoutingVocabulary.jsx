@@ -94,7 +94,7 @@ export function ProjectLabels({ labels, onChange, describedBy }) {
             <li key={name} className="rules__item">
               <span>{name}</span>
               <span className="secondary">{meaning}</span>
-              <Button variant="ghost" small aria-label={`Remove label ${name}`} onClick={() => remove(name)}>
+              <Button variant="ghost" aria-label={`Remove label ${name}`} onClick={() => remove(name)}>
                 Remove
               </Button>
             </li>
@@ -111,7 +111,7 @@ export function ProjectLabels({ labels, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button small icon="plus" onClick={() => setAdding(true)}>Add label</Button>
+          <Button icon="plus" onClick={() => setAdding(true)}>Add label</Button>
         </div>
       )}
     </div>
@@ -209,7 +209,7 @@ export function PathGroups({ groups, onChange, describedBy }) {
             <li key={name} className="rules__item">
               <span>{name}</span>
               <Mono>{(patterns ?? []).join(", ")}</Mono>
-              <Button variant="ghost" small aria-label={`Remove path group ${name}`} onClick={() => remove(name)}>
+              <Button variant="ghost" aria-label={`Remove path group ${name}`} onClick={() => remove(name)}>
                 Remove
               </Button>
             </li>
@@ -226,7 +226,7 @@ export function PathGroups({ groups, onChange, describedBy }) {
         />
       ) : (
         <div>
-          <Button small icon="plus" onClick={() => setAdding(true)}>Add path group</Button>
+          <Button icon="plus" onClick={() => setAdding(true)}>Add path group</Button>
         </div>
       )}
     </div>

@@ -1,12 +1,13 @@
 import React from "react";
 
 import { Caret } from "./Caret";
+import { Waiting } from "./Waiting";
 
 /**
- * The band a section begins with: the title, an optional count beside it (amber only
- * when `attention` says it counts things that wait for a person), an optional
+ * The band a block begins with: the title, an optional count beside it (the
+ * white number when `attention` says it counts things that wait for a person), an optional
  * quiet note (a fact, never a sentence that explains), and at the right the
- * section's actions or facts.
+ * block's actions or facts.
  *
  * A heading that folds what is under it gets `expanded` and `onToggle`: the
  * title, count and note become one button with a caret, carrying
@@ -29,14 +30,14 @@ export function SectionHeading({
   const Heading = `h${level}`;
   const foldable = typeof onToggle === "function";
   const countNode =
-    count !== undefined && count !== null ? (
+    count === undefined || count === null ? null : attention && count > 0 ? (
+      <Waiting count={count} />
+    ) : (
       <>
         <span className="visually-hidden"> </span>
-        <span className={attention && count > 0 ? "section-heading__count section-heading__count--attention" : "section-heading__count"}>
-          {count}
-        </span>
+        <span className="section-heading__count">{count}</span>
       </>
-    ) : null;
+    );
   const noteNode = note ? <span className="section-heading__note">{note}</span> : null;
   return (
     <div className="section-heading">

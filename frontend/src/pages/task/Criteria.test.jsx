@@ -34,9 +34,9 @@ describe("the acceptance criteria", () => {
     const region = show({ runs: [LATEST, first] });
     expect(items(region)).toEqual([
       "The result is reportedVerified",
-      "foreman report says how longNot verified",
-      "The wording is plainReviewer's judgement",
-      "A person added this",
+      "2foreman report says how longNot verified",
+      "3The wording is plainReviewer's judgement",
+      "4A person added this",
     ]);
     expect(region).toHaveTextContent("1 of 4 verified");
   });

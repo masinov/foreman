@@ -230,10 +230,10 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         atEnd: true,
         render: (task) => (
           <span className="row-buttons">
-            <Button small disabled={busy} aria-label={`Accept ${task.title}`} onClick={() => accept(task)}>
+            <Button disabled={busy} aria-label={`Accept ${task.title}`} onClick={() => accept(task)}>
               Accept
             </Button>
-            <Button variant="ghost" small disabled={busy} aria-label={`Decline ${task.title}`} onClick={() => setDeclining(task)}>
+            <Button variant="ghost" disabled={busy} aria-label={`Decline ${task.title}`} onClick={() => setDeclining(task)}>
               Decline
             </Button>
           </span>

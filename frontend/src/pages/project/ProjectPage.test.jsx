@@ -611,7 +611,8 @@ describe("who works for the project, and its default branch", () => {
   it("says whether the branch passes its tests, of the commit they ran on", async () => {
     await renderProject("/dashboard/projects/foreman", { ...projectRoutes(), [BRANCH_URL]: { branch: "main", tests } });
     const group = (await screen.findByText("Tests on main")).closest("section");
-    expect(within(group).getByText("Pass")).toHaveClass("tone-added");
+    // What passes is plain text: a colour is for what failed.
+    expect(within(group).getByText("Pass")).not.toHaveAttribute("class");
     expect(group).toHaveTextContent("7c814c0");
     expect(within(group).getByRole("link", { name: "FOR-12" })).toHaveAttribute("href", "/dashboard/tasks/task-done");
   });

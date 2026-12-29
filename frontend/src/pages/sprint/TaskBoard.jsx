@@ -7,6 +7,7 @@ import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { formatDayTime, formatNear, formatSince, plural, upperFirst } from "../../ui/format";
 import { Status } from "../../ui/Status";
+import { Waiting } from "../../ui/Waiting";
 import { machineOf, sinceOf, waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
 import { TaskChecks } from "./TaskChecks";
@@ -149,7 +150,7 @@ const keysWhole = (text) =>
 function Card({ task, engine, busy, onApprove }) {
   const line = cardLine(task, engine);
   return (
-    <article className={task.status === "done" ? "board-card board-card--done" : "board-card"}>
+    <article className={["board-card", task.status === "done" ? "board-card--done" : "", line?.tone === "running" ? "board-card--running" : ""].filter(Boolean).join(" ")}>
       <div className="board-card__head">
         <Figures quiet>{task.task_key || "—"}</Figures>
         <CardTime task={task} />
@@ -170,7 +171,6 @@ function Card({ task, engine, busy, onApprove }) {
           </span>
           <Button
             variant="ordinary"
-            small
             className="board-card__approve"
             disabled={busy}
             aria-label={`Approve ${task.task_key || task.title}`}
@@ -185,7 +185,7 @@ function Card({ task, engine, busy, onApprove }) {
 }
 
 function Count({ column }) {
-  return <span className={column.needsYou ? "board__count board__count--attention" : "board__count"}>{column.tasks.length}</span>;
+  return column.needsYou && column.tasks.length ? <Waiting count={column.tasks.length} /> : <span className="board__count">{column.tasks.length}</span>;
 }
 
 function Column({ column, engine, folded, onToggle, busy, onApprove }) {

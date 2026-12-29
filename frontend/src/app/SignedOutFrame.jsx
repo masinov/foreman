@@ -17,6 +17,7 @@ export function SignedOutFrame({ title, hideTitle = false, foot = null, children
   return (
     <main className="signed-out" id="main">
       <CentredCard
+        form
         title={title}
         hideTitle={hideTitle}
         foot={foot}

@@ -32,6 +32,8 @@ export default defineConfig({
   build: {
     outDir: "../foreman/dashboard_frontend_dist",
     emptyOutDir: true,
+    // The frame's pattern is served as files of their own, however small they are.
+    assetsInlineLimit: (file) => (file.endsWith(".svg") ? false : undefined),
   },
   test: {
     environment: "jsdom",

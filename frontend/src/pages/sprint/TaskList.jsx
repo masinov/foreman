@@ -85,7 +85,6 @@ function ToDo({ tasks, source, engine, onReordered }) {
   const mover = (task, direction, words, atEnd) => (
     <Button
       variant="ghost"
-      small
       iconOnly
       icon={direction}
       data-moves={task.id}
@@ -148,7 +147,7 @@ function ToDo({ tasks, source, engine, onReordered }) {
         count={tasks.length}
         actions={
           canOrder ? (
-            <Button small icon="updown" aria-pressed={ordering} onClick={() => setOrdering(!ordering)}>
+            <Button icon="updown" aria-pressed={ordering} onClick={() => setOrdering(!ordering)}>
               Change order
             </Button>
           ) : null
@@ -224,7 +223,7 @@ export function TaskList({ tasks, engine, onReordered }) {
     <>
       {underWay.length ? (
         <Section id="under-way-title" title="Under way" count={underWay.length}>
-          <Table caption="Under way" columns={underWayColumns(engine, TRACKS)} rows={underWay} rowHref={hrefOf} hideHeader className="under-way task-list" />
+          <Table caption="Under way" columns={underWayColumns(engine, TRACKS)} rows={underWay} rowHref={hrefOf} running={(task) => stateOf(task, engine).tone === "running"} hideHeader className="under-way task-list" />
         </Section>
       ) : null}
       {toDo.length ? <ToDo tasks={toDo} source={tasks} engine={engine} onReordered={onReordered} /> : null}

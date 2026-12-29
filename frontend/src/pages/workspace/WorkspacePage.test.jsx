@@ -86,7 +86,7 @@ describe("WorkspacePage", () => {
     expect(within(unblock).getByText("Blocked")).toBeInTheDocument();
     // What a user weighs before unblocking: why it is blocked and where it stopped.
     expect(within(unblock).getByText("At Test: Tests failed three times")).toBeInTheDocument();
-    expect(within(unblock).getByRole("button", { name: "Unblock FOR-15" })).toHaveClass("button--ordinary");
+    expect(within(unblock).getByRole("button", { name: "Unblock FOR-15" })).toHaveClass("button--primary");
     const part = await projectPart("Foreman");
     expect(needsYou.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

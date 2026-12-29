@@ -1,6 +1,5 @@
 .sprint__goal {
-  max-width: var(--goal-measure);
-  line-height: var(--line-height-prose);
+  max-width: var(--text-measure);
   color: var(--color-text-secondary);
   text-wrap: pretty;
 }
@@ -44,43 +43,33 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-label);
-  line-height: var(--line-height-label);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
   overflow-wrap: anywhere;
 }
 
-/* Board (docs/design/look/03-board.html; it folds and fits the window as
-   chosen with the owner, 2026-11-18). Columns are parted by the frame's lines,
-   which fall from the tabs' line to the end of the page. The open columns
-   share the width, and a folded one is a strip with its name read downwards
-   and its count; an empty column starts folded. A column with more cards than
-   the window has room for (TaskBoard sets --board-height) scrolls them under
-   its heading. Where the columns do not fit at their narrowest the board
-   scrolls sideways, from edge to edge of the page. */
-.page-stack > .section.sprint__board.sprint__board {
-  flex: 1 0 auto;
+/* Board: one block, its columns parted by lines (docs/design/look/README.md,
+   "Components"; it folds and fits the window as chosen with the owner,
+   2026-11-18). The open columns share the width, and a folded one is a strip
+   with its name read downwards and its count; an empty column starts folded. A
+   column with more cards than the window has room for (TaskBoard sets
+   --board-height) scrolls them under its heading. Where the columns do not fit at
+   their narrowest the board scrolls sideways inside its block. */
+.section.sprint__board {
   padding: 0;
-}
-
-.sprint__board > .board-note {
-  padding: var(--space-3) var(--page-gutter);
+  overflow: hidden;
 }
 
 .board-note {
-  border-top: var(--line-width) solid var(--color-line-frame);
   color: var(--color-text-quiet);
 }
 
 .board-frame {
   position: relative;
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
 }
 
 .board {
   display: flex;
-  flex: 1 0 auto;
   align-items: stretch;
   overflow-x: auto;
   overflow-y: hidden;
@@ -100,12 +89,12 @@
 
 .board-frame--cut-left::before {
   left: 0;
-  background: linear-gradient(to right, var(--color-ground), transparent);
+  background: linear-gradient(to right, var(--color-block), transparent);
 }
 
 .board-frame--cut-right::after {
   right: 0;
-  background: linear-gradient(to left, var(--color-ground), transparent);
+  background: linear-gradient(to left, var(--color-block), transparent);
 }
 
 .board__column {
@@ -113,7 +102,7 @@
   flex: 1 0 var(--board-column-width);
   flex-direction: column;
   min-width: 0;
-  border-left: var(--line-width) solid var(--color-line-frame);
+  border-left: var(--line-width) solid var(--color-line);
 }
 
 .board__column:first-child {
@@ -132,7 +121,7 @@
   flex-direction: column;
   gap: var(--space-2);
   max-height: calc(var(--board-height) - var(--band-height));
-  padding: var(--space-3) calc(var(--space-3) - var(--scrollbar-size)) var(--space-4) var(--space-3);
+  padding: var(--space-3) calc(var(--space-3) - var(--scrollbar-size)) var(--block-space-end) var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -161,7 +150,7 @@
 }
 
 .board__fold:hover {
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 /* The whole strip, down to the end of the board. */
@@ -209,17 +198,18 @@
   }
 }
 
+/* A column's name is a band, as every group's is. */
 .board__heading {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--count-gap);
-  height: calc(var(--band-height) - var(--line-width));
-  padding-inline: calc(var(--space-3) + var(--line-width));
+  height: var(--band-height);
+  padding-inline: var(--block-padding) var(--band-padding-end);
   background: var(--color-band);
-  border-bottom: var(--line-width) solid var(--color-line-frame);
-  color: var(--color-text);
-  font-size: var(--font-size-body);
+  border-bottom: var(--line-width) solid var(--color-line);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
   white-space: nowrap;
 }
@@ -229,22 +219,26 @@
   font-weight: var(--font-weight-regular);
 }
 
-.board__count--attention {
-  color: var(--color-attention);
-}
-
 .board-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: calc(var(--row-padding) - var(--line-width)) calc(var(--space-3) - var(--line-width));
-  border: var(--line-width) solid var(--color-line-frame);
-  border-radius: var(--radius-row);
+  padding: var(--space-2) var(--space-3);
+  border: var(--line-width) solid var(--color-line-popover);
+  border-radius: var(--radius-block);
   background: var(--color-raised);
   line-height: var(--board-card-line-height);
 }
 
+/* What runs now is blue. */
+.board-card--running {
+  --color-text-quiet: var(--color-text-secondary);
+  border-color: var(--color-running-line);
+  background: var(--color-running-ground);
+}
+
 .board-card__title {
+  color: var(--color-text-strong);
   font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
@@ -260,14 +254,14 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0 var(--space-2);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 /* What it waits for, on two lines at the most; the whole of it is on hover. */
 .board-card__line {
   display: -webkit-box;
   overflow: hidden;
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -284,7 +278,7 @@
 
 .board-card__checks {
   color: var(--color-text-quiet);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-small);
 }
 
 .board-card__approve {

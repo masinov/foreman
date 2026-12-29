@@ -175,7 +175,7 @@ export function OwnTokensSection() {
     <Section
       id="own-tokens-title"
       title="Your tokens"
-      actions={<Button small icon="plus" onClick={() => setCreating(true)}>New token</Button>}
+      actions={<Button icon="plus" onClick={() => setCreating(true)}>New token</Button>}
     >
       {tokens.error ? (
         <p className="notice notice--error" role="alert">
@@ -218,7 +218,7 @@ export function OwnTokensSection() {
               actions: true,
               render: (token) =>
                 tokenState(token) === "active" ? (
-                  <Button small variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
+                  <Button variant="danger" aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
                     Revoke
                   </Button>
                 ) : null,

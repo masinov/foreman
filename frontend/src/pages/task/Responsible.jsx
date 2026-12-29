@@ -153,11 +153,11 @@ export function Responsible({ task, onChanged }) {
         OWNERS
       )}{" "}
       {names ? (
-        <Button small onClick={() => setChanging(true)} aria-label="Change the responsible person">
+        <Button onClick={() => setChanging(true)} aria-label="Change the responsible person">
           Change
         </Button>
       ) : own ? (
-        <Button small disabled={leaving} onClick={leave}>
+        <Button disabled={leaving} onClick={leave}>
           {leaving ? "Leaving…" : "Leave it to the owners"}
         </Button>
       ) : null}

@@ -115,17 +115,17 @@ function Escape({ finding, may }) {
       />
       {may ? (
         <div className="opened__buttons">
-          <Button small disabled={may.busy} onClick={() => may.setEscape(finding)}>
+          <Button disabled={may.busy} onClick={() => may.setEscape(finding)}>
             Edit escape
           </Button>
-          <Button variant="ghost" small disabled={may.busy} onClick={() => may.clearEscape(finding)}>
+          <Button variant="ghost" disabled={may.busy} onClick={() => may.clearEscape(finding)}>
             Clear escape
           </Button>
-          <Button small disabled={may.busy} onClick={() => may.recordCheck(finding)}>
+          <Button disabled={may.busy} onClick={() => may.recordCheck(finding)}>
             {escape.check ? "Update check" : "Record check"}
           </Button>
           {escape.check ? (
-            <Button variant="ghost" small disabled={may.busy} onClick={() => may.clearCheck(finding)}>
+            <Button variant="ghost" disabled={may.busy} onClick={() => may.clearCheck(finding)}>
               Clear check
             </Button>
           ) : null}
@@ -153,19 +153,19 @@ function Actions({ finding, may }) {
     <div className="opened__buttons">
       {undecided ? (
         <>
-          <Button variant="primary" small disabled={may.busy} aria-label={`Accept ${key}`} onClick={() => may.accept(finding)}>
+          <Button variant="primary" disabled={may.busy} aria-label={`Accept ${key}`} onClick={() => may.accept(finding)}>
             Accept
           </Button>
-          <Button small disabled={may.busy} aria-label={`Decline ${key}`} onClick={() => may.decline(finding)}>
+          <Button disabled={may.busy} aria-label={`Decline ${key}`} onClick={() => may.decline(finding)}>
             Decline
           </Button>
         </>
       ) : (
-        <Button small disabled={may.busy} aria-label={`Undo decision on ${key}`} onClick={() => may.undo(finding)}>
+        <Button disabled={may.busy} aria-label={`Undo decision on ${key}`} onClick={() => may.undo(finding)}>
           Undo
         </Button>
       )}
-      <MoreMenu small ghost label={`Actions for ${key}`} triggerLabel={`Actions for ${key}`} disabled={may.busy} items={more} />
+      <MoreMenu ghost label={`Actions for ${key}`} triggerLabel={`Actions for ${key}`} disabled={may.busy} items={more} />
     </div>
   );
 }

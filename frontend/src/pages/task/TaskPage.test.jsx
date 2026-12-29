@@ -548,7 +548,7 @@ describe("the decision", () => {
       noOptions.question.recommendation = null;
       noOptions.question.question = "Which `path` should **win**?";
       await renderTask(BASE, taskRoutes({ task: noOptions }));
-      const heading = await screen.findByRole("heading", { level: 2, name: /Which/ });
+      const heading = await screen.findByRole("heading", { level: 3, name: /Which/ });
       expect(heading).toHaveTextContent("Which path should win?");
       expect(heading.querySelector("code.markdown__inline-code")).toHaveTextContent("path");
       expect(heading.querySelector("strong")).toHaveTextContent("win");
@@ -1149,8 +1149,8 @@ describe("the documents a task rests on", () => {
     const section = await screen.findByRole("region", { name: /^Files the plan expects/ });
     const checks = screen.getByRole("list", { name: "Criteria" });
     expect(within(checks).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Duration is reported (filed)Test: tests/test_report.py::test_duration",
-      "The wording is plain (planner)Reviewer's judgement: Plainness is a reading, not a test.",
+      "1Duration is reported (filed)Test: tests/test_report.py::test_duration",
+      "2The wording is plain (planner)Reviewer's judgement: Plainness is a reading, not a test.",
     ]);
     expect(within(section).getByRole("list", { name: "Expected files" })).toHaveTextContent("foreman/report.py It builds the result line.");
     unmount();
@@ -1159,8 +1159,8 @@ describe("the documents a task rests on", () => {
     await screen.findByText("Something else entirely");
     const after = screen.getByRole("list", { name: "Criteria" });
     expect(within(after).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Something else entirely",
-      "Duration is reported. (filed)Test: tests/test_report.py::test_duration",
+      "1Something else entirely",
+      "2Duration is reported. (filed)Test: tests/test_report.py::test_duration",
     ]);
     edited.unmount();
     await renderTask();
@@ -1791,7 +1791,7 @@ describe("Changes", () => {
       const file = await open();
       expect(went).toEqual([]);
       fireEvent.click(file);
-      expect(await screen.findByRole("heading", { name: "tests/test_builtins.py" })).toHaveFocus();
+      expect(await screen.findByRole("region", { name: "tests/test_builtins.py" })).toHaveFocus();
       expect(went).toEqual([document.querySelector(".task-changes__diff")]);
       fireEvent.click(screen.getByRole("button", { name: "Files" }));
       expect(file).toHaveFocus();
@@ -2711,15 +2711,15 @@ describe("the page keeps its parts apart", () => {
         question: { question: "Which store?", options: ["SQLite", "A file"], recommendation: { option: 1, why: "It is there." }, step: "develop" },
       },
     ],
-  ])("stands a decision %s between two lines, right over the tabs", async (_kind, task) => {
+  ])("stands a decision %s in a block of its own, right over the tabs", async (_kind, task) => {
     await renderTask(BASE, taskRoutes({ task: taskDetail(task) }));
-    const section = (await screen.findByRole("heading", { level: 2, name: /\?$/ })).closest("section");
-    // One class for every kind, and the tabs, which have no line over them, come next: neither line is missing or doubled.
-    expect(section).toHaveClass("decision");
-    expect(section.nextElementSibling).toHaveClass("tabs");
-    const css = readFileSync(resolve(process.cwd(), "src/styles/task.css"), "utf8");
-    expect(css.match(/\n\.decision\s*\{([^}]*)\}/)[1]).toMatch(/border-block: var\(--line-width\) solid var\(--color-line-frame\);/);
-    expect(css.match(/\n\.decision--question\s*\{([^}]*)\}/)[1]).not.toContain("border");
+    const block = (await screen.findByRole("heading", { name: /\?$/ })).closest(".section");
+    // What waits for the person is Needs you; accepted work in the backlog waits for nobody.
+    const waits = !task.in_backlog;
+    expect(within(block).getByRole("heading", { level: 2 })).toHaveTextContent(waits ? "Needs you 1" : "Plan this into a sprint?");
+    expect(block.classList.contains("section--needs")).toBe(waits);
+    expect(block.querySelector(".decision")).not.toBeNull();
+    expect(block.nextElementSibling).toHaveClass("tabs");
   });
 
   it("reads checks and changes once on load", async () => {

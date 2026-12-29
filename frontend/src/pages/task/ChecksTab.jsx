@@ -19,7 +19,7 @@ import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from
 // agent reported line up under each other. A row that is only a sentence takes
 // the columns after it as well.
 const columnsOf = (said) => [
-  { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 1fr)", className: "task-checks__check", render: (row) => row.check },
+  { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 1fr)", className: "row-subject", render: (row) => row.check },
   {
     key: "result",
     track: "minmax(var(--checks-result-width), 1fr)",

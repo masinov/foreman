@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="232" viewBox="0 0 232 232" fill="none">
+  <!-- The band of the left bar: repeats downwards, first tile 88px above the window. -->
+  <path stroke="#142c40" stroke-width="1.66" d="M72 0A72 72 0 0 1 0 72"/>
+  <path stroke="#193952" stroke-width="2.12" d="M83 0A83 83 0 0 1 0 83"/>
+  <path stroke="#1d4563" stroke-width="2.58" d="M94 0A94 94 0 0 1 0 94"/>
+  <path stroke="#225175" stroke-width="3.04" d="M105 0A105 105 0 0 1 0 105"/>
+  <path stroke="#265d87" stroke-width="3.50" d="M116 0A116 116 0 0 1 0 116"/>
+  <path stroke="#225175" stroke-width="3.04" d="M127 0A127 127 0 0 1 0 127"/>
+  <path stroke="#1d4563" stroke-width="2.58" d="M138 0A138 138 0 0 1 0 138"/>
+  <path stroke="#193952" stroke-width="2.12" d="M149 0A149 149 0 0 1 0 149"/>
+  <path stroke="#142c40" stroke-width="1.66" d="M160 0A160 160 0 0 1 0 160"/>
+  <path stroke="#142c40" stroke-width="1.66" d="M160 232A72 72 0 0 1 232 160"/>
+  <path stroke="#193952" stroke-width="2.12" d="M149 232A83 83 0 0 1 232 149"/>
+  <path stroke="#1d4563" stroke-width="2.58" d="M138 232A94 94 0 0 1 232 138"/>
+  <path stroke="#225175" stroke-width="3.04" d="M127 232A105 105 0 0 1 232 127"/>
+  <path stroke="#265d87" stroke-width="3.50" d="M116 232A116 116 0 0 1 232 116"/>
+  <path stroke="#225175" stroke-width="3.04" d="M105 232A127 127 0 0 1 232 105"/>
+  <path stroke="#1d4563" stroke-width="2.58" d="M94 232A138 138 0 0 1 232 94"/>
+  <path stroke="#193952" stroke-width="2.12" d="M83 232A149 149 0 0 1 232 83"/>
+  <path stroke="#142c40" stroke-width="1.66" d="M72 232A160 160 0 0 1 232 72"/>
+</svg>

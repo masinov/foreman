@@ -9,6 +9,7 @@ import { InlineMarkdown } from "../../ui/Markdown";
 import { humanize } from "../../ui/format";
 import { Radio } from "../../ui/Checkbox";
 import { taskName } from "../shared/decisionWords";
+import { NeedsDecision } from "./NeedsDecision";
 
 /** The sentence an answer is acknowledged with, from the API's own words. */
 export const answeredSentence = (task, result) => result?.message || `Answered ${taskName(task)}.`;
@@ -47,12 +48,12 @@ export function QuestionDecision({ task, onDecided }) {
   }
 
   return (
-    <section className="decision decision--question" aria-labelledby="task-decision">
+    <NeedsDecision className="decision--question">
       <form className="decision__body" onSubmit={answer} noValidate>
         <div className="question__asked">
-          <h2 className="decision__question" id="task-decision">
+          <h3 className="decision__question" id="task-question">
             <InlineMarkdown text={asked.question} />
-          </h2>
+          </h3>
           <p className="decision__detail">
             {asked.role_id ? `${humanize(asked.role_id)} asked this` : "An agent asked this"}
             {asked.step ? ` at ${humanize(asked.step)}` : ""}.
@@ -114,6 +115,6 @@ export function QuestionDecision({ task, onDecided }) {
           </div>
         </div>
       </form>
-    </section>
+    </NeedsDecision>
   );
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 
 import { workWords } from "../pages/shared/workWords";
 import { Icon } from "../ui/Icon";
+import { Waiting } from "../ui/Waiting";
 import { paths } from "./paths";
 import { Link } from "./router";
 
@@ -121,11 +122,7 @@ export function ProjectSwitcher({ projects, project, onOpen }) {
                       <span className={`switcher__doing status status--${tone}`}>{line}</span>
                     </span>
                     {entry.needs_you > 0 ? (
-                      <span className="node__count node__count--attention">
-                        <span className="visually-hidden">, </span>
-                        {entry.needs_you}
-                        <span className="visually-hidden"> need you</span>
-                      </span>
+                      <Waiting count={entry.needs_you} before=", " after=" need you" />
                     ) : null}
                   </Link>
                 </li>

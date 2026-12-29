@@ -160,7 +160,7 @@ export function PeopleTab({ projectId }) {
       render: (member) =>
         canManage ? (
           <Select
-            small
+            fitted
             aria-label={`Role of ${member.name}`}
             value={member.role}
             disabled={pending === member.person_id}
@@ -185,7 +185,6 @@ export function PeopleTab({ projectId }) {
       actions: true,
       render: (member) => (
         <Button
-          small
           disabled={pending === member.person_id}
           aria-label={`Remove ${member.name}`}
           onClick={() => setRemoving(member)}
@@ -201,7 +200,7 @@ export function PeopleTab({ projectId }) {
       id="project-people"
       title="People"
       count={data ? data.members.length : undefined}
-      actions={canManage ? <Button small icon="plus" onClick={() => setAdding(true)}>Add a person</Button> : null}
+      actions={canManage ? <Button icon="plus" onClick={() => setAdding(true)}>Add a person</Button> : null}
     >
       {list.error ? (
         <p className="notice notice--error" role="alert">

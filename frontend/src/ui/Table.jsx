@@ -6,9 +6,9 @@ import { Button } from "./Button";
 import { DetailsList } from "./WithDetails";
 
 /**
- * A table: one line of column labels, faint lines between rows and none after
- * the last. A row runs from edge to edge of what holds the table, its text on
- * the page's gutter. The columns are a grid the rows share: each is as wide as
+ * A table: its columns named once, and rows parted by space. A row runs from
+ * border to border of the block that holds the table, its text on the block's
+ * left edge. The columns are a grid the rows share: each is as wide as
  * what it holds, and what is left is shared so that no value is far from the
  * one it belongs to (tracksOf).
  *
@@ -28,14 +28,15 @@ import { DetailsList } from "./WithDetails";
  * technology; the row is shaded). With `onRowClick(row)` the whole row
  * picks, not only its control. `arrived(row)` marks a row that was not in
  * the list a moment ago, which opens into place instead of jumping in.
- * `finished(row)` marks what is finished, in secondary text. While
+ * `finished(row)` marks what is finished, in secondary text, and `running(row)`
+ * what runs now, a blue row. While
  * `placeholderRows` is a number, that many placeholder rows stand in for the
  * data (callers show them only after 200 ms of loading).
  *
  * A column's `span(row)` is how many columns its cell takes in that row, over the
  * ones after it, which are then left out: a sentence where the row has nothing
  * else to say. `below(row)` is what a row says under its values, from its second
- * column to its end, or nothing. `compact` is a short list to pick from: rows of 30px, no lines.
+ * column to its end, or nothing. `compact` is a short list to pick from: rows of 30px.
  *
  * With `rowHref(row)` the whole row leads to that page: a plain click
  * anywhere on it that is not on a control of its own goes there. A row's
@@ -161,6 +162,7 @@ export function Table({
   rowHref = null,
   arrived = null,
   finished = null,
+  running = null,
   isExpanded = null,
   renderExpanded = null,
   below = null,
@@ -189,7 +191,6 @@ export function Table({
     phone: "opens",
     render: (row) => (
       <Button
-        small
         iconOnly
         variant="ghost"
         icon={opened.has(rowKey(row)) ? "chevron-up" : "chevron-down"}
@@ -258,6 +259,7 @@ export function Table({
                           onRowClick || rowHref?.(row) ? "table__row--pickable" : "",
                           arrived?.(row) ? "table__row--arrived" : "",
                           finished?.(row) ? "table__row--finished" : "",
+                          running?.(row) ? "table__row--running" : "",
                         ]
                           .filter(Boolean)
                           .join(" ") || undefined

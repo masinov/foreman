@@ -38,6 +38,14 @@ function stripComments(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
+/** Whether a colour is between red and green, the way of orange and yellow, and not a grey. */
+function isWarm([r, g, b]) {
+  const [most, least] = [Math.max(r, g, b), Math.min(r, g, b)];
+  if (most - least < 24) return false;
+  const hue = most === r ? ((g - b) / (most - least)) * 60 : most === g ? 120 + ((b - r) / (most - least)) * 60 : 240 + ((r - g) / (most - least)) * 60;
+  return hue >= 15 && hue <= 75;
+}
+
 // Sizes written before this check read stylesheets have all moved into
 // tokens.css (FOR-157); keep this list empty.
 const KNOWN_OFFENCES = new Set();
@@ -89,6 +97,33 @@ describe("design rules", () => {
   it("has a token stylesheet and stylesheets per area", () => {
     expect(Object.keys(stylesheets)).toEqual(expect.arrayContaining(["./tokens.css", "./base.css", "./shell.css", "./ui.css"]));
     for (const [name, css] of Object.entries(stylesheets)) expect(css.length, `${name} was read`).toBeGreaterThan(0);
+  });
+
+  it("has no orange, amber or yellow, in a style, an icon, a picture or a graph", () => {
+    // What waits for a person is said by a white number and the lightest block (owner, 2026-12-29).
+    const drawings = Object.keys(import.meta.glob(["../patterns/*.svg"])).map((name) => [name, readFileSync(new URL(name, import.meta.url), "utf8")]);
+    expect(drawings).toHaveLength(3);
+    const found = [];
+    let seen = 0;
+    for (const [name, text] of [...Object.entries(stylesheets), ...Object.entries(sources), ...drawings]) {
+      const written = stripComments(text);
+      for (const [, hex] of written.matchAll(/(?:#|%23)([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+        const [r, g, b] = (hex.length === 3 ? [...hex].map((digit) => digit + digit) : [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4)]).map((part) => parseInt(part, 16));
+        seen += 1;
+        if (isWarm([r, g, b])) found.push(`${name} #${hex}`);
+      }
+      for (const [, r, g, b] of written.matchAll(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)) {
+        seen += 1;
+        if (isWarm([r, g, b].map(Number))) found.push(`${name} rgb(${r} ${g} ${b})`);
+      }
+      for (const [word] of written.matchAll(/(?<![\w-])(?:orange|amber|yellow|gold)(?![\w-])/gi)) found.push(`${name} ${word}`);
+    }
+    expect(seen).toBeGreaterThan(30);
+    expect(found).toEqual([]);
+    // The colour that was there until now is one of them, and the red and the green are not.
+    expect(isWarm([0xf0, 0xb4, 0x5a])).toBe(true);
+    expect(isWarm([0xef, 0x7b, 0x7b])).toBe(false);
+    expect(isWarm([0x58, 0xb9, 0x8a])).toBe(false);
   });
 
   it("keeps colours, sizes and line weights in tokens.css", () => {

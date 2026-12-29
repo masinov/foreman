@@ -592,7 +592,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         <div className="wf-editor__graph">
           <div className="wf-editor__heading">
             <span className="field__label">Steps</span>
-            <Button small icon="plus" onClick={add}>Add a step</Button>
+            <Button icon="plus" onClick={add}>Add a step</Button>
           </div>
           <WorkflowGraph rows={rows} end={hasEnd} selected={step?.key} onSelect={setSelected} label="Steps" />
         </div>

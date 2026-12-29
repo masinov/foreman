@@ -122,7 +122,7 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
         {asked.data ? (
           <p className="empty">
             It is not in the backlog.{" "}
-            <Link className="section-link" href={paths.key(taskKey)}>
+            <Link className="row-link" href={paths.key(taskKey)}>
               Open {taskKey}
             </Link>
           </p>
@@ -145,7 +145,7 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
         ) : null}
         <div className="opened__buttons">
           {may.accepts(task) ? (
-            <Button variant="primary" small disabled={may.busy} aria-label={`Accept ${name}`} onClick={() => may.accept(task)}>
+            <Button variant="primary" disabled={may.busy} aria-label={`Accept ${name}`} onClick={() => may.accept(task)}>
               Accept
             </Button>
           ) : null}
@@ -154,16 +154,15 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
               label={`Plan ${name} into`}
               trigger="Plan"
               triggerLabel={`Plan ${name}`}
-              triggerClassName="menu__trigger--button menu__trigger--small"
+              triggerClassName={may.accepts(task) ? "menu__trigger--button" : "menu__trigger--button menu__trigger--primary"}
               disabled={may.busy}
               items={may.sprints([task])}
             />
           )}
-          <Button variant="ghost" small disabled={may.busy} aria-label={`Edit ${name}`} onClick={() => may.edit(task)}>
+          <Button variant="ghost" disabled={may.busy} aria-label={`Edit ${name}`} onClick={() => may.edit(task)}>
             Edit
           </Button>
           <MoreMenu
-            small
             ghost
             label={`Actions for ${name}`}
             triggerLabel={`Actions for ${name}`}
@@ -178,16 +177,19 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
         </div>
       </OpenedGroup>
       {criteria.length ? (
-        <DetailsGroup title="Acceptance criteria" count={criteria.length} className="opened__criteria">
-          <ul className="criteria">
+        <DetailsGroup title="Acceptance criteria" count={criteria.length}>
+          <ol className="criteria">
             {criteria.map((text, index) => (
               <li key={index} className="criteria__item">
+                <span className="criteria__mark" aria-hidden="true">
+                  {index + 1}
+                </span>
                 <span className="criteria__words">
                   <InlineMarkdown text={text} />
                 </span>
               </li>
             ))}
-          </ul>
+          </ol>
         </DetailsGroup>
       ) : null}
       <DetailsGroup title="Task">

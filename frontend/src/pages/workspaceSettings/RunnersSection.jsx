@@ -37,7 +37,7 @@ export function RunnersSection() {
           rows={runners.data ?? []}
           placeholderRows={placeholder ? 2 : null}
           columns={[
-            { key: "name", header: "Runner", render: (runner) => runner.name },
+            { key: "name", header: "Runner", className: "row-subject", render: (runner) => runner.name },
             {
               key: "found",
               header: "On this machine",

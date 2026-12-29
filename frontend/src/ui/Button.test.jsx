@@ -32,12 +32,12 @@ describe("Button", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("has the small size and falls back to ordinary for an unknown variant", () => {
+  it("falls back to ordinary for an unknown variant", () => {
     render(
-      <Button variant="loud" small>
+      <Button variant="loud">
         Go
       </Button>,
     );
-    expect(screen.getByRole("button")).toHaveClass("button--ordinary", "button--small");
+    expect(screen.getByRole("button")).toHaveClass("button--ordinary");
   });
 });

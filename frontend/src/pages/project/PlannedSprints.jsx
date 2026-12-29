@@ -56,7 +56,7 @@ export function PlannedSprints({ projectId, planned }) {
       title="Next sprints"
       count={planned.length || undefined}
       actions={
-        <Button small icon="plus" onClick={() => setCreating(true)}>
+        <Button icon="plus" onClick={() => setCreating(true)}>
           New sprint
         </Button>
       }
@@ -78,7 +78,6 @@ export function PlannedSprints({ projectId, planned }) {
                   <span className="sprint-line__move">
                     <Button
                       variant="ghost"
-                      small
                       icon="up"
                       iconOnly
                       disabled={moving || index === 0}
@@ -88,7 +87,6 @@ export function PlannedSprints({ projectId, planned }) {
                     />
                     <Button
                       variant="ghost"
-                      small
                       icon="down"
                       iconOnly
                       disabled={moving || index === planned.length - 1}

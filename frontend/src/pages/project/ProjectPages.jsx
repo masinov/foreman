@@ -82,7 +82,7 @@ export function ProjectPage({ params }) {
       >
         <NeedsYou projectId={projectId} onChanged={changed} />
         {project?.usage_waits?.length || project?.work?.unusable ? (
-          <Section label="What holds the work">
+          <Section title="What holds the work">
             <UsageWaits projectId={projectId} waits={project.usage_waits} onChanged={changed} />
             <UnusableDefinitions projectId={projectId} unusable={project.work?.unusable} />
           </Section>

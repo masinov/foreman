@@ -11,12 +11,15 @@ import { Select } from "../../ui/Select";
 import { PlanNewSprintDialog } from "../project/PlanNewSprintDialog";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { filedBy } from "./taskWords";
+import { Section } from "../../ui/Section";
+import { NeedsDecision } from "./NeedsDecision";
 
 const NEW_SPRINT = "new";
 
 /**
  * What to do with a task that is in the backlog, between the title and the tabs where
- * a task's decision goes: plan it into a sprint, or decline it.
+ * a task's decision goes: plan it into a sprint, or decline it. A request waits for a
+ * person, so it is under Needs you; work that was accepted is planned when it suits.
  *
  * A request (work an agent or another system filed that no person has
  * accepted) can also be accepted, where the project lets Foreman start
@@ -74,12 +77,10 @@ export function BacklogDecision({ task, onDecided }) {
     );
   }
 
-  return (
-    <section className="decision" aria-labelledby="task-decision">
+  const content = (
+    <>
       <div className="decision__body">
-        <h2 className="decision__question" id="task-decision">
-          {request ? "A request: plan it into a sprint?" : "Plan this into a sprint?"}
-        </h2>
+        {request ? <h3 className="decision__question" id="task-question">A request: plan it into a sprint?</h3> : null}
         <ul className="decision__facts">
           {who ? (
             <li>
@@ -103,7 +104,7 @@ export function BacklogDecision({ task, onDecided }) {
         ) : null}
       </div>
       <div className="decision__actions">
-        <Button disabled={busy} onClick={() => setDeclining(true)}>
+        <Button variant="ghost" disabled={busy} onClick={() => setDeclining(true)}>
           Decline
         </Button>
         {mayAccept ? (
@@ -128,7 +129,7 @@ export function BacklogDecision({ task, onDecided }) {
           ))}
           <option value={NEW_SPRINT}>A new sprint</option>
         </Select>
-        <Button variant="primary" disabled={busy} onClick={plan}>
+        <Button variant={request ? "primary" : "ordinary"} disabled={busy} onClick={plan}>
           Plan
         </Button>
       </div>
@@ -160,6 +161,12 @@ export function BacklogDecision({ task, onDecided }) {
           return refused;
         }}
       />
-    </section>
+    </>
+  );
+  if (request) return <NeedsDecision>{content}</NeedsDecision>;
+  return (
+    <Section id="task-decision" title="Plan this into a sprint?">
+      <div className="decision">{content}</div>
+    </Section>
   );
 }
