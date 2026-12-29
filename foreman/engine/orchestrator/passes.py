@@ -158,8 +158,12 @@ class ProjectPass(PlacesPass):
         A stored role or workflow that cannot be used is a result, not an
         error (``UNUSABLE_DEFINITIONS``): the pass starts nothing, a person
         has been told once, and a later pass goes on once it is corrected.
+
+        On a copy of the database it raises ``DatabaseCopyError`` before the
+        housekeeping, which removes worktrees.
         """
 
+        self.store.refuse_on_a_copy()
         try:
             return self._run_project(project_id, task_id=task_id, maintenance=maintenance)
         except DefinitionsUnusableError as exc:

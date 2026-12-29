@@ -27,6 +27,18 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## No engine starts on a copy of the database (FOR-411, 2026-12-29)
+
+- The copy a review is given, and the one `scripts/review_screenshots.py`
+  makes, say that they are copies. On one, Start worker, Run next, `foreman
+  serve`, `foreman run` and a worker are refused, with the reason, before
+  anything is started or written. `foreman serve` and `foreman run` exit with
+  status 78, which systemd does not retry.
+- Only engines and workers are refused. A copy's projects are the real
+  checkouts, so a button that acts on the repository itself (starting a sprint
+  where Foreman writes the copies, cancelling a task, pruning worktrees) still
+  does.
+
 ## An engine restarts itself when Foreman's code changes (FOR-F211, 2026-12-22)
 
 - An engine and a dashboard keep the shipped roles and workflows they started

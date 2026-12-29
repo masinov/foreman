@@ -16,6 +16,10 @@ holds a credential, a destination, a conversation or a lease
 (``TABLES_EMPTIED_IN_A_COPY``). What names a row of such a table goes too: the
 column is emptied (``COLUMNS_EMPTIED_IN_A_COPY``) or the row left out
 (``ROWS_LEFT_OUT_OF_A_COPY``). Only ``foreman/store`` imports the drivers.
+
+The projects keep their real repository paths, so a copy says that it is one
+(``COPY_MARK_TABLE``, a table only a copy has), and no engine or worker runs on
+it (``StoreBase.refuse_on_a_copy``).
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .addresses import is_database_address
+from .base import COPY_MARK_TABLE
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +203,8 @@ def _postgres_copy(
         try:
             # One moment for every table: a repeatable-read snapshot, read only.
             source.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            # Before any row: a copy with a project in it is never without its mark.
+            _mark_as_copy(target_connection)
             _copy_rows(source, target_connection, project_id, _store_schema(source))
             source.rollback()
             target_connection.commit()
@@ -214,6 +221,14 @@ def _postgres_copy(
         if source is not None:
             source.close()
     return copy
+
+
+def _mark_as_copy(target) -> None:
+    """Make ``target`` say that it is a copy. Only an empty one: a database with a project in it is refused."""
+
+    if target.execute("SELECT EXISTS (SELECT 1 FROM projects)").fetchone()[0]:
+        raise RuntimeError("a database that already holds a project is not marked as a copy")
+    target.execute(f"CREATE TABLE {COPY_MARK_TABLE} AS SELECT clock_timestamp() AS made_at")
 
 
 def _write_private(target: Path, text: str) -> None:
@@ -292,7 +307,8 @@ def _columns(connection, table: str, schema: str = "public") -> list[str]:
 
 def _copy_rows(source, target, project_id: str | None, schema: str = "public") -> None:
     for table in _tables_in_dependency_order(source, schema):
-        if table == _LEDGER or table in TABLES_EMPTIED_IN_A_COPY:
+        # The mark is the copy's own, also when what is copied is itself a copy.
+        if table in (_LEDGER, COPY_MARK_TABLE) or table in TABLES_EMPTIED_IN_A_COPY:
             continue
         wanted = _columns(source, table, schema)
         emptied = COLUMNS_EMPTIED_IN_A_COPY.get(table, ())

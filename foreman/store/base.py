@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
-from ..domain.errors import FencedWriteError, ForemanError
+from ..domain.errors import DatabaseCopyError, FencedWriteError, ForemanError
 from . import fragments
 from .addresses import require_database_address
 from .postgres import PostgresConnection, redacted_address
@@ -53,6 +53,11 @@ _LIST_TABLES = (
     "SELECT table_name AS name FROM information_schema.tables "
     "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
 )
+
+
+#: The table that says a database is a copy. No migration makes it, so the live
+#: database has no place for the mark: ``review_copy.py`` creates it in the copy.
+COPY_MARK_TABLE = "copy_mark"
 
 
 #: SQLSTATEs Postgres reports for a lock wait that timed out, a deadlock and a
@@ -484,6 +489,20 @@ class StoreBase:
                 f"Foreman's version {latest}. Upgrade Foreman; `foreman db "
                 "migrate` cannot take a database back."
             )
+
+    def is_copy(self) -> bool:
+        """Whether this database says it is a copy (``make_review_copy`` marks each one it makes)."""
+
+        row = self._connection.execute(
+            "SELECT to_regclass(%s) IS NOT NULL AS marked", (COPY_MARK_TABLE,)
+        ).fetchone()
+        return bool(row["marked"])
+
+    def refuse_on_a_copy(self) -> None:
+        """Raise ``DatabaseCopyError`` on a copy: called wherever an engine or a worker starts."""
+
+        if self.is_copy():
+            raise DatabaseCopyError()
 
     def data_version(self) -> int:
         """A number that changes when something has been committed to the database.

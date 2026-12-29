@@ -169,7 +169,11 @@ class LeaseStore(StoreBase):
         do not block reacquisition.
 
         The fencing_token is auto-incremented: new leases get MAX(existing) + 1.
+
+        A copy of the database gives none (``DatabaseCopyError``): an engine
+        leases its project and each task, so whatever starts one is refused.
         """
+        self.refuse_on_a_copy()
         lease_id = f"lease-{uuid4().hex[:12]}"
 
         with self._connection:

@@ -938,7 +938,11 @@ The current runtime supports:
   project's rows (and the server's resources it names) and without tokens,
   notification destinations, the manager's conversations, or workers and their
   resources. A new column that references a table the copy empties is listed in
-  `COLUMNS_EMPTIED_IN_A_COPY` or `ROWS_LEFT_OUT_OF_A_COPY`; a test checks it. The step runs with `--setting-sources
+  `COLUMNS_EMPTIED_IN_A_COPY` or `ROWS_LEFT_OUT_OF_A_COPY`; a test checks it.
+  A copy keeps the real repository paths, so it holds a table `copy_mark`, which
+  no migration makes and the live database therefore never has. Whatever starts an
+  engine or a worker calls `StoreBase.refuse_on_a_copy` first (`DatabaseCopyError`,
+  the API's 409 `database_copy`), and `acquire_lease` gives none on a copy. The step runs with `--setting-sources
   user` and `disableAllHooks` (the branch's `.claude/settings.json` sets
   nothing), a short temporary directory of its own (`SandboxPolicy.temp_dir`),
   and without the variables of the Claude Code session the engine runs in
@@ -1220,7 +1224,8 @@ engine the same way every other surface does (ADR-0002 amendment):
   once), and refuses `pause` and `resume`, which are holds now,
 - when no engine is resident, Start worker spawns a detached `foreman serve`
   through its injected spawner — the single-machine bootstrap, and the only
-  place the dashboard starts a process at all.
+  place the dashboard starts a process at all. On a copy of the database both
+  are refused before anything is queued (FOR-411).
 
 ### Holds on the work (ADR-0043)
 

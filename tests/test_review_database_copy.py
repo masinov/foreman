@@ -237,6 +237,24 @@ def test_a_copy_of_every_project_still_leaves_the_credentials_out(store: Foreman
         copy.drop()
 
 
+def test_the_copy_says_that_it_is_one_and_its_source_does_not(store: ForemanStore, tmp_path: Path, factory) -> None:
+    """No engine runs on it (``test_engine_on_a_copy.py`` tries each way to start one)."""
+
+    fill(store)
+    for project in ("mine", None):
+        copy = copy_of(store, project, tmp_path / ".review", factory)
+        assert copy is not None, copy_failure(tmp_path / ".review")
+        try:
+            with ForemanStore(copy.location) as held:
+                assert held.is_copy()
+                # Bringing it to a newer schema (`foreman db migrate`) keeps the mark.
+                held.upgrade()
+                assert held.is_copy()
+        finally:
+            copy.drop()
+    assert not store.is_copy()
+
+
 def test_the_copy_is_removed(store: ForemanStore, tmp_path: Path, factory) -> None:
     fill(store)
     copy = copy_of(store, "mine", tmp_path / ".review", factory)

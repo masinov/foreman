@@ -28,9 +28,9 @@ from .remote import api_call_or_print, resolve_api_client
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
 #: usage quota ran out (BSD ``EX_TEMPFAIL``): nothing is broken, try again later.
 EXIT_QUOTA_EXHAUSTED = 75
-#: Exit status of a worker or dashboard that refused the database's schema
-#: (sysexits EX_CONFIG). The systemd units name it in
-#: ``RestartPreventExitStatus=``: restarting cannot fix a schema.
+#: Exit status of a worker or dashboard that refused the database's schema, and
+#: of an engine that refused a copy of the database (sysexits EX_CONFIG). The
+#: systemd units name it in ``RestartPreventExitStatus=``: restarting cannot fix either.
 EXIT_SCHEMA_REFUSED = 78
 
 
