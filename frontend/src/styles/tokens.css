@@ -367,7 +367,7 @@
   --board-column-folded-width: 40px;
   /* A setting: its name, its field by what it holds, and the room a unit takes in one. */
   --setting-name-width: 170px;
-  --setting-name-width-narrow: 130px; /* where two columns have little room */
+  --setting-name-width-narrow: 116px; /* where two columns have little room */
   --setting-number-width: 150px;
   --setting-text-width: 220px;
   --unit-width: 80px;

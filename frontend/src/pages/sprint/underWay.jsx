@@ -12,7 +12,7 @@ import { stateOf } from "./taskStage";
 
 /**
  * The column of a task's title, a link to it, with `under` as its second line where
- * there is one, in the colour of `tone`: it goes on on a second line as the title does.
+ * there is one, in the colour of `tone`: up to two lines.
  */
 export function TaskTitle({ task, after = null, under = "", underTitle = under, tone = "idle" }) {
   const title = (
@@ -27,7 +27,7 @@ export function TaskTitle({ task, after = null, under = "", underTitle = under, 
   return (
     <div className="cell-stack">
       {title}
-      <CellLine title className={tone === "idle" ? "cell-under" : `cell-under tone-${tone}`}>
+      <CellLine title cutOnPhone className={tone === "idle" ? "cell-under" : `cell-under tone-${tone}`}>
         <span className="cell-line__text" title={underTitle}>
           {under}
         </span>

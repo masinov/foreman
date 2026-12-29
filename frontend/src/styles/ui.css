@@ -610,6 +610,7 @@
   align-items: center;
   gap: 0 var(--icon-gap);
   min-height: var(--control-height);
+  margin-left: calc(-1 * var(--space-2));
   color: var(--color-text-secondary);
 }
 
@@ -619,8 +620,8 @@
   flex-grow: 1;
 }
 
-.section-heading__actions > :first-child:is(.button, .band-link, .menu) {
-  margin-left: calc(-1 * var(--space-2));
+.section-heading__actions > :first-child:not(.button, .band-link, .menu) {
+  margin-left: var(--space-2);
 }
 
 /* A block's action is words only in its band; the last one's end on the text's right edge. */
@@ -1329,7 +1330,7 @@
 /* On a narrow page, or beside a side bar, a title's column is narrow, and it takes up to four. */
 @media (min-width: 761px) {
   @container page (max-width: 960px) {
-    .cell-line--title > :is(a, .cell-line__text) {
+    .cell-line--title:not(.cell-under) > :is(a, .cell-line__text) {
       -webkit-line-clamp: 4;
     }
   }
