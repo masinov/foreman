@@ -229,6 +229,9 @@ tokens. A word that leads somewhere is lower and has an area over it, which move
 nothing: the classes in the list at "What a finger touches" in `styles/ui.css`. A new kind of link in a row uses `row-link`,
 or joins that list. A choice (`Checkbox` or `Radio`) stands in a `label` with its words, right inside it: the label is
 then a row of its own of 36px, touched on all of it. A list of choices parts them by `--choice-gap`, which a phone has none of.
+The area over a word reaches 8px over and under its line, so what is pressed in two lines that follow each other needs 16px between
+them, or the second lies over the first: `.task-details__list` has it on a phone. What a row offers to do (`FactRow`'s
+`actions`) is a `Button`, not a `row-link`.
 
 A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
 a list whose first column is a short name (a task's Steps): the name is a column
@@ -384,7 +387,8 @@ measures it with `tests/look_support.py`: each block's band, the distance betwee
 the frame, that only Needs you is lightest, the contrast of every text with what it stands on, that
 nothing scrolls sideways, that no title is broken inside a word, and on a phone the height of what is touched.
 The data it opens a page with fills its bands: give a new block's `note` and `actions` the longest they can be. A form
-with choices is added to its `_CHOICES`. It reads the arcs from pictures: that no line breaks
+with choices is added to its `_CHOICES`, and what a page has only with some records or after a press (a changed
+document, what a step was given, a picked folder) to its `_STATES`. It reads the arcs from pictures: that no line breaks
 where two tiles meet, that they stay when the page scrolls, and the contrast of the frame's
 texts with the strongest line behind them. **A new route fails `test_every_route_is_measured` until it is in `ROUTES`**, with
 the data that gives its blocks something to hold. Foreman's test step does not run the browser tests:
