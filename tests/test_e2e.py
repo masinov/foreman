@@ -2248,6 +2248,40 @@ class TestOneThingOneBox:
         "a task that is gone": "/tasks/gone",
     }
 
+    #: What a page shows somebody else, or once something broke: its address, and what the server says instead, by the API's path.
+    INSTEAD = {
+        "nobody signed in": ("/", "session", None),
+        "no projects yet": ("/", "workspace", {"projects": []}),
+        "the people, to a member": ("/people", "session", {"is_administrator": False}),
+        "the workers, to a member": ("/machines", "session", {"is_administrator": False}),
+        "a worker, to a member": ("/machines/workers/:workerName", "session", {"is_administrator": False}),
+        "roles that cannot be used": ("/projects/:projectId/settings/roles", "projects/harbour/definitions", {"broken": [
+            {"kind": "role", "id": "pilot", "name": "Pilot", "origin": "changed", "reason": "It names no model.", "text": "x"}]}),
+        "workflows that cannot be used": ("/roles-and-workflows", "definitions", {"broken": [
+            {"kind": "workflow", "id": "ferry", "name": "Ferry", "origin": "changed", "reason": "It has no step.", "text": "x"}]}),
+    }
+
+    #: The blocks of the pages that had a list, or what was opened from it, in several.
+    BLOCKS = {
+        "/projects/:projectId/backlog": ["Tasks of the backlog"],
+        "/projects/:projectId/backlog?task=harbour-later-9": ["Tasks of the backlog", "HAR-32"],
+        "/projects/:projectId/findings": ["Findings"],
+        "/projects/:projectId/findings?finding=HAR-F1": ["Findings", "HAR-F1"],
+        "/projects/:projectId/activity": ["Activity"],
+        "/projects/:projectId/finished-sprints": ["Finished sprints"],
+        "/projects/:projectId/settings/roles": ["Roles"],
+        "/projects/:projectId/settings/people": ["People"],
+        "/projects/:projectId/settings/notes": ["Notes", "Given to steps"],
+        "/sprints/:sprintId": ["Needs you", "Tasks", "Sprint"],
+        "/sprints/:sprintId/activity": ["Activity", "Sprint"],
+        "/tasks/:taskId/timeline": ["Steps"],
+        "/tasks/:taskId/activity?run=run-28": ["Steps", "Review"],
+        "/machines": ["Workers"],
+        "/machines/resources?project=:projectId": ["Resources"],
+        "/people": ["People"],
+        "/:key": ["What has the key HAR-900"],
+    }
+
     @pytest.fixture(autouse=True)
     def _let_go(self, page: Page):
         yield
@@ -2278,6 +2312,8 @@ class TestOneThingOneBox:
     def test_with_something_to_show(self, page: Page, filled, route: str) -> None:
         self._open(page, filled, self.ROUTES[route])
         assert self._faults(page) == {}, page.url
+        page.set_viewport_size({"width": 1440, "height": 900})
+        assert one_box_support.reach_of_the_filters(page) == [], page.url
 
     @pytest.mark.parametrize("route", ROUTES)
     def test_with_nothing_to_show(self, page: Page, bare, route: str) -> None:
@@ -2288,6 +2324,41 @@ class TestOneThingOneBox:
     def test_what_an_address_opens(self, page: Page, filled, where: str) -> None:
         self._open(page, filled, self.ALSO[where])
         assert self._faults(page) == {}, page.url
+
+    @pytest.mark.parametrize("state", INSTEAD)
+    def test_what_somebody_else_sees_and_what_broke(self, page: Page, filled, state: str) -> None:
+        pattern, asked, instead = self.INSTEAD[state]
+
+        def answer(route) -> None:
+            if instead is None:
+                route.fulfill(status=401, json={"error": "Sign in first.", "code": "unauthorized"})
+            else:
+                had = route.fetch()
+                route.fulfill(response=had, json={**had.json(), **instead})
+
+        page.route(f"{filled[0]}/api/v1/{asked}", answer)
+        self._open(page, filled, pattern)
+        assert self._faults(page) == {}, page.url
+
+    @pytest.mark.parametrize("pattern", BLOCKS)
+    def test_what_belongs_together_is_one_block(self, page: Page, filled, pattern: str) -> None:
+        self._open(page, filled, pattern)
+        names = [re.match(r'"([^"]*)"', name)[1] for name in one_box_support.divided(page)["blocks"]]
+        assert names == self.BLOCKS[pattern], page.url
+
+    @pytest.mark.parametrize("fault", one_box_support.ON_PURPOSE)
+    def test_a_fault_made_on_purpose_is_found(self, page: Page, filled, fault: str) -> None:
+        pattern, _, said = one_box_support.ON_PURPOSE[fault]
+        self._open(page, filled, pattern)
+        assert one_box_support.faults(page) == [], page.url
+        one_box_support.break_on_purpose(page, fault)
+        found = one_box_support.faults(page)
+        print("\n".join(found))
+        assert [each for each in found if each.startswith(said)], found
+
+    def test_an_address_that_needs_something_unknown_is_not_passed_over(self) -> None:
+        with pytest.raises(AssertionError, match="/ferries/:ferryId needs ferryId"):
+            one_box_support.address("/ferries/:ferryId", one_box_support.FILLED)
 
 
 class TestAPickedStep:

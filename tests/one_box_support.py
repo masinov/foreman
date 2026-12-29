@@ -111,6 +111,8 @@ for (const pager of every(main, PAGER)) {
 /* A block has a title, or it is the open tab's one list. */
 const untitled = all.filter((block) => !titleOf(block));
 for (const block of untitled) {
+    /* A page that is one form alone is called what its button says (18-sign-in.html): the page's title is there for a screen reader. */
+    if (all.length === 1 && document.getElementById(block.getAttribute("aria-labelledby") ?? "")?.matches("h1")) continue;
     if (untitled.length > 1) fault("a block without a title", `${name(block)}, and it is not the only one`);
     else if (block.closest("aside")) fault("a block without a title", `${name(block)}, beside the main column`);
     else if (lists(block).length === 0) fault("a block without a title", `${name(block)}, and it holds no list`);
@@ -140,6 +142,12 @@ for (const heading of every(main, "h2, h3, h4")) {
     if (over && over !== heading && plain(read(over)) === plain(read(heading))) fault("a heading that repeats", `"${read(heading)}" repeats its block's title`);
 }
 
+/* What is opened from a list is one block, with all that belongs to it. */
+for (const aside of every(main, ".with-opened__aside")) {
+    const parts = all.filter((block) => aside.contains(block));
+    if (parts.length > 1) fault("what is opened in more than one block", parts.map(name).join(", "));
+}
+
 /* No block is in a block. */
 for (const block of all) {
     const outer = all.find((other) => other !== block && other.contains(block));
@@ -158,10 +166,10 @@ for (let node = texts.nextNode(); node; node = texts.nextNode()) {
 }
 for (const text of loose) fault("outside every block", `"${text}"`);
 
-/* The items of one list, its groups and the blocks of one column follow each other. */
+/* The items of one list, its groups and the blocks of one column follow each other. A band reaches its block's border, so two side by side may touch. */
 const beside = (items) => items.some((a, at) => items.slice(at + 1).some((b) => {
     const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
-    return Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4 && (p.right <= q.left + 1 || q.right <= p.left + 1);
+    return Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4 && Math.min(p.right, q.right) - Math.max(p.left, q.left) < Math.min(p.width, q.width) / 2;
 }));
 /* Facts of one thing (who filed it, its type) go on one line: they are no items. */
 for (const list of every(main, ":is(ul, ol, tbody, [role=list]):not([class*=__facts])")) if (within(list) && beside([...list.children].filter(seen))) fault("items side by side", `the list ${called(list)} in ${name(within(list))}`);
@@ -183,6 +191,13 @@ for (const block of all) {
 return { found, blocks: all.map(name) };
 }""" % HELPERS
 
+#: What each block says that does not hold the filter at ``number``, by its place on the page. How long ago something was may go on.
+_OTHERS = """(number) => {
+%s
+const filter = [...document.querySelectorAll("main [role=search]")].filter(shown)[number];
+return blocks().filter((block) => !block.contains(filter)).map((block) => block.textContent.replace(/\\bnow\\b|\\d+ (s|min|h)\\b/g, ""));
+}""" % HELPERS
+
 
 def divided(page: Any) -> dict[str, list[str]]:
     """The faults of the open page, and the names of its blocks in order."""
@@ -192,6 +207,101 @@ def divided(page: Any) -> dict[str, list[str]]:
 
 def faults(page: Any) -> list[str]:
     return divided(page)["found"]
+
+
+def reach_of_the_filters(page: Any) -> list[str]:
+    """What the page's filters change besides the list in their own block, and what breaks once one leaves nothing.
+
+    A list in two blocks may look right by every rule of ``faults``. Used, its filter gives it away.
+    """
+
+    found = []
+    filters = page.locator("main [role=search]")
+    for number in range(filters.count()):
+        filter_ = filters.nth(number)
+        before = page.evaluate(_OTHERS, number)
+        uses = [("a word", lambda: filter_.locator("input").first.fill("no such words"))] if filter_.locator("input").count() else []
+        for at in range(filter_.locator("select").count()):
+            for value in filter_.locator("select").nth(at).locator("option").evaluate_all("(all) => all.map((each) => each.value)"):
+                uses.append((f"the choice {value!r}", lambda at=at, value=value: filter_.locator("select").nth(at).select_option(value)))
+        for words in filter_.locator("[aria-pressed]").all_text_contents():
+            uses.append((f"{words!r}", lambda words=words: filter_.locator("[aria-pressed]").get_by_text(words, exact=True).click()))
+        for what, use in uses:
+            use()
+            page.wait_for_timeout(300)
+            page.wait_for_load_state("networkidle")
+            if page.evaluate(_OTHERS, number) != before:
+                found.append(f"a filter apart from its list: {what} in \"{filter_.get_attribute('aria-label')}\" changes another block than its own")
+            found += [f"with {what}, {fault}" for fault in faults(page)]
+    return found
+
+
+#: One fault of each kind, made on a page as it is served: where, the change, and what is said of it.
+#: ``block(name)`` is the block of that name, ``made(html)`` a new one with it after the last.
+ON_PURPOSE = {
+    "a tab bar inside a block": (
+        "/projects/:projectId/backlog", "block('Tasks of the backlog').prepend(document.querySelector('.tabs'))",
+        'tabs in a block: the tabs "Backlog" are in "Tasks of the backlog"'),
+    "a filter in a block of its own": (
+        "/projects/:projectId/backlog", "const list = block('Tasks of the backlog'), row = list.querySelector('.control-line'); list.before(made('')); list.previousSibling.append(row)",
+        'a filter apart from its list: "Filter the backlog" is alone in the block that begins with "Filter the backlog", and what it filters in "Tasks of the backlog"'),
+    "a filter on the page": (
+        "/projects/:projectId/findings", "const list = block('Findings'); list.before(list.querySelector('.control-line'))",
+        'a filter apart from its list: "Filter findings" is outside every block, and what it filters in "Findings"'),
+    "a filter on the tabs' line": (
+        "/sprints/:sprintId/activity", "document.querySelector('.tabs').append(block('Activity').querySelector('.filter-group'))",
+        'a filter apart from its list: "Problems" is on the tabs\' line'),
+    "a filter under its list": (
+        "/projects/:projectId/activity", "const list = block('Activity'); list.append(list.querySelector('.control-line'))",
+        'a filter apart from its list: "Filter activity" is not the first row of "Activity"'),
+    "a pager under the block": (
+        "/projects/:projectId/backlog", "const list = block('Tasks of the backlog'); list.after(list.querySelector('.list-pager'))",
+        'a pager apart from its list: "Show more" is outside every block'),
+    "a block without a title": (
+        "/sprints/:sprintId", "block('Sprint').querySelector('.section-heading').remove()",
+        "a block without a title: "),
+    "a second list without a title": (
+        "/projects/:projectId/settings/roles", "made('<ul><li>Developer</li></ul>')",
+        'a block without a title: the block that begins with "Developer", and it is not the only one'),
+    "a block that holds only controls": (
+        "/projects/:projectId/settings/people", "made('<div class=section-heading><h2 class=section-heading__title>Actions</h2></div><button class=button>Add a person</button>')",
+        'a block that holds only controls: "Actions"'),
+    "a heading that repeats the tab": (
+        "/projects/:projectId/settings/roles", "block('Roles').insertAdjacentHTML('afterbegin', '<div class=section-heading><h2 class=section-heading__title>Roles</h2></div>')",
+        'a heading that repeats: "Roles" in "Roles" repeats the open tab'),
+    "a heading that repeats the page's title": (
+        "/projects/:projectId/activity", "block('Activity').insertAdjacentHTML('afterbegin', '<div class=section-heading><h2 class=section-heading__title>Activity</h2></div>')",
+        'a heading that repeats: "Activity" in "Activity" repeats the page\'s title'),
+    "a block inside a block": (
+        "/sprints/:sprintId", "block('Tasks').append(block('Sprint'))",
+        'a block in a block: "Sprint" is in "Tasks"'),
+    "a sentence outside every block": (
+        "/projects/:projectId/settings/people", "block('People').insertAdjacentHTML('afterend', '<p>Nobody else is in it.</p>')",
+        'outside every block: "Nobody else is in it."'),
+    "the items of a list side by side": (
+        "/tasks/:taskId", "Object.assign(block('Acceptance criteria').querySelector('ul, ol').style, { display: 'grid', gridTemplateColumns: '1fr 1fr' })",
+        "items side by side: the list "),
+    "two groups side by side": (
+        "/sprints/:sprintId", "Object.assign(block('Tasks').style, { display: 'grid', gridTemplateColumns: '1fr 1fr' })",
+        'items side by side: the groups of "Tasks"'),
+    "a block as tall as its neighbour": (
+        "/sprints/:sprintId", "block('Sprint').parentElement.style.alignSelf = 'stretch'; block('Sprint').style.flexGrow = 1",
+        'a stretched block: "Sprint" goes on for '),
+    "what is opened in two blocks": (
+        "/projects/:projectId/backlog?task=harbour-later-9", "const opened = document.querySelector('.with-opened__aside'); const facts = made('<div class=section-heading><h2 class=section-heading__title>Facts</h2></div>'); facts.append(opened.querySelector('dl')); opened.append(facts)",
+        'what is opened in more than one block: '),
+}
+
+_MAKE = """(change) => {
+%s
+const block = (name) => blocks().find((each) => (each.getAttribute("aria-label") ?? each.querySelector(".section-heading__title")?.textContent ?? "").trim().startsWith(name));
+const made = (html) => { const last = blocks().at(-1), one = Object.assign(document.createElement("section"), { className: "section", innerHTML: html }); last.after(one); return one; };
+new Function("block", "made", change)(block, made);
+}""" % HELPERS
+
+
+def break_on_purpose(page: Any, fault: str) -> None:
+    page.evaluate(_MAKE, ON_PURPOSE[fault][1])
 
 
 # --- The records ---
