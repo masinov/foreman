@@ -56,6 +56,7 @@ The dashboard and its views:
 - [Activity, one stream at three depths](activity-one-stream-at-three-depths.md)
 - [The look of the dashboard](the-look.md) (2026-12-26)
 - [Resources are compute, the left bar, separation, no explaining](resources-navigation-and-text.md) (2026-12-27)
+- [One page per level, one box per thing](one-page-per-level-one-box-per-thing.md) (2026-12-28 and 29; the frame's arcs)
 
 The repository and the agents' view of it:
 

@@ -1,39 +1,52 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Foreman, the look</title><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link href="look.css" rel="stylesheet"><link href="bands.css" rel="stylesheet"></head><body><div class="app"><div class="brand"><span class="logo">Foreman</span><svg class="ic" viewBox="0 0 16 16"><path d="M2 3h12v10H2zM6 3v10"/></svg></div>
-<div class="top"><b>Overview</b><span class="blu w" style="margin:0 8px">Working</span><span class="bt sm"><svg class="ic" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>Pause</span><span class="r" style="gap:12px"><span class="find"><svg class="ic" viewBox="0 0 16 16"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14"/></svg>Search<span class="kbd">/</span></span><span class="bt gh"><svg class="ic" viewBox="0 0 16 16"><path d="M2 3h12v10H2zM10 3v10"/></svg>Manager</span></span></div>
-<div class="side"><div class="back"><span style="transform:rotate(180deg)"><svg class="ic" viewBox="0 0 16 16"><path d="m6.5 5 3 3-3 3"/></svg></span>All projects</div>
-<div class="pj">Harbour<span class="q"><svg class="ic" viewBox="0 0 16 16"><path d="m5.5 6 2.5-2.5L10.5 6M5.5 10 8 12.5 10.5 10"/></svg></span></div>
-<div class="nv on"><svg class="ic" viewBox="0 0 16 16"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.7 5.1 8 8.2l5.3-3.1M8 8.2V14"/></svg><span>Overview</span></div>
-<div class="nv "><svg class="ic" viewBox="0 0 16 16"><path d="M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 5v3l2 1.5"/></svg><span>Sprints</span></div>
-<div class="nv "><svg class="ic" viewBox="0 0 16 16"><path d="M2 9.5 4 3.5h8l2 6V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></svg><span>Backlog</span><i class=a>4</i></div>
-<div class="nv "><svg class="ic" viewBox="0 0 16 16"><path d="M1.5 8H4l2-5 3.5 10 2-5h3"/></svg><span>Activity</span></div>
-<div class="nv "><svg class="ic" viewBox="0 0 16 16"><path d="M2 5h6M12 5h2M2 11h2M8 11h6M10 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg><span>Settings</span></div>
-<div class="me"><svg class="ic" viewBox="0 0 16 16"><path d="M8 8a2.8 2.8 0 1 0 0-5.6A2.8 2.8 0 0 0 8 8zM2.8 14c0-2.7 2.3-4.2 5.2-4.2s5.2 1.5 5.2 4.2"/></svg>ana</div></div><main><div class="two" style="grid-template-columns:minmax(0,1fr) 300px"><div><div class="bd">Seats, holds and refunds<em>3 of 10 done</em><span class="r"><span>$31.86</span><span>since 26 Dec</span><span class="w" style="color:var(--t)">All tasks</span></span></div>
-<div class="l"><div class="rw t2" style="grid-template-columns:66px 62px minmax(0,1fr) 94px 66px 46px"><span class="blu">Running</span><span class="q">HAR-381</span><span class="w"><span class="a">A held seat is released when its payment is given up</span><span class="b">Test, 287 of 412 passed so far</span></span><span class="s">server-1</span><span class="n q">8 min</span><span class="n q">$3.10</span></div>
-<div class="rw t2" style="grid-template-columns:66px 62px minmax(0,1fr) 94px 66px 46px"><span class="blu">Running</span><span class="q">HAR-384</span><span class="w"><span class="a">The ticket names the operator and how to reach them</span><span class="b">Develop, editing src/tickets/layout.ts</span></span><span class="s">server-2</span><span class="n q">22 min</span><span class="n q">$5.42</span></div>
-<div class="rw t2" style="grid-template-columns:66px 62px minmax(0,1fr) 94px 66px 46px"><span class="s">Waiting</span><span class="q">HAR-379</span><span class="w"><span class="a">A refund is sent once when the provider answers late</span><span class="b">Test, after HAR-381’s full test run</span></span><span class="s"></span><span class="n q">4 min</span><span class="n q">$4.87</span></div>
-<div class="rw t2" style="grid-template-columns:66px 62px minmax(0,1fr) 94px 66px 46px"><span class="red">Stopped</span><span class="q">HAR-390</span><span class="w"><span class="a">Print a ticket from the desktop program</span><span class="b">Test, the worker has not answered since 10:38</span></span><span class="s">bench-win</span><span class="n q">12 min</span><span class="n q">$1.96</span></div>
-<div class="rw t2" style="grid-template-columns:66px 62px minmax(0,1fr) 94px 66px 46px"><span class="amb">Needs you</span><span class="q">HAR-377</span><span class="w"><span class="a">Decide how long a seat stays held</span><span class="b">Develop, asked a question</span></span><span class="s"></span><span class="n q">1 h 12 min</span><span class="n q">$2.15</span></div></div>
-<div class="bd">Next sprints<em>2</em><span class="r"><span class="bt "><svg class="ic" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>New sprint</span></span></div>
-<div class="l"><div class="rw " style="grid-template-columns:minmax(0,1fr) 84px 84px"><span class="w">Payments through the new provider</span><span class="n q">7 tasks</span><span class="n q">Planned</span></div>
-<div class="rw " style="grid-template-columns:minmax(0,1fr) 84px 84px"><span class="w">Timetables in one shape</span><span class="n q">4 tasks</span><span class="n q">Planned</span></div></div>
-<div class="bd">Finished sprints<em>11</em><span class="r">All</span></div>
-<div class="l"><div class="rw " style="grid-template-columns:minmax(0,1fr) 84px 84px 84px"><span class="s">Timetables from every operator</span><span class="n q">16 tasks</span><span class="n q">$60.72</span><span class="n q">26 Dec</span></div>
-<div class="rw " style="grid-template-columns:minmax(0,1fr) 84px 84px 84px"><span class="s">The search page opens quickly</span><span class="n q">10 tasks</span><span class="n q">$31.30</span><span class="n q">23 Dec</span></div>
-<div class="rw " style="grid-template-columns:minmax(0,1fr) 84px 84px 84px"><span class="s">Bookings and their history</span><span class="n q">26 tasks</span><span class="n q">$114.70</span><span class="n q">23 Dec</span></div></div></div>
-<div><div class="bd">Needs you<em><span class="amb">3</span></em><span class="r"></span></div>
-<div style="padding:16px 24px 20px"><div class="fx"><span class="q">HAR-377</span><span class="amb w">Question</span></div>
-<div class="w" style="margin:6px 0 12px;line-height:21px">How long should a seat stay held while its payment is open?</div>
-<div class="fx"><span class="bt sm">10 minutes</span><span class="bt sm">20 minutes</span><span class="bt sm gh">Answer</span></div></div>
-<div style="padding:16px 24px 20px;border-top:1px solid var(--ln2)"><div class="fx"><span class="q">HAR-F41</span><span class="amb w">Finding</span></div>
-<div class="w" style="margin:6px 0 12px;line-height:21px">The ticket email shows an empty line when an operator has no phone</div>
-<div class="fx"><span class="bt sm">Accept</span><span class="bt sm gh">Decline</span></div></div>
-<div style="padding:16px 24px 20px;border-top:1px solid var(--ln2)"><div class="fx"><span class="q">HAR-390</span><span class="amb w">Worker</span></div>
-<div class="w" style="margin:6px 0 12px">bench-win has not answered for 12 min</div>
-<div class="fx"><span class="bt sm">Run elsewhere</span><span class="bt sm gh">Keep waiting</span></div></div>
-<div class="bd">Working for this project<em></em><span class="r">Resources</span></div>
-<div class="it"><div class="o"><span class="">This server</span><span class="q">2 steps</span></div><p>4.1 of 16 CPUs, 6.2 of 32 GB</p></div>
-<div class="it"><div class="o"><span class="">bench-win</span><span class="red">Not seen</span></div></div>
-<div class="it"><div class="o"><span class="">studio</span><span class="q">1 worker free</span></div></div>
-<div class="bd">Main<em></em><span class="r"><span class="grn">Tests pass</span></span></div>
-<div class="it"><div class="o"><span class=""><span class="m">7c814c0</span></span><span class="q">10:18</span></div><p>HAR-376 merged, 412 tests passed</p></div></div></div></main></div></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sprints, the look</title><link rel="stylesheet" href="blocks.css"></head><body>
+<div class="app">
+  <div class="brand">Foreman<svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3h12v10H2zM6 3v10"/></svg></div>
+  <header class="top"><h1>Sprints</h1><span class="state blue">Working</span><div class="acts"><span class="bt"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>Pause</span><span class="bt"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></svg></span></div><span class="rest"></span><div class="find"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.7 10.7 14 14"/></svg>Search<kbd>/</kbd></div><div class="panel"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3h12v10H2zM10 3v10"/></svg><span>Manager</span></div></header>
+  <nav class="side">
+    <div class="nav up"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="m9.5 5-3 3 3 3"/></svg>All projects</div>
+    <div class="switch">Harbour<svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="m5.5 6 2.5-2.5L10.5 6M5.5 10 8 12.5 10.5 10"/></svg></div>
+    <div class="nav on"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 5v3l2 1.5"/></svg>Sprints</div>
+    <div class="nav"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 9.5 4 3.5h8l2 6V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></svg>Backlog<span class="n">1</span></div>
+    <div class="nav"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8H4l2-5 3.5 10 2-5h3"/></svg>Activity</div>
+    <div class="nav"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 5h6M12 5h2M2 11h2M8 11h6M10 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>Settings</div>
+    <div class="me"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M8 8a2.8 2.8 0 1 0 0-5.6A2.8 2.8 0 0 0 8 8zM2.8 14c0-2.7 2.3-4.2 5.2-4.2s5.2 1.5 5.2 4.2"/></svg>ana</div>
+  </nav>
+  <main>
+<div class="col">
+<section class="need">
+<header><h2>Needs you<span class="n">2</span></h2></header>
+<div class="body">
+<div class="ask"><div><small>HAR-377, question</small><p>How long should a seat stay held while its payment is open?</p></div><div class="acts"><span class="bt go">Answer</span></div></div>
+<div class="ask"><div><small>HAR-F41, serious finding</small><p>The ticket email shows an empty line when an operator has no phone</p></div><div class="acts"><span class="bt word">Decline</span><span class="bt go">Accept</span></div></div></div>
+</section>
+<section class="work">
+<div class="title"><div><h2>Seats, holds and refunds</h2><p>A seat is held while it is being paid for and released when it is not, a refund goes out once, and a cancelled sailing tells the people who booked it.</p><div class="figs"><b>3 of 10 done</b><span>$31.86</span><span>Since 26 Dec, 23:10</span></div></div><div class="acts"><span class="bt word">All 10 tasks</span></div></div>
+<div class="now run"><h3>A held seat is released when its payment is given up<span>Running</span></h3><div>HAR-381, in Test for 8 min on This server</div><blockquote>The release works for a payment the provider reports. Next I'm testing the ten-minute limit with two pages open on the same seat.</blockquote></div>
+<div class="now run"><h3>The ticket names the operator and how to reach them<span>Running</span></h3><div>HAR-384, in Develop for 22 min on studio</div><blockquote>The operator is on the ticket. I still have to fit a long name on a phone.</blockquote></div>
+</section>
+</div>
+<div class="col">
+<section>
+<header><h2>Next sprints<i>2</i></h2><span class="bt word"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>New sprint</span></header>
+<div class="body">
+<div class="sprint"><b>Payments through the new provider</b><p>Every payment goes through one provider, and a failed one can be tried again without booking twice.</p><small>7 tasks</small></div>
+<div class="sprint"><b>Timetables in one shape</b><p>Timetables of all operators are read into one shape, so a search compares them.</p><small>4 tasks</small></div></div>
+</section>
+<section>
+<header><h2>Finished sprints</h2><span class="bt word">All 11</span></header>
+<div class="body">
+<div class="past">Timetables from every operator<small>26 Dec, $60.72</small></div>
+<div class="past">The search page opens quickly<small>23 Dec, $31.30</small></div>
+<div class="past">Bookings and their history<small>23 Dec, $114.70</small></div>
+<div class="past">Sign in with a code<small>19 Dec, $22.15</small></div>
+<div class="past">Operators change their own sailings<small>17 Dec, $48.90</small></div></div>
+</section>
+<section>
+<header><h2>Project</h2></header>
+<div class="body"><div class="facts-list"><span>Tests on main</span><span>Pass, 32 min ago</span><span>Works on</span><span>This server, studio</span></div></div>
+</section>
+</div>
+  </main>
+</div>
+</body></html>

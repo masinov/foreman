@@ -1,223 +1,250 @@
 # The look
 
-How every page of the dashboard is drawn, approved by the owner on 2026-12-26
-(`docs/directions/the-look.md`), with a **second round approved on 2026-12-27**
-(`docs/directions/resources-navigation-and-text.md`, ADR-0020's amendments of
-those dates). "The second round" below says what it changed; where it and the
-rest of this file differ, it wins. It
-replaces the "Look" of `docs/design/dashboard-v7/README.md`. That file still
-says what each page holds, does and calls things, and where everything is.
-**Where a drawing here shows other words, or leaves something out that
-dashboard-v7 or the product has, dashboard-v7 and the product win: nothing a
-person can see or do today is lost.** For type, colour, distance, shape,
-alignment and how a page is laid out, these files win.
+How every page of the dashboard is drawn, approved by the owner. This is its
+third round, of 2026-12-29 (`docs/directions/one-page-per-level-one-box-per-thing.md`).
+It was written anew from the rounds of 2026-12-26 and 2026-12-27
+(`docs/directions/the-look.md`, `docs/directions/resources-navigation-and-text.md`):
+what still holds of them is here, and what is not here no longer holds.
 
-The files are standalone drawings of an invented project, Harbour. Open them in
-a browser. They are not markup to copy: the product is built from tokens,
-primitives and class-based CSS (ADR-0020).
+`docs/design/dashboard-v7/README.md` says what each page holds, does and calls
+things. **Where a drawing here shows other words, or leaves something out that
+dashboard-v7 or the product has, dashboard-v7 and the product win: nothing a
+person can see or do today is lost.** For how pages are divided, type, colour,
+distance and shape, this file wins.
+
+The drawings are standalone pages of an invented project, Harbour. Open them in
+a browser, at any width. They are not markup to copy: the product is built from
+tokens, primitives and class-based CSS (ADR-0020).
+
+## The drawings
+
+**Of this round. A page follows its drawing in arrangement and in look:**
 
 | File | Draws |
 |---|---|
-| `01-project.html` | A project's Overview: the tasks under way, its sprints, Needs you, the machines working for it, `main` |
-| `02-sprint.html`, `03-board.html` | A sprint as a list and as a board |
-| `04-task.html`, `05-timeline.html` | A task's Overview and Timeline |
-| `06-findings.html` | The backlog's Findings, with one open at the right |
-| `07-settings.html` | Project settings, General |
-| `08-phone.html` | The menu, a project, a task and the manager at 390px |
-| `09-components.html` | Type, buttons, status, fields, a menu, a confirmation |
-| `10-workspace.html` | Projects, the workspace's home, with machines, limits and spend |
-| `11-activity.html` | A project's Activity |
-| `12-resources.html` | Resources, a workspace page: machines, their workers, a cluster, the limits |
-| `13-workflow.html` | A workflow as a graph and as its steps |
-| `14-task-changes.html`, `15-task-checks.html` | A task's Changes and Checks |
-| `16-task-decision-and-agent.html` | A task that waits for a decision, with the Agent side bar |
-| `17-manager.html` | The Manager side bar, in charge of a sprint and reporting |
+| `10-workspace.html` | Projects: every project |
+| `01-project.html` | Sprints: one project |
+| `23-finished-sprints.html` | All finished sprints of a project |
+| `02-sprint.html` | One sprint |
+| `04-task.html` | One task, its Overview tab |
+| `19-backlog.html`, `06-findings.html` | The backlog's Tasks and Findings, each with one opened |
 | `18-sign-in.html` | Sign in |
-| `19-backlog.html` | The backlog's Tasks, with one open at the right |
-| `20-machine.html` | A machine's page |
-| `21-notes.html` | A project's Settings, Notes |
-| `22-manager-in-charge.html` | Putting the manager in charge, as a card in its conversation |
+| `blocks.css` | What they are made of |
+| `arcs-bar.svg`, `arcs-header.svg`, `arcs-sign-in.svg` | The frame's pattern |
 
-**Built, on 2026-12-28** (the sprint of the second round, FOR-401 to FOR-408): `01` to
-`11`, `13` to `16`, `18`, `19` and `21`, and `17` but for what is below. What they show and
-the product has no source for is left out, page by page in
-`docs/guide/conflicts-spec-design-code.md`.
+**Of the earlier rounds.** Read them for what a page holds, and take the look
+from this file and the drawings above: `03-board`, `05-timeline`, `07-settings`,
+`09-components`, `11-activity`, `13-workflow`, `14-task-changes`,
+`15-task-checks`, `16-task-decision-and-agent`, `17-manager`, `21-notes`, with
+`look.css` and `bands.css`. `08-phone` is history: the drawings above show a
+phone at 390px.
 
-**Waiting for the Resources sprint:** `12` and `20` (Resources has today's workers and
-shared resources in the second round's frame), and the machines' figures (processors, memory,
-GPUs) and the limits in `01`, `07` and `10`.
+**Not built:** `12-resources` and `20-machine` wait for the Resources sprint, as
+do a machine's processors, memory and disk in `10`; `22-manager-in-charge`, and
+what shows the manager in charge in `17`, wait for the manager's. What has no
+source is left out: a page never shows an invented or an empty value.
 
-**Waiting for the manager's sprint:** `22`, and in `17`, `08` and `10` what shows the manager
-in charge of a sprint: its reports, and the projects' Manager column.
+A page with no drawing (People, Roles, a resource, a dialog) follows the rules
+below and the nearest drawing.
 
-`05`, `09`, `13` to `16` and `18` are of the first round: read them for what they
-hold and for their components, and take the frame, the sections and the widths
-from the second round's. `bands.css` holds what the second round's drawings add
-to `look.css`.
+## One page per level
 
-A page with no drawing (People, Machines and workers, a resource's page, the
-workflow editor, Notes, dialogs) follows the rules below and the nearest
-drawing.
+Everything, a project, a sprint, a task: four levels, one page each. A page shows
+its own things in full, and of the level below only a summary that leads there.
+Two pages of one level never show the same thing. Before a page is added, say what
+it holds that no other page does; if nothing, it is not added.
 
-## The second round
+- **Projects** says what waits for a person everywhere and what runs in each
+  project. It does not repeat what an agent said.
+- **Sprints** is the project's page: what waits, the current sprint with only its
+  running tasks, the next sprints, the last finished ones. A project has no
+  Overview.
+- **A sprint** has all its tasks.
+- **A task** has its steps. Overview is the name of its first tab, and of nothing
+  else.
 
-- **One level at a time in the left bar.** In the workspace it holds the
-  workspace's pages: Projects, Resources, Roles and workflows, People, Settings.
-  Inside a project it holds "All projects" (the way back), the project's name,
-  which is the switcher, and only that project's pages: Overview, Sprints,
-  Backlog, Activity, Settings. No list of tasks or sprints hangs in it. 232px.
-- **The top bar** holds the page's title (16px, 600), its state and its one or two
-  actions, and at the right Search and, in a project, Manager (Agent on a task).
-  A page has no second title under it. The path is there only where a page is
-  inside another one (Sprints / the sprint). Search is not in the left bar.
-- **Three grounds.** The left bar and the top bar `#0b0c0e`, the page `#121316`,
-  a section's band `#191a1e`. Frame line `#2b2d32`, row line `#1e2024`.
-- **A section begins with a band:** 38px, from edge to edge of its column, the
-  section's ground between two frame lines, with its name (600), its count
-  (quiet) and its actions or facts at the right. The band says where a section
-  begins; rows have only the faint line. This replaces "Lines part groups" as
-  the only separation, and "tinted panels" stays out for everything else.
-- **The whole width is used.** There is no 1440px limit. Main column and details
-  column (300 to 320px, 400px on a wide window) reach the window's edge. Columns
-  are as wide as what they hold, and what is left over is shared between them, so
-  no value stands far from the one it belongs to: at 1920px no gap between two
-  neighbouring values of a row is wider than about 320px, except before a value
-  aligned to the row's end.
-- **No sentence explains** a page, a section, a group or a field, unless leaving
-  it out would lead to a mistake (what an irreversible action does, what an
-  empty limit means where the field cannot say it). Not in a subtitle, a note, a
-  hint or a tooltip instead. An empty page keeps its one sentence. What a person
-  or an agent wrote (a goal, a description) is content, not explanation.
-- **A task under way has two lines:** its title, then its step and what it is
-  doing or waiting for. A finished or queued one has one.
-- **One thing opened from a list** (a finding, a backlog task) opens in the
-  details column beside the list, not under its row and not on another page.
-- **What has no source is left out.** The drawings show some figures Foreman does
-  not have yet. A page never shows an invented or an empty value for them.
+## One thing, one box
 
-## The idea
+What is on a page is a small number of things, and each looks like a separate
+thing: where it begins and ends, what it is called, what belongs to it.
 
-The lines are the layout. The line under the top bar and the one beside the
-side bar are one continuous frame, and the page's own lines join it: the line
-under the tabs runs the full width of the page, the details column hangs from
-it, and sections are parted by lines that run from edge to edge. Nothing is
-boxed to group it. Everything else is quiet, so what needs a person stands out.
+- **A block** holds one thing. It has a border, a radius of 8px and a ground
+  lighter than the page. 20px part it from its neighbours and from the frame, on
+  every side.
+- **A block's title** stands on its band, 45px high, with a line under it. The band
+  is the same on every block of every page: the title, then its count, and its
+  actions at the right. What differs between blocks is what they hold.
+- **A line** separates a title from what it names, and the parts of one block. It
+  never separates the items of one list: space does.
+- **What stands on the page itself:** a sprint's and a task's title, a goal, and
+  tabs. Tabs are never in a block. Everything under their line belongs to the open
+  tab.
+- **A list is one block:** its filter is its first row, and all its groups are in
+  it (Under way, To do, Done), each beginning with a band. A filter is never apart
+  from what it filters.
+- **What is opened from a list** is one block beside it, with its text, its
+  criteria, its facts and its buttons.
+- **A heading that only repeats** the page's title or the open tab goes. Its button
+  joins the tabs' line.
+- **Different kinds of things have different shapes; the same kind has one.** What
+  waits for a person, the current work, sprints to come and gone, and facts to look
+  up are four kinds. Next and Finished sprints are one kind: they stand together
+  and differ in what each says of a sprint.
+- **A column needs a reason.** The left one is what happens now, the right one what
+  is around it. Each is as long as what it holds, and nothing is stretched to match
+  its neighbour. Items of one list are never set side by side.
+- **Any amount.** A page is right with none, one and many. A list that is not the
+  page's own shows five and folds the rest; with none it says so in a sentence, or
+  goes.
 
-Not used, by the owner's decision: progress bars, step diagrams as decoration,
-summary tiles, status icons, pills, tinted panels, coloured side strips.
+An automatic test holds the parts of this that can be measured
+(`frontend/`, the one-box test): no tab or filter apart from its content, no block
+without a title that is not the open tab's one list, no heading that repeats the
+tab.
+
+## What waits for a person
+
+**Needs you** is the first block of a page, on a phone too. It is the lightest one
+(`#1e2329`, band `#272d35`, border `#454d59`) and the only one with white buttons,
+one in each item. An item says in small text what it is and whose, then what is
+asked. Without items the block is gone.
+
+A white number marks what waits: on the block's title, on the entry of the bar that
+leads there, and on the tab it is about. There is no orange and no yellow.
+
+## The work
+
+The current sprint, and on Projects each project that works, is a block whose title
+is larger (22px): its name, its goal and its figures are one heading, on the band,
+with the line under all three. Under it each running task is a blue part: its title
+with Running, then its key, step, how long and where, then, on the project's page,
+the last thing its agent said. A task that waits or stopped is a part without blue.
+
+## The frame
+
+The top bar (56px) and the left bar (232px) are near black (`#090d12`, lines
+`#24394b`), with a pattern in blue. The pages' text and blocks have none.
+
+- **Arcs:** a band of nine lines, 11px apart, that bends only in quarter circles.
+  It runs along the top bar, turns at the wordmark and comes down the left bar, one
+  bend as wide as the bar. The middle line is the strongest and the outer ones fade.
+  `arcs-bar.svg` and `arcs-header.svg` are the tiles, laid so that the bands join.
+- **Text comes first.** The pattern is dimmed to about half behind the wordmark and
+  the menu, and gone behind the top bar's title, state and buttons, and at the
+  bar's foot. Text on it keeps a contrast of 4.5 to 1 with the strongest line.
+- **Signing in** has the same band over the whole window at twice the size (464px a
+  tile, 232px on a phone), cleared behind the wordmark and the form. So have the
+  other pages of a person who is not signed in.
+- **On a phone** the top bar is plain and the opened menu has the pattern.
+
+**The top bar** holds where the page is, its state in a word, and its one or two
+actions; at the right Search and, in a project, Manager (Agent on a task).
+
+- A page of the menu has its title there, 21px, and none in the page.
+- A page inside another has the way there: "‹ Sprints" on a sprint, "Sprints /
+  Finished sprints", and on a task the sprint's name and the task's key. A sprint's
+  and a task's own title is on its page, whole, never cut.
+- Where the work is stands in the page: the state says Working, not on what.
+
+**The left bar** shows one level at a time. All: Projects, Resources, Roles and
+workflows, People, Settings. In a project: All projects (the way back), its name
+(the switcher), Sprints, Backlog, Activity, Settings. A sprint and a task keep
+Sprints selected.
 
 ## Colour
 
 | Token | Value | For |
 |---|---|---|
-| Ground | `#0f1012` | The page, the side bar, the top bar, the manager |
-| Raised | `#17181b` | The find field, a board card, a message, a graph's step, the sign-in form |
-| Popover | `#1c1d21` | Menus, dialogs, toasts; the ordinary button |
-| Field | `#0c0d0f` | Inputs |
-| Hover | white at 3.5% | A row or an item under the pointer |
-| Selected | white at 7% | The current item |
-| Frame line | `#24262a` | The frame, tabs, sections, the details column |
-| Row line | `#1b1c20` | Between the rows of a list |
-| Control border | `#303238` | Buttons and fields |
-| Popover border | `#33353b` | Menus and dialogs |
-| Text, secondary, quiet | `#edeef0`, `#a4a7ae`, `#7e8189` | |
-| Amber | `#e3a93c` | Only what needs a person |
-| Blue | `#6aa5ec` | Running, and the focus ring |
-| Red | `#ea7070` | Failed, blocked, and what cannot be undone |
-| Green | `#58b98a` | Lines added. A result that passed is said in words, in the text's colour |
+| Page | `#0a0b0d` | Behind the blocks |
+| Block, its band | `#101215`, `#181b20` | |
+| Line | `#2b2f36` | A block's border, under a title, under the tabs |
+| Raised | `#1b1e24` | Ordinary buttons, a board card, a graph's step |
+| Popover | `#1b2026` | Menus, dialogs, toasts |
+| Field | `#0a0b0d` | Inputs in a block |
+| Running | `#131d29`, border `#263a50` | The part or the row of what runs now |
+| Selected | white at 5.5 to 7.5% | The opened row; in the left bar `#17324a` |
+| Text: strong, usual, secondary, quiet | `#f3f4f5`, `#d6d9dd`, `#a4a9b1`, `#868b94` | |
+| Blue | `#7ab4f2` | Running, Working, and the focus ring |
+| Red | `#ef7b7b` | Failed, blocked, lines removed, a disk nearly full, what cannot be undone |
+| Green | `#58b98a` | Lines added |
 
-Colour marks what is not finished. Done, merged, passed and approved are plain
-or secondary text. Every text keeps a contrast of at least 4.5 to 1 with what
-it stands on.
+A colour says one thing. Done, merged, passed and approved are plain text. Every
+text keeps a contrast of at least 4.5 to 1 with what it stands on.
 
 ## Type
 
-- **Hanken Grotesk** for everything, 400, 500 and 600. **Geist Mono**, 0.89 of
-  the size around it, only for commits, branches, paths, commands and code.
-  Keys, times, counts, durations and amounts are in Hanken Grotesk, with
-  figures of one width (`tabular-nums`).
-- **Fraunces** only for the wordmark, which stays exactly as it was: 18px, 600.
-  The tab icon stays too.
+- **Hanken Grotesk** for everything, 400, 500 and 600. **Geist Mono**, 0.89 of the
+  size around it, only for commits, branches, paths, commands and code. Keys,
+  times, counts, durations and amounts are in Hanken Grotesk, with figures of one
+  width (`tabular-nums`).
+- **Fraunces** only for the wordmark, which stays exactly as it was: 18px, 600. The
+  tab icon stays too.
 - Foreman serves all three itself, as `woff2` files in the frontend with their
   licences. No page asks another host for anything.
-- Page title 21/28, 600, tracking -0.017em. Body 13.5/20. Section heading
-  13.5/20, 600. Column label 12/16, quiet. A button is 13px, 500; a small one
-  12.5px. Prose 13.5/22, at most 70 characters wide.
-- Sentence case everywhere. A middle dot does not join facts: they are parted
-  by space (16px), or written as a sentence.
+- The levels, each plainly larger than the next: a page's or the work's name 21 to
+  22px, 600; a running task in it 15.5px, 600; a block's title 15px, 600; text
+  13.5/20; what is said of a thing 12.5px, quiet. A button is 13px, 600. Prose is at
+  most 104 characters wide.
+- Sentence case everywhere. No middle dot joins facts: a comma or a space does.
 
-## Distance and alignment
+## Distance and shape
 
-- Steps of 4px: 4, 8, 12, 16, 24, 32.
-- **One left edge.** The title, the tabs, headings, column labels and the text
-  of rows all start 24px from the frame (16px on a phone). A row's hover or
-  selected ground reaches 12px beyond its text on both sides, with an 8px
-  radius, and the lines beside it give way.
-- Numbers, amounts, durations and dates that end a row are right-aligned under
-  a right-aligned label.
-- Top bar 48px, side bar 248px, its rows 30px. Tabs 40px. List rows 40px (44px
-  with a button in them, 48px in settings), their header 32px. A phone's rows
-  are as tall as their two lines, and a control there is at least 36px high to
-  the touch.
-- The title block has 28px above and 24px below it. A section has 18 to 24px
-  above its heading.
-- The lines run to the page's edge at every width: the window's edge, or the
-  browser's own scrollbar on a page that scrolls. What stands between them is
-  at most 1440px wide, from the left.
-
-## Shape
-
-- Radius grows with the thing: 4px code and check boxes, 6px a small button and
-  a menu's item, 7px buttons, fields and the side bar's items, 8px board cards
-  and rows, 10px menus and messages, 12px dialogs and the sign-in form.
-- Lines are 1px; the current tab has a 1.5px line in the text's colour that
-  covers the line under the tabs.
+- 20px between blocks and to the frame (12px on a phone), 18px from a block's border
+  to its text (14px on a phone). Titles, column names and the text of rows of a
+  block start on one left edge.
+- Items of a list are 12px apart, rows of a table 14px from text to text.
+- Numbers, amounts, durations and dates that end a row are right-aligned under a
+  right-aligned name. No value stands far from the one it belongs to: what is left
+  over is before the last group of a row, not between a name and its state.
+- The whole width of the window is used. Beside the main column the facts are 300px,
+  what is opened 352px, and on Projects and Sprints the right column a third.
+- Radius: 8px a block, 7px a field, 6px an item of the menu, 5px a button, 10px a
+  menu, 12px a dialog and the sign-in form. Lines are 1px, the current tab's 2px.
 - Only what floats has a shadow: menus, dialogs, toasts.
-- Icons: one set, drawn on a 16px grid with a 1.5px round stroke, in the colour
-  of the text beside them or quieter. Navigation and buttons use them. A status
-  never does.
+- Icons: one set, on a 16px grid with a 1.5px round stroke, in the colour of the
+  text beside them. Navigation and buttons use them. A status never does.
+
+Not used, by the owner's decision: progress bars, step diagrams as decoration,
+summary tiles, status icons, pills, coloured side strips, orange.
+
+## No explaining
+
+No sentence explains a page, a block, a group or a field, unless leaving it out
+would lead to a mistake (what an irreversible action does, what an empty limit
+means where the field cannot say it). Not in a subtitle, a note, a hint or a
+tooltip instead. What a person or an agent wrote (a goal, a description) is
+content.
 
 ## Components
 
-- **Buttons** are 30px, small ones 26px. Primary: `#edeef0` with dark text, and
-  at most one in a view (in a list of things to decide, the first). Ordinary:
-  popover ground and a control border. Ghost: words only. What cannot be undone
-  is red words on an ordinary button, and a red ground only on the button that
-  confirms it. A group shows its two or three common actions and keeps the rest
-  under `...`.
-- **Focus** is a 1px blue border and a 3px ring of blue at 22%, on everything
-  that takes the keyboard.
-- **Status is a word** in its colour: blue Running, amber and 500 for what needs
-  a person, red and 500 Blocked or Failed, quiet for Queued, Waiting and Done.
-  One 7px dot stays, in the top bar beside the Work line, where there is no
-  column to say it. The side bar's tasks may keep a dot where they have no room
-  for the word, with the word as their accessible name.
-- **A list** has one header line, faint lines between rows and none after the
-  last. A finished row is in secondary text. A row's buttons appear on hover and
+- **Buttons** are 28px. White (`#edeef0`, dark text) is for what a person is asked
+  to do: in Needs you, in what is opened, and the one that confirms a dialog.
+  Ordinary: raised, with a border. Words only: the lesser choice beside another, and
+  a block's action in its band. What cannot be undone is red words on an ordinary
+  button, and a red ground only on the button that confirms it. A group shows its
+  two or three common actions and keeps the rest under `...`.
+- **Focus** is a 1px blue border and a 3px ring of blue at 22%, on everything that
+  takes the keyboard. A pressed filter looks pressed.
+- **Status is a word** in its colour, beside the name or first in the row.
+- **A table** names its columns once, in small quiet text (in the band, when the
+  table is the whole block). What runs is a blue row, with a second line for what it
+  is doing. A finished row is secondary text. A row's buttons appear on hover and
   when the keyboard is in the row; on a touch screen they are always there. They
-  never move the row's other text and are never cut off.
-- **Details column**: 320px (288px on a sprint) beside a page's main column,
-  from the tabs' line down to the end of the page, label 84px and value. Groups
-  are parted by a line across the column. Below 1100px of page it goes under the
-  main column; on a phone a sprint's is a tab, Details.
-- **A decision** stands between the title and the tabs, between two lines: what
-  is asked in amber, why in one line, the buttons at the right.
-- **Board**: columns parted by frame lines, not grounds. An empty column folds
-  to 40px with its name read downwards. A card is raised, radius 8px.
-- **Side bar on the right** (Manager, Agent): 380px, from the top bar to the
-  bottom, the page's ground, a frame line at its left.
-- **Menus**: 30px items in a 4px padding, the shortcut at the right, what cannot
-  be undone last, in red, after a line.
-- **Dialogs**: 20px padding, heading 15px/600, buttons at the right with the
-  primary last.
-- **Settings**: a group's name and a sentence about it at the left (272px), its
-  fields at the right, one line each. An empty limit says "No limit".
-- **On a phone** a list's row is two lines: the title, then its key, step and
-  status. No page scrolls sideways; only code, a diff, the board and a graph
-  scroll inside themselves.
-
-## Words the drawings changed
-
-- A finding's row shows one line of its text; the row opens to the whole of it.
-- Activity is grouped by day, with the time at the left, and a sprint's whole
-  title is shown, never cut at a colon.
+  never move the row's other text.
+- **A title** goes on on a second line before it is cut, in every list. An opened
+  one is whole.
+- **Steps** are in the order they happened. The running one says what it is doing on
+  its own row; there is no second place for it.
+- **Board**: a card is raised, radius 8px, the running one blue. An empty column folds
+  to 40px with its name read downwards.
+- **Side bar on the right** (Manager, Agent): 380px, from the top bar to the bottom.
+- **Menus**: 30px items in a 4px padding, the shortcut at the right, what cannot be
+  undone last, in red, after a line.
+- **Dialogs**: 20px padding, heading 15px, buttons at the right with the white last.
+  A dialog has no blocks in it.
+- **Settings**: a block for each group, its fields' names and values close to each
+  other. An empty limit says "No limit".
+- **On a phone** the blocks follow each other in one column, Needs you first. A
+  table's row is its title, then the rest under it. No page scrolls sideways; only
+  code, a diff, the board and a graph scroll inside themselves. What is touched is
+  at least 36px high.
