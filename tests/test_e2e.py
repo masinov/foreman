@@ -32,6 +32,7 @@ import time
 import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -2269,6 +2270,7 @@ class TestOneThingOneBox:
         "/projects/:projectId/findings?finding=HAR-F1": ["Findings", "HAR-F1"],
         "/projects/:projectId/activity": ["Activity"],
         "/projects/:projectId/finished-sprints": ["Finished sprints"],
+        "/projects/:projectId/settings/workflow": ["Standard Development", "Which workflow is used"],
         "/projects/:projectId/settings/roles": ["Roles"],
         "/projects/:projectId/settings/people": ["People"],
         "/projects/:projectId/settings/notes": ["Notes", "Given to steps"],
@@ -2319,7 +2321,7 @@ class TestOneThingOneBox:
         # An address of something that is not there would show nothing of the route's own page.
         expect(page.locator("h1").first).not_to_have_text(re.compile("^There is no|^Nothing is at|could not be shown"))
         self._is_divided(page)
-        self._said(page, one_box_support.reach_of_the_filters(page))
+        self._said(page, list(one_box_support.reach_of_the_filters(page)))
 
     @pytest.mark.parametrize("route", ROUTES)
     def test_with_nothing_to_show(self, page: Page, bare, route: str) -> None:
@@ -2330,6 +2332,7 @@ class TestOneThingOneBox:
     def test_what_an_address_opens(self, page: Page, filled, where: str) -> None:
         self._open(page, filled, self.ALSO[where])
         self._is_divided(page)
+        self._said(page, list(one_box_support.reach_of_the_filters(page)))
 
     @pytest.mark.parametrize("state", INSTEAD)
     def test_what_somebody_else_sees_and_what_broke(self, page: Page, filled, state: str) -> None:
@@ -2358,9 +2361,15 @@ class TestOneThingOneBox:
         self._open(page, filled, pattern)
         assert one_box_support.faults(page) == [], page.url
         one_box_support.break_on_purpose(page, fault)
-        found = one_box_support.faults(page)
+        found = []
+        # What looks right is found by use.
+        for each in chain(one_box_support.faults(page), one_box_support.reach_of_the_filters(page)):
+            found.append(each)
+            if each.startswith(said):
+                break
+        else:
+            pytest.fail("\n  ".join([f"not found: {said}", *found]), pytrace=False)
         print("\n".join(found))
-        assert [each for each in found if each.startswith(said)], found
 
     def test_a_list_in_two_blocks_is_given_away_by_its_filter(self, page: Page, filled) -> None:
         self._open(page, filled, "/projects/:projectId/activity")
@@ -2370,8 +2379,32 @@ class TestOneThingOneBox:
             document.querySelector("main .section").after(other);
             document.querySelector("main [role=search] input").addEventListener("input", () => other.querySelector("p").replaceChildren("None"));
         }""")
-        found = one_box_support.reach_of_the_filters(page)
-        assert "a filter apart from its list: a word in \"Filter activity\" changes another block than its own" in found, found
+        found = next(one_box_support.reach_of_the_filters(page), "nothing")
+        assert found.startswith('a filter apart from its list: "Filter activity" is in "Activity" (which has no title), and what it filters in "Yesterday"')
+
+    @pytest.mark.parametrize("boats", [
+        '{ name: "boats", pattern: "/boats", level: "workspace", title: "Boats" },',
+        "{name:'boats',pattern:'/boats'},",
+        '{\n    name: "boats",\n    pattern: "/boats",\n    only: ({ key }) => ![undefined, "x"].includes({ key }.key),\n  },',
+        '// Where the boats are.\n  { name: "boats",\n    pattern: "/boats" },',
+    ], ids=["one line", "one line, close", "several lines", "two lines"])
+    def test_a_route_is_read_however_its_lines_are_broken(self, boats: str) -> None:
+        table = 'const x = 1;\nexport const ROUTES = [\n  { name: "ferries", pattern: "/ferries/:ferryId" },\n  %s\n];\nconst y = 2;\n'
+        assert one_box_support.routes(table % boats) == {"ferries": "/ferries/:ferryId", "boats": "/boats"}
+
+    @pytest.mark.parametrize("boats", [
+        '{ pattern: "/boats", name: "boats" },', '{ name: "boats", pattern: BOATS },', '{ name: "boats", pattern: "/boats" + "/all" },',
+        '{ name: "boats", level: "workspace", pattern: "/boats" },', '{ name: "boats", pattern: `/${BOATS}` },', '...BOATS,', '{ ...BOATS },', 'route("boats", "/boats"),', 'BOATS,',
+    ])
+    def test_a_route_that_is_not_read_is_refused_with_its_text(self, boats: str) -> None:
+        with pytest.raises(AssertionError, match="routes.js is written in a way this does not read: .*(boats|BOATS)"):
+            one_box_support.routes('export const ROUTES = [\n  { name: "ferries", pattern: "/ferries" },\n  %s\n];\n' % boats)
+
+    def test_a_table_of_routes_that_is_somewhere_else_or_has_one_name_twice_is_refused(self) -> None:
+        with pytest.raises(AssertionError, match="has no table"):
+            one_box_support.routes('export const ROUTES = [{ name: "ferries", pattern: "/ferries" }].concat(BOATS);\n')
+        with pytest.raises(AssertionError, match="one name"):
+            one_box_support.routes('export const ROUTES = [\n  { name: "a", pattern: "/a" },\n  { name: "a", pattern: "/b" },\n];\n')
 
     def test_an_address_that_needs_something_unknown_is_not_passed_over(self) -> None:
         with pytest.raises(AssertionError, match="/ferries/:ferryId needs ferryId"):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -36,12 +37,34 @@ BARE = {
 }
 
 
-def routes() -> dict[str, str]:
-    """Every route of the dashboard, by name: its address under ``/dashboard`` as the table writes it."""
+#: How an entry of the table begins, on one line or on several: the route's name and its address, each written out.
+_ROUTE = re.compile(r"""\{\s*name:\s*(["'])([^"']+)\1,\s*pattern:\s*(["'])([^"']*)\3\s*[,}]""")
 
-    table = _TABLE.read_text(encoding="utf-8")
-    found = dict(re.findall(r'^    name: "([a-z-]+)",\n    pattern: "([^"]*)"', table, re.MULTILINE))
-    assert len(found) == len(re.findall(r"^    pattern:", table, re.MULTILINE)) > 0, "routes.js is written in a way this does not read"
+
+def routes(table: str | None = None) -> dict[str, str]:
+    """Every route of the dashboard, by name: its address under ``/dashboard`` as the table writes it.
+
+    What stands in the table and is not read as a route fails, with its text: a route passed over is a page nobody measures.
+    """
+
+    written = re.search(r"^export const ROUTES = \[$(.*?)^\];$", _TABLE.read_text(encoding="utf-8") if table is None else table, re.MULTILINE | re.DOTALL)
+    assert written, "routes.js has no table that this reads"
+    entries, between, depth = [""], "", 0
+    for char in re.sub(r"^\s*//.*$", "", written[1], flags=re.MULTILINE):
+        depth += char == "{"
+        if depth:
+            entries[-1] += char
+        else:
+            between += char
+        if char == "}":
+            depth -= 1
+            if not depth:
+                entries.append("")
+    read = [_ROUTE.match(entry) for entry in entries[:-1]]
+    unread = [" ".join(entry.split()) for entry, route in zip(entries, read, strict=False) if not route] + between.replace(",", " ").split() + entries[-1].split()
+    assert not unread, f"routes.js is written in a way this does not read: {' '.join(unread)}"
+    found = {route[2]: route[4] for route in read}
+    assert len(found) == len(read) > 0, "two routes of routes.js have one name"
     return found
 
 
@@ -55,8 +78,8 @@ def address(pattern: str, given: dict[str, str]) -> str:
 
 # --- The rules ---
 
-_DIVIDED = """() => {
-%s
+#: What a page is made of: its blocks and their names, its filters, and what else a person chooses with.
+_PAGE = HELPERS + """
 const main = document.querySelector("main") ?? document.body;
 const seen = (el) => shown(el) && !el.closest("[role=dialog], [role=menu]");
 const every = (within, selector) => [...within.querySelectorAll(selector)].filter(seen);
@@ -78,11 +101,33 @@ const name = (block) => {
     return block.getAttribute("aria-label") ? `"${block.getAttribute("aria-label")}" (which has no title)` : `the block that begins with "${says(block)}"`;
 };
 const called = (el) => `"${(el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? el.textContent).trim().replace(/\\s+/g, " ").slice(0, 60)}"`;
+const FILTER = "[role=search], search";
+/* What a person chooses with, whether or not the page says that it is a filter. What is sent by a form and a row's own field are apart:
+   they say what one thing is, and not what a list shows. A menu is a choice when one of its items is the current one, which only an open one says. */
+const CHOICE = "select, textarea, input, [aria-pressed], [role=switch], [role=radio], [role=checkbox], [role=combobox]", SENT = "form:has([type=submit], button:not([type])), tbody";
+const VIEW = /^View: /;
+const choices = () => [...main.querySelectorAll(CHOICE)].filter((el) => [el, ...(el.labels ?? [])].some(seen) && (el.closest(FILTER) || !el.closest(SENT)));
+const menus = () => every(main, "[aria-haspopup]").filter((el) => !el.closest(SENT) && !(el.closest(".tabs") && VIEW.test(el.getAttribute("aria-label") ?? "")));
+const used = () => [...choices(), ...menus()].filter((el) => !el.disabled).sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+/* Buttons of which one is pressed are one choice, called what their group is. */
+const chosenBy = (el) => called(el.closest("[role=group][aria-label], [role=radiogroup][aria-label]") ?? el);
+const PRESSED = "[aria-pressed], [role=switch], [role=radio], [role=checkbox], [type=radio], [type=checkbox]";
+const isOn = (el) => el.checked ?? [el.getAttribute("aria-pressed"), el.getAttribute("aria-checked")].includes("true");
+/* The one of a few that is on, where one is. */
+const onOf = (el) => {
+    const few = el.type === "radio" && el.name ? main.querySelectorAll(`[type=radio][name="${CSS.escape(el.name)}"]`) : el.closest("[role=group], [role=radiogroup]")?.querySelectorAll(PRESSED) ?? [];
+    const on = [...few].filter(isOn);
+    return few.length > 1 && on.length === 1 ? on[0] : null;
+};
+"""
+
+_DIVIDED = """() => {
+%s
 const nextList = (el) => all.find((block) => el.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING);
 const found = [];
 const fault = (rule, what) => found.push(`${rule}: ${what}`);
 
-const FILTER = "[role=search]", PAGER = ".list-pager", LIST = "table, ol, ul, [role=list], .board, .empty";
+const PAGER = ".list-pager", LIST = "table, ol, ul, [role=list], .board, .empty";
 const TABS = ".tabs, [role=tablist], nav:has(a[aria-current=page])";
 const lists = (block) => every(block, LIST).filter((each) => !each.closest(`${FILTER}, ${PAGER}`));
 
@@ -101,10 +146,15 @@ for (const filter of every(main, FILTER)) {
         fault("a filter apart from its list", `${called(filter)} is not the first row of ${name(block)}`);
     }
 }
-/* What narrows a list and does not say that it is a filter. How a list is drawn is a view, and is on the tabs' line. */
-for (const each of every(main, "input[type=search], .tabs :is(select, input, [aria-pressed], [aria-haspopup])")) {
-    if (!each.closest(FILTER) && !/^View: /.test(each.getAttribute("aria-label") ?? "")) fault("a filter apart from its list", `${called(each)} is ${each.closest(".tabs") ? "on the tabs' line" : "not in the first row of a list"}`);
+/* What narrows a list and does not say that it is a filter: nothing is chosen on the page itself. How a list is drawn is a view, and is on the
+   tabs' line. One in a block with another list says so only when it is used (reach_of_the_filters). */
+const apart = new Set();
+for (const each of [...choices(), ...every(main, "input[type=search]"), ...menus().filter((el) => el.closest(".tabs"))].filter((el) => !el.closest(FILTER))) {
+    if (each.closest(".tabs")) apart.add(`${chosenBy(each)} is on the tabs' line`);
+    else if (!within(each)) apart.add(`${chosenBy(each)} is outside every block${nextList(each) ? `, and what it filters in ${name(nextList(each))}` : ""}`);
+    else if (each.matches("input[type=search]")) apart.add(`${called(each)} is not in the first row of a list`);
 }
+for (const what of apart) fault("a filter apart from its list", what);
 for (const pager of every(main, PAGER)) {
     const block = within(pager);
     if (!block || lists(block).length === 0) fault("a pager apart from its list", `${called(pager)} is ${block ? `alone in ${name(block)}` : "outside every block"}`);
@@ -191,14 +241,39 @@ for (const block of all) {
     if (over > 40) fault("a stretched block", `${name(block)} goes on for ${Math.round(over)}px under what it holds`);
 }
 return { found, blocks: all.map(name) };
-}""" % HELPERS
+}""" % _PAGE
 
-#: What each block says that does not hold the filter at ``number``, by its place on the page. How long ago something was may go on.
-_OTHERS = """(number) => {
+#: The names of what there is to choose with, in the page's order, and the one at a place in it.
+_CHOICES = """() => {
 %s
-const filter = [...document.querySelectorAll("main [role=search]")].filter(shown)[number];
-return blocks().filter((block) => !block.contains(filter)).map((block) => block.textContent.replace(/\\bnow\\b|\\d+ (s|min|h)\\b/g, ""));
-}""" % HELPERS
+return used().map(chosenBy);
+}""" % _PAGE
+_NTH = """(number) => {
+%s
+return used()[number];
+}""" % _PAGE
+
+#: What it is: its name, its block, how it is used, and how it stands now.
+_CHOICE = """(el) => {
+%s
+return {
+    name: chosenBy(el), words: called(el).slice(1, -1), block: within(el) ? name(within(el)) : null, on: onOf(el) === el, value: el.value,
+    kind: el.matches("select") ? "select" : el.matches("[aria-haspopup]") ? "menu" : el.matches(PRESSED) ? "press" : "word",
+    values: [...(el.options ?? [])].filter((each) => !each.disabled).map((each) => each.value),
+};
+}""" % _PAGE
+
+#: What is pressed to put it back: the one of its group that is on now, or itself.
+_ON = """(el) => {
+%s
+return onOf(el) ?? el;
+}""" % _PAGE
+
+#: What each block says besides the one that holds what is used: by its name, when that went with what it left out. How long ago something was may go on.
+_OTHERS = """(el, own) => {
+%s
+return all.filter((block) => el.isConnected ? !block.contains(el) : name(block) !== own).map((block) => [name(block), block.innerText.replace(/\\bnow\\b|\\d+ (s|min|h)\\b/g, "")]);
+}""" % _PAGE
 
 
 def divided(page: Any) -> dict[str, list[str]]:
@@ -211,35 +286,87 @@ def faults(page: Any) -> list[str]:
     return divided(page)["found"]
 
 
-def reach_of_the_filters(page: Any) -> list[str]:
-    """What the page's filters change besides the list in their own block, and what breaks once one leaves nothing.
+def _uses(page: Any, choice: Any, is_: dict[str, Any]) -> list[tuple[str, Any, Any]]:
+    """Each way to use ``choice``: what is chosen, how, and how it is put back to what it was."""
 
-    A list in two blocks may look right by every rule of ``faults``. Used, its filter gives it away.
+    if is_["kind"] == "word":
+        return [("no such words", lambda: choice.fill("no such words"), lambda: choice.fill(is_["value"]))]
+    if is_["kind"] == "select":
+        return [(value, lambda value=value: choice.select_option(value), lambda: choice.select_option(is_["value"])) for value in is_["values"] if value != is_["value"]]
+    if is_["kind"] == "press":
+        # The one of a few that is on is pressed to put each of the others back.
+        return [] if is_["on"] else [(is_["words"], choice.click, choice.evaluate_handle(_ON).as_element().click)]
+    items = page.locator("[role=menu] [role^=menuitem]")
+    choice.click()
+    words = items.all_inner_texts()
+    now = items.evaluate_all("(all) => all.findIndex((each) => each.matches('[aria-current], [aria-checked=true]'))")
+    page.keyboard.press("Escape")
+
+    def pick(number: int) -> None:
+        choice.click()
+        items.nth(number).click()
+
+    return [(word, lambda number=number: pick(number), lambda: pick(now)) for number, word in enumerate(words) if now not in (-1, number)]
+
+
+def reach_of_the_filters(page: Any) -> Iterator[str]:
+    """What is chosen in one block and changes another, and what breaks once a choice leaves nothing.
+
+    A choice that does not say it is a filter, and a list in two blocks, may look right by every rule of ``faults``.
+    Used, each gives itself away. Every one is used from the page as it was opened, and put back. Nothing is saved
+    meanwhile: what only writes a record filters nothing, and the records are every test's.
     """
 
-    found = []
-    filters = page.locator("main [role=search]")
-    for number in range(filters.count()):
-        filter_ = filters.nth(number)
-        before = page.evaluate(_OTHERS, number)
-        uses = [("a word", lambda: filter_.locator("input").first.fill("no such words"))] if filter_.locator("input").count() else []
-        for at in range(filter_.locator("select").count()):
-            for value in filter_.locator("select").nth(at).locator("option").evaluate_all("(all) => all.map((each) => each.value)"):
-                uses.append((f"the choice {value!r}", lambda at=at, value=value: filter_.locator("select").nth(at).select_option(value)))
-        for words in filter_.locator("[aria-pressed]").all_text_contents():
-            uses.append((f"{words!r}", lambda words=words: filter_.locator("[aria-pressed]").get_by_text(words, exact=True).click()))
-        for what, use in uses:
+    asked: set[Any] = set()
+
+    def settle() -> None:
+        """Until what was typed is taken as it is, and every answer to it is here and shown."""
+        page.wait_for_timeout(300)
+        for _ in range(200):
+            if not asked:
+                break
+            page.wait_for_timeout(50)
+        assert not asked, f"{page.url}: no answer from {', '.join(each.url for each in asked)}"
+        page.wait_for_timeout(50)
+
+    def refuse(route: Any) -> None:
+        if route.request.method in ("GET", "HEAD"):
+            route.fallback()
+        else:
+            route.fulfill(status=409, json={"error": "Nothing is saved here.", "code": "conflict"})
+
+    page.on("request", lambda request: asked.add(request) if request.resource_type == "fetch" else None)
+    page.on("requestfinished", asked.discard)
+    page.on("requestfailed", asked.discard)
+    page.route("**/api/v1/**", refuse)
+    names = page.evaluate(_CHOICES)
+    for number, name in enumerate(names):
+        # Each is looked up anew: what a list was narrowed away with is made again when it comes back.
+        assert page.evaluate(_CHOICES) == names, f"{page.url}: what was chosen before {name} could not be put back"
+        choice = page.evaluate_handle(_NTH, number).as_element()
+        is_ = choice.evaluate(_CHOICE)
+        uses = _uses(page, choice, is_)
+        if is_["block"] is None:
+            if uses and is_["kind"] == "menu":
+                yield f"a filter apart from its list: {is_['name']} is outside every block"
+            continue
+        for what, use, back in uses:
+            before = choice.evaluate(_OTHERS, is_["block"])
             use()
-            page.wait_for_timeout(300)
-            page.wait_for_load_state("networkidle")
-            if page.evaluate(_OTHERS, number) != before:
-                found.append(f"a filter apart from its list: {what} in \"{filter_.get_attribute('aria-label')}\" changes another block than its own")
-            found += [f"with {what}, {fault}" for fault in faults(page)]
-    return found
+            settle()
+            after = choice.evaluate(_OTHERS, is_["block"])
+            changed = [block for block, text in [*before, *after] if ([block, text] in before) != ([block, text] in after)]
+            if changed:
+                yield f"a filter apart from its list: {is_['name']} is in {is_['block']}, and what it filters in {', '.join(dict.fromkeys(changed))} (used with {what!r})"
+            yield from (f"with {what!r} in {is_['name']}, {fault}" for fault in faults(page))
+            back()
+            settle()
+    page.unroute("**/api/v1/**", refuse)
 
 
 #: One fault of each kind, made on a page as it is served: where, the change, and what is said of it.
-#: ``block(name)`` is the block of that name, ``made(html)`` a new one with it after the last.
+#: ``block(name)`` is the block of that name, ``made(html)`` a new one with it after the last, ``other()`` one with a
+#: title and a text of its own before the first.
 ON_PURPOSE = {
     "a tab bar inside a block": (
         "/projects/:projectId/backlog", "block('Tasks of the backlog').prepend(document.querySelector('.tabs'))",
@@ -252,7 +379,31 @@ ON_PURPOSE = {
         'a filter apart from its list: "Filter findings" is outside every block, and what it filters in "Findings"'),
     "a filter on the tabs' line": (
         "/sprints/:sprintId/activity", "document.querySelector('.tabs').append(block('Activity').querySelector('.filter-group'))",
-        'a filter apart from its list: "Problems" is on the tabs\' line'),
+        'a filter apart from its list: "Show" is on the tabs\' line'),
+    "a select on the page over its list": (
+        "/projects/:projectId/findings", "const list = block('Findings'); list.before(list.querySelector('[aria-label=\"Filter by state\"]'))",
+        'a filter apart from its list: "Filter by state" is outside every block, and what it filters in "Findings"'),
+    "a select in another block that also holds text": (
+        "/projects/:projectId/findings", "other().append(block('Findings').querySelector('[aria-label=\"Filter by state\"]'))",
+        'a filter apart from its list: "Filter by state" is in "Harbours", and what it filters in "Findings"'),
+    "pressed buttons on the page over their list": (
+        "/sprints/:sprintId/activity", "const list = block('Activity'); list.before(list.querySelector('.filter-group'))",
+        'a filter apart from its list: "Show" is outside every block, and what it filters in "Activity"'),
+    "pressed buttons in another block's band": (
+        "/sprints/:sprintId/activity", "block('Sprint').querySelector('.section-heading').append(block('Activity').querySelector('.filter-group'))",
+        'a filter apart from its list: "Show" is in "Sprint", and what it filters in "Activity"'),
+    "a pressed button alone in another block": (
+        "/projects/:projectId/findings", "other().append(block('Findings').querySelector('.control-line [aria-pressed]'))",
+        'a filter apart from its list: "Only escapes" is in "Harbours", and what it filters in "Findings"'),
+    "a menu of choices on the page over its list": (
+        "/projects/:projectId/activity", "const list = block('Activity'); list.before(list.querySelector('[aria-label^=Whose]').parentElement)",
+        'a filter apart from its list: "Whose: Everybody" is outside every block'),
+    "a menu of choices in another block": (
+        "/projects/:projectId/activity", "other().append(block('Activity').querySelector('[aria-label^=Whose]').parentElement)",
+        'a filter apart from its list: "Whose: Everybody" is in "Harbours", and what it filters in "Activity"'),
+    "a field in another block": (
+        "/projects/:projectId/activity", "const field = block('Activity').querySelector('input'); field.type = 'text'; other().append(field)",
+        'a filter apart from its list: "Filter activity" is in "Harbours", and what it filters in "Activity"'),
     "a filter under its list": (
         "/projects/:projectId/activity", "const list = block('Activity'); list.append(list.querySelector('.control-line'))",
         'a filter apart from its list: "Filter activity" is not the first row of "Activity"'),
@@ -298,7 +449,8 @@ _MAKE = """(change) => {
 %s
 const block = (name) => blocks().find((each) => (each.getAttribute("aria-label") ?? each.querySelector(".section-heading__title")?.textContent ?? "").trim().startsWith(name));
 const made = (html) => { const last = blocks().at(-1), one = Object.assign(document.createElement("section"), { className: "section", innerHTML: html }); last.after(one); return one; };
-new Function("block", "made", change)(block, made);
+const other = () => { const one = made("<div class=section-heading><h2 class=section-heading__title>Harbours</h2></div><p>Two harbours are open.</p>"); blocks()[0].before(one); return one; };
+new Function("block", "made", "other", change)(block, made, other);
 }""" % HELPERS
 
 
