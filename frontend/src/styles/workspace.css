@@ -1,18 +1,17 @@
-/* The projects (docs/design/look/10-workspace.html): the sprint and how far it
-   is in two lines, and what else is known of the project in the middle of them. */
-.table.projects > tbody > tr,
-.needs-you .table.needs-you__table > tbody > tr {
-  align-items: center;
+/* What happened last in every project: a reason may be a page long, and is whole where the row leads. */
+.recent__event,
+.recent__about {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-/* Its sprint's title may take a third line: a project has its own row's room. */
-.projects .cell-line--title > a {
-  -webkit-line-clamp: 3;
+.recent__event {
+  min-width: 0;
 }
 
-/* On a phone the sprint has a line of its own under the project's. */
-@media (max-width: 760px) {
-  .table.projects.table--lines > tbody > tr > .projects__sprint {
-    flex-basis: 100%;
-  }
+.aside-list__line > .recent__event + .figures {
+  flex: none;
 }

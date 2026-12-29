@@ -18,13 +18,13 @@ export function useAgentOpen() {
 }
 
 const PROJECT_PAGES = {
-  project: "Overview",
+  project: "Sprints",
   "project-sprints": "Sprints",
   "project-backlog": "Backlog",
   "project-findings": "Findings",
   "project-notes": "Notes",
   "project-activity": "Activity",
-  "project-finished": "Sprints",
+  "project-finished": "Finished sprints",
   "project-settings": "Settings",
   "project-settings-workflow": "Workflow settings",
   "project-settings-roles": "Role settings",

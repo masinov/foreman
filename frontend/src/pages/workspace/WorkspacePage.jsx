@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 
-import { listActivity, RECENT_PARTS } from "../../api/activity";
 import { useDataRefresh } from "../../api/ApiProvider";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
@@ -8,89 +7,73 @@ import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Page } from "../../ui/Page";
-import { Section } from "../../ui/Section";
 import { PageHead } from "../../ui/PageHead";
-import { Status } from "../../ui/Status";
 import { WithDetails } from "../../ui/WithDetails";
-import { ActivityFeed } from "../shared/ActivityFeed";
 import { MachinesGroup } from "../shared/MachinesGroup";
 import { NeedsYou } from "../shared/NeedsYou";
+import { StateWord } from "../shared/WorkStatus";
 import { workspaceWorkWords } from "../shared/workWords";
 import { AddProjectDialog } from "./AddProjectDialog";
-import { ProjectsTable } from "./ProjectsTable";
+import { Projects, ProjectsLoading } from "./Projects";
+import { RecentGroup } from "./RecentGroup";
 import { SpendGroup } from "./SpendGroup";
 import { WorkspaceHoldControls } from "./WorkspaceHoldControls";
 
 import "../../styles/workspace.css";
 
-// How much of what happened the workspace shows. Each project's Activity has
-// the rest.
-export const RECENT_SHOWN = 10;
-
 /**
  * The workspace: the only page that spans projects
- * (docs/design/look/10-workspace.html).
+ * (docs/design/look/10-workspace.html). What waits for the person, each project
+ * that works, those that do not run, and beside them the machines, the spend and
+ * what happened last.
  */
 export function WorkspacePage() {
   const { refresh } = useDataRefresh();
   const workspace = useResource(["workspace"], getWorkspace);
-  const recent = useResource(["activity", "workspace"], (client, options) =>
-    listActivity(client, { parts: RECENT_PARTS, limit: RECENT_SHOWN, count: false, ...options }),
-  );
-  const placeholder = useDelayedFlag(workspace.loading && !workspace.data);
-  const recentPlaceholder = useDelayedFlag(recent.loading && !recent.data);
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
+  const loading = useDelayedFlag(workspace.loading && !workspace.data);
   const block = workspace.data?.block ?? null;
-  const work = workspaceWorkWords(workspace.data?.projects ?? [], block);
+  const projects = workspace.data?.projects ?? null;
+  const work = workspaceWorkWords(projects ?? [], block);
   // Pause, Stop, Resume and Block of every project are an administrator's
   // (ADR-0050): the server says whether the reader may, and the controls it
   // would refuse are not offered.
   const holdsAll = Boolean(workspace.data?.canHoldAll);
 
   return (
-    <Page className="workspace">
-      <PageHead title="Projects" state={workspace.data?.projects.length ? <Status tone={work.tone}>{work.text}</Status> : null} />
+    <Page>
+      <PageHead
+        title="Projects"
+        state={projects?.length ? <StateWord tone={work.tone} text={work.text} detail={work.detail} /> : null}
+        actions={
+          <WorkspaceHoldControls allowed={holdsAll} projects={projects} block={block} onChanged={refresh}>
+            <Button icon="plus" onClick={() => setAdding(true)}>
+              Add project
+            </Button>
+          </WorkspaceHoldControls>
+        }
+      />
+      {workspace.error ? (
+        <p className="notice notice--error" role="alert">
+          {workspace.error}
+        </p>
+      ) : null}
       <WithDetails
-        label="Machines and spend"
+        label="Machines, spend and recent activity"
+        wide
         details={
           <>
             {/* The machines' page is an administrator's. */}
-            <MachinesGroup title="Machines" resources={holdsAll ? paths.machines() : null} />
+            <MachinesGroup resources={holdsAll ? paths.machines() : null} />
             <SpendGroup />
+            <RecentGroup />
           </>
         }
       >
-        <NeedsYou empty="Nothing needs you." onChanged={refresh} />
-        <Section
-          id="projects-title"
-          title="Projects"
-          count={workspace.data?.projects.length}
-          actions={
-            <WorkspaceHoldControls allowed={holdsAll} projects={workspace.data?.projects} block={block} onChanged={refresh}>
-              <Button icon="plus" onClick={() => setAdding(true)}>
-                Add project
-              </Button>
-            </WorkspaceHoldControls>
-          }
-        >
-          {workspace.error ? (
-            <p className="notice notice--error" role="alert">
-              {workspace.error}
-            </p>
-          ) : null}
-          <ProjectsTable projects={workspace.data ? workspace.data.projects : null} placeholder={placeholder} />
-        </Section>
-        <Section id="recent-title" title="Recent">
-          {recent.error ? (
-            <p className="notice notice--error" role="alert">
-              {recent.error}
-            </p>
-          ) : null}
-          {recentPlaceholder ? <ActivityFeed caption="Recent" showProject placeholderRows={3} /> : null}
-          {recent.data?.items.length === 0 ? <p className="empty">Nothing has happened yet.</p> : null}
-          {recent.data?.items.length ? <ActivityFeed caption="Recent" items={recent.data.items} showProject /> : null}
-        </Section>
+        <NeedsYou onChanged={refresh} />
+        {projects ? <Projects projects={projects} onChanged={refresh} /> : null}
+        {loading ? <ProjectsLoading /> : null}
       </WithDetails>
       <AddProjectDialog
         open={adding}

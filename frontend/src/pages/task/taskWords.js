@@ -1,6 +1,7 @@
 import { ENGINE_STATES } from "../../api/workspace";
-import { holdStage } from "../sprint/taskStage";
+import { holdStage, stageOf } from "../sprint/taskStage";
 import { formatDuration, formatSince, humanize, plural, shortSha } from "../../ui/format";
+import { workerSilent } from "../shared/doingWords";
 import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testResultWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
@@ -168,6 +169,11 @@ function hereResult(task, step, engine, runs) {
   // The same rule as the task's stage: a user's hold first (ADR-0043),
   // then Running while a step of it runs, else waiting for its turn.
   const held = holdStage(task);
+  // Sent to a worker that has not taken it, or on one that is not heard from.
+  if (!held && (task.running?.queued || workerSilent(task.running))) {
+    const { tone, status } = stageOf(task, engine);
+    return { tone, word: status };
+  }
   if (held) return { tone: held.tone, word: `${held.word} here`, title: held.title };
   if (task.step_running || (engine?.task_id === task.id && engine.state === ENGINE_STATES.running)) return { tone: "running", word: "Running" };
   const why = sentBackWhy(runs, step.id);

@@ -16,7 +16,7 @@ import { formatDay, formatDayTime, formatMoney, shortSha } from "../../ui/format
 import { decider } from "../settings/settingsWords";
 import { severityAndState, severityTone } from "../shared/findingWords";
 import { doneWords } from "../shared/progress";
-import { WorkStatus } from "../shared/WorkStatus";
+import { StateWord, WorkStatus } from "../shared/WorkStatus";
 
 import "../../styles/lists.css";
 
@@ -64,6 +64,21 @@ export function StateWords({ sprint }) {
       {said} at <Mono>{shortSha(checkpoint.sha)}</Mono>
     </span>
   );
+}
+
+/**
+ * The sprint's state in the top bar, a word: of an active one what its work
+ * does, and of another "Planned", "Finished" or "Cancelled", with when it ended
+ * and the tag of its commit, or why there is none, on hover and tap.
+ */
+export function SprintState({ sprint }) {
+  if (sprint.status === SPRINT_STATUSES.active && sprint.work) return <WorkStatus work={sprint.work} />;
+  const said = stateSentence(sprint);
+  const word = said.match(/^(Ready to finish|\w+)/)[0];
+  const { tag, sha, problem } = (sprint.status === SPRINT_STATUSES.completed && sprint.checkpoint) || {};
+  const commit = problem ? `, not tagged: ${problem}` : tag ? ` at ${shortSha(sha)}, tagged ${tag}` : "";
+  const detail = `${said}${commit}`;
+  return <StateWord tone={word === "Ready to finish" ? "attention" : "idle"} text={word} detail={detail === word ? "" : detail} />;
 }
 
 /** What a sprint cost, of its limit where the project sets one: "$31.86 of $150.00, 28.5K tokens". */

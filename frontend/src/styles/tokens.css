@@ -214,9 +214,6 @@
   --toast-max-width: 420px;
 
   /* The projects, and a project's sprints */
-  --project-name-width: 96px;
-  --project-sprint-width: 380px;
-  --project-work-width: 170px; /* what it works on, in two lines beside the two of its sprint */
   --sprint-figure-width: 84px;
 
   /* Activity lists */

@@ -83,8 +83,8 @@ describe("App routing and shell", () => {
 
   it("sets contextual document titles for project, settings, sprint, and task routes", async () => {
     renderApp("/dashboard/projects/foreman", createFakeFetch(workspaceRoutes()));
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    await waitFor(() => expect(document.title).toBe("Foreman, Overview · Foreman"));
+    await screen.findByRole("heading", { level: 1, name: "Sprints" });
+    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
 
     renderApp("/dashboard/projects/foreman/settings/workflow", createFakeFetch(settingsRoutes()));
     await waitFor(() => expect(document.title).toBe("Foreman settings, Workflow · Foreman"));
@@ -214,7 +214,7 @@ describe("staying current", () => {
   it("reads a project page again when its stream says something changed, once per burst", async () => {
     const fetchImpl = createFakeFetch(workspaceRoutes());
     renderApp("/dashboard/projects/foreman", fetchImpl);
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await screen.findByRole("heading", { level: 1, name: "Sprints" });
     const source = fetchImpl.EventSource.sources.find((entry) => entry.url === "/api/v1/projects/foreman/stream");
     expect(source).toBeDefined();
     const before = reads(fetchImpl, "/api/v1/workspace");

@@ -10,10 +10,9 @@ import { LinesChanged } from "../../ui/LinesChanged";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
 import { CellLine, Table, TITLE_FIRST } from "../../ui/Table";
-import { formatDayTime, formatNear, formatTook, ordinal } from "../../ui/format";
+import { formatDayTime, formatNear, formatTook, ordinal, upperFirst } from "../../ui/format";
 import { waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
-import { upperFirst } from "../shared/resourceWords";
 import { listParts, stateOf } from "./taskStage";
 import { TaskTitle, typeColumn, underWayColumns } from "./underWay";
 

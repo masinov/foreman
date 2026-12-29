@@ -78,9 +78,10 @@ export const ROUTES = [
     name: "project",
     pattern: "/projects/:projectId",
     level: "project",
-    title: "Project, Overview",
+    title: "Project, Sprints",
   },
   {
+    // Where the list of sprints was until the third round (2026-12-29): it leads to the project's page, which has it.
     name: "project-sprints",
     pattern: "/projects/:projectId/sprints",
     level: "project",
@@ -128,7 +129,7 @@ export const ROUTES = [
     name: "project-finished",
     pattern: "/projects/:projectId/finished-sprints",
     level: "project",
-    title: "Project, Sprints",
+    title: "Project, Finished sprints",
   },
   {
     name: "project-settings",

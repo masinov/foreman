@@ -7,11 +7,9 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
-import { Figures } from "../../ui/Figures";
-import { Section } from "../../ui/Section";
-import { CellLine, Table } from "../../ui/Table";
-import { plural } from "../../ui/format";
 import { useToast } from "../../ui/Toast";
+import { DetailsGroup } from "../../ui/WithDetails";
+import { plural } from "../../ui/format";
 import { NewSprintDialog } from "./NewSprintDialog";
 
 // Design README: planned sprints 5, with a way to see the rest.
@@ -24,8 +22,9 @@ export const tasksOf = (sprint) => STATUSES.reduce((sum, status) => sum + (sprin
 
 /**
  * The planned sprints in the order they will run, which a person can change,
- * and New sprint (docs/design/look/01-project.html). With one of them there is
- * nothing to reorder. A sprint is started, blocked and planned on its own page.
+ * each with its goal, and New sprint (docs/design/look/01-project.html). The
+ * project's page alone has them. With one of them there is nothing to reorder.
+ * A sprint is started, blocked and planned on its own page.
  */
 export function PlannedSprints({ projectId, planned }) {
   const client = useApiClient();
@@ -50,61 +49,9 @@ export function PlannedSprints({ projectId, planned }) {
     }
   }
 
-  const columns = [
-    {
-      key: "sprint",
-      phone: "main",
-      header: "Sprint",
-      fill: true,
-      render: (sprint) => (
-        <CellLine title>
-          <Link className="row-link" href={paths.sprint(sprint.id)} title={sprint.title}>
-            {sprint.title}
-          </Link>
-        </CellLine>
-      ),
-    },
-    planned.length > 1
-      ? {
-          key: "order",
-          phone: "end",
-          actions: true,
-          header: "Order",
-          render: (sprint) => {
-            const index = planned.indexOf(sprint);
-            return (
-              <span className="sprints__move">
-                <Button
-                  variant="ghost"
-                  small
-                  icon="up"
-                  iconOnly
-                  disabled={moving || index === 0}
-                  aria-label={`Move ${sprint.title} earlier`}
-                  title="Run earlier"
-                  onClick={() => move(sprint, "up")}
-                />
-                <Button
-                  variant="ghost"
-                  small
-                  icon="down"
-                  iconOnly
-                  disabled={moving || index === planned.length - 1}
-                  aria-label={`Move ${sprint.title} later`}
-                  title="Run later"
-                  onClick={() => move(sprint, "down")}
-                />
-              </span>
-            );
-          },
-        }
-      : null,
-    { key: "tasks", header: "Tasks", numeric: true, track: "var(--sprint-figure-width)", render: (sprint) => <Figures quiet>{tasksOf(sprint) ? plural(tasksOf(sprint), "task") : "No tasks"}</Figures> },
-    { key: "state", header: "State", numeric: true, track: "var(--sprint-figure-width)", render: () => <span className="quiet">Planned</span> },
-  ].filter(Boolean);
-
+  const shown = all ? planned : planned.slice(0, PLANNED_CAP);
   return (
-    <Section
+    <DetailsGroup
       id="planned-title"
       title="Next sprints"
       count={planned.length || undefined}
@@ -120,7 +67,43 @@ export function PlannedSprints({ projectId, planned }) {
         </p>
       ) : null}
       {planned.length ? (
-        <Table caption="Next sprints" columns={columns} rows={all ? planned : planned.slice(0, PLANNED_CAP)} hideHeader className="sprints" />
+        <ol className="aside-list" aria-label="Next sprints">
+          {shown.map((sprint, index) => (
+            <li key={sprint.id} className="aside-list__item sprint-line">
+              <div className="aside-list__line">
+                <Link className="row-link sprint-line__title" href={paths.sprint(sprint.id)}>
+                  {sprint.title}
+                </Link>
+                {planned.length > 1 ? (
+                  <span className="sprint-line__move">
+                    <Button
+                      variant="ghost"
+                      small
+                      icon="up"
+                      iconOnly
+                      disabled={moving || index === 0}
+                      aria-label={`Move ${sprint.title} earlier`}
+                      title="Run earlier"
+                      onClick={() => move(sprint, "up")}
+                    />
+                    <Button
+                      variant="ghost"
+                      small
+                      icon="down"
+                      iconOnly
+                      disabled={moving || index === planned.length - 1}
+                      aria-label={`Move ${sprint.title} later`}
+                      title="Run later"
+                      onClick={() => move(sprint, "down")}
+                    />
+                  </span>
+                ) : null}
+              </div>
+              {sprint.goal ? <p className="sprint-line__goal">{sprint.goal}</p> : null}
+              <p className="cell-under">{tasksOf(sprint) ? plural(tasksOf(sprint), "task") : "No tasks"}</p>
+            </li>
+          ))}
+        </ol>
       ) : (
         <p className="empty">No sprint is planned.</p>
       )}
@@ -140,6 +123,6 @@ export function PlannedSprints({ projectId, planned }) {
           refresh();
         }}
       />
-    </Section>
+    </DetailsGroup>
   );
 }

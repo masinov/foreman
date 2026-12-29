@@ -5,14 +5,14 @@ import { paths } from "../../app/paths";
 import { usePhone } from "../../app/frame";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
-import { formatDuration } from "../../ui/format";
+import { formatDuration, upperFirst } from "../../ui/format";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { useFocusKept } from "../../ui/useFocusKept";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
-import { aboutWords, atOnce, decidedWords, freeWords, resourceTitle, stepWords, turnWords, upperFirst, waitedWords, whereWords } from "./resourceWords";
+import { aboutWords, atOnce, decidedWords, freeWords, resourceTitle, stepWords, turnWords, waitedWords, whereWords } from "./resourceWords";
 import { sprintStep } from "./words";
 import { whenSet } from "./workWords";
 

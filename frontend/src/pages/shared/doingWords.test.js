@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { doingWords, sinceOf, waitWords } from "./doingWords";
+import { doingWords, runningWords, sinceOf, stepDoing, waitWords } from "./doingWords";
 
 const now = new Date(2026, 11, 28, 15, 0);
 const at = (hour, minute) => new Date(2026, 11, 28, hour, minute).toISOString();
@@ -109,5 +109,34 @@ describe("what a task under way does", () => {
     expect(sinceOf(underWay({ running: running({ queued: { worker: null, since: at(14, 55) } }) }))).toBe(at(14, 55));
     expect(sinceOf(underWay({ waits_for_resources: resource({ name: "x" }) }))).toBe(at(14, 6));
     expect(sinceOf(blocked({ waits_since: at(13, 0) }))).toBe(at(13, 0));
+  });
+});
+
+describe("a task that runs", () => {
+  const agent = (fields) => running({ role: "developer", ...fields });
+
+  it("says its key, its step, for how long and where", () => {
+    expect(runningWords(underWay({ running: agent() }), now)).toBe("FOR-9, in Test for 10 min on bench");
+    expect(runningWords(underWay({ running: agent({ worker: null, started_at: at(12, 58) }) }), now)).toBe("FOR-9, in Test for 2 h 2 min on This server");
+    expect(runningWords(underWay({ running: agent({ started_at: at(14, 59) }) }), now)).toMatch(/^FOR-9, in Test for (1 min|less than a minute) on bench$/);
+    expect(runningWords(underWay({ running: agent({ started_at: new Date(2026, 10, 11, 9).toISOString() }) }), now)).toBe("FOR-9, in Test since 11 Nov on bench");
+  });
+
+  it("says what it waits for where it does not go on", () => {
+    expect(runningWords(underWay({ running: agent({ queued: { worker: "bench", since: at(14, 55) } }) }), now)).toBe("FOR-9, in Test for 5 min, waits for bench to take it");
+    expect(runningWords(underWay({ running: agent({ worker_seen_at: at(14, 40) }) }), now)).toBe("FOR-9, in Test for 10 min on bench, bench has not answered since 14:40");
+    const task = underWay({ running: agent(), command_waits_for_resources: resource({ name: "bench", held_by: ["FOR-1"] }) });
+    expect(runningWords(task, now)).toBe("FOR-9, in Test for 10 min on bench, a command waits after FOR-1, which has bench");
+  });
+
+  it("says what its step does while its agent has said nothing", () => {
+    const doing = (fields) => stepDoing(underWay({ running: running(fields) }));
+    expect(doing({ role: "developer", last: { path: "src/a.py" } })).toBe("Editing src/a.py.");
+    expect(doing({ role: "code_reviewer" })).toBe("The code reviewer has not said anything yet.");
+    expect(doing({ role: "_builtin:run_tests" })).toBe("Running the project's tests.");
+    expect(doing({ role: "_builtin:merge" })).toBe("Merging the task's branch.");
+    expect(doing({ role: "_builtin:command" })).toBe("Running the step's command.");
+    expect(doing({ role: "developer", queued: { worker: null, since: at(14, 55) } })).toBe("");
+    expect(stepDoing(underWay({}))).toBe("");
   });
 });

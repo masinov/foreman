@@ -510,6 +510,13 @@
   color: var(--color-text);
 }
 
+/* The way back, where the page's title is on the page. */
+.path__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* The ring is drawn inside: what cuts a long name would cut the ring too. */
 .path__link:focus-visible {
   outline-offset: calc(-1 * var(--line-width));

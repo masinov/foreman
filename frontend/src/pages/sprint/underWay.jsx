@@ -7,7 +7,7 @@ import { Spend } from "../../ui/Spend";
 import { Status } from "../../ui/Status";
 import { CellLine, TITLE_FIRST } from "../../ui/Table";
 import { formatSince, humanize } from "../../ui/format";
-import { doingWords, sinceOf } from "../shared/doingWords";
+import { doingWords, machineOf, sinceOf } from "../shared/doingWords";
 import { stateOf } from "./taskStage";
 
 /** The column of a task's title, a link to it, with `under` as its second line where there is one. */
@@ -31,12 +31,6 @@ export function TaskTitle({ task, after = null, under = "" }) {
       </CellLine>
     </div>
   );
-}
-
-/** The machine a task's step runs on; a step no worker has taken yet runs on none. */
-export function machineOf(task) {
-  if (!task.running || task.running.queued) return "";
-  return task.running.worker ?? "This server";
 }
 
 /** Feature, Fix, Refactor. */

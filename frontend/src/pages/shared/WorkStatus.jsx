@@ -4,16 +4,15 @@ import { Status } from "../../ui/Status";
 import { workWords } from "./workWords";
 
 /**
- * A sprint's status line (ADR-0043 §6): one short line in its colour with no name
- * in it. Who, why and when are its detail: on hover, and on a tap, which is
- * how a phone reaches them.
+ * The state of some work in a word, in its colour (ADR-0043 §6). Which task, who,
+ * why and when are its detail: on hover, and on a tap, which is how a phone
+ * reaches them.
  */
-export function WorkStatus({ work, className = "" }) {
-  const { tone, text, detail } = workWords(work);
+export function StateWord({ tone, text, detail = "" }) {
   const [open, setOpen] = useState(false);
   const words = <Status tone={tone}>{text}</Status>;
   return (
-    <span className={["work-status", className].filter(Boolean).join(" ")}>
+    <span className="work-status">
       {detail ? (
         <button
           type="button"
@@ -30,4 +29,10 @@ export function WorkStatus({ work, className = "" }) {
       {open && detail ? <span className="work-status__detail">{detail}</span> : null}
     </span>
   );
+}
+
+/** The state of a sprint's work, and of its project's. */
+export function WorkStatus({ work }) {
+  const { tone, text, detail } = workWords(work);
+  return <StateWord tone={tone} text={text} detail={detail} />;
 }

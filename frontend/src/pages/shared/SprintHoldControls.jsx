@@ -16,10 +16,11 @@ import { changedSentence, workControls } from "./workWords";
  * Resume act on each task in it. Only the controls that would do something are
  * shown (`workControls`). `work` is the sprint's status line from the API.
  * `more` are the page's own items of that menu, and `children` its buttons
- * before it; `showBlock` false where one of the items is Block. With `startsWorkerOf`, a project's
+ * before it; `showBlock` false where one of the items is Block, and `menu` false
+ * where a list has room for the buttons alone. With `startsWorkerOf`, a project's
  * id, Start worker is there while no worker runs the project.
  */
-export function SprintHoldControls({ sprintId, sprintTitle, work, planned = false, showBlock = true, startsWorkerOf = null, more = [], label = "The sprint's work", children = null, onChanged }) {
+export function SprintHoldControls({ sprintId, sprintTitle, work, planned = false, showBlock = true, menu = true, startsWorkerOf = null, more = [], label = "The sprint's work", children = null, onChanged }) {
   const { pending, busy, notice, setNotice, act, client, show } = useHoldAction({ onChanged });
   const [blocking, setBlocking] = useState(false);
   const applies = sprintId && work ? workControls(work, { planned }) : {};
@@ -79,7 +80,7 @@ export function SprintHoldControls({ sprintId, sprintTitle, work, planned = fals
         </Button>
       ) : null}
       {children}
-      {items.length ? <MoreMenu label={label} disabled={busy} items={items} /> : null}
+      {menu && items.length ? <MoreMenu label={label} disabled={busy} items={items} /> : null}
       {notice ? <HeadNotice>{notice}</HeadNotice> : null}
       <ReasonDialog
         open={blocking}

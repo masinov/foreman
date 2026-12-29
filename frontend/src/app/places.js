@@ -1,6 +1,6 @@
 import { paths } from "./paths";
 
-// The bar's entries (docs/design/dashboard-v7/README.md, "Second round"): one
+// The bar's entries (docs/design/dashboard-v7/README.md, "Third round"): one
 // level at a time, the workspace's pages or one project's, and none under
 // another. An entry is `{ id, label, icon, href, count?, attention? }`.
 
@@ -19,12 +19,11 @@ export function workspacePlaces({ projects, session }) {
   ].filter(Boolean);
 }
 
-/** A project's pages. Sprints leads to the sprint under way, and to all of them while there is none. */
+/** A project's pages. Sprints is the one it opens on, and leads there from a sprint and a task too. */
 export function projectPlaces(project) {
-  const { id, active_sprint: active } = project;
+  const { id } = project;
   return [
-    { id: "overview", label: "Overview", icon: "resources", href: paths.project(id) },
-    { id: "sprints", label: "Sprints", icon: "clock", href: active ? paths.sprint(active.id) : paths.projectSprints(id) },
+    { id: "sprints", label: "Sprints", icon: "clock", href: paths.project(id) },
     { id: "backlog", label: "Backlog", icon: "inbox", href: paths.projectBacklog(id), ...waits(project.backlog_needs_you ?? 0) },
     { id: "activity", label: "Activity", icon: "activity", href: paths.projectActivity(id) },
     { id: "settings", label: "Settings", icon: "settings", href: paths.projectSettings(id) },
@@ -42,9 +41,9 @@ const ENTRY = {
   "machine-resource": ["resources", false],
   worker: ["resources", false],
   device: ["workspace-settings", false],
-  project: ["overview", true],
+  project: ["sprints", true],
   "project-sprints": ["sprints", true],
-  "project-finished": ["sprints", true],
+  "project-finished": ["sprints", false],
   "project-backlog": ["backlog", true],
   "project-findings": ["backlog", true],
   "project-notes": ["settings", false],
@@ -63,7 +62,7 @@ const ENTRY = {
 
 /** Which entry is selected: `{ id, exact }`, or null. A sprint is under Sprints, a task where it is filed. */
 export function placeOf(route, { task = null } = {}) {
-  if (route.level === "sprint") return { id: "sprints", exact: true };
+  if (route.level === "sprint") return { id: "sprints", exact: false };
   if (route.level === "task") return task ? { id: task.in_backlog ? "backlog" : "sprints", exact: false } : null;
   const entry = ENTRY[route.name];
   return entry ? { id: entry[0], exact: entry[1] } : null;

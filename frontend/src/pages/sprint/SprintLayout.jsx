@@ -7,8 +7,6 @@ import { getSprint, listSprintTasks, SPRINT_STATUSES } from "../../api/sprints";
 import { approveTask } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
-import { usePhone } from "../../app/frame";
-import { useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Menu } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
@@ -19,7 +17,7 @@ import { WithDetails } from "../../ui/WithDetails";
 import { plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
 import { decisionSentence, taskName } from "../shared/decisionWords";
-import { ProjectNeedsYou } from "../shared/NeedsYou";
+import { NeedsYou } from "../shared/NeedsYou";
 import { NewTaskDialog } from "../project/NewTaskDialog";
 import { AddFromBacklogDialog } from "./AddFromBacklogDialog";
 import { SprintActivity } from "./SprintActivity";
@@ -50,13 +48,13 @@ function ViewMenu({ sprintId, view }) {
 }
 
 /**
- * The sprint page (docs/design/look/02-sprint.html and 03-board.html): the head (title,
- * goal, details), then three tabs. Tasks shows them as a list or a board;
+ * The sprint page (docs/design/look/02-sprint.html and 03-board.html): the head (title
+ * and goal), then three tabs. Tasks shows them as a list or a board;
  * Activity is what happened to them; Checks and releases is the sprint's own
  * workflow (navigation-draft/11). Each tab's controls are on the tab
- * line. Only what is under the tabs changes with `view`. The details are a
- * column beside all but the board, which has the page's width; on a phone they
- * are a tab of their own (`?tab=details`).
+ * line. Only what is under the tabs changes with `view`. Over the list
+ * is what waits for a person; the board has a column of it. The details are a column beside
+ * all but the board, which has the page's width; on a phone they are under it.
  */
 export function SprintLayout({ sprintId, view }) {
   const client = useApiClient();
@@ -69,9 +67,6 @@ export function SprintLayout({ sprintId, view }) {
     (apiClient, options) => getProjectWorkflow(apiClient, projectId, options),
     { enabled: view === VIEWS.board && Boolean(projectId) },
   );
-  const phone = usePhone();
-  const { query } = useRoute();
-  const onDetails = phone && view === VIEWS.list && query.get("tab") === "details";
   const [adding, setAdding] = useState(false);
   const [writing, setWriting] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -117,31 +112,19 @@ export function SprintLayout({ sprintId, view }) {
           href: view === VIEWS.board ? paths.sprintBoard(sprintId) : paths.sprint(sprintId),
           label: "Tasks",
           count: tasks.data ? taskList.length : undefined,
-          current: (view === VIEWS.list || view === VIEWS.board) && !onDetails,
+          current: view === VIEWS.list || view === VIEWS.board,
         },
         { href: paths.sprintActivity(sprintId), label: "Activity" },
         { href: paths.sprintChecks(sprintId), label: "Checks and releases" },
-        ...(phone ? [{ href: paths.sprintDetails(sprintId), label: "Details", current: onDetails }] : []),
       ]}
     />
   );
 
-  // What waits for a person begins the column. On a phone it is over the list,
-  // and only while something waits; the rest is under Details.
-  const needsYou = open ? (
-    <ProjectNeedsYou projectId={projectId} sprintId={sprintId} empty={phone ? "" : "Nothing needs you."} onChanged={changed} />
-  ) : null;
-  const withDetails = (content, first = null) =>
-    phone ? (
-      <>
-        {first}
-        {content}
-      </>
-    ) : (
-      <WithDetails label="Sprint details" first={first} details={<SprintDetails sprint={current} />}>
-        {content}
-      </WithDetails>
-    );
+  const withDetails = (content) => (
+    <WithDetails label="Sprint details" details={<SprintDetails sprint={current} />}>
+      {content}
+    </WithDetails>
+  );
 
   return (
     <Page className="sprint">
@@ -152,11 +135,6 @@ export function SprintLayout({ sprintId, view }) {
         <>
           {tabLine(null)}
           {withDetails(<SprintWorkflow sprint={current} tasks={taskList} engine={engine} />)}
-        </>
-      ) : onDetails ? (
-        <>
-          {tabLine(null)}
-          <SprintDetails sprint={current} />
         </>
       ) : (
         <>
@@ -175,6 +153,7 @@ export function SprintLayout({ sprintId, view }) {
           )}
           {(view === VIEWS.list ? withDetails : (content) => content)(
             <>
+              {open && view === VIEWS.list ? <NeedsYou projectId={projectId} sprintId={sprintId} onChanged={changed} /> : null}
               {[notice?.text, tasks.error, view === VIEWS.board ? workflow.error : null].filter(Boolean).map((words) => (
                 <p key={words} className="notice notice--error" role="alert">
                   {words}
@@ -190,7 +169,6 @@ export function SprintLayout({ sprintId, view }) {
                 </Section>
               ) : null}
             </>,
-            needsYou,
           )}
         </>
       )}

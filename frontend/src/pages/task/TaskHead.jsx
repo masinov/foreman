@@ -6,8 +6,8 @@ import { EditTaskDialog } from "./EditTaskDialog";
 import { TaskActions } from "./TaskActions";
 
 /**
- * Title, Edit, what may be done and More; its key is in the top bar and its facts
- * are Overview's. The same on all five tabs. `onChanged(sentence)` runs after an edit
+ * Title, what may be done, Edit and More; its key is in the top bar and its facts
+ * are on its Overview tab. The same on all five tabs. `onChanged(sentence)` runs after an edit
  * or an action; `onDeleted()` after the task is gone.
  */
 export function TaskHead({ task, onChanged, onDeleted }) {
@@ -17,12 +17,11 @@ export function TaskHead({ task, onChanged, onDeleted }) {
       <TitleRow
         title={task.title}
         actions={
-          <>
+          <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted(sentence) : onChanged(sentence))}>
             <Button icon="edit" onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted(sentence) : onChanged(sentence))} />
-          </>
+          </TaskActions>
         }
       />
       <EditTaskDialog
