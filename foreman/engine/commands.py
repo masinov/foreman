@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain.childenv import AGENT_STEP_ENV
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..domain.settings import without_database_env
 from ..repo.git import GitError, head_sha, merge_bases, run_git
 from ..repo.transport import repository_of
@@ -157,6 +158,7 @@ class ServerCommands:
         self._tick_seconds = tick_seconds
 
     def start(self, request: CommandRequest) -> _ServerRun:
+        refuse_on_a_copy()
         env = {**without_database_env(os.environ), **request.env}
         env.pop(command_step.TASK_BASE_ENV, None)
         if request.task_base is not None:

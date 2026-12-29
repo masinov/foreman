@@ -28,6 +28,7 @@ from typing import Any
 
 from ..domain.facts import Fact
 from ..domain.models import Project, Sprint, Task, same_instant
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..domain.settings import ProjectSettings, SettingsError, settings_of
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
@@ -313,6 +314,7 @@ class SprintCheckpoints:
         made, and the head is as it was), or why not.
         """
 
+        refuse_on_a_copy()
         paths: list[str] = []
         changelog_path: str | None = None
         written: list[Path] = []
@@ -379,6 +381,7 @@ class SprintCheckpoints:
         whatever was half written. A tree left dirty would block every merge.
         """
 
+        refuse_on_a_copy()
         run_git(integration, "reset", "--quiet", "--hard", "HEAD", check=False)
         run_git(integration, "clean", "--quiet", "-fd", check=False)
         for path in written:

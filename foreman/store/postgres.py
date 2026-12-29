@@ -35,6 +35,9 @@ _JSON_TYPE_OIDS = (114, 3802)
 _WRITES = re.compile(r"\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 
 
+#: The savepoint that a transaction of ``PostgresConnection.hold_together`` is.
+_PART = "foreman_part"
+
 _PLACEHOLDER = re.compile(r"%(%|s)")
 
 
@@ -322,6 +325,11 @@ class PostgresConnection:
         self._held: Any = None
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
+        # ``hold_together``: every transaction is a part of one that ``settle`` ends.
+        self._together = False
+        # Whether one of those parts is open, and whether any of them wrote.
+        self._in_part = False
+        self._parts_wrote = False
         # Told each statement as it runs (a test counts queries with it).
         self._trace: Any = None
 
@@ -553,10 +561,53 @@ class PostgresConnection:
 
     @property
     def in_transaction(self) -> bool:
-        return self._held is not None
+        return self._in_part if self._together else self._held is not None
+
+    def hold_together(self) -> None:
+        """From here on nothing commits before :meth:`settle`, which keeps or drops all of it.
+
+        What uses the connection notices nothing: each of its transactions is
+        a part of the one held, a savepoint that its ``commit()`` keeps and its
+        ``rollback()`` undoes. What it wrote is seen by itself alone, and the
+        writers' lock is held from the first write to the end: for a short
+        piece of work.
+        """
+
+        self._together = True
+
+    def settle(self, *, keep: bool) -> None:
+        """End :meth:`hold_together`: commit what its transactions kept, or take it back."""
+
+        if not self._together:
+            return
+        if self._in_part:
+            self.rollback()
+        self._together = False
+        self._wrote, self._parts_wrote = self._parts_wrote, False
+        if keep:
+            self.commit()
+        else:
+            self.rollback()
+
+    def _run_between_parts(self, sql: str, params: Sequence[Any] | None):
+        """A statement of no transaction, on the connection held: one that fails undoes itself alone."""
+
+        try:
+            return self._held.execute(sql, params)
+        except BaseException:
+            self._undo_part()
+            raise
+
+    def _undo_part(self) -> None:
+        try:
+            self._held.execute(f"ROLLBACK TO SAVEPOINT {_PART}")
+        except Exception:  # noqa: BLE001 - the backend is gone: its transaction went with it
+            pass
 
     def _run(self, sql: str, params: Sequence[Any] | None = None):
         if self._held is not None:
+            if self._together and not self._in_part:
+                return self._run_between_parts(sql, params)
             return self._held.execute(sql, params)
         raw = self._acquire()
         try:
@@ -651,10 +702,16 @@ class PostgresConnection:
         """Begin a write transaction holding the writers' lock; a failed wait leaves none open."""
 
         if self._held is not None:
+            if self._together:
+                # Its transaction is open, with the lock: this is the next part of it.
+                self._in_part = True
+                return None
             return self._held.execute(sql)
         raw = self._acquire()
         try:
             cursor = raw.execute(sql)
+            if self._together:
+                raw.execute(f"SAVEPOINT {_PART}")
         except BaseException:
             try:
                 if not raw.closed:
@@ -664,6 +721,7 @@ class PostgresConnection:
             self._putconn(raw)
             raise
         self._held = raw
+        self._in_part = self._together
         return cursor
 
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> None:
@@ -678,6 +736,17 @@ class PostgresConnection:
         self._run(script)
 
     def commit(self) -> None:
+        if self._together:
+            if self._in_part:
+                try:
+                    self._held.execute(f"RELEASE SAVEPOINT {_PART}")
+                    self._held.execute(f"SAVEPOINT {_PART}")
+                except BaseException:
+                    self.rollback()
+                    raise
+                self._parts_wrote = self._parts_wrote or self._wrote
+            self._in_part = self._wrote = False
+            return
         if self._held is not None:
             try:
                 if self._wrote:
@@ -699,6 +768,11 @@ class PostgresConnection:
         self._wrote = False
 
     def rollback(self) -> None:
+        if self._together:
+            if self._in_part:
+                self._undo_part()
+            self._in_part = self._wrote = False
+            return
         if self._held is not None:
             try:
                 self._held.execute("ROLLBACK")
@@ -709,6 +783,7 @@ class PostgresConnection:
         self._wrote = False
 
     def close(self) -> None:
+        self.settle(keep=False)
         self.rollback()
         if not self._shared:
             self._pool.close()

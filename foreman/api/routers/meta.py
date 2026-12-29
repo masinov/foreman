@@ -19,6 +19,7 @@ from ...manager.digest import build_attention_digest
 from ...manager.planning import PlanningError, planning_request, settle_plan
 from ...domain.actors import person_actor
 from ...domain.models import Project
+from ...domain.on_a_copy import refuse_on_a_copy
 from ...services.actors import show_actors
 from ..context import (
     ACTING_PERSON,
@@ -45,6 +46,9 @@ def build_router(ctx: ApiContext) -> APIRouter:
     # first, it reads on a worker thread. The reply then streams on the event
     # loop, and ``process_message`` keeps its database on a thread of its own.
     def _reply(project: Project, message: str, **turn: Any) -> StreamingResponse:
+        # The turn would store the message and then start the agent, with the answer
+        # already begun: on a copy of the database it is refused before either.
+        refuse_on_a_copy()
         return StreamingResponse(
             meta_process_message(
                 project.id,

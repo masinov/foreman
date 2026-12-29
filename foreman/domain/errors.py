@@ -18,20 +18,22 @@ class FencedWriteError(ForemanError):
 
 
 class DatabaseCopyError(ForemanError):
-    """An engine or a worker was to run on a copy of the database.
+    """What was asked for is not done on a copy of the database.
 
     A copy (``foreman/store/review_copy.py``) keeps each project's real
     repository path and settings: an engine on it would run agents in the real
-    worktrees and could merge into the real default branch.
+    worktrees and could merge into the real default branch, and a request or a
+    command would change the real repository (``domain/on_a_copy.py``).
     """
 
     #: Its ``code`` in the API's error envelope: a worker told this stops, where
     #: after another refusal it asks again.
     code = "database_copy"
 
-    def __init__(self) -> None:
+    def __init__(self, message: str | None = None) -> None:
         super().__init__(
-            "No engine or worker runs on a copy of the database: its projects name "
+            message
+            or "No engine or worker runs on a copy of the database: its projects name "
             "the real repositories."
         )
 

@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
@@ -30,6 +31,7 @@ from .assets import (
 )
 from ..domain.api_tokens import looks_like_api_token
 from ..domain.errors import DatabaseCopyError
+from ..domain.on_a_copy import COPY_REFUSAL, piece_of_work
 from ..domain.gateway import looks_like_gateway_token
 from .guard import SAFE_METHODS, browser_request_violation
 from ..mutations import NotAllowed
@@ -211,7 +213,7 @@ def create_dashboard_app(
     """
 
     frontend_dev_url = _checked_frontend_mode(frontend_mode, frontend_dev_url)
-    _prepare_store(db_path)
+    serves_a_copy = _prepare_store(db_path)
 
     app = FastAPI(
         title="Foreman Dashboard API",
@@ -250,7 +252,43 @@ def create_dashboard_app(
     _add_error_envelope(app)
     _add_routers(app, db_path, manager_enabled=manager_enabled)
     _add_frontend_routes(app, frontend_mode, frontend_dev_url)
+    if serves_a_copy:
+        # Added last, so it runs first: whatever answers a request is inside it.
+        app.add_middleware(LeavesTheRealRepositories)
     return app
+
+
+class LeavesTheRealRepositories:
+    """A dashboard on a copy of the database: each request is one piece of work on it (``domain/on_a_copy.py``).
+
+    A request something of which was refused is answered with that refusal,
+    also when its route caught the error and went on. An answer that streams has
+    begun by then: its route refuses before it (``routers/meta.py``).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        answered = False
+        with piece_of_work(on_a_copy=True) as request:
+
+            async def answer(message: Message) -> None:
+                nonlocal answered
+                if message["type"] == "http.response.start" and request.refused:
+                    answered = True
+                    await _copy_refusal(COPY_REFUSAL)(scope, receive, send)
+                if not answered:
+                    await send(message)
+
+            await self._app(scope, receive, answer)
+
+
+def _copy_refusal(message: str) -> JSONResponse:
+    return JSONResponse(_error_body(message, DatabaseCopyError.code), status_code=409)
 
 
 def _checked_frontend_mode(frontend_mode: str, frontend_dev_url: str | None) -> str | None:
@@ -269,8 +307,8 @@ def _checked_frontend_mode(frontend_mode: str, frontend_dev_url: str | None) -> 
     )
 
 
-def _prepare_store(db_path: str) -> None:
-    """Refuse a database whose schema is not this code's; never migrate it."""
+def _prepare_store(db_path: str) -> bool:
+    """Refuse a database whose schema is not this code's; never migrate it. Whether it is a copy."""
 
     init_store = ForemanStore(db_path)
     try:
@@ -278,6 +316,7 @@ def _prepare_store(db_path: str) -> None:
         # Manager replies are written by the dashboard process: one still in
         # progress now was left by a dashboard that stopped mid-reply.
         init_store.close_unfinished_meta_replies()
+        return init_store.is_copy()
     finally:
         init_store.close()
 
@@ -514,7 +553,7 @@ def _add_error_envelope(app: FastAPI) -> None:
 
     @app.exception_handler(DatabaseCopyError)
     async def handle_database_copy(_: Request, exc: DatabaseCopyError) -> JSONResponse:
-        return JSONResponse(_error_body(str(exc), exc.code), status_code=409)
+        return _copy_refusal(str(exc))
 
     @app.exception_handler(NotAllowed)
     async def handle_not_allowed(_: Request, exc: NotAllowed) -> JSONResponse:

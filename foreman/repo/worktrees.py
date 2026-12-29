@@ -40,6 +40,7 @@ from pathlib import Path
 from ..domain.childenv import AGENT_STEP_ENV
 from ..domain.errors import ForemanError
 from ..domain.models import Project, Task
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..domain.settings import ProjectSettings, SettingsError, settings_of, without_database_env
 from ..domain.sandbox import SandboxPolicy
 from ..store import ForemanStore
@@ -460,6 +461,7 @@ class WorktreeManager:
     def _add_tree(self, path: Path, branch: str) -> None:
         """Register the tree at ``path`` on ``branch``, under the repository's lock."""
 
+        refuse_on_a_copy()
         # A registered worktree whose directory an operator deleted, or a
         # leftover empty directory, must not block the new one.
         self.prune_registrations()
@@ -596,6 +598,7 @@ class WorktreeManager:
     def _replace_leftover(self, path: Path) -> None:
         """Remove a clone an earlier engine left at ``path``; refuse a folder Foreman did not make."""
 
+        refuse_on_a_copy()
         if path.exists() or self._is_registered(path):
             self._remove_clone(path)
             if path.exists():
@@ -605,6 +608,7 @@ class WorktreeManager:
     def _clone_without_remote(self, path: Path, commit: str) -> None:
         """Make ``path`` a clone of the repository at ``commit``, with no remote."""
 
+        refuse_on_a_copy()
         try:
             run_git(
                 self.repo_path, "clone", "--shared", "--no-checkout", "--quiet",
@@ -627,6 +631,7 @@ class WorktreeManager:
             raise WorktreeError(f"Could not create sandbox at {path}: {exc}") from exc
 
     def _remove_clone(self, path: Path) -> None:
+        refuse_on_a_copy()
         if not self._is_inside_root(path):
             raise WorktreeError(
                 f"Refusing to remove {path}: it is outside the Foreman worktree root "
@@ -710,6 +715,7 @@ class WorktreeManager:
     def remove_path(self, path: Path) -> bool:
         """Remove one Foreman-owned worktree directory and its registration."""
 
+        refuse_on_a_copy()
         if not self._is_inside_root(path):
             raise WorktreeError(
                 f"Refusing to remove {path}: it is outside the Foreman worktree root "
@@ -825,6 +831,7 @@ class WorktreeManager:
     def delete_half_removed(self, path: Path) -> None:
         """Delete a half-removed tree known to be ours, with whatever it holds."""
 
+        refuse_on_a_copy()
         shutil.rmtree(path, ignore_errors=True)
         if path.exists():
             raise WorktreeError(f"{path} is half removed and could not be deleted. Remove it.")
@@ -1002,6 +1009,7 @@ class WorktreeManager:
         ``test_command`` keeps working inside a worktree.
         """
 
+        refuse_on_a_copy()
         for name in _link_paths(self.project):
             source = self.repo_path / name
             target = path / name
@@ -1033,6 +1041,7 @@ class WorktreeManager:
         re-provisions every tree on its next visit.
         """
 
+        refuse_on_a_copy()
         command = _setup_command(self.project)
         marker = self._setup_marker_path(path)
         if not command:

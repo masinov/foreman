@@ -40,6 +40,7 @@ from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
 from ..domain.childenv import AGENT_STEP_ENV
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..store import DATABASE_ERRORS, ForemanStore
 from ..store.session_login import SessionLogin, lacks_session_database, session_database
 from ..store.thread import StoreThread
@@ -465,6 +466,7 @@ async def _run_claude(
     and without the dashboard's own environment (``manager_process_env``).
     """
 
+    refuse_on_a_copy()
     cmd = manager_command(executable, model=model, session_id=session_id)
     try:
         (Path(repo_path) / MANAGER_DRAFTS_DIR).mkdir(parents=True, exist_ok=True)

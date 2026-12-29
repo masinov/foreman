@@ -46,6 +46,7 @@ from ..domain.agy import (
     NO_TOOLS_REASON,
     SEARCH_TOOL_NAME,
 )
+from ..domain.on_a_copy import refuse_on_a_copy
 from .base import (
     AgentEvent,
     AgentRunConfig,
@@ -293,6 +294,7 @@ class AgyRunner(AgentRunner):
     # Questions to agy that start no turn ------------------------------------
 
     def _ask(self, *args: str) -> subprocess.CompletedProcess[str]:
+        refuse_on_a_copy()
         command = launchable([self.executable, *args], self._which)
         return self._query(
             command,

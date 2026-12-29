@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from ..domain.errors import ForemanError
 from ..domain.labels import ALONE_LABEL
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..data import TEMPLATES_DIR
 from .adrs import MARKER as ADR_INDEX_MARKER
 
@@ -118,6 +119,7 @@ def scaffold_repository(
 ) -> ScaffoldResult:
     """Create the minimal spec-defined repository scaffold without overwriting user files."""
 
+    refuse_on_a_copy()
     root = Path(repo_path).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
