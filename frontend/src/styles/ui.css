@@ -2052,6 +2052,13 @@ label > .checkbox {
     transform: none;
   }
 
+  /* A question has no link of its own: the one under it is reached from its last line up, and Answer below it is free. */
+  .cell-under.needs-you__under > .row-link::after {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+
   /* A name cut after some lines cuts the area too: there the whole item is touched. */
   .aside-list__item:has(> .recent__about > .row-link, > .sprint__finding) {
     position: relative;

@@ -44,6 +44,14 @@ describe("the state of a sprint's work", () => {
   });
 });
 
+it("is blue only while something runs, and red for a block", () => {
+  const tone = (work) => workWords(work, now).tone;
+  expect(tone({ state: "working", task_key: "FOR-1", step: "test" })).toBe("running");
+  expect(tone({ state: "working", task_key: "FOR-1", step: "test", no_worker: true })).toBe("attention");
+  expect(tone({ state: "blocked", scope: "sprint", by: "ana", at, reason: "freeze" })).toBe("failed");
+  expect(tone({ state: "paused", by: "ana", at })).toBe("idle");
+});
+
 describe("the state of every project's work together", () => {
   const working = (running) => ({ work: { state: "working", step_running: true, running } });
   const words = (projects, block = null) => {

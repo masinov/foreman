@@ -484,7 +484,8 @@ class TestNeedsYou:
     def test_a_long_question_on_a_phone_does_not_run_over_what_follows(self, page: Page, live_dashboard_url: str) -> None:
         asked = {
             "kind": "answer_question", "project_id": _PROJECT_ID, "project_name": "Harbour", "sprint_id": "s", "sprint_title": "A sprint",
-            "task_id": "t1", "task_key": "E2E-1", "task_title": "A task", "since": "2026-11-02T14:02:00Z",
+            "task_id": "t1", "task_key": "E2E-1", "task_title": "The review page, second half: a claim, a decision and what a change touched",
+            "since": "2026-11-02T14:02:00Z",
             "question": {"question": "May the two checks be corrected, and by whom? " * 30, "options": ["Yes", "No"]},
         }
         page.route("**/api/v1/**needs-you?**", lambda route: route.fulfill(json={"items": [asked], "total": 1}))
@@ -493,6 +494,10 @@ class TestNeedsYou:
         words = page.locator(".needs-you").get_by_text(re.compile("^May the two checks"))
         expect(words).to_be_visible()
         assert words.evaluate("(words) => [getComputedStyle(words).overflow, words.clientHeight < 100]") == ["hidden", True]
+        # The task's title under it leads there too, and takes nothing of Answer's height, on one line or on two.
+        for width in (390, 760):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert look_support.measure(page)["touch"] == [], width
 
     @pytest.mark.parametrize("width", [390, 660, 760, 1100, 1440])
     @pytest.mark.parametrize("place", ["", f"/projects/{_PROJECT_ID}"], ids=["workspace", "project"])
