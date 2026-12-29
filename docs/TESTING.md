@@ -498,7 +498,9 @@ is checked against, before a person sees it:
 15. Hints say plainly what to type.
 
 Take the shot at 1440 wide and at 390 wide. Open every dialog and menu the
-change touches. Use a copy of the database when a step would change state.
+change touches. Use a copy of the database when a step would change state. No
+engine or worker starts on a copy, but its projects are the real checkouts:
+starting a sprint or cancelling a task there still acts on the real repository.
 
 ## Expected testing layers
 

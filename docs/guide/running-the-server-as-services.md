@@ -37,7 +37,8 @@ Both units:
 - start again sixty seconds after any exit, a crash or a SIGKILL included,
   for as long as it takes: there is no start limit (see "During an outage"),
 - are not started again after exit status 78, a database whose schema is not
-  this Foreman's (`foreman db migrate`, or upgrade Foreman),
+  this Foreman's (`foreman db migrate`, or upgrade Foreman) or, for an engine,
+  one that is a copy,
 - start at boot through `default.target` once lingering is on.
 
 ### What the text is made from
