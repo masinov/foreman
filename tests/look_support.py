@@ -23,6 +23,18 @@ const parse = (value) => { const [r, g, b, a = 1] = value.match(/[\\d.]+/g).map(
 const over = ([r, g, b, a], [x, y, z]) => [r * a + x * (1 - a), g * a + y * (1 - a), b * a + z * (1 - a)];
 const light = (rgb) => { const [r, g, b] = rgb.map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/* The words a title breaks in two although a line has room for each: a hyphen and a slash may end a line. */
+const broken = (title, room) => {
+    const out = [], texts = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) for (const word of shown(node.parentElement) ? node.data.matchAll(/[^\\s\\/\u2010-\u2014-]+/g) : []) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const parts = [...range.getClientRects()];
+        if (new Set(parts.map((part) => Math.round(part.top))).size > 1 && parts.reduce((sum, part) => sum + part.width, 0) < room) out.push(word[0]);
+    }
+    return out;
+};
 /* A block is what has a block's border, corners and ground, whatever it is called. */
 const isBlock = (el) => { const s = getComputedStyle(el); return BLOCKS.includes(s.backgroundColor) && s.borderRadius === "8px" && s.borderLeftWidth === "1px" && s.borderTopWidth === "1px"; };
 const blocks = () => [...document.querySelectorAll("main *")].filter((el) => shown(el) && isBlock(el));
@@ -49,6 +61,11 @@ const band = (name, el, title, edge) => {
     if (line !== 1 && !last && !block_names(el)) found.band.push(`${name}: no line`);
     if (el.scrollWidth > el.clientWidth + 1) found.band.push(`${name}: cut off`);
 };
+/* Every title is whole words, however little room there is beside a note or a button. */
+for (const title of document.querySelectorAll("main :is(h1, h2, h3, h4), .dialog :is(h1, h2, h3, h4)")) {
+    const [word] = shown(title) ? broken(title, title.parentElement.clientWidth - 2 * pad) : [];
+    if (word) found.band.push(`${says(title)}: "${word}" broken in two`);
+}
 const block_names = (el) => { const names = el.parentElement.querySelector(":scope > .table-scroll thead tr"); return names && shown(names) && near(names.getBoundingClientRect().bottom, el.getBoundingClientRect().bottom, 1.1) && getComputedStyle(names).borderBottomWidth === "1px"; };
 const lists = [];
 for (const block of all) {
@@ -148,23 +165,42 @@ for (const el of document.querySelectorAll("input:not([type=checkbox], [type=rad
 
 /* A finger needs 36px: how far up and down from its middle a touch still reaches it. The
    window is as high as the page meanwhile (measure). A link inside a sentence is as high as its line. */
+const moved = new Map();
+const scrolls = (el) => { const { overflowX, overflowY } = getComputedStyle(el); return (/auto|scroll/.test(overflowY) && el.scrollHeight > el.clientHeight) || (/auto|scroll/.test(overflowX) && el.scrollWidth > el.clientWidth); };
 if (phone) for (const el of document.querySelectorAll("a[href], button, input, select, textarea, summary, [role=menuitem], [role=tab]")) {
     if (!shown(el) || el.closest("[inert], .skip-link") || el.disabled) continue;
     const row = el.matches(".row-link, .file-pick") ? el.closest(".table__row--pickable") : null;
-    const target = row ?? el.closest("label") ?? el;
-    const [box] = (row ?? el).getClientRects(), x = box.left + box.width / 2, middle = box.top + box.height / 2;
+    const label = el.closest("label"), target = row ?? label ?? el;
+    /* In what scrolls inside itself (a long list of choices, the board) it is touched once it is in sight. */
+    let scroller = el.parentElement;
+    while (scroller !== document.body && !scrolls(scroller)) scroller = scroller.parentElement;
+    if (scroller !== document.body) {
+        if (!moved.has(scroller)) moved.set(scroller, [scroller.scrollLeft, scroller.scrollTop]);
+        el.scrollIntoView({ block: "center", inline: "center" });
+    }
+    const [box] = (row ?? el).getClientRects(), middle = box.top + box.height / 2;
+    let x = box.left + box.width / 2;
     const reached = (y) => { const hit = document.elementFromPoint(x, y); return hit !== null && target.contains(hit); };
+    const reach = () => { let up = 0, down = 0; while (up < 40 && reached(middle - up - 1)) up += 1; while (down < 40 && reached(middle + down + 1)) down += 1; return up + down + 1; };
     /* What lies under something that was opened is not touched meanwhile. */
     const under = document.elementFromPoint(x, middle)?.closest("[role=dialog], [role=menu], [role=presentation], .dialog-backdrop, .bar, .manager-slot, .find__list, .switcher__list");
     if (!reached(middle) && under && !under.contains(el)) continue;
     if (!reached(middle)) { if (middle > 0 && middle < innerHeight && x > 0 && x < innerWidth) found.touch.push(`${says(el)}: covered`); continue; }
-    let up = 0, down = 0;
-    while (up < 40 && reached(middle - up - 1)) up += 1;
-    while (down < 40 && reached(middle + down + 1)) down += 1;
+    let high = reach();
+    /* A choice is touched on its words as well as on its box. */
+    if (label && el.matches("[type=checkbox], [type=radio]") && words(label).width > box.width + 1) {
+        const beside = document.createRange();
+        beside.selectNodeContents(label);
+        beside.setStartAfter(el);
+        const said = [...beside.getClientRects()].find((each) => each.width > 1) ?? box;
+        x = said.left + Math.min(said.width / 2, 20);
+        high = Math.min(high, reach());
+    }
     const inText = getComputedStyle(el).display === "inline" && [...el.parentElement.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
     /* A name on two lines is two boxes, one under the other. */
-    if (up + down + 1 < 35 && el.getClientRects().length < 2 && !inText) found.touch.push(`${el.tagName.toLowerCase()}.${el.className} ${says(el)}: ${up + down + 1}px`);
+    if (high < 35 && el.getClientRects().length < 2 && !inText) found.touch.push(`${el.tagName.toLowerCase()}.${el.className} ${says(label ?? el)}: ${high}px`);
 }
+for (const [el, [left, top]] of moved) el.scrollTo({ left, top, behavior: "instant" });
 return { ...found, blocks: all.length };
 }""" % _HELPERS
 

@@ -647,6 +647,20 @@ class TestTheProjectsPages:
         expect(row).not_to_contain_text("Reading the endpoints.")
 
 
+#: An agent's question with two answers of one line and one of several.
+_ASKED = {
+    "blocked_kind": "question",
+    "question": {
+        "question": "Which store holds it?",
+        "options": ["Postgres", "A file", "Both for now: the file as it is, and Postgres for each record that is written from today on"],
+        "recommendation": {"option": 1, "why": "It is there."},
+        "role_id": "developer",
+        "step": "develop",
+        "asked_at": "2026-11-02T14:02:00Z",
+    },
+}
+
+
 class TestADecision:
 
     @pytest.mark.parametrize("width", [390, 1440])
@@ -655,20 +669,7 @@ class TestADecision:
         [
             (_TASK_BLOCKED_ID, {}),
             (_TASK_TODO_ID, {"in_backlog": True, "status": "todo"}),
-            (
-                _TASK_BLOCKED_ID,
-                {
-                    "blocked_kind": "question",
-                    "question": {
-                        "question": "Which store holds it?",
-                        "options": ["Postgres", "A file"],
-                        "recommendation": {"option": 1, "why": "It is there."},
-                        "role_id": "developer",
-                        "step": "develop",
-                        "asked_at": "2026-11-02T14:02:00Z",
-                    },
-                },
-            ),
+            (_TASK_BLOCKED_ID, _ASKED),
         ],
         ids=["decision", "backlog", "question"],
     )
@@ -1889,6 +1890,7 @@ class TestTheLook:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.goto(f"{url}/dashboard/sprints/{_SPRINT_ID}{path}")
         elif where in self._TASK:
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/timeline", self._with_many_steps)
             TestATasksPages()._open(page, url, self._TASK[where], width)
         elif where == "its changes":
             TestATasksChanges()._open(page, url, width, lines=[f"line {number}" for number in range(1, 30)])
@@ -1900,6 +1902,19 @@ class TestTheLook:
         page.wait_for_load_state("networkidle")
         expect(page.get_by_role("main").locator("h1, h2, table, p").first).to_be_attached()
         page.evaluate("document.fonts.ready.then(() => null)")
+
+    @staticmethod
+    def _with_many_steps(route) -> None:
+        """A task's timeline whose band has all it can have: the workflow, the steps folded away with a person's move among them, and a link."""
+        move = {"kind": "move", "at": "2024-12-15T22:41:06Z", "from_step": "test", "to_step": "develop", "outcome": "failure", "made_by": "step",
+                "actor": None, "reason": None, "subject": None, "run_id": None, "visit": None, "conditions": None, "rested_on": None,
+                "led_to": None, "passed_over": []}
+        by_a_person = {"made_by": "override", "outcome": "move", "actor": "ada", "reason": "Merge main into the branch first."}
+        entries = [{**move, "id": f"tr-{number}", "seq": number, **(by_a_person if number == 3 else {})} for number in range(1, 25)]
+        instance = {"id": "wfi-1", "owner_kind": "task", "owner_id": _TASK_BLOCKED_ID, "workflow_id": "development", "digest": "e7b224b90bd941a4",
+                    "chosen_by": "project", "rule_position": None, "rule_text": None, "started_at": "2024-12-15T22:40:51Z", "ended_at": None}
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "instance": instance, "entries": entries})
 
     def test_every_route_is_measured(self) -> None:
         """A page that is added is measured too: every route of the table in routes.js has one here."""
@@ -1926,6 +1941,29 @@ class TestTheLook:
             seen.pop("blocks")
             broken.update({f"{rule} at {width}": found for rule, found in seen.items() if found})
         assert broken == {}
+
+    @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside the Manager"])
+    def test_a_band_with_no_room_goes_on_on_another_line(self, page: Page, live_dashboard_url: str, beside: bool) -> None:
+        """A workflow's name with a note and four things to do, in a page that is neither a phone's nor wide: no title gives letters up to them."""
+        def changed_here(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "workflows": [{**each, "origin": "changed"} for each in answer.json()["workflows"]]})
+
+        page.route(f"**/api/v1/projects/{_PROJECT_ID}/definitions", changed_here)
+        widths = (1200, 1280) if beside else (768, 800, 834, 900, 1024)
+        self._open(page, live_dashboard_url, "workflow", widths[0])
+        band = page.locator("#workflow-drawn").locator("..")
+        expect(band).to_contain_text("changed for this project")
+        if beside:
+            page.get_by_role("button", name="Manager", exact=True).click()
+            expect(page.locator(".manager-slot")).to_be_visible()
+        for width in widths:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(60)
+            seen = look_support.measure(page)
+            assert {rule: seen[rule] for rule in ("band", "gap", "sideways") if seen[rule]} == {}, width
+            # Its title is in one line, and what stands beside it in one more.
+            assert band.bounding_box()["height"] <= 80, width
 
     def test_needs_you_is_the_lightest_block_and_the_first(self, page: Page, live_dashboard_url: str) -> None:
         for where in ("projects", "a project", "a sprint", "a task"):
@@ -2020,6 +2058,41 @@ class TestTheLook:
             page.locator(".strip__menu").first.click()
             expect(page.locator(".bar--drawer")).to_be_visible()
             holds("the menu of a phone")
+
+    #: Every form and list with radio buttons or check boxes: where it is, what opens it, and how many choices it has at least.
+    _CHOICES = {
+        "a question's answers": ("a task", lambda page: None, 3),
+        "a role's tools": ("roles", lambda page: (
+            page.get_by_role("button", name=re.compile("^Edit")).first.click(), page.get_by_role("checkbox", name=re.compile("^Every tool")).uncheck()), 10),
+        "how a task ends": ("a waiting task", lambda page: page.get_by_role("button", name="Close", exact=True).click(), 2),
+        "what a task waits for": ("a sprint", lambda page: (
+            page.get_by_role("button", name="New task", exact=True).click(), page.get_by_text("Make it wait for other tasks").click()), 2),
+        "tasks for a sprint": ("the backlog", lambda page: (
+            page.goto(page.url.replace(f"projects/{_PROJECT_ID}/backlog", f"sprints/{_SPRINT_ID}")),
+            page.get_by_role("button", name="Add from backlog", exact=True).click()), 2),
+        "a token's scopes": ("workspace", lambda page: page.get_by_role("button", name="New token", exact=True).first.click(), 1),
+        "an administrator": ("people", lambda page: page.get_by_role("button", name="Add a person", exact=True).click(), 1),
+        "a note for every project": ("a worker", lambda page: page.get_by_role("button", name="Write a note", exact=True).click(), 1),
+    }
+
+    @pytest.mark.parametrize("what", _CHOICES)
+    def test_a_choice_is_touched_on_its_whole_row(self, page: Page, live_dashboard_url: str, what: str) -> None:
+        """On a phone: at least 36px each, on its words as on its box, and none of it the next one's."""
+        def asks(route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), **_ASKED})
+
+        where, opens, count = self._CHOICES[what]
+        self._open(page, live_dashboard_url, where, 390)
+        if where == "a task":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}", asks)
+            page.reload()
+        opens(page)
+        choices = page.locator("label").filter(has=page.locator("input[type=checkbox], input[type=radio]"))
+        expect(choices.nth(count - 1)).to_be_visible()
+        seen = look_support.measure(page)
+        assert {rule: seen[rule] for rule in ("contrast", "touch", "sideways") if seen[rule]} == {}
+        assert min(choices.evaluate_all("(all) => all.map((each) => each.getBoundingClientRect().height)")) >= 36
 
     def test_the_pattern_is_served_by_foreman(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "projects", 1440)

@@ -17,6 +17,7 @@
 /* In a band, the way to the page that has the rest: words only, as a button there is. */
 .band-link {
   padding-inline: var(--space-2);
+  line-height: var(--control-height);
   color: var(--color-text-secondary);
   font-size: var(--font-size-button);
   font-weight: var(--font-weight-strong);

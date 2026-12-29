@@ -165,8 +165,8 @@
   font-size: var(--font-size-mono);
 }
 
-/* A smaller face on the same baseline would make its line, and the row, taller. */
-.table .mono:not(.cell-line__text) {
+/* A smaller face on the same baseline would make its line, and the row or the band, taller. */
+:is(.table, .section-heading) .mono:not(.cell-line__text) {
   line-height: 1;
 }
 
@@ -472,18 +472,26 @@
 }
 
 /* The band a block begins with, the same on every block of every page: the
-   title, its count, and at the right what may be done or what is known of it. */
+   title, its count, and at the right what may be done or what is known of it.
+   What has no room beside the title goes on on a line of its own: a title gives
+   no word up to it, and is broken only where one word is longer than the band. */
 .section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
   min-height: var(--band-height);
   min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.section-heading > * {
+  max-width: 100%;
 }
 
 .section > .section-heading {
   margin-inline: calc(-1 * var(--block-padding));
-  padding: 0 var(--band-padding-end) 0 var(--block-padding);
+  padding: var(--space-1) var(--band-padding-end) var(--space-1) var(--block-padding);
   border-bottom: var(--line-width) solid var(--color-line);
   border-radius: calc(var(--radius-block) - var(--line-width)) calc(var(--radius-block) - var(--line-width)) 0 0;
   background: var(--color-band);
@@ -494,13 +502,13 @@
   border-radius: calc(var(--radius-block) - var(--line-width));
 }
 
+/* A line of it is as high as a button is, with one in it or not. */
 .section-heading__title {
-  min-width: 0;
+  padding-block: calc((var(--control-height) - var(--line-height-body)) / 2);
   color: var(--color-text-strong);
   font-size: var(--font-size-block-title);
   font-weight: var(--font-weight-strong);
   line-height: var(--line-height-body);
-  overflow-wrap: anywhere;
 }
 
 /* What is quiet or code in a heading is not as heavy as its name. */
@@ -532,11 +540,12 @@
 }
 
 .section-heading__actions {
-  flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--icon-gap);
-  max-width: 100%;
+  justify-content: flex-end;
+  gap: 0 var(--icon-gap);
+  min-height: var(--control-height);
   margin-left: auto;
   color: var(--color-text-secondary);
 }
@@ -2005,7 +2014,6 @@ label > .checkbox {
 @media (max-width: 760px) {
   :is(
     .row-link,
-    .band-link,
     .needs-you__others,
     .file-pick,
     .wf-link,
@@ -2021,7 +2029,6 @@ label > .checkbox {
 
   :is(
     .row-link,
-    .band-link,
     .needs-you__others,
     .file-pick,
     .wf-link,
@@ -2037,6 +2044,11 @@ label > .checkbox {
     inset: 50% 0 auto;
     height: max(100%, var(--control-height-touch));
     transform: translateY(-50%);
+  }
+
+  /* A choice with its words is touched on all of its row, which the next one does not reach into. */
+  label:has(> .checkbox) {
+    padding-block: calc((var(--control-height-touch) - var(--line-height-body)) / 2);
   }
 
   /* Of two lines that each lead somewhere, one is reached from above and the other from below. */

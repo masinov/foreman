@@ -165,6 +165,8 @@
   --field-multiline-height: 76px;
   --definition-text-height: 280px;
   --checkbox-size: 15px;
+  /* From one choice to the next, each a box and its words. On a phone each has this room of its own. */
+  --choice-gap: 8px;
   /* A check box and a radio button sit this far under the text's baseline. */
   --checkbox-drop: -2.5px;
   --image-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23111214' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.2 8.3 2.6 2.5 5-5.6'/%3E%3C/svg%3E");
@@ -392,6 +394,7 @@
     --control-height: var(--control-height-touch);
     --field-height: var(--control-height-touch);
     --menu-item-height: var(--control-height-touch);
+    --choice-gap: 0px;
     --node-height: var(--node-height-touch);
     --switcher-height: var(--node-height-touch);
     --arcs-sign-in-size: 232px;
