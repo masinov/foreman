@@ -390,6 +390,7 @@ export function ActivityTab({ task, revision }) {
             rowKey={(run) => run.id}
             onPick={(run) => setPicked(run.id)}
             selected={(run) => run === selected}
+            running={(run) => run.status === "running"}
             arrived={(run) => arrived.has(run.id)}
           />
         ) : null}

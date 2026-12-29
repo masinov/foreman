@@ -59,7 +59,7 @@ const SEVERITY_OPTIONS = [
 ];
 
 const TRACKS = {
-  severity: "var(--finding-severity-width)",
+  severity: "max-content",
   key: "minmax(var(--finding-key-width), max-content)",
   state: "var(--finding-state-width)",
   by: "minmax(var(--finding-by-width), max-content)",
@@ -199,13 +199,17 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   const wanted = opened.toLowerCase();
   const isOpened = (finding) => Boolean(wanted) && [finding.finding_key, finding.id].some((name) => name?.toLowerCase() === wanted);
 
-  const columnsOf = ({ tight, states = false }) =>
+  const columnsOf = ({ title, findings = [], tight, states = false }) =>
     [
       canDecide
         ? {
             key: "select",
             phone: "pick",
-            header: <span className="visually-hidden">Select</span>,
+            header: findings.some(isDecidable) ? (
+              <SelectAll bare of={title} rows={findings.filter(isDecidable)} selected={selected} onToggle={select} />
+            ) : (
+              <span className="visually-hidden">Select</span>
+            ),
             track: "var(--checkbox-size)",
             render: (finding) =>
               isDecidable(finding) ? (
@@ -219,7 +223,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         : null,
       {
         key: "severity",
-        header: "Severity",
+        // Beside an opened finding there is no room for its name.
+        header: tight ? <span className="visually-hidden">Severity</span> : "Severity",
         track: TRACKS.severity,
         render: (finding) => <Status tone={severityTone(finding)}>{finding.severity}</Status>,
       },
@@ -252,7 +257,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
       states
         ? {
             key: "state",
-            phone: "end",
             header: "State",
             track: TRACKS.state,
             render: (finding) => <Status tone={stateTone(finding)}>{stateWords(finding)}</Status>,
@@ -274,7 +278,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         ? null
         : {
             key: "date",
-            phone: "beside",
             header: "Date",
             numeric: true,
             track: TRACKS.date,
@@ -286,8 +289,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
     <Table
       caption={caption}
       className="findings__table"
-      hideHeader
-      columns={columnsOf(options)}
+      columns={columnsOf({ title: caption, findings, ...options })}
       rows={findings}
       selected={isOpened}
       finished={(finding) => !isUndecided(finding) && finding.state !== "being_fixed"}
@@ -296,12 +298,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   );
   const group = (title, findings, count, tight, attention = false) =>
     findings.length ? (
-      <Group
-        title={title}
-        count={count}
-        attention={attention && canDecide}
-        actions={canDecide ? <SelectAll of={title} rows={findings.filter(isDecidable)} selected={selected} onToggle={select} /> : null}
-      >
+      <Group title={title} count={count} attention={attention && canDecide}>
         {table(title, findings, { tight })}
       </Group>
     ) : null;

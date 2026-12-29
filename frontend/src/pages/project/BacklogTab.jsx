@@ -196,7 +196,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   };
   const dateColumn = {
     key: "date",
-    phone: "beside",
     header: "Date",
     numeric: true,
     render: (task) => <Figures quiet>{formatNear(task.created_at)}</Figures>,
@@ -226,7 +225,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       {
         key: "action",
         track: tight ? undefined : REST_BEFORE,
-        phone: "end",
+        phone: "line",
         header: <span className="visually-hidden">Action</span>,
         atEnd: true,
         render: (task) => (
@@ -261,7 +260,12 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
     { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine title>{link(task)}</CellLine> },
     ...(tight
       ? []
-      : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),
+      : [
+          // Who filed it and when end the row together: what is left is before them.
+          { key: "type", header: "Type", track: REST_BEFORE, render: (task) => <span className="quiet">{humanize(task.task_type)}</span> },
+          { ...byColumn, track: BESIDE },
+          { ...dateColumn, track: BESIDE },
+        ]),
   ];
   const rowState = { selected: isOpened, onRowClick: open };
 

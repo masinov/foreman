@@ -198,12 +198,12 @@ export function NotesTab({ projectId }) {
       ),
     },
     { key: "by", header: "By", track: BESIDE, render: (note) => <span className="quiet">{writerWords(note)}</span> },
-    { key: "date", phone: "beside", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
+    { key: "date", header: "Date", numeric: true, render: (note) => <Figures quiet>{formatNear(note.created_at)}</Figures> },
   ];
   // What waits has its buttons in sight at the row's end; a kept one shows its own before who and when, which stay there.
   const actions = (inSight) => ({
     key: "actions",
-    phone: "end",
+    phone: inSight ? "line" : undefined,
     track: BESIDE,
     header: <span className="visually-hidden">Actions</span>,
     [inSight ? "atEnd" : "actions"]: true,

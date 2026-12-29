@@ -38,7 +38,7 @@ function state(copy) {
 const COLUMNS = [
   { key: "whose", header: "For", track: NEAR, render: whose },
   { key: "branch", header: "Branch", wraps: true, phone: "rest", render: (copy) => (copy.branch ? <Mono quiet>{copy.branch}</Mono> : null) },
-  { key: "state", header: "State", phone: "end", className: "secondary", render: state },
+  { key: "state", header: "State", phone: "first", className: "secondary", render: state },
 ];
 
 /**

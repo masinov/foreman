@@ -218,8 +218,6 @@
   --opened-width: 352px;
   --opened-list-width: 418px;
   --details-label-width: 92px;
-  /* A phone's list whose rows are a name and what is beside it. */
-  --phone-label-width: 100px;
   --count-gap: 8px;
   /* How far a table goes past the text of what holds it; a block and a dialog say more. */
   --bleed: 0px;
@@ -252,8 +250,8 @@
 
   /* Activity lists */
   --activity-time-width: 40px;
+  --recent-time-width: 72px;
   --activity-key-width: 64px;
-  --activity-line-width: 800px;
   --activity-detail-width: 120px;
   --activity-by-width: 100px;
 
@@ -289,6 +287,7 @@
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
   --breakpoint-manager-overlay-with-bar: 1192px;
+  --breakpoint-two-texts: 1679px; /* wider, a finished sprint's goal is beside its title */
   /* A search narrower than this is its icon alone. */
   --breakpoint-search: 120px;
   --strip-height: 56px;
@@ -349,7 +348,6 @@
   /* Widths of particular columns */
   --filed-by-width: 200px;
   /* A finding's row, in lists that stand under one another. */
-  --finding-severity-width: 20px;
   --finding-key-width: 68px;
   --finding-state-width: 100px;
   --finding-by-width: 90px;
@@ -369,17 +367,17 @@
   --board-column-folded-width: 40px;
   /* A setting: its name, its field by what it holds, and the room a unit takes in one. */
   --setting-name-width: 170px;
-  --setting-name-width-narrow: 130px; /* where two columns have little room */
+  --setting-name-width-narrow: 116px; /* where two columns have little room */
   --setting-number-width: 150px;
   --setting-text-width: 220px;
   --unit-width: 80px;
   /* The number or the tick of a criterion. */
   --criteria-mark-width: 16px;
 
-  --steps-step-width: 108px;
-  --steps-by-width: 96px;
-  --steps-took-width: 72px;
-  --steps-spend-width: 56px;
+  --steps-step-width: 120px;
+  --steps-by-width: 110px;
+  --steps-took-width: 74px;
+  --steps-spend-width: 58px;
   --checks-check-width: 104px;
   --checks-result-width: 112px;
   --checks-commit-width: 64px;

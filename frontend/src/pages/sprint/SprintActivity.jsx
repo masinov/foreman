@@ -86,7 +86,7 @@ export function SprintActivity({ sprintId }) {
   return (
     <Section label="Activity">
       <ControlLine label="Filter activity">
-        <label className="control-line__label" htmlFor={byId}>
+        <label className="visually-hidden" htmlFor={byId}>
           By
         </label>
         <Select id={byId} fitted value={by} onChange={(event) => setBy(event.target.value)}>

@@ -42,20 +42,17 @@ import { DetailsList } from "./WithDetails";
  * anywhere on it that is not on a control of its own goes there. A row's
  * own link stays the way in for the keyboard and for opening a new tab.
  *
- * At phone width a row is two lines: what it is about, then the rest beside
- * each other. A column's `phone` says where its value goes: "main" on the
- * first line (the first column, when none says so), "pick" the control before
+ * At phone width a row is what it is about, with the whole width, and the rest under
+ * it, one after the other from the left in the order of the columns. A column's `phone` says what is
+ * otherwise: "main" is what the row is about (the first column, when none says so), "pick" the control before
  * it (the column's own, which picks every row, stands over the list as "Select
- * all"), "beside" at the right of the first (a date), "end" at the right of the
- * second (a status), "labelled" on the second after its header, for a figure
+ * all"), "first" a status that is not the first column, "after" one that follows a short name on its line, "labelled" stands after its header, for a figure
  * that says nothing alone, "rest" takes the width
- * the others leave of the second line (an address, a path), "opened" under the row when it is opened there (a
+ * the others leave (an address, a path), "line" has a line of its own (buttons that always show), "opened" is under the row when it is opened there (a
  * button at the right of its first line opens it, named by `rowName(row)`): what
- * two lines have no room for. With `phoneRows="labels"` the first line is a short
- * name and, beside it, its "value", with "end" at its right; the rest stand
- * under the value (a task's steps, docs/design/look/08). With
- * `phoneRows={false}` a table that fits a phone stays a table. The table scrolls inside its own container, so
- * the page never scrolls sideways.
+ * there is no room for. "beside" is only for the figures of a short list of names (the files of a diff), at the
+ * right of the name. With `phoneRows={false}` a table that fits a phone stays a table. The table scrolls inside
+ * its own container, so the page never scrolls sideways.
  */
 const cellClass = (column) =>
   [
@@ -173,8 +170,7 @@ export function Table({
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const lines = Boolean(phoneRows);
-  const labels = lines && phoneRows === "labels";
+  const lines = phoneRows;
   const narrow = usePhone();
   // The rows opened to what two lines have no room for, by key.
   const [opened, setOpened] = useState(() => new Set());
@@ -202,7 +198,7 @@ export function Table({
   };
   const shown = under.length ? [...given.filter((column) => !under.includes(column)), more] : given;
   const columns = lines ? withMain(shown) : shown;
-  const classes = ["table", lines ? "table--lines" : "", labels ? "table--labels" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", lines ? "table--lines" : "", compact ? "table--compact" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.(OF_ITS_OWN)) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -226,10 +226,13 @@ belongs to. Say what a column holds, not how wide it is:
 | `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree, or `NEAR` for a short text in a table of few columns, whose share of a wide window would leave a gap |
 
 A row is as wide as its block and its text stands on the title's left edge. In a window of 1920px no
-gap between two values is wider than about 320px, except before what stands at the row's end.
+gap between two values is wider than about 320px, except before what stands at the row's end: who, how long
+and how much end a step's row and an activity's together, and what is left over is before them.
 
 With a side bar open a page can be 590px wide in a window of 1200px, and a table is not
 yet two lines there. A `track`'s smallest widths must fit that together, or the last columns are cut off.
+A share is a whole number (`97fr`, not `0.97fr`): where the last column that can still grow has less than `1fr`, the browser leaves the
+rest empty and the rows end before the block does.
 
 A command, a log and a diff scroll inside themselves and are never wrapped into a block; a short
 command in a sentence is a word of it. A long text somebody wrote folds (`LongText`).
@@ -237,20 +240,21 @@ command in a sentence is a word of it. A long text somebody wrote folds (`LongTe
 ## A table on a phone
 
 Up to 760px (`usePhone` in `app/frame.js`), where the bar is a drawer too, every `Table`
-row is two lines. A column's `phone` says where its
-value goes:
+row is its title and, under it, the rest, all from one left edge: nothing stands before the title or at the
+right of a line, far from what it belongs to. A column's `phone` says where its value goes:
 
 | `phone` | Where |
 |---|---|
-| `"main"` | the first line; the first column when none says so |
+| `"main"` | the row's title: the first line, from the left edge, with the whole width; the first column when none says so |
 | `"pick"` | the check box before it. The header's, which picks every row, stands over the list as "Select all" |
-| `"beside"` | the right of the first line: a date |
-| `"end"` | the right of the second line: a status |
+| `"first"` | the first of the second line: a status whose column is not the first |
+| `"after"` | after a short name, on its line: a result |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
-| `"value"` | with `phoneRows="labels"`: beside the name |
-| `"rest"` | the second line, all that the others leave of it |
+| `"rest"` | the second line, all that the others leave of it: an address, a path |
+| `"line"` | a line of its own: buttons that always show |
+| `"beside"` | the right of the name, only for the figures of a short list of names (the files of a diff) |
 | `"opened"` | under the row, after its header, when the row's "More of <name>" button is pressed (`rowName` when the row has no `name`) |
-| none | the second line |
+| none | the second line, one after the other from the left, in the order of the columns |
 
 What leads somewhere or is pressed is at least 36px high for a finger. Buttons, fields and a menu's items are, by their
 tokens. A word that leads somewhere is lower and has an area over it, which moves
@@ -261,9 +265,9 @@ The area over a word reaches 8px over and under its line, so what is pressed in 
 them, or the second lies over the first: `.task-details__list` has it on a phone. What a row offers to do (`FactRow`'s
 `actions`) is a `Button`, not a `row-link`.
 
-A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
-a list whose first column is a short name (a task's Steps): the name is a column
-at the left, its `"value"` and `"end"` are beside it, and the rest under them.
+A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone.
+A quiet button that stands alone on a line has its words where the text over it begins, not 8px after it: what wraps under
+a band's title does so by itself (`.section-heading__actions`), and another one takes the margin of `.work__actions`.
 
 `compact` is a list to pick from beside what it shows (the files of a diff): 30px rows
 without lines. A column's `span={(row) => …}` lets a cell take the columns after it, for
@@ -286,6 +290,12 @@ mark the column `fill`, so that it takes what the others leave. On a phone it is
 whole, on as many lines as it takes; its facts are one line under it. Where the row opens to the rest of it (a finding), `cutOnPhone`
 keeps the two lines there too, and `whole` shows all of it while the row is open. Without `title` a `CellLine` is one line: what
 is said of the thing, under its name.
+
+What stands under a title in its row (what a task does or waits for: `TaskTitle`'s `under`) is small and quiet and has two lines at most.
+
+**Findings of a task or a sprint**, wherever a page has them beside its work, are `FindingsList` (`pages/shared/FindingsList.jsx`): the
+title on up to three lines, under it its key, severity and state, and the whole item leads to the finding. Five show, then "Show all 26". Nothing in
+it folds: the rest of the text is on the finding's own page.
 
 ## What a list is filtered by, and what to do with a selection
 
@@ -416,7 +426,8 @@ imports and an exported name nothing reads; `styles/rules.test.js` on a token no
 `TestTheLook` (`tests/test_e2e.py`) opens every route in a real browser at 1440, 1920, 1024, 760 and 390px and
 measures it with `tests/look_support.py`: each block's band, the distance between blocks and to
 the frame, that only Needs you is lightest, the contrast of every text with what it stands on, that
-nothing scrolls sideways, that no title is broken inside a word, and on a phone the height of what is touched.
+nothing scrolls sideways, that no title is broken inside a word or cut on its first line, that a row has one wide gap at
+most, and on a phone the height of what is touched.
 The data it opens a page with fills its bands: give a new block's `note` and `actions` the longest they can be. A form
 with choices is added to its `_CHOICES`, and what a page has only with some records or after a press (a changed
 document, what a step was given, a picked folder) to its `_STATES`. It reads the arcs from pictures: that no line breaks
@@ -441,6 +452,6 @@ several blocks in `BLOCKS`. A new rule gets its fault in `ON_PURPOSE`, which mak
 
     ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestOneThingOneBox
 
-`scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at 1920 and
-1024px and the widths between as well (760 and 1100px, where the frame and the details column
+`scripts/review_screenshots.py` takes the pictures at 1440 and 390px, and with `--widths 390,1024,1440,1920` at
+those. Look at 1920 and 1024px and the widths between as well (760 and 1100px, where the frame and the details column
 change), with the side bar open and closed, and with none, one and many of each list.

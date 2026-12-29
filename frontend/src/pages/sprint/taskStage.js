@@ -270,7 +270,7 @@ export function approvalVersion(task) {
  * the Done column, so it is not repeated. Tasks that are running at a step the
  * workflow does not list go in a last column, "Elsewhere", shown only then.
  *
- * Returns `[{ key, label, tasks, needsYou }]`.
+ * Returns `[{ key, label, tasks, waiting }]`, `waiting` how many of them wait for a person.
  */
 export function boardColumns(tasks, workflow) {
   const steps = (workflow?.steps ?? []).filter((step) => step.role !== "_builtin:mark_done");
@@ -294,5 +294,5 @@ export function boardColumns(tasks, workflow) {
   ];
   if (elsewhere.length > 0) columns.push({ key: "elsewhere", label: "Elsewhere", tasks: elsewhere });
   columns.push({ key: "done", label: "Done", tasks: latestFirst(byKey.get("done")) });
-  return columns.map((column) => ({ ...column, needsYou: column.tasks.some(needsPerson) }));
+  return columns.map((column) => ({ ...column, waiting: column.tasks.filter(needsPerson).length }));
 }

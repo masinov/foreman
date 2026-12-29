@@ -8,7 +8,8 @@ It builds the frontend, copies Foreman's database into a copy of its own
 (a database and a role made for
 the review in a Postgres container Foreman starts, removed when the script ends), serves this checkout's dashboard
 from that copy on a free port on localhost, and writes ``.review/<page>-1440.png`` and
-``.review/<page>-390.png`` for each path. The live database and the live
+``.review/<page>-390.png`` for each path, or one for each of ``--widths`` (``--widths 390,1024,1440,1920``
+for a pass over every page). The live database and the live
 dashboard are never touched. In a review sandbox the copy is the one the review
 was given (``.review/live.url``) and stays: run the script as often as you like,
 one run at a time. A picture stays until its own page is taken again.
@@ -19,6 +20,7 @@ own, or one found on the PATH.
 from __future__ import annotations
 
 import argparse
+import asyncio
 from pathlib import Path
 import re
 import os
@@ -36,7 +38,12 @@ from foreman.store.review_copy import (
     POSTGRES_COPY_FILE, copy_failure, make_review_copy,
 )
 
-WIDTHS = ((1440, 900), (390, 844))
+WIDTHS = (1440, 390)
+#: A window's height: a phone's, or a desktop's.
+PHONE_HEIGHT, DESKTOP_HEIGHT = 844, 900
+PHONE_WIDTH = 760
+#: Browsers that take pictures at once: a page mostly waits for its answers, and the server is shared with other work.
+AT_ONCE = 4
 BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 
 
@@ -142,6 +149,18 @@ def main_checkout(root: Path) -> Path:
     return (root / common.stdout.strip()).resolve().parent
 
 
+def parse_widths(text: str) -> tuple[int, ...]:
+    """``390,1024`` as numbers, for ``--widths``."""
+
+    try:
+        widths = tuple(dict.fromkeys(int(part) for part in text.split(",")))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"widths are whole numbers with commas between them, not {text!r}") from None
+    if any(not 200 <= width <= 4000 for width in widths):
+        raise argparse.ArgumentTypeError("a width is between 200 and 4000 pixels")
+    return widths
+
+
 def page_name(path: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-") or "root"
 
@@ -153,6 +172,10 @@ def main() -> int:
         "--db",
         default=None,
         help="The postgresql:// address of the database to copy (default: the database a review sandbox is given, .review/live.url, else $FOREMAN_DATABASE_URL, else the one `foreman db setup` configured).",
+    )
+    parser.add_argument(
+        "--widths", type=parse_widths, default=WIDTHS,
+        help="The widths of the window, with commas between them (default: 1440,390).",
     )
     parser.add_argument("--no-build", action="store_true", help="Use the bundle already built.")
     parser.add_argument(
@@ -189,7 +212,7 @@ def main() -> int:
         print(problem, file=sys.stderr)
         return 2
     try:
-        return serve_and_shoot(root, out, location, args.paths, signed_out=args.signed_out)
+        return serve_and_shoot(root, out, location, args.paths, signed_out=args.signed_out, widths=args.widths)
     finally:
         drop()
 
@@ -224,7 +247,44 @@ def preview_session(location: str) -> str:
     return f"{SESSION_COOKIE}={signed.secret}"
 
 
-def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str], *, signed_out: bool = False) -> int:
+async def take_pictures(
+    base: str, out: Path, paths: list[str], widths: tuple[int, ...], headers: dict[str, str], prefix: str = "",
+) -> None:
+    """A picture of each path at each width, by ``AT_ONCE`` browsers."""
+
+    from playwright.async_api import async_playwright
+
+    executable = next((shutil.which(name) for name in BROWSERS if shutil.which(name)), None)
+    options: dict[str, object] = {"executable_path": executable} if executable else {}
+    proxy = browser_proxy()
+    if proxy:
+        options["proxy"] = proxy
+    waiting = [(path, width) for path in paths for width in widths]
+
+    async def work(playwright) -> None:
+        # A browser of its own: whole-page pictures taken at once in one browser get pieces of each other.
+        browser = await playwright.chromium.launch(**options)
+        context = await browser.new_context(extra_http_headers=headers)
+        while waiting:
+            path, width = waiting.pop(0)
+            page = await context.new_page()
+            height = PHONE_HEIGHT if width <= PHONE_WIDTH else DESKTOP_HEIGHT
+            await page.set_viewport_size({"width": width, "height": height})
+            await page.goto(f"{base}{path}")
+            await page.wait_for_load_state("networkidle")
+            target = out / f"{prefix}{page_name(path)}-{width}.png"
+            await page.screenshot(path=str(target), full_page=True)
+            await page.close()
+            print(target)
+        await browser.close()
+
+    async with async_playwright() as playwright:
+        await asyncio.gather(*(work(playwright) for _ in range(min(AT_ONCE, len(waiting)))))
+
+
+def serve_and_shoot(
+    root: Path, out: Path, location: str, paths: list[str], *, signed_out: bool = False, widths: tuple[int, ...] = WIDTHS,
+) -> int:
     # The address (with its password) goes by environment, not by argument,
     # which ``ps`` would show.
     env = {k: v for k, v in os.environ.items() if k not in ("FOREMAN_DB", DATABASE_URL_ENV)}
@@ -247,8 +307,6 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str], *, s
         print(f"Could not migrate the copy of the database:\n{migrated.stderr or migrated.stdout}", file=sys.stderr)
         return 1
 
-    from playwright.sync_api import sync_playwright
-
     cookie = preview_session(location)
     port = free_port()
     log = (out / "dashboard.log").open("w")
@@ -263,28 +321,10 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str], *, s
             log.flush()
             print((out / "dashboard.log").read_text(encoding="utf-8")[-2000:], file=sys.stderr)
             raise
-        executable = next((shutil.which(name) for name in BROWSERS if shutil.which(name)), None)
-        with sync_playwright() as playwright:
-            options = {"executable_path": executable} if executable else {}
-            proxy = browser_proxy()
-            if proxy:
-                options["proxy"] = proxy
-            browser = playwright.chromium.launch(**options)
-            # Sent as a header: the cookie is Secure, and this page is plain http.
-            headers = {} if signed_out else {"Cookie": cookie}
-            signed_in = browser.new_context(extra_http_headers=headers)
-            for path in paths:
-                for width, height in WIDTHS:
-                    page = signed_in.new_page()
-                    page.set_viewport_size({"width": width, "height": height})
-                    page.goto(f"http://127.0.0.1:{port}{path}")
-                    page.wait_for_load_state("networkidle")
-                    name = ("signed-out-" if signed_out else "") + page_name(path)
-                    target = out / f"{name}-{width}.png"
-                    page.screenshot(path=str(target), full_page=True)
-                    page.close()
-                    print(target)
-            browser.close()
+        # Sent as a header: the cookie is Secure, and this page is plain http.
+        headers = {} if signed_out else {"Cookie": cookie}
+        prefix = "signed-out-" if signed_out else ""
+        asyncio.run(take_pictures(f"http://127.0.0.1:{port}", out, paths, widths, headers, prefix))
     finally:
         server.terminate()
         server.wait(timeout=10)

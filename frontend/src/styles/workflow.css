@@ -225,9 +225,7 @@
 
 @media (max-width: 760px) {
   .table.table--lines > tbody > tr > .wf-steps__by:has(.mono) {
-    order: 3;
     flex: 1 1 100%;
-    text-align: left;
   }
 }
 

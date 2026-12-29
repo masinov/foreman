@@ -1140,16 +1140,17 @@ class TestBacklogFindingsAndNotes:
                     const boxes = [...range.getClientRects()].filter((box) => box.width);
                     return [Math.min(...boxes.map((box) => box.left)), Math.max(...boxes.map((box) => box.right))];
                 });
-                // A kept note ends with who and when, together at the row's end (21-notes.html).
-                const end = table.caption.textContent === "Kept notes" ? words.length - 3 : words.length - 1;
+                // A kept note ends with who and when, together at the row's end (21-notes.html), and so does a task of the Backlog.
+                const end = words.length - ({ "Kept notes": 3, Backlog: 2 }[table.caption.textContent] ?? 1);
                 return words.slice(1, end).map((at, n) => Math.round(at[0] - words[n][1]));
             })""")
             assert gaps and max(gaps) <= 320, (table, gaps)
 
     @pytest.mark.parametrize("width", [1920, 1440, 1024])
-    def test_a_kept_note_ends_with_who_and_when(self, page: Page, live_dashboard_url: str, width: int) -> None:
-        self._open(page, live_dashboard_url, "notes", width)
-        assert page.get_by_role("table", name="Kept notes").evaluate("""(table) => [...table.tBodies[0].rows].every((row) => {
+    @pytest.mark.parametrize("tab, table", [("notes", "Kept notes"), ("backlog", "Backlog")])
+    def test_a_row_ends_with_who_and_when(self, page: Page, live_dashboard_url: str, tab: str, table: str, width: int) -> None:
+        self._open(page, live_dashboard_url, tab, width)
+        assert page.get_by_role("table", name=table).evaluate("""(table) => [...table.tBodies[0].rows].every((row) => {
             const at = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return words.getBoundingClientRect(); };
             const [who, when] = [...row.cells].slice(-2).map(at), end = row.getBoundingClientRect().right;
             return end - when.right <= 25 && when.left - who.right <= 120 && when.left > who.right;
@@ -1202,7 +1203,7 @@ class TestBacklogFindingsAndNotes:
         assert 20 < title.bounding_box()["height"] <= 20 * lines
         rows = page.locator(".findings__table > tbody > tr").evaluate_all(
             "(rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height))")
-        assert rows <= 20 * lines + (14 if width > 390 else 36)
+        assert rows <= 20 * lines + (14 if width > 390 else 38)
         words = page.get_by_text(re.compile("LAST WORDS$"))
         opened = page.get_by_role("complementary", name="The opened finding")
         title.focus()
@@ -1526,7 +1527,7 @@ class TestSettingsWorkflowsAndMachines:
     @pytest.mark.parametrize(("width", "names", "fields"), [
         (1920, [39, 873], [225, 1059]),
         (1440, [39, 633], [225, 819]),
-        (1024, [39, 425], [181, 225, 567]),
+        (1024, [39, 425], [163, 225, 549]),
     ])
     def test_the_fields_of_every_group_are_in_two_columns(
         self, page: Page, live_dashboard_url: str, width: int, names: list[int], fields: list[int]
@@ -1967,6 +1968,16 @@ class TestTheLook:
             seen.pop("blocks")
             broken.update({f"{rule} at {width}": found for rule, found in seen.items() if found})
         assert broken == {}
+
+    def test_a_title_cut_on_one_line_and_a_row_with_two_gaps_are_found(self, page: Page, live_dashboard_url: str) -> None:
+        """The two rules hold the other pages only if they see a fault that is there."""
+        self._open(page, live_dashboard_url, "a sprint", 1920)
+        seen = look_support.measure(page)
+        assert (seen["cut"], seen["apart"]) == ([], [])
+        page.add_style_tag(content=".cell-line--title > a { display: block !important; max-width: 40px; white-space: nowrap !important; }")
+        assert look_support.measure(page)["cut"]
+        page.add_style_tag(content="main td:nth-child(4) { transform: translateX(400px); } main td:nth-child(n + 5) { transform: translateX(800px); }")
+        assert look_support.measure(page)["apart"]
 
     @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside the Manager"])
     def test_a_band_with_no_room_goes_on_on_another_line(self, page: Page, live_dashboard_url: str, beside: bool) -> None:

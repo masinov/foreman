@@ -43,7 +43,7 @@ function ViewMenu({ sprintId, view }) {
   ];
   const shown = items.find((item) => item.current).label;
   return (
-    <Menu label="View" trigger={shown} triggerLabel={`View: ${shown}`} triggerClassName="menu__trigger--ghost" items={items} />
+    <Menu label="View" trigger={shown} triggerLabel={`View: ${shown}`} triggerClassName="menu__trigger--button" items={items} />
   );
 }
 
