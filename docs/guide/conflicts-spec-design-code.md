@@ -592,7 +592,9 @@ were then.
   FOR-413's bullet says of filters, groups, what is opened and the sentence of an empty list no longer holds: each is in the list's
   block. **Notes** (drawing 21): the kept notes about machines are in Kept with the others, not in a block beside the
   list, because the filter "Machines" filters them. **Resources**: the choice of a project and of a place is the first row of the list, and how many workers
-  do what is at that row's right; before, both were outside it. **An opened task or finding** has its key on its band and its title as its first line.
+  do what is at that row's right; before, both were outside it. **A project's workflow** (drawing 13 has its
+  drawing and its Steps apart): its steps, what its merge requires and its roles are in the block of the drawing, because "Show
+  a task's path" on that block's band changes them all; which workflow is used comes after it (FOR-390's order no longer holds). **An opened task or finding** has its key on its band and its title as its first line.
   **A sprint's Activity** names its days as a project's does. **The form of drawing 18** keeps
   its title for a screen reader where its button says the same: it is the only thing on its page. Settings' General
   is a form of several blocks, so Save and Discard stand under them on the page.

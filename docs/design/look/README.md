@@ -114,7 +114,8 @@ real browser, with data that fills it and with none, at 1440 and at 390px, and f
 on: a tab bar in a block, a filter or a pager apart from its list, a block without a title that is not
 the open tab's one list, a block that holds only controls, a heading that repeats the
 page's title or the tab, a block in a block, text outside every block, items side by side, and a block
-taller than what it holds.
+taller than what it holds. A filter is whatever a person chooses with, also where the page does not
+say so: each is used, and may change no block but its own.
 
 ## What waits for a person
 

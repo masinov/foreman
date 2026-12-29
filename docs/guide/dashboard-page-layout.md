@@ -38,6 +38,7 @@ Which component for what:
 | a list with a filter, groups or both | one `Section` with a `label`, and in it, in this order: `ControlLine`, a `Group` for each group, the `.empty` sentence, `ListPager` |
 | what is opened beside a list | `WithOpened`, with one `OpenedGroup`; its criteria, facts and buttons are each a `Part` of it |
 | what is picked under a list (a task's step) | one `Section`, its facts an `aside` in it |
+| a choice that changes more than a list (which task's path is laid over a workflow) | an action of the band of one `Section`, which holds all that it changes, each part a `Group` |
 | a button that makes something new in the open tab | `controls` of `Tabs`, or `TabControls` from inside the tab |
 
     <Section label="Findings">
@@ -430,8 +431,12 @@ the data that gives its blocks something to hold. Foreman's test step does not r
 the rules are in `tests/one_box_support.py`). It reads the routes from `app/routes.js`, so **a new route is measured without being
 added**, once with the records of `fill` and once with those of `bare`. A route with a parameter
 nobody knows fails until `FILLED` and `BARE` say what it is, and `fill` makes records for it. A fault is said with the page,
-the width, the rule and the block. It also uses every filter it finds: a filter that changes another block than its own is apart from its
-list. What a page has only with the rest of its address goes in `ALSO`, what somebody else sees in `INSTEAD`, and a list that was once in
+the width, the rule and the block. **A choice is held whether or not it says that it is a filter:** a field, a select, a pressed
+button, a box to tick or a menu with a current item is a fault when it stands on the page itself or on the tabs' line (the View menu apart). One in a block is used,
+each of its options from the page as it was opened, and is a fault when it changes another block than its own. What a form
+sends and a field in a table's row are left alone, and nothing is saved meanwhile. A link or a plain button that narrows a list
+says nothing of it and is not found: use the components above. The routes are read from entries that begin with `name` and `pattern`, each written out, on one line or on several; any
+other entry fails. What a page has only with the rest of its address goes in `ALSO`, what somebody else sees in `INSTEAD`, and a list that was once in
 several blocks in `BLOCKS`. A new rule gets its fault in `ON_PURPOSE`, which makes each on a page and asks that it is found.
 
     ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestOneThingOneBox
