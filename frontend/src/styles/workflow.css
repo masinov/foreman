@@ -9,6 +9,11 @@
 
 /* The drawing keeps its own size, so its words are read; past the frame it scrolls.
    The frame's width never comes from the drawing: in an opened row it widened the list. */
+/* What is said of the drawn workflow begins under it, in its block. */
+.wf-drawing + .group {
+  margin-top: var(--block-space-end);
+}
+
 .wf-drawing__frame {
   contain: inline-size;
   overflow-x: auto;

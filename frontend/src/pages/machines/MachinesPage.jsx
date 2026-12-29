@@ -1,4 +1,4 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
@@ -30,7 +30,7 @@ import { whenSet } from "../shared/workWords";
 import { CouldNotShow } from "../status/CouldNotShow";
 import { NothingHere } from "../status/NothingHere";
 import { NoProjectPage } from "../status/NoProjectPage";
-import { ProjectResource, ProjectResources } from "./ProjectResources";
+import { EVERYWHERE, PlaceFilter, ProjectResource, ProjectResources } from "./ProjectResources";
 import { seenWords, servesWords, updateWords, WORKER_STATES, workerState } from "./workerWords";
 
 import "../../styles/lists.css";
@@ -175,24 +175,19 @@ function WorkersTab({ workers, projectNames, placeholder, choice }) {
   );
 }
 
-function ResourcesTab({ resources, projectNames, placeholder, choice }) {
-  return (
-    <Section label="Shared resources">
-      <ControlLine label="Filter resources">{choice}</ControlLine>
-      {resources?.length === 0 ? (
-        <p className="empty">
-          No shared resources yet: add one at the server’s terminal with <Mono>foreman resource add</Mono>.
-        </p>
-      ) : (
-        <ResourceTable
-          caption="Shared resources"
-          resources={resources}
-          placeholder={placeholder}
-          projectNames={projectNames}
-          href={paths.machineResource}
-        />
-      )}
-    </Section>
+function SharedResources({ resources, projectNames, placeholder }) {
+  return resources?.length === 0 ? (
+    <p className="empty">
+      No shared resources yet: add one at the server’s terminal with <Mono>foreman resource add</Mono>.
+    </p>
+  ) : (
+    <ResourceTable
+      caption="Shared resources"
+      resources={resources}
+      placeholder={placeholder}
+      projectNames={projectNames}
+      href={paths.machineResource}
+    />
   );
 }
 
@@ -263,6 +258,7 @@ export function MachinesPage({ routeName }) {
   const projectId = query.get("project");
   const session = useResource(["session"], getSession);
   const workspace = useResource(["workspace"], getWorkspace);
+  const [where, setWhere] = useState(EVERYWHERE);
   const administrator = Boolean(session.data?.is_administrator);
   const projects = workspace.data?.projects ?? [];
   const projectNames = namesOf(projects);
@@ -282,20 +278,27 @@ export function MachinesPage({ routeName }) {
   let hrefOf = (project) => paths.machinesResources({ project, tab: onWaits && project ? "waits" : null });
   if (onWorkers) hrefOf = paths.machines;
   const choice = <ProjectChoice projects={projects} projectId={projectId} mayLeaveOpen={administrator} hrefOf={hrefOf} />;
+  // The resources are one block whatever project is chosen, so the choice stays where it is, with the focus.
   let content = null;
-  if (session.data && !administrator && !projectId) {
+  let label = LISTS;
+  if (onWorkers) content = <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} choice={choice} />;
+  else if (session.data) {
+    let list = <p className="empty">{ADMINISTRATORS}</p>;
+    if (projectId) {
+      label = onWaits ? "Waits" : LISTS;
+      list = <ProjectResources projectId={projectId} filter={where} waits={onWaits} />;
+    } else if (administrator) {
+      label = "Shared resources";
+      list = <SharedResources resources={shared.data} projectNames={projectNames} placeholder={placeholder} />;
+    }
     content = (
-      <Section label={LISTS}>
-        <ControlLine label="Filter resources">{choice}</ControlLine>
-        <p className="empty">{ADMINISTRATORS}</p>
+      <Section label={label}>
+        <ControlLine label="Filter resources">
+          {choice}
+          {projectId ? <PlaceFilter chosen={where} onChoose={setWhere} /> : null}
+        </ControlLine>
+        {list}
       </Section>
-    );
-  } else if (projectId && !onWorkers && session.data) content = <ProjectResources projectId={projectId} choice={choice} waits={onWaits} />;
-  else if (administrator) {
-    content = onWorkers ? (
-      <WorkersTab workers={present} projectNames={projectNames} placeholder={placeholder} choice={choice} />
-    ) : (
-      <ResourcesTab resources={shared.data} projectNames={projectNames} placeholder={placeholder} choice={choice} />
     );
   }
   const error = session.error || (administrator && (onWorkers || !projectId) ? read.error : null);

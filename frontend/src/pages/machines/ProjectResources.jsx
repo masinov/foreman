@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT } from "../../api/notes";
@@ -7,7 +7,7 @@ import { listProjectResources, PLACES } from "../../api/resources";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { ControlLine, FilterGroup } from "../../ui/ControlLine";
+import { FilterGroup } from "../../ui/ControlLine";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { CouldNotShow } from "../status/CouldNotShow";
@@ -20,8 +20,10 @@ import { OrderTable, ResourceDetails, ResourceTable, Unconfirmed, WaitsTable } f
 
 import "../../styles/resources.css";
 
+export const EVERYWHERE = "all";
+
 const FILTERS = [
-  { key: "all", label: "All" },
+  { key: EVERYWHERE, label: "All" },
   { key: PLACES.project, label: "Project" },
   { key: PLACES.server, label: "Server" },
   { key: PLACES.worker, label: "Workers" },
@@ -41,33 +43,28 @@ function useProjectResources(projectId) {
  * The workspace's Resources narrowed to one project: its own, and the server's
  * and the workers' its steps may hold, so that what it waits for is read in
  * one place. Read only (ADR-0017). `waits` shows how long each kept its steps
- * waiting instead of who holds it now. `choice` is which project it is, the
- * first of what the list is filtered by.
+ * waiting instead of who holds it now. `filter` is where they are
+ * (`PlaceFilter`). The list's block is the page's, which is the same whatever it is narrowed to.
  */
-export function ProjectResources({ projectId, choice, waits }) {
+export function ProjectResources({ projectId, filter, waits }) {
   const resources = useProjectResources(projectId);
   const placeholder = useDelayedFlag(resources.loading && !resources.data);
-  const [filter, setFilter] = useState("all");
-  const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
+  const shown = (resources.data ?? []).filter((resource) => filter === EVERYWHERE || resource.place === filter);
   const href = (resource) => paths.projectResource(projectId, resource);
-  let content = null;
   if (resources.error && !resources.data) {
-    content = (
+    return (
       <p className="notice notice--error" role="alert">
         {resources.error}
       </p>
     );
-  } else if (!waits) content = <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
-  else if (resources.data) content = <Waits resources={resources.data} shown={shown} href={href} />;
-  return (
-    <Section label={waits ? "Waits" : "Resources"}>
-      <ControlLine label="Filter resources">
-        {choice}
-        <FilterGroup label="Where" options={FILTERS} chosen={filter} onChoose={setFilter} />
-      </ControlLine>
-      {content}
-    </Section>
-  );
+  }
+  if (!waits) return <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
+  return resources.data ? <Waits resources={resources.data} shown={shown} href={href} /> : null;
+}
+
+/** Where a project's resources are that the list shows: its own, the server's or its workers'. */
+export function PlaceFilter({ chosen, onChoose }) {
+  return <FilterGroup label="Where" options={FILTERS} chosen={chosen} onChoose={onChoose} />;
 }
 
 /** The tab Resources: each resource with who holds it and who waits. */

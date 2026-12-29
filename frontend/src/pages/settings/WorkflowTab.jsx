@@ -10,6 +10,7 @@ import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { MoreMenu } from "../../ui/Menu";
 import { Mono } from "../../ui/Mono";
+import { Group } from "../../ui/Group";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { Table } from "../../ui/Table";
@@ -364,28 +365,26 @@ export function WorkflowTab({ projectId }) {
           label={laid ? `The workflow ${shown.id} with the path of ${laid.name}` : `The workflow ${shown.id}`}
           pathWords={laid ? `the path ${laid.name} took` : ""}
         />
-      </Section>
-
-      <Section id="workflow-steps" title="Steps">
-        <StepsTable
-          workflow={shown}
-          path={laid?.path ?? null}
-          pathHeader={laid ? `What ${laid.name} did` : ""}
-          decidedBy={decidedBy}
-          testCommand={effective.test_command}
-        />
+        {/* All that is said of the workflow that is drawn, which the choice of a task's path may change. */}
+        <Group id="workflow-steps" title="Steps">
+          <StepsTable
+            workflow={shown}
+            path={laid?.path ?? null}
+            pathHeader={laid ? `What ${laid.name} did` : ""}
+            decidedBy={decidedBy}
+            testCommand={effective.test_command}
+          />
+        </Group>
+        <Group id="workflow-finishing" title="What the merge requires">
+          <Requirements workflow={shown} enforced={definition.requirements_enforced} />
+        </Group>
+        <Group id="workflow-roles" title="Roles in this workflow">
+          <Roles roles={shown.roles} />
+        </Group>
       </Section>
 
       <Section id="workflow-chosen" title="Which workflow is used">
         <Chosen projectId={projectId} workflow={definition} effective={effective} />
-      </Section>
-
-      <Section id="workflow-finishing" title="What the merge requires">
-        <Requirements workflow={shown} enforced={definition.requirements_enforced} />
-      </Section>
-
-      <Section id="workflow-roles" title="Roles in this workflow">
-        <Roles roles={shown.roles} />
       </Section>
 
       {otherWorkflows.length ? (

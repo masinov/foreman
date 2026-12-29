@@ -82,7 +82,7 @@ describe("Resources narrowed to a project", () => {
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
   });
 
-  it("is chosen in the row of the tabs, and keeps the tab", async () => {
+  it("is chosen in the first row of the list, and keeps the tab", async () => {
     const other = worker("elsewhere", { project_ids: ["other"] });
     renderApp(PAGE, createFakeFetch(resourceRoutes({ workers: [worker("box"), other] })));
     const table = await screen.findByRole("table", { name: "Workers" });
@@ -96,6 +96,19 @@ describe("Resources narrowed to a project", () => {
     fireEvent.click(tabs()[1]);
     expect(await screen.findByRole("table", { name: "Resources" })).toBeInTheDocument();
     expect(here()).toBe(NARROWED);
+  });
+
+  it("keeps the focus on the choice, whichever list it leads to", async () => {
+    renderApp(`${PAGE}/resources`, createFakeFetch(resourceRoutes()));
+    await screen.findByRole("table", { name: "Shared resources" });
+    const choice = screen.getByLabelText("Project");
+    choice.focus();
+    fireEvent.change(choice, { target: { value: "foreman" } });
+    await screen.findByRole("table", { name: "Resources" });
+    expect(choice).toHaveFocus();
+    fireEvent.change(choice, { target: { value: "" } });
+    await screen.findByRole("table", { name: "Shared resources" });
+    expect(choice).toHaveFocus();
   });
 
   it("lets a member choose among their projects, and shows what each uses", async () => {
