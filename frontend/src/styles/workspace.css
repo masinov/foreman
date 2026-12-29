@@ -8,10 +8,14 @@
   -webkit-line-clamp: 2;
 }
 
-.recent__event {
+.recent__event--open {
+  display: inline;
+}
+
+.recent__line > :first-child {
   min-width: 0;
 }
 
-.aside-list__line > .recent__event + .figures {
+.recent__line > .figures {
   flex: none;
 }

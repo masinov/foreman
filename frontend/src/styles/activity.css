@@ -57,10 +57,6 @@
   color: var(--color-text-quiet);
 }
 
-.feed td.feed__project {
-  color: var(--color-text-secondary);
-}
-
 .feed td.feed__by {
   color: var(--color-text-quiet);
 }

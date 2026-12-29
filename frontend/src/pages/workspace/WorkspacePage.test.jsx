@@ -165,6 +165,24 @@ describe("WorkspacePage", () => {
     expect(rows()).toHaveLength(8);
   });
 
+  it("opens a reason in Recent whose row leads nowhere", async () => {
+    const routes = workspaceRoutes();
+    routes[RECENT_URL] = activityPage([
+      happened("work_blocked", { part: "holds", sprint_title: null, actor: "ana", detail: "release freeze" }),
+      happened("human.task_blocked", { part: "tasks", task_id: "task-stuck", task_key: "FOR-15", task_title: "Send triage events", actor: "ana", detail: "waits for the design" }),
+    ]);
+    renderApp("/dashboard", createFakeFetch(routes));
+    const [block, task] = within(await screen.findByRole("list", { name: "Recent" })).getAllByRole("listitem");
+    const reason = within(block).getByRole("button", { name: "Workspace blocked: release freeze" });
+    expect(reason).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(reason);
+    expect(reason).toHaveAttribute("aria-expanded", "true");
+    expect(within(block).getByText(/^Workspace blocked/)).toHaveClass("recent__event--open");
+    // The task has a page, which says the rest.
+    expect(within(task).queryByRole("button")).toBeNull();
+    expect(within(task).getByRole("link", { name: "FOR-15 Send triage events" })).toHaveAttribute("href", "/dashboard/tasks/task-stuck");
+  });
+
   it("has the machines and the spend beside them", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     const aside = await screen.findByRole("complementary", { name: "Machines, spend and recent activity" });

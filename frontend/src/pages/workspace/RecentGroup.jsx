@@ -15,7 +15,54 @@ import { describeActivity } from "../shared/feedWords";
 const RECENT_FIRST = 5;
 const RECENT_SHOWN = 10;
 
-/** What happened last in every project: what, when, to which task or sprint, where and by whom. */
+/**
+ * One thing that happened: what and when, to which task or sprint, where and by
+ * whom. What happened has two lines. The rest of its reason is on the page the
+ * row leads to; one that leads nowhere opens to it.
+ */
+function RecentItem({ item }) {
+  const [open, setOpen] = useState(false);
+  const row = describeActivity(item);
+  const about = [row.key, row.title].filter(Boolean).join(" ");
+  const event = (
+    <span className={`tone-${row.tone} recent__event${open ? " recent__event--open" : ""}`} title={row.why || undefined}>
+      {row.words}
+      {row.why ? `: ${row.why}` : ""}
+    </span>
+  );
+  return (
+    <li className="aside-list__item">
+      <div className="aside-list__line recent__line">
+        {row.why && !row.href ? (
+          <button type="button" className="row-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {event}
+          </button>
+        ) : (
+          event
+        )}
+        <Figures quiet title={formatDayTime(row.at)}>
+          {formatNear(row.at)}
+        </Figures>
+      </div>
+      {about ? (
+        <p className="cell-under recent__about">
+          {row.href ? (
+            <Link className="row-link" href={row.href} title={about}>
+              {about}
+            </Link>
+          ) : (
+            about
+          )}
+        </p>
+      ) : null}
+      <p className="cell-under" title={row.byTitle || undefined}>
+        {[row.project, row.by, row.detail].filter(Boolean).join(", ")}
+      </p>
+    </li>
+  );
+}
+
+/** What happened last in every project. */
 export function RecentGroup() {
   const { data, error } = useResource(["activity", "workspace"], (client, options) =>
     listActivity(client, { parts: RECENT_PARTS, limit: RECENT_SHOWN, count: false, ...options }),
@@ -33,37 +80,9 @@ export function RecentGroup() {
       {data && !items.length ? <p className="empty">Nothing has happened yet.</p> : null}
       {items.length ? (
         <ul className="aside-list" aria-label="Recent">
-          {items.slice(0, all ? RECENT_SHOWN : RECENT_FIRST).map((item) => {
-            const row = describeActivity(item);
-            const about = [row.key, row.title].filter(Boolean).join(" ");
-            return (
-              <li key={`${item.source}:${item.id}`} className="aside-list__item">
-                <div className="aside-list__line">
-                  <span className={`tone-${row.tone} recent__event`} title={row.why || undefined}>
-                    {row.words}
-                    {row.why ? `: ${row.why}` : ""}
-                  </span>
-                  <Figures quiet title={formatDayTime(row.at)}>
-                    {formatNear(row.at)}
-                  </Figures>
-                </div>
-                {about ? (
-                  <p className="cell-under recent__about">
-                    {row.href ? (
-                      <Link className="row-link" href={row.href} title={about}>
-                        {about}
-                      </Link>
-                    ) : (
-                      about
-                    )}
-                  </p>
-                ) : null}
-                <p className="cell-under" title={row.byTitle || undefined}>
-                  {[row.project, row.by, row.detail].filter(Boolean).join(", ")}
-                </p>
-              </li>
-            );
-          })}
+          {items.slice(0, all ? RECENT_SHOWN : RECENT_FIRST).map((item) => (
+            <RecentItem key={`${item.source}:${item.id}`} item={item} />
+          ))}
         </ul>
       ) : null}
       {items.length > RECENT_FIRST ? (

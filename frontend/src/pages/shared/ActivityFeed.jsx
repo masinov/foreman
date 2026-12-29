@@ -48,12 +48,12 @@ function Happened({ row }) {
 }
 
 /**
- * What happened in a project or in all of them, newest first
+ * What happened in a project or in a sprint, newest first
  * (docs/design/look/11-activity.html): when, the thing's key, what happened, a
- * few figures and, at the row's end, who did it. `showProject` names the project
- * of each; `ofOneDay` is the rows of one day, with the time alone.
+ * few figures and, at the row's end, who did it. `ofOneDay` is the rows of one
+ * day, with the time alone.
  */
-export function ActivityFeed({ caption, items = [], showProject = false, ofOneDay = false, placeholderRows = null }) {
+export function ActivityFeed({ caption, items = [], ofOneDay = false, placeholderRows = null }) {
   const rows = items.map((item) => ({ id: `${item.source}:${item.id}`, ...describeActivity(item) }));
   // Each day is a table of its own, and their columns stand under one another.
   const columns = [
@@ -67,7 +67,6 @@ export function ActivityFeed({ caption, items = [], showProject = false, ofOneDa
         </Figures>
       ),
     },
-    showProject ? { key: "project", header: "Project", track: "max-content", className: "feed__project", render: (row) => row.project } : null,
     { key: "key", header: "Key", track: ofOneDay ? "minmax(var(--activity-key-width), max-content)" : "max-content", render: (row) => (row.key ? <Figures quiet>{row.key}</Figures> : "") },
     {
       key: "happened",
