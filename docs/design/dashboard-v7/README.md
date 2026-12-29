@@ -11,8 +11,10 @@ drawing is history: see "Screens".
 
 **The left bar, Resources and Notes were revised on 2026-12-27** by the owner:
 "Second round, 2026-12-27" below wins over what the rest of this file says of
-the bar, the strip, the path, Resources, Machines and workers, Notes and the
-project's page.
+the bar, the strip, the path, Resources, Machines and workers and Notes.
+
+**A project's pages were revised on 2026-12-29** by the owner: "Third round,
+2026-12-29" below wins over everything else here, the second round included.
 
 **The frame was revised on 2026-12-23** (FOR-338): the left bar, the strip and
 the tree below replace the breadcrumb as the structure, the project page's two
@@ -100,6 +102,38 @@ Docs and Statistics have only their place in the tree so far.
 Four levels: workspace, project, sprint, task. The **bar** on the left is a
 tree of them and is the navigation; the **path** in the strip says where the
 page is in that tree.
+
+### Third round, 2026-12-29
+
+Decided by the owner (`docs/directions/one-page-per-level-one-box-per-thing.md`),
+drawn in `docs/design/look/`.
+
+```
+All                                Inside a project
+  Projects                           All projects      the way back
+  Resources                          [project's name]  the switcher
+  Roles and workflows                Sprints
+  People                             Backlog           tabs: Tasks | Findings
+  Settings                           Activity
+                                     Settings          tabs: General | Workflow | Roles | People | Notes
+```
+
+- **A project has no Overview.** It opens on **Sprints**, which holds Needs you, the
+  current sprint (goal, figures, the tasks that run, with the last thing each agent
+  said), the next sprints with New sprint and their order, the last finished
+  sprints, whether `main` passes its tests, the machines working for the project,
+  and in the top bar the project's work (Working, Start worker, Pause). "All 10
+  tasks" leads to the sprint, "All 11" to **Finished sprints**, a page inside
+  Sprints with the goal and figures of each.
+- **Sprints in the bar** leads to that page, also while a sprint is active. A sprint
+  and a task keep it selected.
+- **Addresses.** `/dashboard/projects/{id}` is Sprints. `.../sprints`, which was the
+  list, leads to it, and addresses linked before keep working.
+- **A sprint's title is on its page,** above its goal; the top bar has the way back.
+  Under way, To do and Done are groups of one list.
+- **A task** keeps its five tabs. What its running step is doing is on that step's
+  row, and there is no "Now" beside it.
+- **Overview** is the name of a task's first tab and of nothing else.
 
 ### Second round, 2026-12-27
 

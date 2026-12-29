@@ -188,3 +188,20 @@ rules are in `docs/design/look/README.md` ("The second round") and
   project's Settings.
 - Addresses that were linked before keep working: they lead to the page that
   holds the same thing now.
+
+## Amendment, 2026-12-29 (the third round)
+
+Decided by the owner (`docs/directions/one-page-per-level-one-box-per-thing.md`).
+The rules are in `docs/design/look/README.md`, written anew, and in
+`docs/design/dashboard-v7/README.md` ("Third round, 2026-12-29").
+
+- One page per level: Projects, a project (Sprints), a sprint, a task. The project's
+  Overview of 2026-12-27 goes, and with it "Sprints" as a second list. Decision 6's
+  address `/dashboard/projects/{id}` is Sprints again.
+- Each thing on a page is one block with a border and the same title band. This
+  replaces the amendment of 2026-12-26 ("nothing is tinted to group it, lines part
+  groups") and the band from edge to edge of 2026-12-27.
+- The frame has a pattern, served by Foreman as its own files or in its stylesheet.
+  The blocks have none.
+- What of "one thing, one box" can be measured is held by an automatic test of the
+  frontend, not by a reviewer's eye alone.

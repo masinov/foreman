@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="464" height="464" viewBox="0 0 464 464" fill="none">
+  <!-- The band of the sign-in page: repeats both ways from the middle of the window; 232px on a phone. -->
+  <path stroke="#142c40" stroke-width="2.89" d="M144 0A144 144 0 0 1 0 144"/>
+  <path stroke="#193952" stroke-width="3.69" d="M166 0A166 166 0 0 1 0 166"/>
+  <path stroke="#1d4563" stroke-width="4.49" d="M188 0A188 188 0 0 1 0 188"/>
+  <path stroke="#225175" stroke-width="5.29" d="M210 0A210 210 0 0 1 0 210"/>
+  <path stroke="#265d87" stroke-width="6.09" d="M232 0A232 232 0 0 1 0 232"/>
+  <path stroke="#225175" stroke-width="5.29" d="M254 0A254 254 0 0 1 0 254"/>
+  <path stroke="#1d4563" stroke-width="4.49" d="M276 0A276 276 0 0 1 0 276"/>
+  <path stroke="#193952" stroke-width="3.69" d="M298 0A298 298 0 0 1 0 298"/>
+  <path stroke="#142c40" stroke-width="2.89" d="M320 0A320 320 0 0 1 0 320"/>
+  <path stroke="#142c40" stroke-width="2.89" d="M320 464A144 144 0 0 1 464 320"/>
+  <path stroke="#193952" stroke-width="3.69" d="M298 464A166 166 0 0 1 464 298"/>
+  <path stroke="#1d4563" stroke-width="4.49" d="M276 464A188 188 0 0 1 464 276"/>
+  <path stroke="#225175" stroke-width="5.29" d="M254 464A210 210 0 0 1 464 254"/>
+  <path stroke="#265d87" stroke-width="6.09" d="M232 464A232 232 0 0 1 464 232"/>
+  <path stroke="#225175" stroke-width="5.29" d="M210 464A254 254 0 0 1 464 210"/>
+  <path stroke="#1d4563" stroke-width="4.49" d="M188 464A276 276 0 0 1 464 188"/>
+  <path stroke="#193952" stroke-width="3.69" d="M166 464A298 298 0 0 1 464 166"/>
+  <path stroke="#142c40" stroke-width="2.89" d="M144 464A320 320 0 0 1 464 144"/>
+</svg>
