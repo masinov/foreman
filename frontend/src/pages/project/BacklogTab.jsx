@@ -260,7 +260,12 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
     { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine title>{link(task)}</CellLine> },
     ...(tight
       ? []
-      : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),
+      : [
+          // Who filed it and when end the row together: what is left is before them.
+          { key: "type", header: "Type", track: REST_BEFORE, render: (task) => <span className="quiet">{humanize(task.task_type)}</span> },
+          { ...byColumn, track: BESIDE },
+          { ...dateColumn, track: BESIDE },
+        ]),
   ];
   const rowState = { selected: isOpened, onRowClick: open };
 
