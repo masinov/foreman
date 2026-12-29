@@ -141,8 +141,9 @@ def add_worker(
 
 
 def enrol_worker(store: ForemanStore, token: str, *, now: Clock = _utc_now) -> EnrolledWorker:
-    """Exchange a one-time token for the worker's own credential."""
+    """Exchange a one-time token for the worker's own credential. A copy of the database takes no worker."""
 
+    store.refuse_on_a_copy()
     refusal = WorkerRefused(
         "This enrol token is not known, was used already or has expired. "
         "Add the worker again on the server (`foreman worker add`)."
@@ -180,8 +181,13 @@ def revoke_worker(store: ForemanStore, name: str, *, now: Clock = _utc_now) -> W
 def worker_of_credential(
     store: ForemanStore, presented: str | None, *, now: Clock = _utc_now
 ) -> Worker | None:
-    """The worker a credential is, noting that it was seen; ``None`` for any other."""
+    """The worker a credential is, noting that it was seen; ``None`` for any other.
 
+    Every request a worker makes for itself begins here, so on a copy of the
+    database it is refused (``DatabaseCopyError``) before it is offered a step.
+    """
+
+    store.refuse_on_a_copy()
     text = (presented or "").strip()
     if not text.startswith(WORKER_CREDENTIAL_PREFIX):
         return None

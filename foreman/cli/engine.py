@@ -11,7 +11,7 @@ from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
 from ..api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
 from ..definitions.roles import BACKENDS
 from ..definitions.usable import project_unusable, unusable_message
-from ..domain.errors import EngineCommandInterrupt
+from ..domain.errors import DatabaseCopyError, EngineCommandInterrupt
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
 from ..engine.orchestrator import ForemanOrchestrator
@@ -51,6 +51,21 @@ from .remote import api_call_or_print, quote_segment, resolve_api_client
 CONTINUES_ENV = "FOREMAN_ENGINE_CONTINUES"
 
 
+def _refused_on_a_copy(store: ForemanStore) -> bool:
+    """Whether the database is a copy, which no engine runs on; says so when it is.
+
+    Asked before anything else is read: a refusal further on (the schema's)
+    writes to the project's log, which is in the real checkout.
+    """
+
+    try:
+        store.refuse_on_a_copy()
+    except DatabaseCopyError as exc:
+        print(str(exc), file=sys.stderr)
+        return True
+    return False
+
+
 def handle_run(args: argparse.Namespace) -> int:
     """Handle ``foreman run``."""
 
@@ -62,6 +77,8 @@ def handle_run(args: argparse.Namespace) -> int:
         configure_json_logging()
 
     with ForemanStore(db_path) as store:
+        if _refused_on_a_copy(store):
+            return EXIT_SCHEMA_REFUSED
         store.initialize()
         project = resolve_project_or_print(store, args.project_id)
         if project is None:
@@ -232,6 +249,8 @@ def handle_serve(args: argparse.Namespace) -> int:
     code_watch = None if args.once else watch_this_program(_serve_arguments(args))
 
     with ForemanStore(db_path) as store:
+        if _refused_on_a_copy(store):
+            return EXIT_SCHEMA_REFUSED
         try:
             store.check_schema()
         except SchemaVersionError as exc:
@@ -285,6 +304,8 @@ def _check_serve(args: argparse.Namespace, db_path: str) -> int:
     """
 
     with ForemanStore(db_path) as store:
+        if _refused_on_a_copy(store):
+            return EXIT_SCHEMA_REFUSED
         try:
             store.check_schema()
         except SchemaVersionError as exc:

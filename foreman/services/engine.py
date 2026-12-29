@@ -99,9 +99,11 @@ class EngineService(Service):
         here either; Start sprint does (ADR-0043).
 
         When no worker holds the project, a detached ``foreman serve`` is
-        spawned, the single-machine fallback.
+        spawned, the single-machine fallback. On a copy of the database both
+        are refused (``DatabaseCopyError``), before anything is queued.
         """
 
+        self.store.refuse_on_a_copy()
         project = self.store.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project not found: {project_id}")

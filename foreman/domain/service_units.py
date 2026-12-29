@@ -47,8 +47,9 @@ ENV_FILE_NAME = "server.env"
 MARKER = "# Written by `foreman service install`; run it again to rewrite this file."
 
 #: Exit status of a ``foreman serve`` or ``foreman dashboard`` that refused the
-#: database's schema (``foreman.cli.common.EXIT_SCHEMA_REFUSED``). Restarting
-#: cannot fix it, so systemd does not.
+#: database's schema, or of an engine that refused a copy of the database
+#: (``foreman.cli.common.EXIT_SCHEMA_REFUSED``). Restarting cannot fix either,
+#: so systemd does not.
 SCHEMA_REFUSED_STATUS = 78
 #: Seconds between starts. There is no start limit (``StartLimitIntervalSec=0``):
 #: a user unit cannot be ordered after the system's database, and an engine

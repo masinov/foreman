@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from ..domain.errors import ForemanError
+from ..domain.errors import DatabaseCopyError, ForemanError
 from ..domain.gateway import (
     WITHHELD_HOST_PREFIXES,
     gateway_path,
@@ -53,7 +53,7 @@ Call = Callable[..., dict[str, Any]]
 
 
 class WorkerStopped(ForemanError):
-    """The worker cannot go on: the server does not know its credential any more."""
+    """The worker cannot go on: the server does not know its credential any more, or serves a copy."""
 
 
 class _StepChannel:
@@ -330,6 +330,8 @@ class Worker:
                     f"The server does not accept this worker's credential: {exc} "
                     "It was revoked, or this machine was never enrolled there."
                 ) from exc
+            if exc.code == DatabaseCopyError.code:
+                raise WorkerStopped(str(exc)) from exc
             logger.warning("Asking for a step failed (%s); trying again.", exc)
             self._sleep(RETRY_SECONDS)
             return None

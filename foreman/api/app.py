@@ -29,6 +29,7 @@ from .assets import (
     normalize_frontend_dev_url,
 )
 from ..domain.api_tokens import looks_like_api_token
+from ..domain.errors import DatabaseCopyError
 from ..domain.gateway import looks_like_gateway_token
 from .guard import SAFE_METHODS, browser_request_violation
 from ..mutations import NotAllowed
@@ -510,6 +511,10 @@ def _add_error_envelope(app: FastAPI) -> None:
     @app.exception_handler(WorkerRefused)
     async def handle_worker_refused(_: Request, exc: WorkerRefused) -> JSONResponse:
         return JSONResponse(_error_body(str(exc), "conflict"), status_code=409)
+
+    @app.exception_handler(DatabaseCopyError)
+    async def handle_database_copy(_: Request, exc: DatabaseCopyError) -> JSONResponse:
+        return JSONResponse(_error_body(str(exc), exc.code), status_code=409)
 
     @app.exception_handler(NotAllowed)
     async def handle_not_allowed(_: Request, exc: NotAllowed) -> JSONResponse:
