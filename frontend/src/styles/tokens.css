@@ -214,6 +214,7 @@
   --placeholder-bar-width: 60%;
   --details-width: 300px;
   --opened-width: 352px;
+  --opened-list-width: 418px;
   --details-label-width: 92px;
   /* A phone's list whose rows are a name and what is beside it. */
   --phone-label-width: 100px;
@@ -293,6 +294,8 @@
   --bar-width: 232px;
   --path-step-min: 44px;
   --strip-title-min: 72px;
+  /* The search as its icon alone, and the longest name of the side bar's button. */
+  --strip-right-min: 130px;
   --search-width: 280px;
   --bar-padding: 20px;
   --node-height: 30px;
@@ -371,7 +374,7 @@
   /* The number or the tick of a criterion. */
   --criteria-mark-width: 16px;
 
-  --steps-step-width: 112px;
+  --steps-step-width: 108px;
   --steps-by-width: 96px;
   --steps-took-width: 72px;
   --steps-spend-width: 56px;
@@ -392,6 +395,7 @@
     --node-height: var(--node-height-touch);
     --switcher-height: var(--node-height-touch);
     --arcs-sign-in-size: 232px;
+    --rows-space: 9px;
     --diff-number-width: 40px;
     --diff-number-padding: 2px;
     --board-column-width: 280px;

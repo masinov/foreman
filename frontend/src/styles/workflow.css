@@ -181,6 +181,18 @@
   max-width: 100%;
 }
 
+/* The workflow's name, then on a line of its own the task whose path is shown. */
+@media (max-width: 760px) {
+  .section > .section-heading:has(.wf-choice) {
+    flex-wrap: wrap;
+    padding-block: var(--space-1);
+  }
+
+  .section-heading__actions > .wf-choice {
+    flex: 1 1 100%;
+  }
+}
+
 .wf-lines {
   display: flex;
   flex-direction: column;

@@ -128,7 +128,7 @@ describe("contrast", () => {
     for (const file of Object.keys(import.meta.glob("./*.css")).filter((name) => name !== "./tokens.css")) {
       for (const [, selector, body] of read(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/--color-needs/.test(body)) users.push(selector.trim());
     }
-    expect(users).toEqual([".section--needs", ".section--needs > .section-heading"]);
+    expect(users).toEqual([".section--needs", ".section.section--needs > .section-heading"]);
   });
 
   it("quiet text turns secondary wherever a rule sets one of the lighter grounds", () => {

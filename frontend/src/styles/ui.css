@@ -25,10 +25,18 @@
   background: var(--color-raised-hover);
 }
 
-.button:disabled,
-.button[aria-disabled="true"] {
-  opacity: var(--opacity-disabled);
+/* What cannot be pressed now has no ground of its own, and its words can be read. */
+.button.button:disabled,
+.button.button[aria-disabled="true"],
+.menu__trigger.menu__trigger--button:disabled {
+  border-color: var(--color-line);
+  background: none;
+  color: var(--color-text-quiet);
   cursor: default;
+}
+
+.button.button--ghost:disabled {
+  border-color: transparent;
 }
 
 /* The words give the button its baseline, not the icon before them. */
@@ -341,7 +349,7 @@
   background: var(--color-needs);
 }
 
-.section--needs > .section-heading {
+.section.section--needs > .section-heading {
   border-color: var(--color-needs-line);
   background: var(--color-needs-band);
 }
@@ -374,7 +382,8 @@
 }
 
 .with-details.with-opened--open {
-  grid-template-columns: minmax(0, 1fr) var(--opened-width);
+  /* What is opened gives way before the columns of the list do. */
+  grid-template-columns: minmax(var(--opened-list-width), 1fr) minmax(0, var(--opened-width));
 }
 
 .with-opened__aside {
@@ -532,7 +541,12 @@
   color: var(--color-text-secondary);
 }
 
-/* A block's action is words only in its band. */
+/* A block's action is words only in its band; the last one's end on the text's right edge. */
+.section-heading__actions > .button--ordinary,
+.section-heading__actions > .button--ghost {
+  padding-inline: calc(var(--space-2) - var(--line-width));
+}
+
 .section-heading__actions > .button--ordinary:not(:hover, [aria-pressed="true"]),
 .section-heading__actions > .menu > .menu__trigger:not(:hover, [aria-expanded="true"]) {
   border-color: transparent;
@@ -540,8 +554,8 @@
   color: var(--color-text-secondary);
 }
 
-/* A fact that ends the band stands on the text's right edge, as a button's words do. */
-.section-heading__actions > :last-child:not(.button, .copy, .menu, .select, .select-with-icon) {
+/* So does a fact. */
+.section-heading__actions > :last-child:not(.button, .band-link, .copy, .menu, .select, .select-with-icon) {
   margin-right: calc(var(--block-padding) - var(--band-padding-end));
 }
 
@@ -695,6 +709,12 @@
   .control-line__actions {
     flex: 1 1 100%;
   }
+
+  /* Facts and names that lead somewhere are as far apart as a finger needs. */
+  .details-list,
+  .detail-refs {
+    row-gap: var(--space-4);
+  }
 }
 
 /* Facts as label and value, one per row, close to each other. */
@@ -830,7 +850,7 @@
 /* What a row is about is its strongest text, a link or not. */
 .table .row-link,
 .table .row-name:not(.quiet),
-.table .row-subject {
+.table .row-subject:not(th) {
   color: var(--color-text-strong);
   font-weight: var(--font-weight-medium);
 }
@@ -1060,7 +1080,7 @@
   .table.table--lines > tbody > tr > .table__cell--opens {
     order: 1;
     align-self: center;
-    margin-block: calc(-1 * var(--space-1));
+    margin-top: calc(-1 * var(--space-1));
     margin-right: calc(-1 * var(--icon-gap));
   }
 
@@ -1279,7 +1299,7 @@ button.row-link:disabled {
 }
 
 .menu__trigger:disabled {
-  opacity: var(--opacity-disabled);
+  color: var(--color-text-quiet);
   cursor: default;
 }
 
@@ -1465,8 +1485,8 @@ button.row-link:disabled {
 }
 
 .dialog__close:disabled {
+  color: var(--color-text-quiet);
   cursor: default;
-  opacity: var(--opacity-disabled);
 }
 
 .dialog__description {
@@ -1505,6 +1525,7 @@ button.row-link:disabled {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: var(--block-gap);
 }
 
 .centred__column {
@@ -1512,6 +1533,12 @@ button.row-link:disabled {
   flex-direction: column;
   width: 100%;
   max-width: var(--centred-card-width);
+}
+
+@media (max-width: 760px) {
+  .centred__column:has(> .section) {
+    max-width: none;
+  }
 }
 
 .centred__foot {
@@ -1669,10 +1696,6 @@ legend.field__label {
   pointer-events: none;
 }
 
-.unit-input > .field__input:disabled + .unit-input__unit {
-  opacity: var(--opacity-disabled);
-}
-
 .field__input::placeholder {
   color: var(--color-text-quiet);
   opacity: 1;
@@ -1683,7 +1706,8 @@ legend.field__label {
 }
 
 .field__input:disabled {
-  opacity: var(--opacity-disabled);
+  border-color: transparent;
+  color: var(--color-text-quiet);
 }
 
 /* A field one types into has the focus's border and ring however it got it. */
@@ -1965,6 +1989,76 @@ label > .checkbox {
   :is(.expander, .button.expander, .table .button.expander) {
     align-items: center;
     min-height: var(--control-height-touch);
+  }
+}
+
+/* What a finger touches is as high as a button, however low its words are: the area
+   lies over the line and moves nothing (docs/design/look/README.md, "On a phone"). */
+@media (max-width: 760px) {
+  :is(
+    .row-link,
+    .band-link,
+    .needs-you__others,
+    .file-pick,
+    .wf-link,
+    .timeline__open,
+    .board__fold,
+    .work-status__toggle,
+    .checkbox,
+    .section-heading__fold,
+    .details-list a
+  ) {
+    position: relative;
+  }
+
+  :is(
+    .row-link,
+    .band-link,
+    .needs-you__others,
+    .file-pick,
+    .wf-link,
+    .timeline__open,
+    .board__fold,
+    .work-status__toggle,
+    .checkbox,
+    .section-heading__fold,
+    .details-list a
+  )::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: max(100%, var(--control-height-touch));
+    transform: translateY(-50%);
+  }
+
+  /* Of two lines that each lead somewhere, one is reached from above and the other from below. */
+  :is(.cell-line, .work__name) > .row-link::after,
+  .cell-line .work-status__toggle::after {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+
+  :is(.cell-under, .work__about > p) > .row-link::after {
+    top: 0;
+    transform: none;
+  }
+
+  /* A name cut after some lines cuts the area too: there the whole item is touched. */
+  .aside-list__item:has(> .recent__about > .row-link, > .sprint__finding) {
+    position: relative;
+  }
+
+  .recent__about > .row-link,
+  .row-link.sprint__finding {
+    position: static;
+  }
+
+  .recent__about > .row-link::after,
+  .row-link.sprint__finding::after {
+    inset: 0;
+    height: auto;
+    transform: none;
   }
 }
 

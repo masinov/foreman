@@ -98,30 +98,32 @@ export function FinishedList({ projectId }) {
           className="control-line__filter"
         />
       </ControlLine>
-      <Section label="Finished sprints">
-        {list.error ? (
-          <p className="notice notice--error" role="alert">
-            {list.error}
-          </p>
-        ) : null}
-        {list.items?.length === 0 ? <p className="empty">{q ? `No finished sprint matches “${q}”.` : "No sprint has finished yet."}</p> : null}
-        {list.items?.length ? <Table caption="Finished sprints" columns={COLUMNS} rows={list.items} className="finished" /> : null}
-        <ListPager
-          more={`Show ${Math.min(FINISHED_PAGE, left)} more`}
-          loading={list.loadingMore}
-          hasMore={list.hasMore}
-          expanded={list.expanded}
-          onMore={() => list.loadMore()}
-          onFewer={list.collapse}
-        >
-          {left > FINISHED_PAGE ? (
-            <Button variant="ghost" className="expander" disabled={list.loadingMore} onClick={() => list.loadMore(Math.min(left, MAX_PAGE))}>
-              <Caret />
-              Show all {list.total}
-            </Button>
-          ) : null}
-        </ListPager>
-      </Section>
+      {list.error ? (
+        <p className="notice notice--error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
+      {list.items?.length === 0 ? <p className="empty">{q ? `No finished sprint matches “${q}”.` : "No sprint has finished yet."}</p> : null}
+      {list.items?.length ? (
+        <Section label="Finished sprints">
+          <Table caption="Finished sprints" columns={COLUMNS} rows={list.items} className="finished" />
+          <ListPager
+            more={`Show ${Math.min(FINISHED_PAGE, left)} more`}
+            loading={list.loadingMore}
+            hasMore={list.hasMore}
+            expanded={list.expanded}
+            onMore={() => list.loadMore()}
+            onFewer={list.collapse}
+          >
+            {left > FINISHED_PAGE ? (
+              <Button variant="ghost" className="expander" disabled={list.loadingMore} onClick={() => list.loadMore(Math.min(left, MAX_PAGE))}>
+                <Caret />
+                Show all {list.total}
+              </Button>
+            ) : null}
+          </ListPager>
+        </Section>
+      ) : null}
     </>
   );
 }

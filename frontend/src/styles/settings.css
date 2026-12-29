@@ -178,6 +178,17 @@
 }
 
 @media (max-width: 760px) {
+  /* The command that changes this block goes on below, beside a whole title. */
+  .section-heading:has(> .section-heading__actions > .mono) > .section-heading__title {
+    flex: none;
+  }
+
+  .section-heading__actions:has(> .mono) {
+    flex: 0 1 auto;
+    padding-block: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
   .setting-row,
   .settings-columns > .settings-columns__column > .section .setting-row {
     grid-template-columns: minmax(0, 1fr);

@@ -126,7 +126,7 @@ function StepBeforeFacts({ task }) {
         </Fact>
       ) : null}
       <li className="decision__fact">
-        <Link href={paths.taskActivity(task.id)}>Read its output under Activity</Link>
+        <Link className="row-link" href={paths.taskActivity(task.id)}>Read its output under Activity</Link>
       </li>
     </>
   );

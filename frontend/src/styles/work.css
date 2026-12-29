@@ -128,6 +128,6 @@
   }
 
   .work__band > .section-heading__actions {
-    margin-left: calc(-1 * var(--space-2));
+    margin-left: 0;
   }
 }
