@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import React, { useState } from "react";
+
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { RouterProvider } from "../app/router";
-import { Tabs } from "./Tabs";
+import { TabControls, Tabs, TabSlot } from "./Tabs";
 
 const items = [
   { href: "/dashboard/projects/p", label: "Sprints" },
@@ -50,6 +52,38 @@ describe("Tabs", () => {
     const button = screen.getByRole("button", { name: "New task" });
     expect(nav).not.toContainElement(button);
     expect(nav.parentElement).toContainElement(button);
+  });
+
+  it("has how many things in a tab wait for a person as the bar's entry has it, beside the count", () => {
+    render(
+      <RouterProvider browser={window}>
+        <Tabs label="Backlog" items={[{ href: "/a", label: "Tasks", count: 13, waiting: 0 }, { href: "/b", label: "Findings", count: 9, waiting: 4 }]} />
+      </RouterProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Tasks 13" })).toBeInTheDocument();
+    expect(within(screen.getByRole("link", { name: "Findings 9 4" })).getByText("4")).toHaveClass("waiting");
+  });
+
+  it("puts the controls that the open tab brings on the tabs' line", () => {
+    function Page() {
+      const [slot, setSlot] = useState(null);
+      return (
+        <RouterProvider browser={window}>
+          <Tabs label="Project" items={items} slot={setSlot} />
+          <TabSlot.Provider value={slot}>
+            <main>
+              <TabControls>
+                <button type="button">New role</button>
+              </TabControls>
+            </main>
+          </TabSlot.Provider>
+        </RouterProvider>
+      );
+    }
+    render(<Page />);
+    const button = screen.getByRole("button", { name: "New role" });
+    expect(screen.getByRole("navigation", { name: "Project" }).parentElement).toContainElement(button);
+    expect(screen.getByRole("main")).toBeEmptyDOMElement();
   });
 
   it("draws the full-width line under the tabs themselves, so controls on a row of their own go under it (FOR-F420)", () => {

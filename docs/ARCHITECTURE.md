@@ -2131,8 +2131,8 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `task_title`, `step` of the task in flight), `active_sprint` (`id`,
   `title`, `task_counts` by status, `needs_you`, `spend_usd`, or null),
   `needs_you`, `backlog` (filed and accepted tasks in the backlog),
-  `backlog_needs_you` (what in it waits for a person: requests to answer, S1 and S2 findings to
-  decide), `notes_to_decide` (agents' notes to decide, which are in the project's Settings),
+  `backlog_needs_you` (what in it waits for a person, and of that `requests_to_answer` and
+  `findings_to_decide`, the S1 and S2 ones, each on the tab it is about), `notes_to_decide` (agents' notes to decide, which are in the project's Settings),
   `latest_milestone` (or null) and `last_activity_at` (when a step last ended or a
   milestone happened). Its query count depends on the number of
   projects, never on sprints or tasks.
