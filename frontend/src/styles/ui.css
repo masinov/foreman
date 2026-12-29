@@ -438,7 +438,8 @@
 .with-opened__aside {
   position: sticky;
   top: calc(var(--strip-height) + var(--block-gap));
-  max-height: calc(100vh - var(--strip-height) - 2 * var(--block-gap));
+  /* It ends in the window before the page is scrolled too, under the tabs: its foot has the buttons. */
+  max-height: calc(100vh - var(--strip-height) - var(--band-height) - 2 * var(--block-gap));
   overflow-y: auto;
   border-radius: var(--radius-block);
 }
