@@ -21,7 +21,7 @@ Outside a piece of work on a copy each of these does nothing.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -123,13 +123,11 @@ _READS_WITH: dict[str, frozenset[str]] = {
     "tag": frozenset({"--list"}),
     "worktree": frozenset({"list"}),
 }
-#: What writes an index, and nothing else when the index is one the caller made for itself.
-_WRITES_AN_INDEX = frozenset({"read-tree", "update-index"})
 #: git's own options that take their value as the next argument.
 _OPTIONS_WITH_A_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
 
 
-def _only_reads(arguments: Sequence[str], environ: Mapping[str, str] | None) -> bool:
+def _only_reads(arguments: Sequence[str]) -> bool:
     """Whether ``git <arguments>`` changes nothing. What is not known to read is taken to write."""
 
     rest = list(arguments)
@@ -141,24 +139,22 @@ def _only_reads(arguments: Sequence[str], environ: Mapping[str, str] | None) -> 
     if command in _READS:
         # The one way these write a file.
         return not any(argument.startswith("--output") for argument in given)
-    if command in _WRITES_AN_INDEX:
-        return bool((environ or {}).get("GIT_INDEX_FILE"))
     if command == "config" and len(given) == 1:
         return not given[0].startswith("-") or given[0] == "--list"
     if command == "symbolic-ref":
-        return sum(not argument.startswith("-") for argument in given) == 1 and "--delete" not in given and "-d" not in given
+        named = [argument for argument in given if not argument.startswith("-")]
+        return len(named) == 1 and not {"-d", "--delete"} & set(given)
     return bool(given) and given[0] in _READS_WITH.get(command, frozenset())
 
 
-def git_on_a_copy(command: Sequence[str], environ: Mapping[str, str] | None = None) -> list[str]:
+def git_on_a_copy(command: Sequence[str]) -> list[str]:
     """The git command to run for ``command`` in a piece of work on a copy, or a refusal.
 
     One that only reads runs, told not to write the index anew: ``git status``
     and ``git diff`` do that in passing, and the index is the real one.
-    ``environ`` is what the caller set for this command.
     """
 
     program, *arguments = [str(part) for part in command]
-    if program != "git" or not _only_reads(arguments, environ):
+    if program != "git" or not _only_reads(arguments):
         refuse_on_a_copy()
     return [program, "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", *arguments]

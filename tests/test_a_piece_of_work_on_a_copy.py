@@ -160,18 +160,14 @@ WRITING = [
 
 @pytest.mark.parametrize("command", READING)
 def test_git_reads_on_a_copy(command: str) -> None:
-    assert _only_reads(command.split(), None)
+    assert _only_reads(command.split())
 
 
 @pytest.mark.parametrize("command", WRITING)
 def test_git_that_may_write_is_refused(command: str) -> None:
     """What is not known to read is taken to write."""
 
-    assert not _only_reads(command.split(), None)
-
-
-def test_an_index_of_the_callers_own_may_be_written() -> None:
-    assert _only_reads(["read-tree", "HEAD"], {"GIT_INDEX_FILE": "/tmp/index"})
+    assert not _only_reads(command.split())
 
 
 def test_another_program_is_not_git() -> None:

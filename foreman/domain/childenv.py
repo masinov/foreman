@@ -147,7 +147,7 @@ def run_clean(*args: Any, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
     given = kwargs.pop("env", None)
     if on_a_copy():
         command, *others = args
-        args = (git_on_a_copy(command, given), *others)
+        args = (git_on_a_copy(command), *others)
     env = without_database_env(os.environ if given is None else given)
     env[AGENT_STEP_ENV] = "1"
     return subprocess.run(*args, env=env, **kwargs)
