@@ -617,6 +617,17 @@
   text-overflow: ellipsis;
 }
 
+/* A page inside another is the last step of its path, and of its size. */
+.path ~ .strip__title .page-title {
+  font-size: var(--font-size-path);
+  line-height: var(--line-height-path);
+}
+
+/* No title follows a page that is not there. */
+.path:has(+ .strip__title:empty) > .path__slash:last-child {
+  display: none;
+}
+
 /* The state gives way before the title, and the buttons never. */
 .strip__acts {
   display: contents;
@@ -800,11 +811,6 @@
     gap: var(--space-4);
     min-width: 0;
     flex-shrink: 0;
-  }
-
-  .path__here {
-    font-size: var(--font-size-page);
-    letter-spacing: var(--letter-spacing-title);
   }
 
   .strip__word {

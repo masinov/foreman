@@ -90,7 +90,7 @@ export function OrderTable({ resource, projectNames = null }) {
       className="resource-order"
       rows={rows}
       columns={[
-        { key: "order", header: "In order", phone: "beside", className: "resources__nowrap secondary", render: (row) => row.order },
+        { key: "order", header: "In order", phone: "first", className: "resources__nowrap secondary", render: (row) => row.order },
         { key: "who", header: "Task", phone: "main", render: (row) => <Who entry={row.entry} titled projectNames={projectNames} /> },
         { key: "step", header: "Step", className: "secondary", render: (row) => stepWords(row.entry) },
         { key: "since", header: "Since", phone: "labelled", className: "resources__nowrap", render: (row) => <Figures quiet>{whenSet(row.at)}</Figures> },
@@ -300,7 +300,7 @@ export function WaitsTable({ resources, href }) {
         {
           key: "waited",
           header: "Waited this sprint",
-          phone: "beside",
+          phone: "labelled",
           numeric: true,
           render: (resource) => <Figures>{formatDuration(resource.waited_this_sprint.seconds)}</Figures>,
         },

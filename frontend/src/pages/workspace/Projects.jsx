@@ -6,7 +6,7 @@ import { Figures } from "../../ui/Figures";
 import { Section } from "../../ui/Section";
 import { Spend } from "../../ui/Spend";
 import { CellLine, Table } from "../../ui/Table";
-import { formatNear, plural } from "../../ui/format";
+import { formatNearInline, plural } from "../../ui/format";
 import { SprintProgress } from "../shared/progress";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
 import { WorkBlock } from "../shared/WorkBlock";
@@ -16,7 +16,7 @@ import { WorkStatus } from "../shared/WorkStatus";
 const works = (project) => Boolean(project.active_sprint?.running_tasks?.length);
 
 /** "Active 10:42": when something last happened in a project. */
-const lastActivity = (project) => (project.last_activity_at ? `Active ${formatNear(project.last_activity_at)}` : "");
+const lastActivity = (project) => (project.last_activity_at ? `Active ${formatNearInline(project.last_activity_at)}` : "");
 
 /** Whether its running tasks say all there is of its state: anything held, or no worker, is said beside its name. */
 const plainlyWorking = ({ work }) => work?.state === "working" && !work.no_worker && !work.paused;
@@ -90,7 +90,7 @@ function Idle({ project }) {
 const COLUMNS = [
   { key: "project", phone: "main", header: "Project", fill: true, render: (project) => <Idle project={project} /> },
   { key: "spend", header: "Sprint spend", numeric: true, render: (project) => <Spend amount={project.active_sprint?.spend_usd} where="row" quiet /> },
-  { key: "last", phone: "end", header: "Last activity", numeric: true, render: (project) => <Figures quiet>{lastActivity(project)}</Figures> },
+  { key: "last", header: "Last activity", numeric: true, render: (project) => <Figures quiet>{lastActivity(project)}</Figures> },
 ];
 
 /** Where the projects will be, while they are read. */

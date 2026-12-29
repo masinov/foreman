@@ -18,7 +18,7 @@ import { Status } from "../../ui/Status";
 import { Table } from "../../ui/Table";
 import { formatDay, formatTokens, formatWhen, humanize, plural, shortSha, upperFirst } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
-import { severityAndState } from "../shared/findingWords";
+import { FindingsList } from "../shared/FindingsList";
 import { finishedByHand } from "../shared/finishWords";
 import { machineOf, nowWords, stepDoing, waitWords } from "../shared/doingWords";
 import { whereWords } from "../shared/resourceWords";
@@ -91,15 +91,14 @@ function Steps({ task, workflow, checks }) {
       key: "step",
       header: "Step",
       className: "task-steps__step",
-      track: "minmax(var(--steps-step-width), 0.8fr)",
+      track: "minmax(var(--steps-step-width), max-content)",
       render: (row) => <span className={isRun(row) ? "row-subject" : "quiet"}>{row.label}</span>,
     },
     {
       key: "result",
       header: "Result",
-      phone: "value",
       className: "task-steps__result",
-      track: "minmax(var(--column-min-width), 0.8fr)",
+      track: "minmax(var(--column-min-width), 1.2fr)",
       render: (row) =>
         row.result.word || row.result.sha ? (
           <span className={resultClass(row)} title={row.result.title || undefined}>
@@ -117,15 +116,15 @@ function Steps({ task, workflow, checks }) {
       key: "by",
       header: "By",
       className: "task-steps__by",
-      track: "minmax(var(--steps-by-width), 0.7fr)",
+      track: "minmax(var(--steps-by-width), 1fr)",
       render: (row) => (row.by ? <span className={isRun(row) ? "secondary" : "quiet"} title={row.byTitle || undefined}>{row.by}</span> : null),
     },
-    { key: "took", header: "Took", numeric: true, phone: "end", track: "minmax(var(--steps-took-width), 0.3fr)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
+    { key: "took", header: "Took", numeric: true, track: "minmax(var(--steps-took-width), max-content)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
     {
       key: "spend",
       header: "Spend",
       numeric: true,
-      track: "minmax(var(--steps-spend-width), 0.4fr)",
+      track: "minmax(var(--steps-spend-width), max-content)",
       render: (row) => (Number(row.cost) ? <Spend amount={row.cost} where="row" quiet /> : null),
     },
   ];
@@ -139,7 +138,7 @@ function Steps({ task, workflow, checks }) {
         earlier ? (
           <Button variant="ghost" className="expander" aria-expanded={all} onClick={() => setAll(!all)}>
             <Caret direction={all ? "up" : "down"} />
-            {all ? "Show only the latest" : `Show the ${earlier} earlier`}
+            {all ? "Show only the latest" : `Show ${earlier} earlier`}
           </Button>
         ) : null
       }
@@ -149,7 +148,7 @@ function Steps({ task, workflow, checks }) {
           {workflow.error}
         </p>
       ) : null}
-      {workflow.data ? <Table caption="Steps" className="task-steps" phoneRows="labels" columns={columns} rows={all ? rows : rows.slice(earlier)} below={below} running={(row) => row.stage === "here" && Boolean(task.running)} /> : null}
+      {workflow.data ? <Table caption="Steps" className="task-steps" columns={columns} rows={all ? rows : rows.slice(earlier)} below={below} running={(row) => row.stage === "here" && Boolean(task.running)} /> : null}
     </Section>
   );
 }
@@ -293,7 +292,6 @@ function Details({ task, checks, changes, workflow, onChanged }) {
           ),
         }
       : null,
-    task.task_key ? { key: "key", term: "Key", value: <Figures>{task.task_key}</Figures> } : null,
     { key: "sprint", term: "Sprint", value: <SprintLink task={task} /> },
     task.task_type ? { key: "type", term: "Type", value: humanize(task.task_type) } : null,
     task.priority ? { key: "priority", term: "Priority", value: <Figures>{task.priority}</Figures> } : null,
@@ -368,8 +366,8 @@ function Details({ task, checks, changes, workflow, onChanged }) {
   ];
   // What it fixes, reported and made has long names: each a group of its own, with the column's whole width.
   const groups = [
-    { id: "task-fixes", title: "Fixes findings", items: task.findings, refs: findingRefs },
-    { id: "task-reported", title: "Findings reported", items: task.reported_findings, refs: findingRefs },
+    { id: "task-fixes", title: "Fixes findings", items: task.findings },
+    { id: "task-reported", title: "Findings reported", items: task.reported_findings },
     // What it made outside the repository and is still recorded, also once the task is finished.
     { id: "task-resources", title: "Resources made", items: task.resources_made, refs: resourceRefs },
   ].filter((group) => group.items?.length);
@@ -381,23 +379,11 @@ function Details({ task, checks, changes, workflow, onChanged }) {
       </DetailsGroup>
       {groups.map((group) => (
         <DetailsGroup key={group.id} id={group.id} title={group.title} count={group.items.length}>
-          <DetailRefs fold items={group.refs(task.project_id, group.items)} />
+          {group.refs ? <DetailRefs items={group.refs(task.project_id, group.items)} /> : <FindingsList projectId={task.project_id} findings={group.items} />}
         </DetailsGroup>
       ))}
     </>
   );
-}
-
-/** Findings fixed by or reported on this task, each linked to the Findings tab. */
-function findingRefs(projectId, items) {
-  return items.map((item) => ({
-    id: item.id,
-    name: item.finding_key,
-    href: paths.projectFindings(projectId, { finding: item.finding_key }),
-    label: item.title,
-    state: severityAndState(item),
-    title: item.title,
-  }));
 }
 
 /** The resources this task made that are still recorded, each with how to remove it. */

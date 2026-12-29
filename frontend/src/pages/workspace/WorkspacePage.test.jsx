@@ -156,9 +156,9 @@ describe("WorkspacePage", () => {
     const recent = await screen.findByRole("list", { name: "Recent" });
     const rows = () => within(recent).getAllByRole("listitem").map((row) => row.textContent);
     expect(rows().slice(0, 3)).toEqual([
-      "Sprint started11 NovSprint 56: engine truthfulnessForeman, ada",
-      "Sprint finished10 NovSprint 55: baseline and host safetyForeman, Foreman, 3 tasks merged",
-      "Worker paused9 NovOther project, ana",
+      "11 NovSprint started Foreman Sprint 56: engine truthfulness",
+      "10 NovSprint finished Foreman Sprint 55: baseline and host safety",
+      "9 NovWorker paused Other project ",
     ]);
     expect(rows()).toHaveLength(5);
     fireEvent.click(screen.getByRole("button", { name: "Show 3 more" }));
@@ -173,14 +173,14 @@ describe("WorkspacePage", () => {
     ]);
     renderApp("/dashboard", createFakeFetch(routes));
     const [block, task] = within(await screen.findByRole("list", { name: "Recent" })).getAllByRole("listitem");
-    const reason = within(block).getByRole("button", { name: "Workspace blocked: release freeze" });
+    const reason = within(block).getByRole("button", { name: /^Workspace blocked: release freeze/ });
     expect(reason).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(reason);
     expect(reason).toHaveAttribute("aria-expanded", "true");
-    expect(within(block).getByText(/^Workspace blocked/)).toHaveClass("recent__event--open");
+    expect(within(block).getByText(/^Workspace blocked/).parentElement).toHaveClass("recent__event--open");
     // The task has a page, which says the rest.
     expect(within(task).queryByRole("button")).toBeNull();
-    expect(within(task).getByRole("link", { name: "FOR-15 Send triage events" })).toHaveAttribute("href", "/dashboard/tasks/task-stuck");
+    expect(within(task).getByRole("link", { name: /^FOR-15 Blocked: waits for the design.* Send triage events$/ })).toHaveAttribute("href", "/dashboard/tasks/task-stuck");
   });
 
   it("has the machines and the spend beside them", async () => {
@@ -510,9 +510,9 @@ describe("a sprint's title on the workspace", () => {
     renderApp("/dashboard", createFakeFetch(routes));
     const recent = await screen.findByRole("list", { name: "Recent" });
     for (const [index, title] of titles.entries()) {
-      const link = within(recent).getByRole("link", { name: title });
-      expect(link).toHaveAttribute("href", `/dashboard/sprints/s${index}`);
-      expect(link).toHaveAttribute("title", title);
+      const said = within(recent).getByText(title);
+      expect(said.closest("a")).toHaveAttribute("href", `/dashboard/sprints/s${index}`);
+      expect(said.title).toMatch(title);
       expect(within(await projectPart(`Project ${index}`)).getByRole("link", { name: title })).toBeInTheDocument();
     }
   });

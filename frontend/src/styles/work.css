@@ -23,6 +23,16 @@
   color: var(--color-text-secondary);
 }
 
+/* Its buttons are raised: they act on the work itself, as those of a page's head do. */
+.work__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--control-height);
+  color: var(--color-text-secondary);
+}
+
 .work__name {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-strong);
@@ -127,7 +137,8 @@
     flex-basis: 100%;
   }
 
-  .work__band > .section-heading__actions {
-    margin-left: 0;
+  /* Alone on its line, a button of words only begins where the text over it does. */
+  .work__actions > .band-link:first-child {
+    margin-left: calc(-1 * var(--space-2));
   }
 }

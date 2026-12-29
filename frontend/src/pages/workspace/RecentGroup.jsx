@@ -16,48 +16,49 @@ const RECENT_FIRST = 5;
 const RECENT_SHOWN = 10;
 
 /**
- * One thing that happened: what and when, to which task or sprint, where and by
- * whom. What happened has two lines. The rest of its reason is on the page the
- * row leads to; one that leads nowhere opens to it.
+ * One thing that happened (docs/design/look/10-workspace.html): when, and beside it what,
+ * in which project and, small, to which task or sprint. What happened has two lines.
+ * The rest of its reason, who and how long are on the page the item leads to; one
+ * that leads nowhere opens to its reason.
  */
 function RecentItem({ item }) {
   const [open, setOpen] = useState(false);
   const row = describeActivity(item);
-  const about = [row.key, row.title].filter(Boolean).join(" ");
-  const event = (
-    <span className={`tone-${row.tone} recent__event${open ? " recent__event--open" : ""}`} title={row.why || undefined}>
-      {row.words}
-      {row.why ? `: ${row.why}` : ""}
-    </span>
+  const words = (
+    <>
+      <span className={open ? "recent__event recent__event--open" : "recent__event"} title={row.why || undefined}>
+        {row.key ? <Figures>{row.key} </Figures> : null}
+        <span className={`tone-${row.tone}`}>
+          {row.words}
+          {row.why ? `: ${row.why}` : ""}
+        </span>
+        {row.project ? <span className="recent__project"> {row.project}</span> : null}
+      </span>{" "}
+      {row.title ? (
+        <span className="cell-under recent__about" title={[row.title, row.by, row.detail].filter(Boolean).join(", ")}>
+          {row.title}
+        </span>
+      ) : null}
+    </>
   );
   return (
-    <li className="aside-list__item">
-      <div className="aside-list__line recent__line">
-        {row.why && !row.href ? (
+    <li className="recent__item">
+      <Figures quiet title={formatDayTime(row.at)}>
+        {formatNear(row.at)}
+      </Figures>
+      <div className="recent__words">
+        {row.href ? (
+          <Link className="row-link" href={row.href}>
+            {words}
+          </Link>
+        ) : row.why ? (
           <button type="button" className="row-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {event}
+            {words}
           </button>
         ) : (
-          event
+          words
         )}
-        <Figures quiet title={formatDayTime(row.at)}>
-          {formatNear(row.at)}
-        </Figures>
       </div>
-      {about ? (
-        <p className="cell-under recent__about">
-          {row.href ? (
-            <Link className="row-link" href={row.href} title={about}>
-              {about}
-            </Link>
-          ) : (
-            about
-          )}
-        </p>
-      ) : null}
-      <p className="cell-under" title={row.byTitle || undefined}>
-        {[row.project, row.by, row.detail].filter(Boolean).join(", ")}
-      </p>
     </li>
   );
 }
@@ -79,7 +80,7 @@ export function RecentGroup() {
       ) : null}
       {data && !items.length ? <p className="empty">Nothing has happened yet.</p> : null}
       {items.length ? (
-        <ul className="aside-list" aria-label="Recent">
+        <ul className="aside-list recent" aria-label="Recent">
           {items.slice(0, all ? RECENT_SHOWN : RECENT_FIRST).map((item) => (
             <RecentItem key={`${item.source}:${item.id}`} item={item} />
           ))}

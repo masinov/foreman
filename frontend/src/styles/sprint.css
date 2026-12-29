@@ -4,19 +4,6 @@
   text-wrap: pretty;
 }
 
-/* What a task waits for is over the last columns of the other lists, on two lines where it is long. */
-.task-list__wait {
-  color: var(--color-text-secondary);
-}
-
-.task-list__wait > .cell-line__text {
-  display: -webkit-box;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 .task-list > tbody > tr:has(.task-list__move) {
   align-items: center;
 }
@@ -34,18 +21,6 @@
 /* The lines a finished task changed are as quiet as the rest of its row. */
 .task-list--done td [class*="tone-"] {
   color: var(--color-text-quiet);
-}
-
-/* A review's finding may have a paragraph for its title: the rest is on its page. */
-.sprint__finding {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
-  line-height: var(--line-height-small);
-  overflow-wrap: anywhere;
 }
 
 /* Board: one block, its columns parted by lines (docs/design/look/README.md,
@@ -290,9 +265,5 @@
 @media (max-width: 760px) {
   .task-list:not(.under-way) .cell-line > .row-link {
     display: inline;
-  }
-
-  .task-list__wait {
-    max-width: none;
   }
 }

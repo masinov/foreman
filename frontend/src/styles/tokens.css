@@ -218,8 +218,6 @@
   --opened-width: 352px;
   --opened-list-width: 418px;
   --details-label-width: 92px;
-  /* A phone's list whose rows are a name and what is beside it. */
-  --phone-label-width: 100px;
   --count-gap: 8px;
   /* How far a table goes past the text of what holds it; a block and a dialog say more. */
   --bleed: 0px;
@@ -252,8 +250,8 @@
 
   /* Activity lists */
   --activity-time-width: 40px;
+  --recent-time-width: 72px;
   --activity-key-width: 64px;
-  --activity-line-width: 800px;
   --activity-detail-width: 120px;
   --activity-by-width: 100px;
 
@@ -289,6 +287,7 @@
   --breakpoint-workflow: 720px;
   --breakpoint-manager-overlay: 960px;
   --breakpoint-manager-overlay-with-bar: 1192px;
+  --breakpoint-two-texts: 1679px; /* wider, a finished sprint's goal is beside its title */
   /* A search narrower than this is its icon alone. */
   --breakpoint-search: 120px;
   --strip-height: 56px;

@@ -40,14 +40,10 @@
   .activity-table .activity-table__took {
     white-space: nowrap;
   }
-
-  .activity-table__note {
-    margin-left: 0;
-  }
 }
 
 /* A project's and the workspace's (ActivityFeed.jsx): what happened, and in the
-   grey after it what it happened to; the line is cut where its room ends. */
+   grey after it what it happened to. */
 .feed__event:is(.tone-idle, .tone-passed) {
   color: var(--color-text);
 }
@@ -57,25 +53,25 @@
   color: var(--color-text-quiet);
 }
 
+/* A reason may be a whole review: two lines of it, and the title under them. */
+.feed__event--why {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.feed__about--under {
+  display: block;
+  margin-left: 0;
+}
+
 .feed td.feed__by {
   color: var(--color-text-quiet);
 }
 
 /* On a phone a row is two lines (ui.css): the subject is read whole. */
 @media (max-width: 760px) {
-  /* A reason may be a whole review: two lines of it, and the title under them. */
-  .feed__event--why {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
-  .feed__event--why ~ .feed__about {
-    display: block;
-    margin-left: 0;
-  }
-
   .activity-table td {
     overflow: visible;
     white-space: normal;

@@ -611,8 +611,17 @@
   justify-content: flex-end;
   gap: 0 var(--icon-gap);
   min-height: var(--control-height);
-  margin-left: auto;
   color: var(--color-text-secondary);
+}
+
+/* What is before them takes the room there is, so they end the line; with no room
+   for them there they stand under it, their words on the title's left edge. */
+.section-heading > :has(+ .section-heading__actions) {
+  flex-grow: 1;
+}
+
+.section-heading__actions > :first-child:is(.button, .band-link, .menu) {
+  margin-left: calc(-1 * var(--space-2));
 }
 
 /* A block's action is words only in its band; the last one's end on the text's right edge. */
@@ -972,6 +981,7 @@
 
 /* What runs now: a blue part of the list, from border to border. */
 .table > tbody > .table__row--running {
+  --color-text-quiet: var(--color-text-secondary);
   margin-block: var(--row-padding);
   padding-block: calc(var(--row-padding-running) - var(--row-padding));
   border-block: var(--line-width) solid var(--color-running-line);
@@ -991,6 +1001,10 @@
 .table > tbody > .table__row--running:last-child {
   margin-bottom: calc(-1 * var(--rows-space-end));
   border-bottom: 0;
+}
+
+.table__row--running .status--running {
+  font-weight: var(--font-weight-strong);
 }
 
 /* Things to pick from beside what they show (a task's files): rows as tall as the left bar's. */
@@ -1049,8 +1063,7 @@
   }
 }
 
-/* At phone width a table's row is two lines: its main cells, a break,
-   and the rest. */
+/* At phone width a table's row is its title, a break, and the rest under it from the left. */
 @media (max-width: 760px) {
   .table.table--lines.table--lines.table--lines,
   .table--lines > tbody {
@@ -1121,7 +1134,7 @@
   }
 
   .table.table--lines > tbody > tr > td {
-    order: 3;
+    order: 4;
     width: auto;
     min-width: 0;
     max-width: 100%;
@@ -1147,34 +1160,47 @@
     order: 1;
   }
 
-  /* The first line keeps the page's edge: what stands beside the title is as
-     wide as its words. */
+  /* With a control before the title, what is under the title begins where the title does. */
+  .table--lines > tbody > tr:has(> .table__cell--pick) {
+    padding-left: calc(var(--bleed) + var(--checkbox-size) + var(--space-3));
+  }
+
+  .table.table--lines > tbody > tr > .table__cell--pick {
+    margin-left: calc(-1 * (var(--checkbox-size) + var(--space-3)));
+  }
+
+  /* The figures of a short list of names end the row. */
   .table.table--lines > tbody > tr > .table__cell--beside {
     order: 1;
     text-align: right;
   }
 
-  /* It opens the row: its mark ends at the page's edge, and takes no height of the line. */
+  /* It opens the row: its mark is on the title's first line and ends at the block's edge, and it takes no height of the line. */
   .table.table--lines > tbody > tr > .table__cell--opens {
     order: 1;
-    align-self: center;
-    margin-top: calc(-1 * var(--space-1));
+    align-self: flex-start;
+    margin-block: calc((var(--line-height-body) - var(--control-height-touch)) / 2);
     margin-right: calc(-1 * var(--icon-gap));
   }
 
-  /* As wide as what the others leave of the second line, on as many lines as it needs. */
+  .table.table--lines > tbody > tr > .table__cell--first {
+    order: 3;
+  }
+
+  /* As wide as what the others leave of the line, on as many lines as it needs. */
   .table.table--lines > tbody > tr > .table__cell--rest {
     flex: 1 1 0;
   }
 
-  .table.table--lines > tbody > tr > .table__cell--end,
-  .table.table--lines > tbody > tr > .table__actions {
-    order: 4;
+  .table.table--lines > tbody > tr > :is(.table__end:not(.table__cell--opens), .table__actions) {
+    order: 5;
     margin-left: auto;
   }
 
-  .table.table--lines > tbody > tr > .table__cell--end ~ .table__actions {
-    margin-left: 0;
+  .table.table--lines > tbody > tr > .table__cell--line {
+    flex: 1 1 100%;
+    order: 5;
+    margin: var(--space-1) 0 0;
   }
 
   .table--lines > tbody > tr > .table__cell--labelled[data-header]::before {
@@ -1182,35 +1208,9 @@
     color: var(--color-text-quiet);
   }
 
-  /* A short name and what is beside it: the rest stand under the value. */
-  .table--labels > tbody > tr {
-    padding-left: calc(var(--bleed) + var(--phone-label-width) + var(--space-3));
-  }
-
-  .table.table--labels.table--lines > tbody > tr > .table__cell--main {
-    flex: 0 0 var(--phone-label-width);
-    margin-left: calc(-1 * (var(--phone-label-width) + var(--space-3)));
-  }
-
-  .table.table--labels.table--lines > tbody > tr > .table__cell--value {
-    flex: 1 1 0;
-    order: 1;
-  }
-
-  /* A row with no value yet (a step ahead): what follows stands in its place. */
-  .table.table--labels.table--lines > tbody > tr > .table__cell--value:empty + td {
-    flex: 1 1 0;
-    order: 1;
-  }
-
-  .table.table--labels.table--lines > tbody > tr > .table__cell--end {
-    order: 1;
-    white-space: nowrap;
-  }
-
   .table.table--lines > tbody > tr > .table__below {
     flex: 1 1 100%;
-    order: 5;
+    order: 6;
   }
 
   .table--lines > tbody > .table__detail-row::after {
@@ -1224,6 +1224,12 @@
 
 .table > tbody > .table__row--selected {
   background-color: var(--color-selected);
+}
+
+/* What runs now stays blue when it is picked. */
+.table > tbody > .table__row--running.table__row--selected {
+  --color-text-quiet: var(--color-text-secondary);
+  background: linear-gradient(var(--color-selected), var(--color-selected)) var(--color-running-ground);
 }
 
 /* A name and what is known of it beside it, parted by space. */
@@ -1282,7 +1288,7 @@
 }
 
 /* A title goes on on a second line before it is cut; on a phone it is read whole, but where the row opens to it. */
-.cell-line--cut.cell-line--title > a {
+.cell-line--cut.cell-line--title > :is(a, .cell-line__text) {
   display: -webkit-box;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1291,7 +1297,7 @@
 }
 
 @media (min-width: 761px) {
-  .cell-line--title > a {
+  .cell-line--title > :is(a, .cell-line__text) {
     display: -webkit-box;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1303,7 +1309,7 @@
 /* On a narrow page, or beside a side bar, a title's column is narrow, and it takes up to four. */
 @media (min-width: 761px) {
   @container page (max-width: 960px) {
-    .cell-line--title > a {
+    .cell-line--title > :is(a, .cell-line__text) {
       -webkit-line-clamp: 4;
     }
   }
@@ -2072,9 +2078,9 @@ label > .checkbox {
 }
 
 @media (max-width: 760px) {
+  /* Higher by its padding: its words stay on the line of what stands beside them. */
   :is(.expander, .button.expander, .table .button.expander) {
-    align-items: center;
-    min-height: var(--control-height-touch);
+    padding-block: calc((var(--control-height-touch) - var(--line-height-body)) / 2);
   }
 }
 
@@ -2143,17 +2149,13 @@ label > .checkbox {
   }
 
   /* A name cut after some lines cuts the area too: there the whole item is touched. */
-  .aside-list__item:has(> .recent__about > .row-link, > .sprint__finding) {
-    position: relative;
-  }
-
-  .recent__about > .row-link,
-  .row-link.sprint__finding {
+  .recent__words > .row-link,
+  .row-link.finding-item__title {
     position: static;
   }
 
-  .recent__about > .row-link::after,
-  .row-link.sprint__finding::after {
+  .recent__words > .row-link::after,
+  .row-link.finding-item__title::after {
     inset: 0;
     height: auto;
     transform: none;
@@ -2276,6 +2278,7 @@ label > .checkbox {
 
 .menu__trigger.menu__trigger--primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
+  color: var(--color-on-primary);
 }
 
 .menu__trigger.menu__trigger--button:not(.menu__trigger--primary):hover:not(:disabled) {

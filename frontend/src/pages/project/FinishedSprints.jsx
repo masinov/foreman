@@ -47,13 +47,13 @@ const COLUMNS = [
     header: "Sprint",
     fill: true,
     render: (sprint) => (
-      <div className="cell-stack">
+      <div className="cell-stack finished__sprint">
         <CellLine title>
           <Link className="row-link" href={paths.sprint(sprint.id)} title={sprint.title}>
             {sprint.title}
           </Link>
         </CellLine>
-        {sprint.goal ? <p className="cell-under finished__goal">{sprint.goal}</p> : null}
+        {sprint.goal ? <p className="finished__goal">{sprint.goal}</p> : null}
       </div>
     ),
   },
@@ -72,7 +72,7 @@ const COLUMNS = [
   },
   { key: "took", phone: "labelled", header: "Took", numeric: true, track: FIGURE, render: (sprint) => <Figures quiet>{tookOf(sprint)}</Figures> },
   { key: "spend", header: "Spend", numeric: true, track: FIGURE, render: (sprint) => <Spend amount={sprint.totals?.total_cost_usd} where="row" quiet /> },
-  { key: "finished", phone: "end", header: "Finished", numeric: true, track: FIGURE, render: (sprint) => <Figures quiet>{formatDay(sprint.completed_at)}</Figures> },
+  { key: "finished", header: "Finished", numeric: true, track: FIGURE, render: (sprint) => <Figures quiet>{formatDay(sprint.completed_at)}</Figures> },
 ];
 
 /** Every finished sprint, newest first: filtered and paged on the server (docs/design/look/23-finished-sprints.html). */
@@ -92,7 +92,7 @@ export function FinishedList({ projectId }) {
           label="Filter finished sprints"
           hideLabel
           type="search"
-          placeholder="Filter by number or title"
+          placeholder="Filter by title"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           className="control-line__filter"

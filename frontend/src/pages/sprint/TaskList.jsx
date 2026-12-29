@@ -9,7 +9,7 @@ import { Figures } from "../../ui/Figures";
 import { Group } from "../../ui/Group";
 import { LinesChanged } from "../../ui/LinesChanged";
 import { Spend } from "../../ui/Spend";
-import { CellLine, Table, TITLE_FIRST } from "../../ui/Table";
+import { Table, TITLE_FIRST } from "../../ui/Table";
 import { formatDayTime, formatNear, formatTook, ordinal, upperFirst } from "../../ui/format";
 import { waitWords } from "../shared/doingWords";
 import { finishedByHand } from "../shared/finishWords";
@@ -99,32 +99,20 @@ function ToDo({ tasks, source, engine, onReordered }) {
   const columns = [
     { key: "place", header: "Place", track: TRACKS.state, render: (task) => (place(task) ? <Figures quiet>{ordinal(place(task))}</Figures> : null) },
     keyColumn,
-    titleColumn((task) => <TaskTitle task={task} />),
+    // What it waits for is under its title (02-sprint.html), and not in a column that would narrow every one.
+    titleColumn((task) => {
+      const words = upperFirst(waitWords(task, engine));
+      const { tone, title } = stateOf(task, engine);
+      return <TaskTitle task={task} under={words} underTitle={title || words} tone={tone} whole />;
+    }),
     typeColumn(TRACKS.type),
-    {
-      key: "wait",
-      header: "Waits for",
-      // Over what the other lists have there, so that the types stand under one another.
-      track: TRACKS.machine,
-      span: () => (ordering ? 2 : 3),
-      render: (task) => {
-        const words = upperFirst(waitWords(task, engine));
-        const { tone, title } = stateOf(task, engine);
-        return (
-          <CellLine className="task-list__wait">
-            <span className={tone === "idle" ? "cell-line__text" : `cell-line__text tone-${tone}`} title={title || words || undefined}>
-              {words}
-            </span>
-          </CellLine>
-        );
-      },
-    },
+    // Nothing yet: these hold the room they have in the lists beside this one.
+    { key: "machine", header: "Machine", track: TRACKS.machine, render: () => null },
     { key: "took", header: "Took", track: TRACKS.took, render: () => null },
     ordering
       ? {
           key: "order",
           track: TRACKS.spend,
-          phone: "end",
           atEnd: true,
           header: "Order",
           render: (task) =>
@@ -180,7 +168,6 @@ function ByHand({ task }) {
 const DONE = [
   {
     key: "at",
-    phone: "beside",
     header: "Merged",
     track: TRACKS.state,
     render: (task) => (

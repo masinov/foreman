@@ -196,7 +196,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   };
   const dateColumn = {
     key: "date",
-    phone: "beside",
     header: "Date",
     numeric: true,
     render: (task) => <Figures quiet>{formatNear(task.created_at)}</Figures>,
@@ -226,7 +225,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       {
         key: "action",
         track: tight ? undefined : REST_BEFORE,
-        phone: "end",
+        phone: "line",
         header: <span className="visually-hidden">Action</span>,
         atEnd: true,
         render: (task) => (

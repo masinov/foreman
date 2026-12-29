@@ -17,13 +17,13 @@ import { branchWords, criterionWords, reviewWords, testsWords, whoDecides } from
 
 // Both tables have the same columns, so what Foreman measured and what an
 // agent reported line up under each other. A row that is only a sentence takes
-// the columns after it as well.
+// the columns after it as well, and what a result says at length (a review's own
+// words, the tests that failed) is under its row (`more`).
 const columnsOf = (said) => [
   { key: "check", phone: "main", header: "Check", track: "minmax(var(--checks-check-width), 1fr)", className: "row-subject", render: (row) => row.check },
   {
     key: "result",
     track: "minmax(var(--checks-result-width), 1fr)",
-    phone: "value",
     header: "Result",
     className: "task-checks__result",
     // The size of a change has nothing beside it, and is one line.
@@ -32,10 +32,11 @@ const columnsOf = (said) => [
   },
   { key: "detail", header: said, track: "minmax(var(--column-min-width), 1.4fr)", className: "task-checks__detail secondary", span: (row) => (row.sentence ? 3 : 1), render: (row) => row.detail },
   { key: "commit", header: "Commit", track: "minmax(var(--checks-commit-width), 0.5fr)", render: (row) => (row.commit ? <Mono quiet>{shortSha(row.commit)}</Mono> : null) },
-  { key: "took", header: "Took", phone: "end", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
+  { key: "took", header: "Took", numeric: true, track: "var(--checks-took-width)", render: (row) => (row.took ? <Figures quiet>{row.took}</Figures> : null) },
 ];
 const MEASURED = columnsOf("What was measured");
 const REPORTED = columnsOf("What was reported");
+const moreOf = (row) => row.more;
 
 const RESULT_CLASS = { failed: "status status--failed", attention: "status status--attention", running: "status status--running" };
 
@@ -65,7 +66,7 @@ function TestList({ label, tests, more = 0 }) {
 function PlanChecks({ words }) {
   return (
     <>
-      <span className={words.tone === "passed" ? undefined : `tone-${words.tone}`}>{words.text}</span>
+      <p className={words.tone === "passed" ? undefined : `tone-${words.tone}`}>{words.text}</p>
       {words.checks.length ? (
         <ul className="task-checks__failed" aria-label="The plan's checks">
           {words.checks.map((check, index) => (
@@ -82,10 +83,10 @@ function PlanChecks({ words }) {
 /** The plan's checks as they were before the work: each with what happened to it, and a failure's own words. */
 function ChecksBefore({ words }) {
   return (
-    <span className="cell-stack">
-      <span>
+    <div className="task-checks__more">
+      <p>
         <InlineMarkdown text={words.text} />
-      </span>
+      </p>
       {words.checks.length ? (
         <ul className="task-checks__failed" aria-label="The plan's checks before the work">
           {words.checks.map((check, index) => (
@@ -102,7 +103,7 @@ function ChecksBefore({ words }) {
           ))}
         </ul>
       ) : null}
-    </span>
+    </div>
   );
 }
 
@@ -124,18 +125,18 @@ function factRows(facts) {
       result: tests.word,
       commit: facts.tests.commit,
       took: formatDuration(facts.tests.duration_seconds),
-      detail: (
-        <span className="cell-stack">
-          {tests.detail ? <span>{tests.detail}</span> : null}
+      detail: tests.detail,
+      more: failedTests.length || planned || later.length || unstable.length ? (
+        <div className="task-checks__more">
           {/* The tests that failed, by name, when the report named them; the output is in Activity. */}
           {failedTests.length ? <TestList label="Failed tests" tests={failedTests} more={more} /> : null}
           {/* The checks the planner wrote, looked up by name in the report. */}
           {planned ? <PlanChecks words={planned} /> : null}
           {/* The pass is real, and is not a plain pass: the same command had failed on this commit. */}
-          {later.length ? <span className="tone-attention">{later.join(" ")}</span> : null}
+          {later.length ? <p className="tone-attention">{later.join(" ")}</p> : null}
           {unstable.length ? <TestList label="Unstable tests" tests={unstable} /> : null}
-        </span>
-      ),
+        </div>
+      ) : null,
     },
     // Only a task with a plan that has test checks has this row.
     ...(before
@@ -147,7 +148,7 @@ function factRows(facts) {
             result: before.word,
             commit: facts.plan_checks_before.commit,
             took: formatDuration(facts.plan_checks_before.duration_seconds),
-            detail: <ChecksBefore words={before} />,
+            more: <ChecksBefore words={before} />,
           },
         ]
       : []),
@@ -177,12 +178,8 @@ function claimRows(claims) {
       result: words.word,
       commit: review.commit,
       took: formatDuration(review.duration_seconds),
-      detail: (
-        <span className="cell-stack">
-          {words.detail ? <span>{words.detail}</span> : null}
-          {ownWords(review.summary) ? <Markdown text={ownWords(review.summary)} className="task-checks__summary" /> : null}
-        </span>
-      ),
+      detail: words.detail,
+      more: ownWords(review.summary) ? <Markdown text={ownWords(review.summary)} className="task-checks__more" /> : null,
     };
   });
   const criteria = claims.criteria.map((item, index) => {
@@ -281,11 +278,11 @@ export function ChecksTab({ task, checks }) {
   return (
     <WithDetails label="About these checks" details={<CheckDetails task={task} branch={data.facts.branch} />}>
       <Section id="task-facts" title="Measured by Foreman">
-        <Table caption="Measured by Foreman" className="task-checks" phoneRows="labels" columns={MEASURED} rows={factRows(data.facts)} rowKey={(row) => row.key} />
+        <Table caption="Measured by Foreman" className="task-checks" columns={MEASURED} below={moreOf} rows={factRows(data.facts)} rowKey={(row) => row.key} />
       </Section>
       <Section id="task-claims" title="Reported by an agent">
         {claims.length ? (
-          <Table caption="Reported by an agent" className="task-checks" phoneRows="labels" columns={REPORTED} rows={claims} rowKey={(row) => row.key} />
+          <Table caption="Reported by an agent" className="task-checks" columns={REPORTED} below={moreOf} rows={claims} rowKey={(row) => row.key} />
         ) : (
           <p className="empty">No agent has reported on this task yet.</p>
         )}

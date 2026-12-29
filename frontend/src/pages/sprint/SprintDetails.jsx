@@ -1,27 +1,21 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 
 import { getProjectSettings, getProjectWorkflow } from "../../api/projects";
 import { listSprintFindings, SPRINT_STATUSES } from "../../api/sprints";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
-import { Button } from "../../ui/Button";
-import { Caret } from "../../ui/Caret";
 import { Figures } from "../../ui/Figures";
 import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
-import { Status } from "../../ui/Status";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { formatDay, formatDayTime, formatMoney, shortSha } from "../../ui/format";
 import { decider } from "../settings/settingsWords";
-import { severityAndState, severityTone } from "../shared/findingWords";
+import { FindingsList } from "../shared/FindingsList";
 import { doneWords } from "../shared/progress";
 import { StateWord, WorkStatus } from "../shared/WorkStatus";
 
 import "../../styles/lists.css";
-
-// Findings of a long sprint: the latest, with a way to see the rest.
-export const FINDINGS_CAP = 5;
 
 function stateSentence(sprint) {
   const started = formatDay(sprint.started_at);
@@ -128,7 +122,6 @@ function SprintFacts({ sprint }) {
 /** What the sprint's tasks reported beside their own work, the latest first, each with its state. */
 function SprintFindings({ sprint }) {
   const { data, error, reload } = useResource(["sprint-findings", sprint.id], (client, options) => listSprintFindings(client, sprint.id, options));
-  const [all, setAll] = useState(false);
   // Read again with the sprint: a task may have reported one since.
   const mounted = useRef(false);
   useEffect(() => {
@@ -136,7 +129,6 @@ function SprintFindings({ sprint }) {
     mounted.current = true;
   }, [sprint, reload]);
   if (!data?.length && !error) return null;
-  const shown = all ? data : (data ?? []).slice(0, FINDINGS_CAP);
   return (
     <DetailsGroup title="Findings from this sprint" count={data?.length}>
       {error ? (
@@ -144,25 +136,7 @@ function SprintFindings({ sprint }) {
           {error}
         </p>
       ) : null}
-      <ul className="aside-list">
-        {shown.map((finding) => (
-          <li key={finding.id} className="aside-list__item">
-            <div className="aside-list__line">
-              <Figures>{finding.finding_key}</Figures>
-              <Status tone={severityTone(finding)}>{severityAndState(finding)}</Status>
-            </div>
-            <Link className="row-link sprint__finding" href={paths.projectFindings(sprint.project_id, { finding: finding.finding_key })} title={finding.title}>
-              {finding.title}
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {data?.length > FINDINGS_CAP ? (
-        <Button variant="ghost" className="list-more expander" onClick={() => setAll(!all)}>
-          <Caret direction={all ? "up" : "down"} />
-          {all ? "Show fewer" : `Show all ${data.length}`}
-        </Button>
-      ) : null}
+      <FindingsList projectId={sprint.project_id} findings={data ?? []} />
     </DetailsGroup>
   );
 }
