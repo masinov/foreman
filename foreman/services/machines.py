@@ -1,6 +1,6 @@
 """The machines that run steps: this server and its workers, and what each runs now.
 
-What the dashboard's home and a project's Overview show beside the work. A
+What the dashboard's home and a project's page show beside the work. A
 worker's own page (``services/workers.py``) is an administrator's; who works
 for a project is known to its members, as its resources are.
 """

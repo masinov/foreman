@@ -2347,7 +2347,7 @@ The current dashboard baseline includes:
   built by `foreman dashboard`, CI and the test step),
 - Vite dev-mode `/api` proxying plus a combined local dashboard dev launcher
   in `scripts/dashboard_dev.py`,
-- project overview and multi-project switching,
+- a page for each project and multi-project switching,
 - a queue-oriented project view with Active, Queue, and Archive sections,
 - sprint board grouped by task status,
 - task detail with run history, acceptance criteria, and step visit counts,
@@ -2371,7 +2371,7 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `activity`, `machines`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives, as drawn in `docs/design/look/09-components.html`: `Button`, `Field`, `Select`, `Checkbox` (and `Radio`), `Menu`, `Dialog`, `Toast`, `Tabs`, `Table`, `SectionHeading`, `FactRow`, `Disclosure`, `Status` (a word in its colour; `dot` only in the top bar's Work line), `Figures` (keys, times and amounts), `Spend`, `Mono` (commits, branches, paths and commands only), `Icon` (one set on a 16 px grid), `Caret`, and `format.js`; and what a page is laid out with: `Page`, `PageHead` (which gives the top bar its title, state and actions), `Tabs`, `Section` (with its band), `ControlLine`, `WithDetails` and `WithOpened` (`docs/guide/dashboard-page-layout.md`) |
 | `fonts/` | the three faces as woff2, latin and latin-ext, with their licences. The build gives them to Foreman to serve; no page loads anything from another host |
-| `pages/` | `workspace/`, `project/` (Overview, Sprints, Backlog and Activity, each a page of its own), `machines/` (Resources: the workers and the shared resources, an administrator's, or narrowed by `?project=` to what one project uses, for anyone in it), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Working copies, Workflow, Notes), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (nothing at this address, and what could not be shown) |
+| `pages/` | `workspace/`, `project/` (Sprints, which is the project's page, Finished sprints inside it, Backlog and Activity, each a page of its own), `machines/` (Resources: the workers and the shared resources, an administrator's, or narrowed by `?project=` to what one project uses, for anyone in it), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Working copies, Workflow, Notes), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the block of work that goes on, the table of resources, notes about a machine or a resource, the activity feed, the machines, the engine menu, task counts, the confirm dialog, shared wording), `status/` (nothing at this address, and what could not be shown) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `fonts.css` (which file holds which characters of which face), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2402,12 +2402,22 @@ another host. `GET /assets/…` tells the browser to keep a file whose name
 carries its digest.
 
 The workspace page reads `GET /workspace`, `GET /needs-you`, `GET /activity`,
-`GET /machines` and `GET /spend`. The project's Overview reads `GET /workspace` for the
+`GET /machines` and `GET /spend`. In `GET /workspace` each project's `active_sprint` has
+`running_tasks`: the tasks a step of which runs now, with where and since when, but without what
+their agents said, so Projects asks for no sprint's tasks.
+
+Each level has one page (`docs/directions/one-page-per-level-one-box-per-thing.md`; ADR-0020's amendment of
+2026-12-29). A project's is its Sprints, `/dashboard/projects/{id}`: it reads `GET /workspace` for the
 project and its work, its `needs-you`, its sprints (one unpaged read of the active and
-planned ones), the active sprint's tasks, its `machines` and its `default-branch`.
+planned ones, and the last five finished), the active sprint's tasks, its `machines` and its
+`default-branch`. Of the tasks it shows those with a `running`. Finished sprints,
+`.../finished-sprints`, is a page inside it, and `.../sprints`, where the list was, leads to it.
+A task's `running.said` is the last message of the agent that runs its step, `{text, at}`
+(`services/running.py`, with one read for all the tasks asked for); `pages/shared/useLastSaid.js` follows it on the
+project's stream, so a new message (`agent.message`) replaces it without a read.
 `pages/shared/useNeedsYou.js` holds what a person may do about each thing that waits, for the
-list on Projects and the cards on Overview. Needs you, finished sprints and Activity
-page on the server through `usePagedList`.
+one list of it (`NeedsYou.jsx`) on Projects, a project's page and a sprint's. Needs you, finished
+sprints and Activity page on the server through `usePagedList`.
 
 The frame is on every page. `app/useNavigation.js` is the only place that
 loads for it: `GET /workspace` (the projects, what each does, what waits for the
@@ -2420,7 +2430,8 @@ or "All projects", the switcher and one project's pages (`app/places.js`), and
 view adds its entry there, its address in `paths.js` and `routes.js`, and its page in
 `pages.js`. The top bar holds what the page's `PageHead` gives it, through the slots
 of `HeadSlots` (React portals), so that a page still owns its title, state and
-actions; `Path.jsx` adds the path on a page inside another. Whether the bar is hidden
+actions; `Path.jsx` adds the path on a page inside another. A sprint keeps its title on
+its page (`titleOnPage`), and the bar has the way back to Sprints in its place. Whether the bar is hidden
 and which side bar is open are kept in `localStorage`. Up to 760px the bar is a
 drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
 other way round.
@@ -2446,8 +2457,9 @@ The task page (`pages/task/`) reads `GET /tasks/{id}`, `/checks` and
 `/changes` once for its head and decision, whichever tab is open. `GET /tasks/{id}` says
 what the step does now (`running`) and what a waiting one waits for (`waits_for`,
 `waits_for_backend`, `waits_for_resources`, `command_waits_for_resources`) in the same
-words a sprint's row has: both are read by `services/running.py`. Overview
-adds the project's workflow (steps and who decides); `stepRows` in `taskWords.js` makes a
+words a sprint's row has: both are read by `services/running.py`. The row of the step that
+runs says what it is doing (`running.said`, or what it waits for), and the task's facts where
+and since when. Its Overview tab adds the project's workflow (steps and who decides); `stepRows` in `taskWords.js` makes a
 row of each attempt of a step, and `Criteria.jsx` puts the latest review's word beside each
 criterion it names. Timeline
 `GET /tasks/{id}/timeline` (read only while its tab is open; `timelineWords.js`
@@ -2458,7 +2470,7 @@ at a time, Activity the paged runs and the selected run's output. While the
 task is `in_progress` it listens, through `app/projectEvents.js`, to the
 project's stream that `useLiveData` already holds open (the page opens no
 stream of its own) and reads itself again 300 ms after the last event about
-the task. Overview also holds
+the task. The Overview tab also holds
 "Overrides for this task": one `PATCH /tasks/{id}` with the whole
 `executor_overrides` (who decides at the workflow's gates, a model per agent
 step), keeping the keys the page does not edit.

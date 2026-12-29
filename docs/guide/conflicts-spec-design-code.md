@@ -565,3 +565,13 @@ were then.
   titles are short, have one. In Shared resources, Roles, Workflows and Accounts the band has its count, as
   every list has. The New token dialog says that a script's token cannot decide an approval:
   without it a person learns that from a refusal. Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-412: one page per level beside drawings 10, 01, 23, 02 and 04 of the third round. On a phone the
+  state and the actions stay the page's first line, where the drawings have them in the top bar: Pause, Start worker,
+  Resume and More do not fit beside the title in 390px. The word in the top bar says "No worker" when none runs the
+  project, over whatever else holds, since nothing goes on without one; the rest is its detail. "Finish sprint" is
+  in a sprint's More until every task is done or cancelled, and a button from then on. Which tests of a
+  run have passed so far ("287 of 412") is left out: Foreman does not know it before the run ends. On Projects a
+  project "works" while a step of it runs; one that waits, is paused or has no worker is in the list below, with its state. A
+  question is answered with its options on the project's and the sprint's page, and on the task from Projects.
+  FOR-402's and FOR-403's bullets on Overview, on the sentence in the top bar and on the address of the finished sprints no longer hold.
+  Chosen by the developer; the owner may change it.

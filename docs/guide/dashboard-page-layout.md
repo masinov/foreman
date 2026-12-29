@@ -8,9 +8,44 @@ without a rule of its own.
       <PageHead title="Backlog" state={…} actions={<Button …/>} />
       <Tabs label="Backlog" items={…} controls={<Button …/>} />
       <WithDetails details={<DetailsGroup title="Sprint">…</DetailsGroup>}>
+        <NeedsYou projectId={…} />
         <Section title="Requests" count={3} actions={…}>…</Section>
       </WithDetails>
     </Page>
+
+## One page for each level
+
+A level has one page, and no two pages of a level show the same list
+(`docs/directions/one-page-per-level-one-box-per-thing.md`):
+
+| Level | Page | Holds |
+|---|---|---|
+| all | Projects, `/dashboard` | what waits for a person, a part for each project that works, one list of those that do not run; beside them the machines, the spend and Recent |
+| a project | Sprints, `/projects/{id}` | what waits for a person, the current sprint with the tasks that run; beside them the next sprints (the only place with their order and New sprint), the last five finished ones, and Project (tests on the default branch, the machines) |
+| inside Sprints | Finished sprints, `/projects/{id}/finished-sprints` | every finished sprint: goal, tasks, how long it took, spend, date |
+| a sprint | `/sprints/{id}` | its title and goal, its tabs, what waits for a person, every task |
+| a task | `/tasks/{id}` | its five tabs. The first, Overview, is the only thing of that name |
+
+`/projects/{id}/sprints`, where all sprints were listed, leads to the project's page. When a
+page goes, its address stays in `app/routes.js`, leads to the page that has the same thing, and
+has its line in `app/addresses.test.jsx`, which fails on a route of a project, a sprint or a task
+without one.
+
+**What waits for a person is the first thing on a page**, at every width: `NeedsYou`
+(`pages/shared/NeedsYou.jsx`) is the first child of the main column, for every project, one
+project (`projectId`) or one sprint (`sprintId`). While nothing waits it is not there: no page says so.
+
+**Work that goes on** is a `WorkBlock` (`pages/shared/WorkBlock.jsx`): on a project's page its
+current sprint, on Projects a project. It has a name that leads to it, what it is about, its
+figures, and under them each task that runs, with where and for how long (`runningWords`). A task
+that waits, is blocked or has a question is not in it: the figures count it, Needs you has it if a person
+is needed, and the sprint's page lists it. With `saidBy` a task has the last thing its agent
+said too, in three lines and "Show all"; Projects does without. `useLastSaid`
+(`pages/shared/useLastSaid.js`) gives that: what the page read with the task (`running.said`), then each
+`agent.message` of the project's stream as it comes. While nothing was said, `stepDoing`
+says what the step does ("Running the project's tests.").
+
+## The parts of a page
 
 - **`Page`** stacks the blocks and is as tall as the window. It adds no distance:
   each block has its own.
@@ -19,6 +54,11 @@ without a rule of its own.
   On a phone the bar holds the title alone, and the state and the actions are the
   page's first line. `children` is what a person wrote about the page (a sprint's
   goal), in the page itself. An action's failure is said with `HeadNotice`.
+  With `titleOnPage` the title is in the page too, whole, over the `children`: a sprint's,
+  which somebody wrote and may be long. The bar then has the way back in its place.
+- **The state** in the top bar is a word: Working, Paused, No worker, Finished. Which task and step,
+  who, why and since when are its detail, on hover and on a tap (`StateWord` and `WorkStatus` in
+  `pages/shared/WorkStatus.jsx`). A list with room for a sentence uses `line` ("Working on FOR-1 Develop").
 - **`TitleRow`** is for a task, whose title is too long for the bar: the bar has its
   path and key, and the page's first row has the title and its actions. What is known of
   the task is in its details column, not under the title.
@@ -35,9 +75,9 @@ without a rule of its own.
   stands beside the page (`page--beside` on `main`, set by `Shell`) the column gives way to it
   at any width: it is under the main one, and beside it again when the side bar closes. `DetailsGroup` is a section in it, with its band, and
   `DetailsList` its rows; a list in it is an `aside-list`, a name and its state on a
-  line and what belongs to them under it. `first` is the group a person needs first (a
-  project's Needs you): it begins the column, and is over the main one's sections where
-  the column is under them.
+  line and what belongs to them under it. `wide` gives the column a third of the page, where it
+  holds lists of its own and not only facts (Projects, a project). Where it is under the main column a
+  phone shows all of it there: no page has a tab for its details.
 - **`WithOpened`** is a list with what was picked from it in the details column, from the
   line where the list begins (Backlog's Tasks and Findings). The address says what is
   open (`?task=`, `?finding=`): a row's title is a `Link` with `keepPlace`, so
@@ -68,7 +108,11 @@ which entries there are, and `placeOf` which one is selected on a route. For a n
 2. its line in `ENTRY` in `app/places.js`: the entry it is, or the nearest one.
    `places.test.js` goes through the whole route table and fails without it;
 3. if it is inside another page, its step in `app/Path.jsx`. The path is in the top bar
-   only on such a page.
+   only on such a page. For a page whose title is not in the bar and that the bar has no short
+   name for (a sprint) the path is the way back alone, "‹ Sprints" (`back`).
+
+Inside a project the entries are Sprints, Backlog, Activity and Settings. Sprints is the project's
+page: it is selected on Finished sprints, on a sprint and on a sprint's task too, and always leads there.
 
 Search and the Manager (the Agent on a task) are at the right of the top bar. Where there is no
 room the search shrinks to its icon (in use it lies at its whole width over what is
@@ -145,7 +189,9 @@ at the left, its `"value"` and `"end"` are beside it, and the rest under them.
 
 `compact` is a list to pick from beside what it shows (the files of a diff): 30px rows
 without lines. A column's `span={(row) => …}` lets a cell take the columns after it, for
-a row that is a sentence among rows of values (a task's Checks).
+a row that is a sentence among rows of values (a task's Checks). `below={(row) => …}` is what a row
+says under its values, from the second column on: what the running step of a task is doing,
+on that step's own row of Steps.
 
 A commit, path or command is in `Mono`; `<Mono code>` is a command. A commit named
 inside a sentence is set in mono by `<WithCommits text commits />`.
@@ -200,7 +246,8 @@ the values beside it, `NEAR` that of a short text among few columns, `BESIDE` th
 as its words (`ui/Table.jsx`).
 
 What a task does or waits for is said in one place, `waitWords` and `doingWords`
-(`pages/shared/doingWords.js`); what it waits for of a resource, in `resourceWait`
+(`pages/shared/doingWords.js`); where it runs and for how long, in `runningWords`, and what a step does while its
+agent has said nothing, in `stepDoing`, both there too; what it waits for of a resource, in `resourceWait`
 (`resourceWords.js`). A new kind of wait gets its words there and a row in
 `doingWords.test.js`, which fails on a reason of `START_WAIT_REASONS` that has none.
 
@@ -264,8 +311,8 @@ list is shown (a sprint's List or Board) is a `Menu` with
 ## Facts beside each other
 
 Facts are parted by space, or written as a sentence with commas; a middle dot does not
-join them. The Work line is one sentence made in one place (`workWords.js`), and a task's
-status in another (`taskStage.js`): use them, and write neither again.
+join them. The state of a sprint's or a project's work is made in one place (`workWords.js`: its word, its
+line and its detail), and a task's status in another (`taskStage.js`): use them, and write neither again.
 
 ## A dialog
 

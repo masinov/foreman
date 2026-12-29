@@ -90,7 +90,7 @@ The integrated pre-release baseline now contains:
 - services in `foreman/services/`, one per area (projects, sprints, tasks,
   backlog, intake, proposals and more), which the HTTP API and the CLI share,
 - the dashboard's FastAPI API in `foreman/api/`, served by uvicorn,
-- a dedicated React dashboard frontend in `frontend/` with project overview,
+- a dedicated React dashboard frontend in `frontend/` with a page for each project,
   queue-oriented sprint management, task detail, activity feed, human message
   input, decision-gate handling, project switching, a per-project meta-agent
   panel, and live sprint activity updates,
