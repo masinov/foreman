@@ -30,8 +30,11 @@ const broken = (title, room) => {
         const range = document.createRange();
         range.setStart(node, word.index);
         range.setEnd(node, word.index + word[0].length);
-        const parts = [...range.getClientRects()];
-        if (new Set(parts.map((part) => Math.round(part.top))).size > 1 && parts.reduce((sum, part) => sum + part.width, 0) < room) out.push(word[0]);
+        if (new Set([...range.getClientRects()].map((part) => Math.round(part.top))).size < 2) continue;
+        /* What stands between two spaces is broken where it is longer than a line: a path, a call. */
+        range.setStart(node, node.data.slice(0, word.index).search(/\\S*$/));
+        range.setEnd(node, word.index + node.data.slice(word.index).match(/^\\S*/)[0].length);
+        if ([...range.getClientRects()].reduce((sum, part) => sum + part.width, 0) < room) out.push(word[0]);
     }
     return out;
 };
@@ -178,8 +181,8 @@ if (phone) for (const el of document.querySelectorAll("a[href], button, input, s
         if (!moved.has(scroller)) moved.set(scroller, [scroller.scrollLeft, scroller.scrollTop]);
         el.scrollIntoView({ block: "center", inline: "center" });
     }
-    const [box] = (row ?? el).getClientRects(), middle = box.top + box.height / 2;
-    let x = box.left + box.width / 2;
+    const [box] = (row ?? el).getClientRects();
+    let x = box.left + box.width / 2, middle = box.top + box.height / 2;
     const reached = (y) => { const hit = document.elementFromPoint(x, y); return hit !== null && target.contains(hit); };
     const reach = () => { let up = 0, down = 0; while (up < 40 && reached(middle - up - 1)) up += 1; while (down < 40 && reached(middle + down + 1)) down += 1; return up + down + 1; };
     /* What lies under something that was opened is not touched meanwhile. */
@@ -196,9 +199,13 @@ if (phone) for (const el of document.querySelectorAll("a[href], button, input, s
         x = said.left + Math.min(said.width / 2, 20);
         high = Math.min(high, reach());
     }
+    /* A name on two lines is two boxes, one under the other: it is as high as they are together. */
+    for (const part of row ? [] : [...el.getClientRects()].slice(1)) {
+        [x, middle] = [part.left + part.width / 2, part.top + part.height / 2];
+        if (reached(middle)) high = Math.max(high, reach());
+    }
     const inText = getComputedStyle(el).display === "inline" && [...el.parentElement.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
-    /* A name on two lines is two boxes, one under the other. */
-    if (high < 35 && el.getClientRects().length < 2 && !inText) found.touch.push(`${el.tagName.toLowerCase()}.${el.className} ${says(label ?? el)}: ${high}px`);
+    if (high < 35 && !inText) found.touch.push(`${el.tagName.toLowerCase()}.${el.className} ${says(label ?? el)}: ${high}px`);
 }
 for (const [el, [left, top]] of moved) el.scrollTo({ left, top, behavior: "instant" });
 return { ...found, blocks: all.length };
@@ -257,7 +264,7 @@ def measure(page: Any) -> dict[str, Any]:
     size = page.viewport_size
     phone = size["width"] <= PHONE
     if phone:
-        page.set_viewport_size({**size, "height": page.evaluate("Math.min(12000, document.documentElement.scrollHeight)")})
+        page.set_viewport_size({**size, "height": page.evaluate("document.documentElement.scrollHeight")})
     try:
         return page.evaluate(_MEASURE, phone)
     finally:

@@ -2094,6 +2094,102 @@ class TestTheLook:
         assert {rule: seen[rule] for rule in ("contrast", "touch", "sideways") if seen[rule]} == {}
         assert min(choices.evaluate_all("(all) => all.map((each) => each.getBoundingClientRect().height)")) >= 36
 
+    #: Documents a merge changed, one after the other and before one that nothing changed, and frozen files a later step changed.
+    _RESTS_ON = {
+        "rests_on": [
+            {"path": f"docs/adr/ADR-00{number}-a-decision-with-a-rather-long-name.md", "heading": "2. What is kept", "commit": "4b19f07" + "0" * 33,
+             "changed": {"task_key": "E2E-7", "commit": "8d00b25" + "0" * 33, "default_commit": "9e00c26" + "0" * 33} if number < 53 else None}
+            for number in (51, 52, 53, 54)
+        ],
+        "frozen": {"step": "plan", "commit": "4b19f07" + "0" * 33, "head": "8d00b25" + "0" * 33, "files": ["tests/a.py", "tests/b.py", "tests/c.py"],
+                   "touched": [{"path": "tests/a.py", "step": "develop"}, {"path": "tests/b.py", "step": "develop"}]},
+    }
+
+    @staticmethod
+    def _with_what_it_was_given(route) -> None:
+        """A timeline of three visits, the last one given what the two before it said."""
+        def visit(step: str, *records: dict) -> dict:
+            run = {"id": f"run-{step}", "role_id": "developer", "backend": "claude_code", "model": "m", "cost_usd": 0.4, "started_at": "2024-12-15T22:41:06Z",
+                   "start_read_from": "step_started", "given": [], "sent": [], "added": [], "kept": {"run": True, "prompt": True, "events": True}}
+            parts = [{"name": name, "size": 2822, "place": "field", "digest": "fb32" * 16, "change": None, "records": found}
+                     for name, found in (("task_title", []), ("feedback", list(records)), ("branch_name", []))]
+            return {"kind": "visit", "step": step, "visit": 1, "shares_number": False, "run_id": run["id"], "runs": [run],
+                    "started_at": run["started_at"], "start_read_from": "step_started", "ended_at": "2024-12-15T22:51:06Z", "open": False,
+                    "started_from": None, "subject": None, "engine": [], "said": [], "moves": [], "move_out": None,
+                    "given": {"run_id": run["id"], "read_from": "prompt", "compared_with_visit": None, "compared_with_run": None, "parts": parts, "removed": []}}
+
+        handed_on = [{"kind": "run", "id": "run-test"}, {"kind": "run", "id": "run-develop"}, {"kind": "run", "id": "run-of-another-day"}]
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "entries": [visit("develop"), visit("test"), visit("review", *handed_on)]})
+
+    @staticmethod
+    def _given_opened(page: Page) -> None:
+        for fold in page.get_by_role("button", name=re.compile("^What it was given")).all():
+            fold.click()
+
+    @staticmethod
+    def _change_opened(page: Page) -> None:
+        page.get_by_role("button", name="See what changed").first.click()
+        expect(page.locator(".dialog .diff__line--add")).to_be_visible()
+
+    @staticmethod
+    def _folder_picked(page: Page) -> None:
+        for folder in ("frontend", "src"):
+            page.locator(".folder-pick").filter(has_text=folder).click()
+
+    #: What the pages of these tests do not have by themselves: where it is, how it is opened, and what a finger then has to reach.
+    _STATES = {
+        "documents that changed": ("a task", lambda page: None, [("See what changed", 2), ("Mark as read", 2), ("Accept", 3)]),
+        "what changed in one": ("a task", _change_opened, []),
+        "what a step was given": ("its timeline", _given_opened, [("From Develop", 1), ("From Test", 1), ("From the run run-of-another-day", 1)]),
+        "a folder that was picked": ("its changes", _folder_picked, [("All files", 1), ("frontend", 1)]),
+        "a finding with others under it": ("an opened finding", lambda page: None, [("E2E-F9", 3)]),
+    }
+
+    @pytest.mark.parametrize("what", _STATES)
+    def test_what_opens_in_a_page_is_touched_on_its_whole_height(self, page: Page, live_dashboard_url: str, what: str) -> None:
+        """On a phone, in the states that a page has only with some records: at least 36px each, and nothing else over them."""
+        def filled(**more: object):
+            def answer_with(route) -> None:
+                answer = route.fetch()
+                route.fulfill(response=answer, json={**answer.json(), **more})
+            return answer_with
+
+        where, opens, reached = self._STATES[what]
+        if where == "its changes":
+            changes = TestATasksChanges()
+            changes.FILES = [f"{folder}/part{number}.jsx" for folder in ("docs", "frontend/src/app", "frontend/src/ui", "tests") for number in range(9)]
+            changes._open(page, live_dashboard_url, 390, lines=["one", "two"])
+        else:
+            self._open(page, live_dashboard_url, where, 390)
+        if where == "a task":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}", filled(**self._RESTS_ON))
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/documents/diff?**", lambda route: route.fulfill(json={
+                "diff": "@@ -8,3 +8,3 @@\n one\n-two\n+three\n four\n", "truncated": False, "cap_chars": 200000, "total_chars": 40}))
+        elif where == "its timeline":
+            page.route(f"**/api/v1/tasks/{_TASK_BLOCKED_ID}/timeline", self._with_what_it_was_given)
+        elif where == "an opened finding":
+            finding = next(each for each in _FINDINGS if each["finding_key"] == "E2E-F431")
+            under = [{"id": f"finding-9{number}", "finding_key": f"E2E-F9{number}", "title": "The same"} for number in range(3)]
+            page.route(f"**/api/v1/projects/{_PROJECT_ID}/findings/E2E-F431", lambda route: route.fulfill(json={**finding, "duplicates": under}))
+        if where != "its changes":
+            page.reload()
+            page.wait_for_load_state("networkidle")
+        expect(page.locator("main h2").filter(visible=True).first).to_be_visible()
+        opens(page)
+        for name, count in reached:
+            expect(page.locator("a, button").filter(has_text=re.compile(f"^{name}")).filter(visible=True)).to_have_count(count)
+        seen = look_support.measure(page)
+        assert {rule: seen[rule] for rule in ("band", "contrast", "touch", "sideways") if seen[rule]} == {}
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_what_a_press_came_to_is_as_far_from_the_frame_as_a_block(self, page: Page, live_dashboard_url: str, width: int) -> None:
+        self._open(page, live_dashboard_url, "a sprint", width)
+        page.route(f"**/api/v1/sprints/{_SPRINT_ID}/pause", lambda route: route.fulfill(status=409, json={"error": "It is paused already.", "code": "conflict"}))
+        page.get_by_role("button", name="Pause", exact=True).click()
+        expect(page.locator(".page-notice")).to_contain_text("It is paused already.")
+        assert look_support.measure(page)["gap"] == []
+
     def test_the_pattern_is_served_by_foreman(self, page: Page, live_dashboard_url: str) -> None:
         self._open(page, live_dashboard_url, "projects", 1440)
         files = page.evaluate("performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => name.endsWith('.svg'))")
