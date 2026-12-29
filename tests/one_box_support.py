@@ -87,7 +87,9 @@ const TABS = ".tabs, [role=tablist], nav:has(a[aria-current=page])";
 const lists = (block) => every(block, LIST).filter((each) => !each.closest(`${FILTER}, ${PAGER}`));
 
 /* Tabs stand on the page. */
-for (const tabs of every(main, TABS)) if (within(tabs)) fault("tabs in a block", `the tabs ${called(tabs)} are in ${name(within(tabs))}`);
+for (const tabs of every(main, TABS)) {
+    if (within(tabs) && !tabs.parentElement.closest(TABS)) fault("tabs in a block", `the tabs ${called(tabs.querySelector("nav[aria-label]") ?? tabs)} are in ${name(within(tabs))}`);
+}
 
 /* A filter and a pager are in the block of their list, and a filter is its first row. */
 for (const filter of every(main, FILTER)) {

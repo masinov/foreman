@@ -2299,31 +2299,35 @@ class TestOneThingOneBox:
         assert failed == [], "the page could not read what it shows"
 
     @staticmethod
-    def _faults(page: Page) -> dict[int, list[str]]:
-        """At a desktop's width and at a phone's, by width."""
-        found = {}
-        for width in (1440, 390):
+    def _said(page: Page, found: list[str]) -> None:
+        """Fails with the page and with every fault, each of which names its block: whole, in a log that cuts a comparison short."""
+        if found:
+            pytest.fail("\n  ".join([page.url, *found]), pytrace=False)
+
+    def _is_divided(self, page: Page) -> None:
+        """At a desktop's width and at a phone's."""
+        found = []
+        for width in (390, 1440):
             page.set_viewport_size({"width": width, "height": 900})
             page.wait_for_timeout(60)
-            found[width] = one_box_support.faults(page)
-        return {width: faults for width, faults in found.items() if faults}
+            found += [f"at {width}px, {fault}" for fault in one_box_support.faults(page)]
+        self._said(page, found)
 
     @pytest.mark.parametrize("route", ROUTES)
     def test_with_something_to_show(self, page: Page, filled, route: str) -> None:
         self._open(page, filled, self.ROUTES[route])
-        assert self._faults(page) == {}, page.url
-        page.set_viewport_size({"width": 1440, "height": 900})
-        assert one_box_support.reach_of_the_filters(page) == [], page.url
+        self._is_divided(page)
+        self._said(page, one_box_support.reach_of_the_filters(page))
 
     @pytest.mark.parametrize("route", ROUTES)
     def test_with_nothing_to_show(self, page: Page, bare, route: str) -> None:
         self._open(page, bare, self.ROUTES[route])
-        assert self._faults(page) == {}, page.url
+        self._is_divided(page)
 
     @pytest.mark.parametrize("where", ALSO)
     def test_what_an_address_opens(self, page: Page, filled, where: str) -> None:
         self._open(page, filled, self.ALSO[where])
-        assert self._faults(page) == {}, page.url
+        self._is_divided(page)
 
     @pytest.mark.parametrize("state", INSTEAD)
     def test_what_somebody_else_sees_and_what_broke(self, page: Page, filled, state: str) -> None:
@@ -2338,7 +2342,7 @@ class TestOneThingOneBox:
 
         page.route(f"{filled[0]}/api/v1/{asked}", answer)
         self._open(page, filled, pattern)
-        assert self._faults(page) == {}, page.url
+        self._is_divided(page)
 
     @pytest.mark.parametrize("pattern", BLOCKS)
     def test_what_belongs_together_is_one_block(self, page: Page, filled, pattern: str) -> None:
@@ -2355,6 +2359,17 @@ class TestOneThingOneBox:
         found = one_box_support.faults(page)
         print("\n".join(found))
         assert [each for each in found if each.startswith(said)], found
+
+    def test_a_list_in_two_blocks_is_given_away_by_its_filter(self, page: Page, filled) -> None:
+        self._open(page, filled, "/projects/:projectId/activity")
+        page.evaluate("""() => {
+            const other = document.querySelector("main .section").cloneNode(false);
+            other.innerHTML = "<div class=section-heading><h2 class=section-heading__title>Yesterday</h2></div><p>12 sailings</p>";
+            document.querySelector("main .section").after(other);
+            document.querySelector("main [role=search] input").addEventListener("input", () => other.querySelector("p").replaceChildren("None"));
+        }""")
+        found = one_box_support.reach_of_the_filters(page)
+        assert "a filter apart from its list: a word in \"Filter activity\" changes another block than its own" in found, found
 
     def test_an_address_that_needs_something_unknown_is_not_passed_over(self) -> None:
         with pytest.raises(AssertionError, match="/ferries/:ferryId needs ferryId"):
