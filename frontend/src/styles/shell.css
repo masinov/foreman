@@ -595,6 +595,11 @@
   min-width: var(--strip-title-min);
 }
 
+/* What a press at the top of the page came to: said over the page's blocks, as far from the frame as they are. */
+.page-notice {
+  padding: var(--block-gap) var(--block-gap) 0;
+}
+
 .strip__title:empty,
 .strip__acts:empty,
 .page-notice:empty {

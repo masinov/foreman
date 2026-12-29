@@ -2016,6 +2016,7 @@ label > .checkbox {
     .row-link,
     .needs-you__others,
     .file-pick,
+    .folder-crumbs__step,
     .wf-link,
     .timeline__open,
     .board__fold,
@@ -2031,6 +2032,7 @@ label > .checkbox {
     .row-link,
     .needs-you__others,
     .file-pick,
+    .folder-crumbs__step,
     .wf-link,
     .timeline__open,
     .board__fold,
@@ -2387,7 +2389,8 @@ body:has(.manager-slot--over) .toast-region {
 
 /* A fact in a list (ui/FactRow): what it is, then a quiet line with what is
    known about it and, at its end, what a user can do. The actions keep
-   together; at phone width they wrap onto a line of their own. */
+   together, their words on the row's edge; on a phone they have a line of
+   their own. */
 .fact-row__title {
   overflow-wrap: anywhere;
 }
@@ -2396,6 +2399,7 @@ body:has(.manager-slot--over) .toast-region {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: baseline;
   gap: var(--space-1) var(--space-3);
   color: var(--color-text-quiet);
 }
@@ -2406,9 +2410,15 @@ body:has(.manager-slot--over) .toast-region {
 }
 
 .fact-row__actions {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-left: auto;
-  color: var(--color-text);
+  gap: var(--space-1);
+  margin-inline: auto calc(-1 * var(--space-2) - var(--line-width));
+}
+
+@media (max-width: 760px) {
+  .fact-row__actions {
+    flex-basis: 100%;
+    margin-inline: calc(-1 * var(--space-2) - var(--line-width));
+  }
 }

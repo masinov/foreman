@@ -213,6 +213,15 @@
   display: block;
 }
 
+/* Alone in its line, a link is touched on all of a line as high as a button. */
+@media (max-width: 760px) {
+  .timeline__line > .timeline__link {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-height-touch);
+  }
+}
+
 /* A name keeps its words whole. */
 .timeline__parts td {
   overflow-wrap: break-word;

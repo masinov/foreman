@@ -253,8 +253,13 @@
   flex: none;
 }
 
-.task-changes__files > :is(.folder-crumbs, .folder-list) {
+.task-changes__files > .folder-list {
   margin-top: var(--space-1);
+}
+
+/* The path is touched above and below its words, clear of the first row. */
+.task-changes__files > .folder-crumbs {
+  margin-block: var(--space-2);
 }
 
 .task-changes__compared {
@@ -446,6 +451,11 @@
 
 .diff__text {
   white-space: pre;
+}
+
+/* A dialog's ground is lighter, and a line's green or red is on top of it. */
+.dialog .diff__line > .diff__number {
+  color: var(--color-text-secondary);
 }
 
 /* What was added and removed is a ground, and a sign for who does not see it. */
@@ -683,6 +693,13 @@
   color: var(--color-text-quiet);
 }
 
+/* On two lines, each step still has a finger's height of its own. */
+@media (max-width: 760px) {
+  .folder-crumbs__list {
+    row-gap: calc(var(--control-height-touch) - var(--line-height-body));
+  }
+}
+
 .folder-crumbs__step {
   padding: 0;
   border: 0;
@@ -690,14 +707,6 @@
   color: var(--color-text-secondary);
   font: inherit;
   cursor: pointer;
-}
-
-/* A finger's height, without moving the path. */
-@media (max-width: 760px) {
-  .folder-crumbs__step {
-    margin-block: calc((var(--line-height-body) - var(--node-height-touch)) / 2);
-    padding-block: calc((var(--node-height-touch) - var(--line-height-body)) / 2);
-  }
 }
 
 .folder-crumbs__step:hover {
@@ -766,9 +775,15 @@
 }
 
 .task-details__list li + li {
-  margin-top: var(--space-1);
+  margin-top: var(--item-gap);
 }
 
+/* Where each item leads somewhere, a finger has the height of a button for each. */
+@media (max-width: 760px) {
+  .task-details__list li + li {
+    margin-top: calc(var(--control-height-touch) - var(--line-height-body));
+  }
+}
 
 /* The developer's report, above the story of the develop step. */
 .run-report {
