@@ -315,8 +315,9 @@ virtualenv (a review sandbox has one; it needs the `e2e` extra):
 
 It builds the frontend, serves this checkout's dashboard on a free localhost
 port from a copy of the database, and writes
-`.review/<page>-1440.png` and `.review/<page>-390.png`. Compare them with
-`docs/design/dashboard-v7/`. With `--signed-out` it opens the pages as somebody
+`.review/<page>-1440.png` and `.review/<page>-390.png` (`--widths 390,1024,1440,1920`
+says other widths). Compare them with `docs/design/look/` for how a page is drawn and
+`docs/design/dashboard-v7/` for what it holds. With `--signed-out` it opens the pages as somebody
 who is not signed in (the sign-in page). Run it again, one run at a time, for
 other pages or after a change (`--no-build` uses the bundle already built): the
 pictures of earlier runs stay until the same page is taken again. Never point a

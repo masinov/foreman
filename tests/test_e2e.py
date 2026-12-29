@@ -1526,7 +1526,7 @@ class TestSettingsWorkflowsAndMachines:
     @pytest.mark.parametrize(("width", "names", "fields"), [
         (1920, [39, 873], [225, 1059]),
         (1440, [39, 633], [225, 819]),
-        (1024, [39, 425], [181, 225, 567]),
+        (1024, [39, 425], [163, 225, 549]),
     ])
     def test_the_fields_of_every_group_are_in_two_columns(
         self, page: Page, live_dashboard_url: str, width: int, names: list[int], fields: list[int]

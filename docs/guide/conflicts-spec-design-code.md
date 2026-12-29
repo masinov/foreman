@@ -599,3 +599,14 @@ were then.
   its title for a screen reader where its button says the same: it is the only thing on its page. Settings' General
   is a form of several blocks, so Save and Discard stand under them on the page.
   Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-415: every page once more beside its drawing, on Foreman's own records, at four widths. **An activity's row**
+  (drawing 11): what the step took and spent stands with who did it at the row's end, right-aligned, where the drawing has it in a column in the
+  middle: with long titles it stood far from both. The title of the task goes on under the event where there is no room beside it. **Findings** (06): each
+  group has its own column names, whose first is "Severity" where the drawing says "Weight", which is the word of the finding's page, of its
+  filter and of the command line; beside an opened finding that name is for a screen reader only. **Finished sprints** (23): a goal stands under its title below a window of about 1900px, since real titles
+  leave it no room beside them. **A sprint** (02): what a task that has not started waits for is under its title, in no column of its own; what a running task does has two lines. **The board** (03): a
+  column's number counts all its cards, and the white one beside it only those that wait for a person. **A step's facts** (04) are the drawing's, without its key in the
+  details: the top bar has it. **On a phone** a number that says nothing alone has its word before it
+  ("Priority 0", "Tasks 8", "Took 26 h 56 min") where 19 and 23 have the number, and a quiet button alone on its line begins where the text over it does, not 8px
+  after it as in 01 (the task said so). In a page 760px wide or less beside a side bar a table's columns share the room by their words, not by the drawing's widths.
+  Chosen by the developer; the owner may change it.

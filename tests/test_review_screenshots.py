@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import os
 import unittest
@@ -48,6 +49,16 @@ class BrowserProxyTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in PROXY_NAMES}
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertIsNone(review_screenshots.browser_proxy())
+
+
+class WidthsTests(unittest.TestCase):
+    def test_the_widths_are_read_once_each_in_the_order_they_are_said(self) -> None:
+        self.assertEqual(review_screenshots.parse_widths("390,1024,390,1920"), (390, 1024, 1920))
+
+    def test_what_is_no_width_of_a_window_is_refused(self) -> None:
+        for text in ("", "wide", "390,", "390;1440", "0", "100000"):
+            with self.subTest(text=text), self.assertRaises(argparse.ArgumentTypeError):
+                review_screenshots.parse_widths(text)
 
 
 class AgentStepTests(unittest.TestCase):
