@@ -19,6 +19,9 @@ TOLD_EVENTS = ("agent.message", "agent.file_change")
 #: The most of the agent's words a list is given: it shows one line of them.
 TOLD_CAP = 300
 
+#: The most of an agent's last message a page is given: it shows a few lines and opens to the rest.
+SAID_CAP = 4000
+
 #: A task's working copy, which the path an agent's tool names may begin with.
 _WORKING_COPY = re.compile(r"^.*/\.foreman/worktrees/[^/]+/")
 
@@ -37,12 +40,27 @@ def told_event(event: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def now_running(store: ForemanStore, running: dict[str | None, Run]) -> dict[str | None, dict[str, Any]]:
-    """The steps that run, by task id: ``{started_at, worker, worker_seen_at, queued, last}``.
+def said_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
+    """An agent's message whole, up to a cap, and when it was said: ``{text, at}``; None for an empty one."""
+
+    text = str(json.loads(event["payload_json"] or "{}").get("text") or "").strip()
+    if not text:
+        return None
+    return {"text": text if len(text) <= SAID_CAP else f"{text[:SAID_CAP].rstrip()}…", "at": event["timestamp"]}
+
+
+def now_running(
+    store: ForemanStore, running: dict[str | None, Run], *, told: bool = True
+) -> dict[str | None, dict[str, Any]]:
+    """The steps that run, by task id: ``{role, started_at, worker, worker_seen_at, queued, last, said}``.
 
     ``worker_seen_at`` is when the worker it runs on was last heard from.
     ``queued`` is a step sent to a worker that none has taken yet:
     ``{worker, since}``, the one worker that may take it, or None for any.
+    ``last`` is the last thing the step did, and ``said`` its agent's last
+    message, which stays while the agent goes on to write files. Without
+    ``told`` neither is read, nor in the answer: a list of every project says
+    where a step runs, not what its agent says.
     """
 
     if not running:
@@ -56,19 +74,24 @@ def now_running(store: ForemanStore, running: dict[str | None, Run]) -> dict[str
         for step in store.waiting_worker_steps(project_id)
         if step.task_id not in on
     }
-    last = store.latest_run_events([run.id for run in running.values()], TOLD_EVENTS)
+    run_ids = [run.id for run in running.values()]
+    last = store.latest_run_events(run_ids, TOLD_EVENTS) if told else {}
+    said = store.latest_run_events(run_ids, ("agent.message",)) if told else {}
     shown: dict[str | None, dict[str, Any]] = {}
     for task_id, run in running.items():
-        event = last.get(run.id)
         worker, sent = on.get(task_id), queued.get(task_id)
         pinned = workers.get(sent.pinned_worker_id or "") if sent is not None else None
         shown[task_id] = {
+            "role": run.role_id,
             "started_at": run.started_at or run.created_at,
             "worker": worker.name if worker is not None else None,
             "worker_seen_at": worker.last_seen_at if worker is not None else None,
             "queued": {"worker": pinned.name if pinned else None, "since": sent.created_at} if sent else None,
-            "last": told_event(event) if event else None,
         }
+        if told:
+            event, message = last.get(run.id), said.get(run.id)
+            shown[task_id]["last"] = told_event(event) if event else None
+            shown[task_id]["said"] = said_event(message) if message else None
     return shown
 
 

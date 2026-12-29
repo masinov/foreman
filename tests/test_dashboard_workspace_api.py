@@ -615,6 +615,17 @@ class WorkspaceTests(WorkspaceApiCase):
         self.project("p3")
         self.assertLessEqual(self.count_queries("/api/v1/workspace") - small, 8)
 
+    def test_the_query_count_does_not_grow_with_the_tasks_that_run(self) -> None:
+        self.seed_attention()
+        self.add_run("r0", "fine", "p1", status="running")
+        small = self.count_queries("/api/v1/workspace")
+        for i in range(4):
+            self.task(f"n{i}", "s1", "p1", "in_progress", workflow_current_step="develop")
+            self.add_run(f"n{i}", f"n{i}", "p1", status="running")
+        self.assertEqual(self.count_queries("/api/v1/workspace"), small)
+        entry = next(p for p in self.get("/api/v1/workspace").json()["projects"] if p["id"] == "p1")
+        self.assertEqual(len(entry["active_sprint"]["running_tasks"]), 5)
+
 
 class SprintListTests(WorkspaceApiCase):
     def setUp(self) -> None:
