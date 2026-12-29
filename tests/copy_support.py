@@ -205,6 +205,8 @@ class RealProject:
         task = self.store.get_task(task_id)
         tree = self.worktrees.ensure(task)
         (tree / f"{task_id}.txt").write_text("work\n", encoding="utf-8")
+        if status == "done":
+            (tree / "docs" / "guide.md").write_text("# Guide\n\n## Rules\n\nThe rule since.\n", encoding="utf-8")
         git(tree, "add", ".")
         git(tree, "commit", "-m", f"fix: {title}")
         if status == "in_progress":

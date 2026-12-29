@@ -9,6 +9,7 @@ does in its own process would be done to the real checkout. Here a copy
 from __future__ import annotations
 
 import ast
+import asyncio
 import os
 import subprocess
 from pathlib import Path
@@ -17,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from starlette.testclient import TestClient
 
-from api_requests_support import At, request_for
+from api_requests_support import At, ready_to_read, request_for, to_read
 from copy_support import RealProject, copies, programs_started, rows
 from foreman.api.app import API_PREFIXES, ROUTERS, create_dashboard_app
 from foreman.api.context import ApiContext
@@ -25,6 +26,7 @@ from foreman.domain.models import Sprint
 from foreman.engine import control
 from foreman.store import ForemanStore
 from foreman.services import access
+from off_the_loop_support import Call, until
 from sign_in_support import signed_in_dashboard_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -222,6 +224,59 @@ def test_a_request_on_a_copy_changes_nothing_of_the_real_project(
         assert (refused.status_code, "is not running" in refused.text) == (400, True)
     elif not was_refused:
         assert refused.status_code == done.status_code, refused.text
+
+
+# --- What only reads --------------------------------------------------------------------
+
+
+READS = sorted(
+    route.path
+    for module in ROUTERS
+    for route in module.build_router(ApiContext(db_path="", manager_enabled=True)).routes
+    if "GET" in route.methods and not route.path.startswith("/gateway/")
+)
+STREAMS = tuple(path for path in READS if path.endswith("/stream"))
+
+
+def test_what_only_reads_answers_on_a_copy_and_writes_nothing(
+    database: str, real: RealProject, make_copy, an_agent_program: Path
+) -> None:
+    on_the_live_one = At(_client(database), database, real, live=True)
+    names = ready_to_read(on_the_live_one)
+    copy = make_copy(real.store)
+    on_the_copy = At(_client(copy), copy, real, live=False)
+    from_git = set()
+    for path in (path for path in READS if path not in STREAMS):
+        real.make_indexes_stale()
+        before = real.as_it_is()
+        with programs_started() as started:
+            here = on_the_copy.client.get(**to_read(path, on_the_copy, names))
+        assert changed(before, real.as_it_is()) == [], path
+        assert only_git(started) and not an_agent_program.exists(), (path, started)
+        there = on_the_live_one.client.get(**to_read(path, on_the_live_one, names))
+        assert (here.status_code, there.status_code) == (200, 200), (path, here.text, there.text)
+        if started:
+            from_git.add(path)
+            assert here.json() == there.json(), path
+
+    # What a review reads of a task's work comes from the real repository.
+    assert from_git >= {
+        "/projects/{project_id}/worktrees", "/tasks/{task_id}/changes", "/tasks/{task_id}/changes/diff",
+        "/tasks/{task_id}/documents", "/tasks/{task_id}/documents/diff",
+    }
+
+
+@pytest.mark.parametrize("path", STREAMS)
+def test_the_live_updates_of_a_copy_arrive(database: str, real: RealProject, make_copy, path: str) -> None:
+    names = ready_to_read(At(_client(database), database, real, live=True))
+    copy = make_copy(real.store)
+
+    async def scenario() -> None:
+        stream = Call(signed_in_dashboard_app(copy), to_read(path, None, names)["url"])
+        await until(lambda: "event-1" in stream.event_ids, "the event arrived")
+        await stream.leave()
+
+    asyncio.run(scenario())
 
 
 # --- No code writes a file or starts a program without asking -----------------------------

@@ -22,9 +22,11 @@ from foreman.domain.findings import Finding
 from foreman.domain.frozen import Frozen, FrozenPin
 from foreman.domain.notes import AUTHOR_RUN, REPORTED, Note
 from foreman.domain.models import Event, Run, Sprint, Task
+from foreman.engine.document_changes import EVENT_TYPE
 from foreman.engine.lock import EngineLock
 from foreman.history.records import RunRecords
 from foreman.mutations import Mutations
+from foreman.mutations.resources import add_resource
 from foreman.notifications.delivery import NotificationDispatcher
 from foreman.store import ForemanStore
 from sign_in_support import TEST_LOGIN, TEST_PASSWORD
@@ -63,7 +65,7 @@ class At:
 
     def backlog_task(self, *, accept: bool = False) -> dict[str, str]:
         filed = self.send("POST", "/projects/project-1/backlog", {"title": "Filed", "accept": accept})
-        return {"task_id": filed.get("task_id") or filed.get("id") or filed["task"]["id"]}
+        return {"task_id": filed["id"]}
 
     def request(self) -> dict[str, str]:
         """A task an agent filed, for a person to accept or decline."""
@@ -460,3 +462,54 @@ def request_for(route: str, at: At) -> dict[str, Any]:
         path = path.replace(f"{{{name}}}", value)
     headers = {"Authorization": f"Bearer {names['bearer']}"} if "bearer" in names else {}
     return {"method": method, "url": f"/api/v1{path}", "json": body, "headers": headers}
+
+
+# --- What only reads ----------------------------------------------------------------------
+
+
+#: What a GET route is asked with, beside its names.
+QUERIES = {
+    "/tasks/{task_id}/changes/diff": {"path": "task-underway.txt"},
+    "/tasks/{task_id}/documents": {"path": "docs/guide.md"},
+    "/tasks/{task_id}/documents/diff": {"path": "docs/guide.md"},
+    # Without a limit it fails, on the live database too.
+    "/projects/{project_id}/notification-deliveries": {"limit": 50},
+}
+
+
+def ready_to_read(at: At) -> dict[str, str]:
+    """Something of each kind a page shows, and the names of it."""
+
+    names = {**at.note(), **at.finding(), **at.proposal({"kind": "file_task", "title": "Filed"}), "run_id": "run-1"}
+    at.send("PATCH", "/tasks/task-underway", {"rests_on": ["docs/guide.md"]})
+    with ForemanStore(at.address) as store:
+        add_resource(store, "phone", project_id="project-1", holders=1, host_level=True)
+        add_resource(store, "licence", holders=1, host_level=True)
+        task = store.get_task("task-underway")
+        # The document it rests on was changed by a merge.
+        changed = {
+            "path": "docs/guide.md", "named_commit": task.rests_on[0].commit,
+            "merge_sha": git(at.real.repo, "rev-parse", "main^1"),
+        }
+        store.save_event(
+            Event(
+                id="event-1", run_id="run-1", task_id=task.id, project_id="project-1", event_type=EVENT_TYPE,
+                timestamp=NOW, role_id="orchestrator", payload=changed,
+            )
+        )
+    return {**names, "task": task.task_key}
+
+
+def to_read(route: str, at: At, names: dict[str, str]) -> dict[str, Any]:
+    """The request that reads ``route`` (a path), with ``names`` for what is in it."""
+
+    if route.startswith("/auth/password-links/"):
+        names = at.person()
+    elif route.startswith("/auth/device/"):
+        names = _device(at)[0]
+    elif route.endswith("/resources/{resource_name}"):
+        names = {"resource_name": "phone" if "{project_id}" in route else "licence"}
+    path = route
+    for name, value in {**NAMES, **names}.items():
+        path = path.replace(f"{{{name}}}", value)
+    return {"url": f"/api/v1{path}", "params": QUERIES.get(route)}
