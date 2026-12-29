@@ -30,7 +30,10 @@ import socket
 import threading
 import time
 import unittest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 try:
@@ -42,6 +45,7 @@ from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import MakingTask, Resource
 from foreman.store import ForemanStore
 import look_support
+import one_box_support
 from sign_in_support import signed_in_dashboard_app
 
 # ---------------------------------------------------------------------------
@@ -159,9 +163,9 @@ def nothing_from_another_host(context):
     assert asked == [], "a page asked another host"
 
 
-@pytest.fixture(scope="session")
-def live_dashboard_url(postgres_server):
-    """Start a real uvicorn dashboard server with seeded test data."""
+@contextmanager
+def _served(postgres_server, seed: Callable[[str], Any]) -> Iterator[tuple[str, Any]]:
+    """A real uvicorn dashboard server on a database that ``seed`` fills: its address, and what ``seed`` returned."""
     try:
         import uvicorn
         from foreman.api.assets import DASHBOARD_INDEX_PATH
@@ -174,7 +178,7 @@ def live_dashboard_url(postgres_server):
         )
 
     db_name, db_path = postgres_server.new_database(migrated=True)
-    _seed_database(db_path)
+    seeded = seed(db_path)
 
     port = _free_port()
     app = signed_in_dashboard_app(db_path, frontend_mode="dist")
@@ -196,11 +200,32 @@ def live_dashboard_url(postgres_server):
     else:
         pytest.fail("Live dashboard server did not start within 5 seconds.")
 
-    yield base_url
+    yield base_url, seeded
 
     server.should_exit = True
     thread.join(timeout=5)
     postgres_server.drop(db_name)
+
+
+@pytest.fixture(scope="session")
+def live_dashboard_url(postgres_server):
+    """Start a real uvicorn dashboard server with seeded test data."""
+    with _served(postgres_server, _seed_database) as (url, _):
+        yield url
+
+
+@pytest.fixture(scope="session")
+def filled(postgres_server, tmp_path_factory):
+    """A dashboard whose every page has something to show, and what the parameters of its addresses are."""
+    with _served(postgres_server, lambda database: one_box_support.fill(database, tmp_path_factory.mktemp("harbour"))) as served:
+        yield served
+
+
+@pytest.fixture(scope="session")
+def bare(postgres_server):
+    """A dashboard whose pages have nothing to show, and what the parameters of its addresses are."""
+    with _served(postgres_server, one_box_support.bare) as served:
+        yield served
 
 
 # ---------------------------------------------------------------------------
@@ -2198,6 +2223,71 @@ class TestTheLook:
             answer = page.request.get(name)
             assert name.startswith(live_dashboard_url) and answer.status == 200
             assert answer.headers["content-type"].startswith("image/svg+xml")
+
+
+class TestOneThingOneBox:
+    """docs/design/look/README.md, "One thing, one box", on every route: how a page is divided (one_box_support.py says the rules)."""
+
+    ROUTES = one_box_support.routes()
+
+    #: What a page of a route holds only by the rest of its address: something opened, another list, one narrowed until nothing is left.
+    ALSO = {
+        "an opened task": "/projects/:projectId/backlog?task=harbour-later-9",
+        "an opened finding": "/projects/:projectId/findings?finding=HAR-F1",
+        "every finding": "/projects/:projectId/findings?state=all",
+        "a project's workers": "/machines?project=:projectId",
+        "a project's resources": "/machines/resources?project=:projectId",
+        "a project's waits": "/machines/resources?project=:projectId&tab=waits",
+        "a resource of a project": "/machines/resources/:resourceName?project=:projectId",
+        "a worker's resource": "/machines/resources/gpu?worker=:workerName",
+        "a picked step": "/tasks/:taskId/activity?run=run-28",
+        "a task's path": "/projects/:projectId/settings/workflow?task=:taskId",
+        "a task in the backlog": "/tasks/harbour-later-1",
+        "a finished sprint": "/sprints/harbour-past-1",
+        "nowhere": "/no/such/page",
+        "a task that is gone": "/tasks/gone",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _let_go(self, page: Page):
+        yield
+        page.unroute_all(behavior="ignoreErrors")
+
+    @staticmethod
+    def _open(page: Page, served: tuple[str, dict[str, str]], pattern: str) -> None:
+        url, given = served
+        failed: list[str] = []
+        page.on("response", lambda response: failed.append(response.url) if response.status >= 500 else None)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(url + one_box_support.address(pattern, given))
+        page.wait_for_load_state("networkidle")
+        expect(page.locator("h1").first).to_be_visible()
+        assert failed == [], "the page could not read what it shows"
+
+    @staticmethod
+    def _faults(page: Page) -> dict[int, list[str]]:
+        """At a desktop's width and at a phone's, by width."""
+        found = {}
+        for width in (1440, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(60)
+            found[width] = one_box_support.faults(page)
+        return {width: faults for width, faults in found.items() if faults}
+
+    @pytest.mark.parametrize("route", ROUTES)
+    def test_with_something_to_show(self, page: Page, filled, route: str) -> None:
+        self._open(page, filled, self.ROUTES[route])
+        assert self._faults(page) == {}, page.url
+
+    @pytest.mark.parametrize("route", ROUTES)
+    def test_with_nothing_to_show(self, page: Page, bare, route: str) -> None:
+        self._open(page, bare, self.ROUTES[route])
+        assert self._faults(page) == {}, page.url
+
+    @pytest.mark.parametrize("where", ALSO)
+    def test_what_an_address_opens(self, page: Page, filled, where: str) -> None:
+        self._open(page, filled, self.ALSO[where])
+        assert self._faults(page) == {}, page.url
 
 
 class TestAPickedStep:
