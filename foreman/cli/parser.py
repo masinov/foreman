@@ -9,7 +9,8 @@ from typing import Sequence
 
 from .. import __version__
 from ..domain.childenv import in_agent_step
-from ..domain.errors import ForemanError
+from ..domain.errors import DatabaseCopyError, ForemanError
+from ..domain.on_a_copy import COPY_REFUSAL, piece_of_work
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..store import DATABASE_ERRORS, scrub_secrets
 from ..manager.proposals import manager_session
@@ -192,7 +193,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     try:
-        return handler(args)
+        # One piece of work: on a copy of the database, what would change a real
+        # repository is refused, and nothing of the command is kept in the copy.
+        with piece_of_work(whole_process=True) as command:
+            status = handler(args)
+        if command.refused:
+            raise DatabaseCopyError(COPY_REFUSAL)
+        return status
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130

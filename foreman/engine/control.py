@@ -52,6 +52,7 @@ from ..domain.models import (
     Task,
 )
 from ..domain.settings import DATABASE_URL_ENV
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..store import ForemanStore, database_handoff, require_database_address
 
 __all__ = [
@@ -307,6 +308,7 @@ def spawn_serve(
     stop the work (ADR-0043).
     """
 
+    refuse_on_a_copy()
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "ab") as log_file:
         process = subprocess.Popen(  # noqa: S603 - argv is built, not shell

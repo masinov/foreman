@@ -18,8 +18,9 @@ column is emptied (``COLUMNS_EMPTIED_IN_A_COPY``) or the row left out
 (``ROWS_LEFT_OUT_OF_A_COPY``). Only ``foreman/store`` imports the drivers.
 
 The projects keep their real repository paths, so a copy says that it is one
-(``COPY_MARK_TABLE``, a table only a copy has), and no engine or worker runs on
-it (``StoreBase.refuse_on_a_copy``).
+(``COPY_MARK_TABLE``, a table only a copy has): no engine or worker runs on it
+(``StoreBase.refuse_on_a_copy``), and nothing a dashboard or a command does on it
+reaches a repository (``domain/on_a_copy.py``).
 """
 
 from __future__ import annotations

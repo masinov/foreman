@@ -321,8 +321,8 @@ says other widths). Compare them with `docs/design/look/` for how a page is draw
 who is not signed in (the sign-in page). Run it again, one run at a time, for
 other pages or after a change (`--no-build` uses the bundle already built): the
 pictures of earlier runs stay until the same page is taken again. Never point a
-browser at the live dashboard. No engine or worker starts on a copy, but its
-projects are the real checkouts: another button there can still change them.
+browser at the live dashboard. Nothing done on a copy changes a project's real
+repository or starts an agent: what would is refused, with a sentence.
 
 ## Validation
 

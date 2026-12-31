@@ -39,6 +39,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from ..domain.on_a_copy import refuse_on_a_copy
 from . import process_windows
 
 _WINDOWS = sys.platform == "win32"
@@ -87,8 +88,12 @@ def popen_kwargs(
     leads its own process group. ``env`` is added to the engine's own
     environment, or with ``inherit_env=False`` is the child's whole
     environment (agent processes: see ``runner.env.agent_environment``).
+
+    None is started on a copy of the database: what every runner starts it
+    with is refused there.
     """
 
+    refuse_on_a_copy()
     kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdin": subprocess.PIPE,

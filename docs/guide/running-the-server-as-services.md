@@ -177,9 +177,13 @@ Meanwhile the dashboard, if it runs, says "no worker" with Restart for the
 project. The delay is fixed: systemd's growing delay (`RestartSteps=`) needs
 systemd 254 and counts a clean `foreman engine shutdown` as well.
 
-The one exit that is not retried is status 78, a schema this Foreman refuses:
-the unit is left `failed` until `foreman db migrate` (or an upgrade) and a
-`systemctl --user start`.
+The one exit that is not retried is status 78: the unit is left `failed` until
+its cause is gone and a `systemctl --user start`. The journal says which it is:
+
+- a schema this Foreman refuses: run `foreman db migrate`, or upgrade Foreman,
+- for an engine, a database that is a copy (a review's, or a preview's), where
+  neither helps: name the live one, as `FOREMAN_DATABASE_URL` in `server.env`
+  or, when that has none, with `foreman db setup`.
 
 ## Checking on it
 

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
 from ..domain.errors import DatabaseCopyError, FencedWriteError, ForemanError
+from ..domain.on_a_copy import PieceOfWork, current_work
 from . import fragments
 from .addresses import require_database_address
 from .postgres import PostgresConnection, redacted_address
@@ -140,6 +141,8 @@ class StoreBase:
     _address: str = ""
     #: The listener behind ``data_version``, opened when first asked.
     _version_watcher: Any = None
+    #: The request or command this store was opened in, when it is on a copy.
+    _work_on_a_copy: PieceOfWork | None = None
     #: Default wait for a busy database before a write attempt fails.
     DEFAULT_BUSY_TIMEOUT_SECONDS = 30.0
     #: Retries for hot writes after the busy timeout expires.
@@ -171,6 +174,12 @@ class StoreBase:
         self._connection: Any = _Connection(
             PostgresConnection(self._address, self._busy_timeout_seconds, shared=shared_pool)
         )
+        work = current_work()
+        if work is not None and work.opens(self._address, self.is_copy):
+            # What a request or a command writes in a copy is kept when the store
+            # closes, or not at all: it may yet be refused (``domain/on_a_copy.py``).
+            self._work_on_a_copy = work
+            self._connection.hold_together()
 
     def fence_task(self, project_id: str, task_id: str, fencing_token: int) -> None:
         """Guard every write this store makes for a task by the lease the caller holds.
@@ -352,12 +361,20 @@ class StoreBase:
         return PostgresChangeWatcher(self._address)
 
     def close(self) -> None:
-        """Close the underlying connection, and the listener if one was opened."""
+        """Close the underlying connection, and the listener if one was opened.
+
+        On a copy, what the request or the command wrote is kept now, unless
+        something of it was refused (``domain/on_a_copy.py``).
+        """
 
         if self._version_watcher is not None:
             self._version_watcher.close()
             self._version_watcher = None
-        self._connection.close()
+        try:
+            if self._work_on_a_copy is not None:
+                self._connection.settle(keep=not self._work_on_a_copy.refused)
+        finally:
+            self._connection.close()
 
     def initialize(self) -> list[int]:
         """Open the database for use; create it if it is new, never migrate it.
@@ -385,6 +402,8 @@ class StoreBase:
 
         self._check_collation()
         self._refuse_newer_schema()
+        # On a copy too each migration is a transaction of its own, as it was written to be.
+        self._connection.settle(keep=True)
         with self._connection:
             self._connection.executescript(_LEDGER_DDL)
         applied = self.migrate()

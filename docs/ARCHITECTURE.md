@@ -942,7 +942,13 @@ The current runtime supports:
   A copy keeps the real repository paths, so it holds a table `copy_mark`, which
   no migration makes and the live database therefore never has. Whatever starts an
   engine or a worker calls `StoreBase.refuse_on_a_copy` first (`DatabaseCopyError`,
-  the API's 409 `database_copy`), and `acquire_lease` gives none on a copy. The step runs with `--setting-sources
+  the API's 409 `database_copy`), and `acquire_lease` gives none on a copy.
+  Everything else that would reach a real repository from a copy is refused where
+  it is written (`domain/on_a_copy.py`,
+  `docs/adr/ADR-0066-work-on-a-copy-stays-in-the-copy.md`): one request of the API, or
+  one command, is a piece of work; code that writes a folder or starts a program
+  calls `refuse_on_a_copy()` first, `run_clean` lets git only read, and the store
+  keeps what the piece of work wrote in the copy when it closes, or none of it. The step runs with `--setting-sources
   user` and `disableAllHooks` (the branch's `.claude/settings.json` sets
   nothing), a short temporary directory of its own (`SandboxPolicy.temp_dir`),
   and without the variables of the Claude Code session the engine runs in
@@ -1224,7 +1230,7 @@ engine the same way every other surface does (ADR-0002 amendment):
   once), and refuses `pause` and `resume`, which are holds now,
 - when no engine is resident, Start worker spawns a detached `foreman serve`
   through its injected spawner — the single-machine bootstrap, and the only
-  place the dashboard starts a process at all. On a copy of the database both
+  place the dashboard starts an engine. On a copy of the database both
   are refused before anything is queued (FOR-411).
 
 ### Holds on the work (ADR-0043)

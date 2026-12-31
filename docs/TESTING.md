@@ -277,6 +277,19 @@ service is `foreman/store/postgres_container.py` (`PostgresContainer`: `private`
 `sweep_stale`); a review's copy of the database goes in the step's container
 (FOR-175).
 
+## A new request, writer or program, on a copy of the database
+
+Nothing done on a copy of the database reaches a project's real repository
+(`docs/adr/ADR-0066-work-on-a-copy-stays-in-the-copy.md`). Two tests in
+`tests/test_a_copy_leaves_the_repository.py` fail until a change keeps it so:
+
+- A new route that is not a GET is sent to a copy and to the live database. If it
+  needs more than the ids of `NAMES` and an empty body, give it a good request in
+  `REQUESTS` (`tests/api_requests_support.py`).
+- A new function that writes a file or starts a program calls
+  `refuse_on_a_copy()` (`foreman/domain/on_a_copy.py`) before it, or is named in
+  `NEED_NOT_ASK` with the reason.
+
 ## A worker's tests on Windows
 
 A worker runs on Windows (ADR-0047 section 5); the server does not. CI's
@@ -498,9 +511,9 @@ is checked against, before a person sees it:
 15. Hints say plainly what to type.
 
 Take the shot at 1440 wide and at 390 wide. Open every dialog and menu the
-change touches. Use a copy of the database when a step would change state. No
-engine or worker starts on a copy, but its projects are the real checkouts:
-starting a sprint or cancelling a task there still acts on the real repository.
+change touches. Use a copy of the database when a step would change state:
+nothing done on one reaches the real repository or starts an agent. What would is
+refused there with a sentence, so its result cannot be looked at on a copy.
 
 ## Expected testing layers
 

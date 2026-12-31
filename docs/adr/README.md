@@ -99,3 +99,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0063 | An Approval Holds Only For The Acceptance Criteria It Judged | accepted |
 | ADR-0064 | The Plan's Checks Are In The Test Report As Passed | accepted |
 | ADR-0065 | The Plan's Checks Fail Before The Work Starts | accepted |
+| ADR-0066 | What Is Done On A Copy Of The Database Stays In The Copy | accepted |

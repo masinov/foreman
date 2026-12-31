@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain.models import Lease, Project, Sprint, Task
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..domain.settings import settings_of
 from .scaffold import DEFAULT_CONTEXT_DIR
 from ..store import ForemanStore
@@ -40,6 +41,7 @@ class ProjectContextProjection:
     def write(self) -> tuple[Path, ...]:
         """Write the rendered runtime context to disk."""
 
+        refuse_on_a_copy()
         for path in self.written_paths:
             path.parent.mkdir(parents=True, exist_ok=True)
             markdown = (

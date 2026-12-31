@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 
 from ..domain.models import Sprint
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..repo.git import run_git
 
 #: Where change files live, in the repository.
@@ -114,6 +115,7 @@ def stage_changelog(root: Path, sprint: Sprint, completed: datetime) -> list[str
     when there are no change files; nothing is written then.
     """
 
+    refuse_on_a_copy()
     changes = read_changes(root)
     if not changes:
         return []

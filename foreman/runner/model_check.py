@@ -21,6 +21,7 @@ import shutil
 import subprocess
 
 from ..domain.childenv import child_environment
+from ..domain.on_a_copy import refuse_on_a_copy
 
 #: Set to ``off`` to save a role without asking (a machine with no network).
 SWITCH = "FOREMAN_MODEL_CHECK"
@@ -40,6 +41,7 @@ def check_model(backend: str, model: str) -> str | None:
     executable = shutil.which("claude")
     if executable is None:
         return None
+    refuse_on_a_copy()
     try:
         done = subprocess.run(
             [executable, "--model", model, "-p", "Reply with the word ok.", "--tools", "", "--output-format", "json"],

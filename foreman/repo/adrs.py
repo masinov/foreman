@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 
+from ..domain.on_a_copy import refuse_on_a_copy
 from .git import GitError, git_bytes, run_git
 
 INDEX_FILE = "README.md"
@@ -269,6 +270,7 @@ def settle(root: Path, adr_dir: str, changed: list[str] | None = None) -> Settle
     left alone. Everything changed is staged, for the caller to commit.
     """
 
+    refuse_on_a_copy()
     folder = root / adr_dir
     if not adr_dir or not folder.is_dir():
         return None

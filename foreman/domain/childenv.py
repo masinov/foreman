@@ -12,6 +12,8 @@ import subprocess
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .on_a_copy import git_on_a_copy, on_a_copy
+
 #: A variable that names the database a ``foreman`` command opens.
 DATABASE_ENV = "FOREMAN_DB"
 #: A ``postgresql://`` address: the database the store opens.
@@ -137,9 +139,15 @@ def run_clean(*args: Any, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
     alone, so neither this process nor a person's own git carries it.
 
     An ``env`` given by the caller is cleaned and marked in the same way.
+
+    On a copy of the database only git that reads is run (``domain/on_a_copy.py``):
+    the repository is the real one.
     """
 
     given = kwargs.pop("env", None)
+    if on_a_copy():
+        command, *others = args
+        args = (git_on_a_copy(command), *others)
     env = without_database_env(os.environ if given is None else given)
     env[AGENT_STEP_ENV] = "1"
     return subprocess.run(*args, env=env, **kwargs)

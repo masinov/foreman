@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 
 from ..domain.models import Event, Project, Sprint, Task, same_instant
+from ..domain.on_a_copy import refuse_on_a_copy
 from ..repo.git import run_git
 from ..store import ForemanStore
 
@@ -421,6 +422,7 @@ def stage_copies(root: Path, files: list[CopyFile]) -> tuple[list[str], list[Pat
     commit that fails can put the tree back.
     """
 
+    refuse_on_a_copy()
     changed: list[str] = []
     created: list[Path] = []
     for file in files:
