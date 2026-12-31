@@ -582,7 +582,8 @@ npm --prefix frontend run build && FOREMAN_REQUIRE_BROWSER_TESTS=1 ./venv/bin/py
 - The browser is Playwright's own Chromium, or the installed Google Chrome where
   that is not there. `--browser-channel chrome` takes Chrome in any case.
 - `-n 4` runs four at a time, each with a browser and a dashboard of its own:
-  @@TIME@@. One at a time they take about four times as long.
+  about two minutes with the build (126 to 128 s for 578 tests, on 12 cores with
+  Google Chrome, 2026-12-31). CI runs them one at a time, in about ten.
 - The report is a file of its own, so the ordinary run's
   (`$FOREMAN_TEST_REPORT_DIR/pytest.xml`, say) stays beside it, and Foreman
   counts both. By hand, name a directory first:
