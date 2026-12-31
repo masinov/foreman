@@ -39,7 +39,8 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   refused in the dashboard and on the command line, with one sentence that says
   so (409 `database_copy`; exit status 1): starting or finishing a sprint where
   Foreman writes the copies, cancelling a task that has a worktree, pruning
-  worktrees, the manager's chat. Nothing of it is kept in the copy either.
+  worktrees, and the manager's chat, which starts an agent in the project's
+  checkout and keeps its drafts there. Nothing of it is kept in the copy either.
 - What stays in the copy works: filing, editing, blocking, deciding, settings.
   So does what a page reads from the repository: changes, files, commits.
 

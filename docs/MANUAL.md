@@ -1363,7 +1363,9 @@ the message. A database whose schema is not this Foreman's (older: run `foreman
 db migrate`; newer: upgrade Foreman) is not retried at all: `foreman serve`
 and `foreman dashboard` exit with status 78 and the units name it in
 `RestartPreventExitStatus=78`, so systemd leaves them stopped. The engine
-also writes the reason to its log, `.foreman/serve.log`.
+also writes the reason to its log, `.foreman/serve.log`. An engine exits with
+the same status on a copy of the database (a review's, or a preview's), which it
+never runs on; the journal alone says so.
 
 `systemctl --user stop foreman-engine@<project>.service` ends the running
 step as `foreman engine shutdown` does: systemd sends SIGTERM to `foreman

@@ -51,6 +51,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SENTENCE = (
     "No engine or worker runs on a copy of the database: its projects name the real repositories."
 )
+#: What an engine's housekeeping removes at its start, before it takes any lease.
+STALE_SANDBOX = Path(".foreman/worktrees/_sandbox-OLD")
 
 
 @pytest.fixture
@@ -61,7 +63,8 @@ def make_copy(postgres_server, tmp_path: Path):
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """The project's real checkout, with what an engine rewrites: its context, and another task's worktree."""
+    """The project's real checkout, with what an engine rewrites or removes: its context, another task's
+    worktree, and the sandbox of a review whose engine was killed (``STALE_SANDBOX``)."""
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -76,6 +79,7 @@ def checkout(tmp_path: Path) -> Path:
     for name in ("context.md", "status.md"):
         (context / name).write_text(f"the live engine's {name}\n", encoding="utf-8")
     git(repo, "worktree", "add", "-b", "fix/other", str(context / "worktrees" / "OTHER"))
+    git(repo, "clone", "--shared", str(repo), str(repo / STALE_SANDBOX))
     return repo
 
 
@@ -266,6 +270,7 @@ def test_the_same_engine_runs_on_the_live_database(live: ForemanStore, checkout:
 
     assert foreman.agent_started.exists()
     assert files(checkout) != before
+    assert not (checkout / STALE_SANDBOX).exists()
     assert _rows(live.location)["leases"] > 0
 
 
@@ -312,7 +317,11 @@ def test_a_worker_stops_at_a_server_on_a_copy(copy: str, checkout: Path) -> None
         before = files(checkout)
         harness = _Runner(lambda _config: iter(()))
         call = _call_through(create_dashboard_app(copy))
-        worker = Worker("https://testserver", credential, runners={"claude_code": harness}, call=call)
+        # It asks again after any other refusal, for as long as it takes: here that fails the test.
+        worker = Worker(
+            "https://testserver", credential, runners={"claude_code": harness}, call=call,
+            sleep=lambda _seconds: pytest.fail("the worker waits to ask the copy again"),
+        )
 
         with pytest.raises(WorkerStopped) as stopped:
             worker.run(once=True)
