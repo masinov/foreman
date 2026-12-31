@@ -116,7 +116,6 @@ export function StepsTable({ workflow, path = null, pathHeader = "", decidedBy =
       key: "by",
       header: "Done by",
       wraps: true,
-      phone: "beside",
       className: "wf-steps__by secondary",
       render: (step) => <DoneBy step={step} testCommand={testCommand} decidedBy={decidedBy} />,
     },

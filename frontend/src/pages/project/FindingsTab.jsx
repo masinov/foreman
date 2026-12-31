@@ -12,6 +12,7 @@ import { Checkbox } from "../../ui/Checkbox";
 import { ControlLine } from "../../ui/ControlLine";
 import { Field } from "../../ui/Field";
 import { Figures } from "../../ui/Figures";
+import { Group } from "../../ui/Group";
 import { formatNear, plural } from "../../ui/format";
 import { ListPager } from "../../ui/ListPager";
 import { Page } from "../../ui/Page";
@@ -58,7 +59,7 @@ const SEVERITY_OPTIONS = [
 ];
 
 const TRACKS = {
-  severity: "var(--finding-severity-width)",
+  severity: "max-content",
   key: "minmax(var(--finding-key-width), max-content)",
   state: "var(--finding-state-width)",
   by: "minmax(var(--finding-by-width), max-content)",
@@ -198,13 +199,17 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   const wanted = opened.toLowerCase();
   const isOpened = (finding) => Boolean(wanted) && [finding.finding_key, finding.id].some((name) => name?.toLowerCase() === wanted);
 
-  const columnsOf = ({ tight, states = false }) =>
+  const columnsOf = ({ title, findings = [], tight, states = false }) =>
     [
       canDecide
         ? {
             key: "select",
             phone: "pick",
-            header: <span className="visually-hidden">Select</span>,
+            header: findings.some(isDecidable) ? (
+              <SelectAll bare of={title} rows={findings.filter(isDecidable)} selected={selected} onToggle={select} />
+            ) : (
+              <span className="visually-hidden">Select</span>
+            ),
             track: "var(--checkbox-size)",
             render: (finding) =>
               isDecidable(finding) ? (
@@ -218,7 +223,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         : null,
       {
         key: "severity",
-        header: "Severity",
+        // Beside an opened finding there is no room for its name.
+        header: tight ? <span className="visually-hidden">Severity</span> : "Severity",
         track: TRACKS.severity,
         render: (finding) => <Status tone={severityTone(finding)}>{finding.severity}</Status>,
       },
@@ -251,7 +257,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
       states
         ? {
             key: "state",
-            phone: "end",
             header: "State",
             track: TRACKS.state,
             render: (finding) => <Status tone={stateTone(finding)}>{stateWords(finding)}</Status>,
@@ -273,7 +278,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         ? null
         : {
             key: "date",
-            phone: "beside",
             header: "Date",
             numeric: true,
             track: TRACKS.date,
@@ -285,8 +289,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
     <Table
       caption={caption}
       className="findings__table"
-      hideHeader
-      columns={columnsOf(options)}
+      columns={columnsOf({ title: caption, findings, ...options })}
       rows={findings}
       selected={isOpened}
       finished={(finding) => !isUndecided(finding) && finding.state !== "being_fixed"}
@@ -295,15 +298,63 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
   );
   const group = (title, findings, count, tight, attention = false) =>
     findings.length ? (
-      <Section
-        title={title}
-        count={count}
-        attention={attention && canDecide}
-        actions={canDecide ? <SelectAll of={title} rows={findings.filter(isDecidable)} selected={selected} onToggle={select} /> : null}
-      >
+      <Group title={title} count={count} attention={attention && canDecide}>
         {table(title, findings, { tight })}
-      </Section>
+      </Group>
     ) : null;
+
+  // The list's first row: it stays where nothing matches, and while the list is read.
+  const filters = (
+    <ControlLine
+      label="Filter findings"
+      actions={
+        canDecide && chosen.length > 0 ? (
+          <>
+            <span className="quiet">{chosen.length} selected</span>
+            <Button disabled={busy} onClick={() => setAccepting(chosen)}>
+              Accept as one task
+            </Button>
+          </>
+        ) : null
+      }
+    >
+      <Field
+        label="Filter findings"
+        hideLabel
+        type="search"
+        placeholder="Filter findings"
+        value={filterText}
+        onChange={(event) => setFilterText(event.target.value)}
+        className="control-line__filter"
+      />
+      <Select
+        aria-label="Filter by state"
+        value={stateFilter}
+        onChange={(event) => filterBy({ state: event.target.value === TO_DECIDE ? null : event.target.value })}
+      >
+        {STATE_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+      <Select aria-label="Filter by severity" value={severityFilter} onChange={(event) => filterBy({ severity: event.target.value })}>
+        {SEVERITY_OPTIONS.map((option) => (
+          <option key={option.value || "all"} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+      <Button
+        variant="ghost"
+        className="filter-group__option"
+        aria-pressed={onlyEscapes}
+        onClick={() => filterBy({ only_escapes: !onlyEscapes })}
+      >
+        Only escapes
+      </Button>
+    </ControlLine>
+  );
 
   const narrowed = Boolean(q || severityFilter || onlyEscapes);
   const nothing = list.items && !items.length;
@@ -318,54 +369,6 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
           </Button>
         ) : null,
       )}
-      <ControlLine
-        actions={
-          canDecide && chosen.length > 0 ? (
-            <>
-              <span className="quiet">{chosen.length} selected</span>
-              <Button disabled={busy} onClick={() => setAccepting(chosen)}>
-                Accept as one task
-              </Button>
-            </>
-          ) : null
-        }
-      >
-        <Field
-          label="Filter findings"
-          hideLabel
-          type="search"
-          placeholder="Filter findings"
-          value={filterText}
-          onChange={(event) => setFilterText(event.target.value)}
-          className="control-line__filter"
-        />
-        <Select
-          aria-label="Filter by state"
-          value={stateFilter}
-          onChange={(event) => filterBy({ state: event.target.value === TO_DECIDE ? null : event.target.value })}
-        >
-          {STATE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Filter by severity" value={severityFilter} onChange={(event) => filterBy({ severity: event.target.value })}>
-          {SEVERITY_OPTIONS.map((option) => (
-            <option key={option.value || "all"} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-        <Button
-          variant="ghost"
-          className="filter-group__option"
-          aria-pressed={onlyEscapes}
-          onClick={() => filterBy({ only_escapes: !onlyEscapes })}
-        >
-          Only escapes
-        </Button>
-      </ControlLine>
       {notice || list.error ? (
         <p className="notice notice--error" role="alert">
           {notice?.text ?? list.error}
@@ -391,15 +394,16 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
         }
       >
         {(tight) => (
-          <>
-            {placeholder ? (
-              <Section>
-                <Table caption="Findings" hideHeader columns={columnsOf({ tight })} placeholderRows={3} />
-              </Section>
-            ) : null}
+          <Section label="Findings">
+            {filters}
+            {placeholder ? <Table caption="Findings" hideHeader columns={columnsOf({ tight })} placeholderRows={3} /> : null}
             {group("Decide first", first, waiting.first, tight, true)}
             {group("When there is time", later, waiting.later, tight)}
-            {decided.length ? <Section title="Decided" count={list.total - waiting.first - waiting.later}>{table("Decided", decided, { tight, states: true })}</Section> : null}
+            {decided.length ? (
+              <Group title="Decided" count={list.total - waiting.first - waiting.later}>
+                {table("Decided", decided, { tight, states: true })}
+              </Group>
+            ) : null}
             {nothing ? (
               <p className="empty">
                 {narrowed || stateFilter !== TO_DECIDE ? "No finding matches these filters." : "No finding to decide."}{" "}
@@ -411,18 +415,16 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine }) {
               </p>
             ) : null}
             {list.items ? (
-              <div className="with-opened__pager">
-                <ListPager
-                  more="Show more"
-                  loading={list.loadingMore}
-                  hasMore={list.hasMore}
-                  expanded={list.expanded}
-                  onMore={() => list.loadMore()}
-                  onFewer={list.collapse}
-                />
-              </div>
+              <ListPager
+                more="Show more"
+                loading={list.loadingMore}
+                hasMore={list.hasMore}
+                expanded={list.expanded}
+                onMore={() => list.loadMore()}
+                onFewer={list.collapse}
+              />
             ) : null}
-          </>
+          </Section>
         )}
       </WithOpened>
 

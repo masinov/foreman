@@ -588,3 +588,25 @@ were then.
   761 and about 900px wide a sprint's lists still scroll inside themselves (FOR-394). The quiet
   text of FOR-401's bullet no longer holds: it is the README's `#868b94`.
   Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-414: "One thing, one box" on every page, where a drawing or an earlier rule says something else. What
+  FOR-413's bullet says of filters, groups, what is opened and the sentence of an empty list no longer holds: each is in the list's
+  block. **Notes** (drawing 21): the kept notes about machines are in Kept with the others, not in a block beside the
+  list, because the filter "Machines" filters them. **Resources**: the choice of a project and of a place is the first row of the list, and how many workers
+  do what is at that row's right; before, both were outside it. **A project's workflow** (drawing 13 has its
+  drawing and its Steps apart): its steps, what its merge requires and its roles are in the block of the drawing, because "Show
+  a task's path" on that block's band changes them all; which workflow is used comes after it (FOR-390's order no longer holds). **An opened task or finding** has its key on its band and its title as its first line.
+  **A sprint's Activity** names its days as a project's does. **The form of drawing 18** keeps
+  its title for a screen reader where its button says the same: it is the only thing on its page. Settings' General
+  is a form of several blocks, so Save and Discard stand under them on the page.
+  Chosen by the developer; the owner may change it.
+- 2026-12-29, FOR-415: every page once more beside its drawing, on Foreman's own records, at four widths. **An activity's row**
+  (drawing 11): what the step took and spent stands with who did it at the row's end, right-aligned, where the drawing has it in a column in the
+  middle: with long titles it stood far from both. The title of the task goes on under the event where there is no room beside it. **Findings** (06): each
+  group has its own column names, whose first is "Severity" where the drawing says "Weight", which is the word of the finding's page, of its
+  filter and of the command line; beside an opened finding that name is for a screen reader only. **Finished sprints** (23): a goal stands under its title below a window of about 1900px, since real titles
+  leave it no room beside them. **A sprint** (02): what a task that has not started waits for is under its title, in no column of its own; what a running task does has two lines. **The board** (03): a
+  column's number counts all its cards, and the white one beside it only those that wait for a person. **A step's facts** (04) are the drawing's, without its key in the
+  details: the top bar has it. **On a phone** a number that says nothing alone has its word before it
+  ("Priority 0", "Tasks 8", "Took 26 h 56 min") where 19 and 23 have the number, and a quiet button alone on its line begins where the text over it does, not 8px
+  after it as in 01 (the task said so). In a page 760px wide or less beside a side bar a table's columns share the room by their words, not by the drawing's widths.
+  Chosen by the developer; the owner may change it.

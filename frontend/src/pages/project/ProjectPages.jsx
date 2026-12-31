@@ -150,8 +150,8 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
       label="Backlog"
       controls={controls}
       items={[
-        { href: paths.projectBacklog(params.projectId), label: "Tasks", count: project?.backlog },
-        { href: paths.projectFindings(params.projectId), label: "Findings", count: project?.open_findings },
+        { href: paths.projectBacklog(params.projectId), label: "Tasks", count: project?.backlog, waiting: project?.requests_to_answer },
+        { href: paths.projectFindings(params.projectId), label: "Findings", count: project?.open_findings, waiting: project?.findings_to_decide },
       ]}
     />
   );

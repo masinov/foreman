@@ -79,7 +79,7 @@ function routes(extra = {}) {
 }
 
 const field = () => screen.getByRole("searchbox", { name: "Search" });
-const search = () => screen.getByRole("search");
+const search = () => screen.getByRole("search", { name: "All of Foreman" });
 const main = () => screen.getByRole("main");
 const type = (text) => fireEvent.change(field(), { target: { value: text } });
 const press = (key, options = {}) => fireEvent.keyDown(document.activeElement, { key, ...options });

@@ -4,19 +4,6 @@
   text-wrap: pretty;
 }
 
-/* What a task waits for is over the last columns of the other lists, on two lines where it is long. */
-.task-list__wait {
-  color: var(--color-text-secondary);
-}
-
-.task-list__wait > .cell-line__text {
-  display: -webkit-box;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 .task-list > tbody > tr:has(.task-list__move) {
   align-items: center;
 }
@@ -24,6 +11,13 @@
 .task-list__move {
   display: inline-flex;
   gap: var(--space-1);
+}
+
+/* The titles of a sprint's tasks are what the page is read for: beside its details they have three lines. */
+@container page (min-width: 961px) {
+  .task-list .cell-line--title > .row-link {
+    -webkit-line-clamp: 3;
+  }
 }
 
 /* Who finished it by hand goes under a title that leaves it no room. */
@@ -34,18 +28,6 @@
 /* The lines a finished task changed are as quiet as the rest of its row. */
 .task-list--done td [class*="tone-"] {
   color: var(--color-text-quiet);
-}
-
-/* A review's finding may have a paragraph for its title: the rest is on its page. */
-.sprint__finding {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
-  line-height: var(--line-height-small);
-  overflow-wrap: anywhere;
 }
 
 /* Board: one block, its columns parted by lines (docs/design/look/README.md,
@@ -61,6 +43,7 @@
 }
 
 .board-note {
+  padding: var(--space-2) var(--block-padding) var(--block-space-end);
   color: var(--color-text-quiet);
 }
 
@@ -291,7 +274,8 @@
     display: inline;
   }
 
-  .task-list__wait {
-    max-width: none;
+  /* When, key, type, lines, how long and how much: closer together they are one line. */
+  .task-list--done > tbody > tr {
+    column-gap: var(--space-2);
   }
 }

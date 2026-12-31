@@ -211,17 +211,18 @@ describe("Table", () => {
     expect(pickAll).toHaveAttribute("data-header", "Select all");
   });
 
-  it("puts a value beside a short name on a phone, for a list of steps", () => {
+  it("says of a column where it stands on a phone: first under the title, or a line of its own", () => {
     const steps = [
-      { key: "name", header: "Step", render: (row) => row.name },
-      { key: "state", header: "Result", phone: "value", render: () => "Passed" },
-      { key: "took", header: "Took", phone: "end", render: () => "7 s" },
+      { key: "when", header: "When", render: () => "10:42" },
+      { key: "name", phone: "main", header: "Step", render: (row) => row.name },
+      { key: "state", header: "Result", phone: "first", render: () => "Passed" },
+      { key: "act", header: "Decide", phone: "line", render: () => "Accept" },
     ];
-    render(<Table caption="Steps" columns={steps} rows={rows} phoneRows="labels" />);
+    render(<Table caption="Steps" columns={steps} rows={rows} />);
     const table = screen.getByRole("table");
-    expect(table).toHaveClass("table--lines", "table--labels");
-    expect(within(table).getAllByText("Passed")[0].closest("td")).toHaveClass("table__cell--value");
     expect(within(table).getByText("Alpha").closest("td")).toHaveClass("table__cell--main");
+    expect(within(table).getAllByText("Passed")[0].closest("td")).toHaveClass("table__cell--first");
+    expect(within(table).getAllByText("Accept")[0].closest("td")).toHaveClass("table__cell--line");
   });
 
   it("says under a row's values what the row has to say, in the row itself", () => {

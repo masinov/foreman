@@ -577,7 +577,8 @@ step does not run them, so run them yourself
 when you change the workspace, the project page, the task page's head or tabs,
 the New sprint dialog, or how anything is drawn: `-k TestTheLook` measures every
 route at five widths against `docs/design/look/README.md`
-(`tests/look_support.py`). Playwright matches a link's name by a part of it:
+(`tests/look_support.py`), and `-k TestOneThingOneBox` how each is divided into blocks
+(`tests/one_box_support.py`; `docs/guide/dashboard-page-layout.md`, "Checking it"). Playwright matches a link's name by a part of it:
 give `exact=True` for a name that others contain. A review
 sandbox takes screenshots with `scripts/review_screenshots.py`, which uses
 the playwright package directly and does not need the plugin.

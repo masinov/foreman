@@ -414,15 +414,17 @@ class WorkspaceReader:
         notes = waiting_notes(self.store, list(by_id), now=self._now)
         needs_by_project: dict[str, int] = {}
         needs_by_sprint: dict[str, int] = {}
-        # Of those, what is decided on the backlog's page: how many requests and
-        # S1 and S2 findings, not how many lines of Needs you. Notes are decided
-        # in the project's settings (owner, 2026-12-27).
-        backlog_needs: dict[str, int] = {}
+        # Of those, what is decided on the backlog's page: how many requests (its
+        # tab Tasks) and S1 and S2 findings (its tab Findings), not how many lines
+        # of Needs you. Notes are decided in the project's settings (owner,
+        # 2026-12-27).
+        requests: dict[str, int] = {}
+        findings: dict[str, int] = {}
+        in_backlog = {"answer_requests": requests, "decide_findings": findings}
         for item in self._attention(by_id, None, urgent_findings=urgent_findings, notes=notes):
-            if item.kind in ("answer_requests", "decide_findings"):
-                backlog_needs[item.project_id] = (
-                    backlog_needs.get(item.project_id, 0) + item.count
-                )
+            waiting = in_backlog.get(item.kind)
+            if waiting is not None:
+                waiting[item.project_id] = waiting.get(item.project_id, 0) + item.count
             needs_by_project[item.project_id] = needs_by_project.get(item.project_id, 0) + 1
             if item.sprint_id:
                 needs_by_sprint[item.sprint_id] = needs_by_sprint.get(item.sprint_id, 0) + 1
@@ -500,7 +502,9 @@ class WorkspaceReader:
                     "planned_sprints": planned.get(project.id, 0),
                     "needs_you": needs_by_project.get(project.id, 0),
                     "backlog": backlog.get(project.id, 0),
-                    "backlog_needs_you": backlog_needs.get(project.id, 0),
+                    "requests_to_answer": requests.get(project.id, 0),
+                    "findings_to_decide": findings.get(project.id, 0),
+                    "backlog_needs_you": requests.get(project.id, 0) + findings.get(project.id, 0),
                     "open_findings": open_findings.get(project.id, 0),
                     "notes_to_decide": notes.get(project.id, ("", 0))[1],
                     "latest_milestone": (

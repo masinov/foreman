@@ -1,4 +1,15 @@
-/* What happened last in every project: a reason may be a page long, and is whole where the row leads. */
+/* What happened last in every project: when, and beside it what. A reason may be a
+   page long, and is whole where the item leads, which all of it does. */
+.recent {
+  gap: var(--space-2);
+}
+
+.recent__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--recent-time-width) minmax(0, 1fr);
+}
+
 .recent__event,
 .recent__about {
   display: -webkit-box;
@@ -12,10 +23,14 @@
   display: inline;
 }
 
-.recent__line > :first-child {
-  min-width: 0;
+.recent__project {
+  margin-left: var(--space-1);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-small);
 }
 
-.recent__line > .figures {
-  flex: none;
+.recent__words > .row-link::after {
+  position: absolute;
+  inset: calc(-1 * var(--space-1)) 0;
+  content: "";
 }

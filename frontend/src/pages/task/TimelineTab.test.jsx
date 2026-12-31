@@ -334,7 +334,7 @@ describe("a task's timeline", () => {
     expect(now).toHaveAttribute("aria-current", "step");
     expect(within(now).getByRole("heading", { level: 3 })).toHaveTextContent(/^Develop, .+ now$/);
     expect(now).toHaveTextContent("Still at this step.");
-    const button = screen.getByRole("button", { name: "Show the 30 earlier" });
+    const button = screen.getByRole("button", { name: "Show 30 earlier" });
     button.focus();
     fireEvent.click(button);
     expect(rows()).toHaveLength(count);

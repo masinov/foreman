@@ -13,7 +13,7 @@ from typing import Any
 #: The phone's layout begins here (README, "On a phone").
 PHONE = 760
 
-_HELPERS = """
+HELPERS = """
 const NEEDS = "rgb(30, 35, 41)", BLOCKS = ["rgb(16, 18, 21)", NEEDS];
 const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
 const shown = (el) => el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length > 0 && !el.closest(".visually-hidden");
@@ -46,7 +46,7 @@ const blocks = () => [...document.querySelectorAll("main *")].filter((el) => sho
 _MEASURE = """(phone) => {
 %s
 const gap = phone ? 12 : 20, pad = phone ? 14 : 18;
-const found = { band: [], gap: [], ground: [], contrast: [], touch: [], sideways: [] };
+const found = { band: [], gap: [], ground: [], contrast: [], touch: [], sideways: [], cut: [], apart: [] };
 const main = document.querySelector("main"), all = blocks();
 if (document.documentElement.scrollWidth > innerWidth) found.sideways.push(`${document.documentElement.scrollWidth} in ${innerWidth}`);
 
@@ -64,6 +64,24 @@ const band = (name, el, title, edge) => {
     if (line !== 1 && !last && !block_names(el)) found.band.push(`${name}: no line`);
     if (el.scrollWidth > el.clientWidth + 1) found.band.push(`${name}: cut off`);
 };
+/* A title goes on on a second line before it is cut, and so does what stands under it: nothing has only the one
+   line its row began with, but a file's folders, whose name is whole beside them. */
+for (const el of document.querySelectorAll("main :not(.file-path__folders)")) {
+    if (el.scrollWidth <= el.clientWidth + 1 || !shown(el)) continue;
+    const style = getComputedStyle(el);
+    if (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap") found.cut.push(`${el.className}: ${says(el)}`);
+}
+/* What a row says stands together: the room that is left over is in one place of it, before its last group. */
+if (innerWidth >= 1440) for (const table of document.querySelectorAll("main table")) for (const row of table.tBodies[0]?.rows ?? []) {
+    const said = [...row.cells].filter((cell) => shown(cell) && cell.textContent.trim() && !cell.matches(".table__below")).map((cell) => [cell, words(cell)]);
+    const far = said.slice(1).filter(([, box], at) => box.left - said[at][1].right > 330).map(([cell]) => says(cell));
+    if (far.length > 1) found.apart.push(`${says(row)}: ${far.join(" | ")}`);
+}
+/* A row's ground reaches its block's edge: no column leaves some of the width to nobody. */
+for (const table of document.querySelectorAll("main .section > .table-scroll > .table, main .section > .group > .table-scroll > .table")) {
+    const row = [...(table.tBodies[0]?.rows ?? [])].find(shown), block = table.closest(".section").getBoundingClientRect();
+    if (row && block.right - row.getBoundingClientRect().right > 1.6) found.apart.push(`${says(table)}: its rows end ${block.right - row.getBoundingClientRect().right}px before the block`);
+}
 /* Every title is whole words, however little room there is beside a note or a button. */
 for (const title of document.querySelectorAll("main :is(h1, h2, h3, h4), .dialog :is(h1, h2, h3, h4)")) {
     const [word] = shown(title) ? broken(title, title.parentElement.clientWidth - 2 * pad) : [];
@@ -84,16 +102,24 @@ for (const block of all) {
     } else if (columns.length > 0) {
         for (const column of columns) band(says(column), column, column, column.parentElement.getBoundingClientRect().left + parseFloat(getComputedStyle(column.parentElement).borderLeftWidth));
     } else {
-        /* The tab's one list: its columns' names are the band. A phone has no columns. */
+        /* The tab's one list. What filters it is its first row, as high as a band and with a line under it; without
+           one it begins with its first group, or its columns' names are the band. A phone has no columns. */
         lists.push(says(block));
-        const names = block.querySelector("thead tr");
-        if (names && shown(names)) {
+        const filter = block.querySelector(":scope > .control-line"), grouped = block.querySelector(":scope > .group") !== null;
+        const names = filter || grouped ? null : block.querySelector("thead tr");
+        if (filter) {
+            const { height } = filter.getBoundingClientRect(), first = [...filter.children].find((each) => shown(each) && each.getBoundingClientRect().width > 1);
+            if (height < 44.4 || getComputedStyle(filter).borderBottomWidth !== "1px") found.band.push(`${says(block)}: its filter is ${height}px high, or has no line`);
+            if (!near(first.getBoundingClientRect().left - edge, pad)) found.band.push(`${says(block)}: its filter is not on the text's edge`);
+        } else if (names && shown(names)) {
             if (names.getBoundingClientRect().top - block.getBoundingClientRect().top > 2) found.band.push(`${says(block)}: something over its columns`);
             const first = [...names.cells].find((cell) => shown(cell) && cell.textContent.trim() && !cell.querySelector(".visually-hidden"));
             if (!near(names.getBoundingClientRect().height, 45, 1.1)) found.band.push(`${says(block)}: columns ${names.getBoundingClientRect().height}px high`);
             if (first && !near(words(first).left - edge, pad) && !names.querySelector("input")) found.band.push(`${says(block)}: columns ${words(first).left - edge}px from the border`);
-        } else if (!phone) found.band.push(`${says(block)}: no title and no columns`);
+        } else if (!phone && !grouped && !block.querySelector(":scope > .empty")) found.band.push(`${says(block)}: no title and no columns`);
     }
+    /* A group of it begins with a band as a block does. */
+    for (const each of block.querySelectorAll(":scope > .group > .section-heading")) band(says(each), each, each.querySelector(".section-heading__title"), edge);
 }
 if (lists.length > 1) found.band.push(`more than one block without a title: ${lists.join(" | ")}`);
 
@@ -209,7 +235,7 @@ if (phone) for (const el of document.querySelectorAll("a[href], button, input, s
 }
 for (const [el, [left, top]] of moved) el.scrollTo({ left, top, behavior: "instant" });
 return { ...found, blocks: all.length };
-}""" % _HELPERS
+}""" % HELPERS
 
 _HIDE = "*, *::before, *::after { color: transparent !important; caret-color: transparent !important; } svg, img { visibility: hidden !important; }"
 
@@ -227,7 +253,7 @@ for (const place of document.querySelectorAll(places)) {
     }
 }
 return found;
-}""" % _HELPERS
+}""" % HELPERS
 
 _WORST = """async ([picture, texts]) => {
 %s
@@ -249,7 +275,7 @@ return texts.map(({ text, colour, box: [left, top, right, bottom] }) => {
     }
     return { text, worst, lightest };
 });
-}""" % _HELPERS
+}""" % HELPERS
 
 
 #: What fades or slides in has done so.

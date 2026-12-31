@@ -6,13 +6,13 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Status } from "../../ui/Status";
 import { DetailsGroup } from "../../ui/WithDetails";
-import { formatNear, humanize, plural } from "../../ui/format";
+import { formatNearInline, humanize, plural } from "../../ui/format";
 import { NOT_SEEN_MS } from "../machines/workerWords";
 
 /** "at 10:38", "yesterday", "on 4 Dec". */
 function whenWords(timestamp) {
-  const near = formatNear(timestamp);
-  return near === "Yesterday" ? "yesterday" : `${near.includes(":") ? "at" : "on"} ${near}`;
+  const near = formatNearInline(timestamp);
+  return near === "yesterday" ? near : `${near.includes(":") ? "at" : "on"} ${near}`;
 }
 
 /** What a machine does now, in a word: what it runs, that it is free, or that it does not answer. */

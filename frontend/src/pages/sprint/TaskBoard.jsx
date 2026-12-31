@@ -184,8 +184,14 @@ function Card({ task, engine, busy, onApprove }) {
   );
 }
 
+/** How many tasks it has and, white, how many of them wait for a person. */
 function Count({ column }) {
-  return column.needsYou && column.tasks.length ? <Waiting count={column.tasks.length} /> : <span className="board__count">{column.tasks.length}</span>;
+  return (
+    <>
+      <span className="board__count">{column.tasks.length}</span>
+      {column.waiting ? <Waiting count={column.waiting} /> : null}
+    </>
+  );
 }
 
 function Column({ column, engine, folded, onToggle, busy, onApprove }) {

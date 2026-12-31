@@ -44,54 +44,52 @@ export function ProjectActivity({ projectId }) {
   return (
     <Page>
       <PageHead title="Activity" />
-      <ControlLine>
-        <Field
-          label="Filter activity"
-          hideLabel
-          type="search"
-          placeholder="Filter activity"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className="control-line__filter"
+      <Section label="Activity">
+        <ControlLine label="Filter activity">
+          <Field
+            label="Filter activity"
+            hideLabel
+            type="search"
+            placeholder="Filter activity"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="control-line__filter"
+          />
+          <Menu
+            label="What to show"
+            trigger={part.label}
+            triggerLabel={`What to show: ${part.label}`}
+            triggerClassName="menu__trigger--button"
+            items={ACTIVITY_FILTERS.map((entry) => ({ key: entry.key, label: entry.label, current: entry === part, onSelect: () => setPart(entry) }))}
+          />
+          <Menu
+            label="Whose"
+            trigger={by ? actorWords(by) : EVERYBODY}
+            triggerLabel={`Whose: ${by ? actorWords(by) : EVERYBODY}`}
+            triggerClassName="menu__trigger--button"
+            items={[
+              { key: "everybody", label: EVERYBODY, current: by === null, onSelect: () => setBy(null) },
+              ...people.map(({ actor, label }) => ({ key: actor, label, current: actor === by, onSelect: () => setBy(actor) })),
+            ]}
+          />
+        </ControlLine>
+        {list.error ? (
+          <p className="notice notice--error" role="alert">
+            {list.error}
+          </p>
+        ) : null}
+        {placeholder ? <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay /> : null}
+        {list.items?.length === 0 ? <p className="empty">{filtered ? "Nothing matches." : "Nothing has happened yet."}</p> : null}
+        {list.items ? <ActivityDays caption="Activity" items={list.items} /> : null}
+        <ListPager
+          more="Earlier"
+          loading={list.loadingMore}
+          hasMore={list.hasMore}
+          expanded={list.expanded}
+          onMore={() => list.loadMore()}
+          onFewer={list.collapse}
         />
-        <Menu
-          label="What to show"
-          trigger={part.label}
-          triggerLabel={`What to show: ${part.label}`}
-          triggerClassName="menu__trigger--button"
-          items={ACTIVITY_FILTERS.map((entry) => ({ key: entry.key, label: entry.label, current: entry === part, onSelect: () => setPart(entry) }))}
-        />
-        <Menu
-          label="Whose"
-          trigger={by ? actorWords(by) : EVERYBODY}
-          triggerLabel={`Whose: ${by ? actorWords(by) : EVERYBODY}`}
-          triggerClassName="menu__trigger--button"
-          items={[
-            { key: "everybody", label: EVERYBODY, current: by === null, onSelect: () => setBy(null) },
-            ...people.map(({ actor, label }) => ({ key: actor, label, current: actor === by, onSelect: () => setBy(actor) })),
-          ]}
-        />
-      </ControlLine>
-      {list.error ? (
-        <p className="notice notice--error" role="alert">
-          {list.error}
-        </p>
-      ) : null}
-      {placeholder ? (
-        <Section label="Activity">
-          <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay />
-        </Section>
-      ) : null}
-      {list.items?.length === 0 ? <p className="empty">{filtered ? "Nothing matches." : "Nothing has happened yet."}</p> : null}
-      {list.items ? <ActivityDays caption="Activity" items={list.items} /> : null}
-      <ListPager
-        more="Earlier"
-        loading={list.loadingMore}
-        hasMore={list.hasMore}
-        expanded={list.expanded}
-        onMore={() => list.loadMore()}
-        onFewer={list.collapse}
-      />
+      </Section>
     </Page>
   );
 }

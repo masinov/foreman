@@ -216,8 +216,9 @@ describe("the list", () => {
       "/dashboard/sprints/sprint-56",
       sprintRoutes({ tasks: [taskPayload("t1", "FOR-1", "todo"), taskPayload("t2", "FOR-2", "todo", { waits_for: ["FOR-1"], task_type: "docs" })] }),
     );
-    expect(rowCells("FOR-1")).toEqual(["1st", "FOR-1", "Title of FOR-1", "", ""]);
-    expect(rowCells("FOR-2")).toEqual(["2nd", "FOR-2", "Title of FOR-2", "Docs", "After FOR-1"]);
+    expect(rowCells("FOR-1").slice(0, 4)).toEqual(["1st", "FOR-1", "Title of FOR-1", ""]);
+    // Under its title, so that no column of waits narrows every title (02-sprint.html).
+    expect(rowCells("FOR-2").slice(0, 4)).toEqual(["2nd", "FOR-2", "Title of FOR-2After FOR-1", "Docs"]);
   });
 
   it("sets a finished task's row quieter, and leads there from anywhere on a row", async () => {
@@ -248,7 +249,7 @@ describe("the list", () => {
     expect(rowCells("FOR-2")[0]).toBe("Pausing");
     expect(rowCells("FOR-3")[0]).toBe("Stopped");
     expect(rowCells("FOR-3")[2]).toContain("Test, stopped by ana at 2 Nov");
-    expect(rowCells("FOR-4")[4]).toBe("The sprint is blocked: design review");
+    expect(rowCells("FOR-4")[2]).toBe("Title of FOR-4The sprint is blocked: design review");
   });
 
   it("says on each task what the engine's restart onto new code waits for", async () => {
@@ -262,7 +263,7 @@ describe("the list", () => {
         ],
       }),
     );
-    expect(rowCells("FOR-2")[4]).toBe("After FOR-1 and a restart");
+    expect(rowCells("FOR-2")[2]).toBe("Title of FOR-2After FOR-1 and a restart");
   });
 });
 
@@ -368,7 +369,7 @@ describe("beside the list", () => {
     await renderSprint("/dashboard/sprints/sprint-56", routes);
     const region = await screen.findByRole("region", { name: /^Findings from this sprint/ });
     const items = within(region).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual(["FOR-F41S3, openFinding 41", "FOR-F40S3, declinedFinding 40"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Finding 41FOR-F41, S3, open", "Finding 40FOR-F40, S3, declined"]);
     expect(within(items[0]).getByRole("link", { name: "Finding 41" }).getAttribute("href")).toMatch(/findings.*FOR-F41/);
   });
 
@@ -377,10 +378,10 @@ describe("beside the list", () => {
     routes[FINDINGS_URL] = { findings: [finding(41, "open", "open", { severity: "S2" }), finding(40, "open", "open"), finding(39, "fixed", "fixed", { severity: "S1" })] };
     await renderSprint("/dashboard/sprints/sprint-56", routes);
     const region = await screen.findByRole("region", { name: /^Findings from this sprint/ });
-    const coloured = (words) => within(region).getByText(words).closest(".status").className;
-    expect(coloured("S2, open")).toContain("status--attention");
-    expect(coloured("S3, open")).toContain("status--idle");
-    expect(coloured("S1, fixed")).toContain("status--idle");
+    const coloured = (words) => within(region).getByText(words).className;
+    expect(coloured("S2, open")).toContain("tone-attention");
+    expect(coloured("S3, open")).toContain("tone-idle");
+    expect(coloured("S1, fixed")).toContain("tone-idle");
   });
 
   it("shows five findings, and the rest when asked", async () => {
@@ -471,7 +472,7 @@ describe("the board", () => {
   it("has To do first, one column per workflow step, and Done last", async () => {
     await renderBoard();
     expect(await screen.findByRole("region", { name: "To do" })).toBeInTheDocument();
-    expect(columnNames()).toEqual(["To do", "Develop", "Test", "Review", "Merge approval", "Merge", "Done"]);
+    expect(columnNames()).toEqual(["Tasks", "To do", "Develop", "Test", "Review", "Merge approval", "Merge", "Done"]);
   });
 
   it("builds its columns from the project's workflow, not from names in the page", async () => {
@@ -486,7 +487,7 @@ describe("the board", () => {
     };
     await renderBoard(sprintRoutes({ workflow: other, tasks: [taskPayload("t1", "FOR-1", "in_progress", { workflow_current_step: "write_up" })] }));
     await screen.findByRole("region", { name: "Gather" });
-    expect(columnNames()).toEqual(["To do", "Gather", "Write up", "Done"]);
+    expect(columnNames()).toEqual(["Tasks", "To do", "Gather", "Write up", "Done"]);
     expect(within(screen.getByRole("region", { name: "Write up" })).getByText("FOR-1")).toBeInTheDocument();
   });
 
@@ -861,7 +862,7 @@ describe("add from backlog", () => {
 });
 
 describe("the tabs", () => {
-  it("are Tasks, with its count, and Activity, with each tab's controls on the tab line", async () => {
+  it("are Tasks, with its count and its controls on the tab line, and Activity, whose filters are in its list", async () => {
     await renderSprint();
     const tabs = screen.getByRole("navigation", { name: "Sprint" });
     expect(within(tabs).getByRole("link", { name: /^Tasks/ })).toHaveTextContent("Tasks 5");
@@ -873,8 +874,11 @@ describe("the tabs", () => {
     expect(await screen.findByText("Nothing has happened to this sprint's tasks yet.")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/dashboard/sprints/sprint-56/activity");
     const activityLine = screen.getByRole("navigation", { name: "Sprint" }).parentElement;
-    expect(within(activityLine).getByLabelText("By")).toBeInTheDocument();
-    expect(within(activityLine).getByRole("button", { name: "Problems" })).toBeInTheDocument();
+    const filters = within(screen.getByRole("region", { name: "Activity" })).getByRole("search", { name: "Filter activity" });
+    expect(within(filters).getByLabelText("By")).toBeInTheDocument();
+    expect(within(filters).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filters).getByRole("button", { name: "Problems" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(activityLine).queryByRole("button", { name: "Problems" })).toBeNull();
     expect(within(activityLine).queryByRole("button", { name: "Add from backlog" })).toBeNull();
     expect(screen.queryByRole("table", { name: "To do" })).toBeNull();
     // The head stays.

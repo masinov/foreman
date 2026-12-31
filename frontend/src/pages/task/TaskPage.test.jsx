@@ -700,7 +700,7 @@ describe("a task that waits, and one asked to run next", () => {
     const table = await screen.findByRole("table", { name: "Steps" });
     // 20 attempts, where it is, and the four steps ahead.
     expect(within(table).getAllByRole("row")).toHaveLength(1 + 12);
-    fireEvent.click(screen.getByRole("button", { name: "Show the 13 earlier" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show 13 earlier" }));
     expect(within(table).getAllByRole("row")).toHaveLength(1 + 25);
     fireEvent.click(screen.getByRole("button", { name: "Show only the latest" }));
     expect(within(table).getAllByRole("row")).toHaveLength(1 + 12);
@@ -820,7 +820,7 @@ describe("a task closed by hand", () => {
     await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "done", finished }) }));
     const details = await screen.findByRole("region", { name: "Task" });
     expect(details).not.toHaveTextContent("Marked done");
-    expect(details).toHaveTextContent(/Status\s*Done\s*Key/);
+    expect(details).toHaveTextContent(/Status\s*Done\s*(Type|Sprint)/);
   });
 });
 
@@ -1569,7 +1569,7 @@ describe("a merged task", () => {
     checks.facts.branch = { name: "foreman/for-14", default_branch: "main", ahead: null, behind: null, state: "merged", merged_as: COMMIT };
     await renderTask(`${BASE}/checks`, taskRoutes({ task: taskDetail({ status: "done", blocked_kind: null }), checks }));
     const facts = (await screen.findByRole("heading", { name: "Measured by Foreman" })).closest("section");
-    expect(facts).toHaveTextContent("Merged into main");
+    expect(facts).toHaveTextContent(/Branch\s*Merged\s*into main/);
     expect(facts).toHaveTextContent(COMMIT.slice(0, 7));
     expect(facts).not.toHaveTextContent("behind");
   });
@@ -1982,7 +1982,7 @@ describe("Checks", () => {
     // The commit and how long are in their own columns; the output's last line ("OK") is not repeated.
     expect(facts).toHaveTextContent(/Tests passed\s*b232eb1\s*1 min 54 s/);
     expect(facts).not.toHaveTextContent("Ran 1221 tests in 114.2s OK");
-    expect(facts).toHaveTextContent("Up to date with main");
+    expect(facts).toHaveTextContent(/Branch\s*Up to date\s*with main/);
     expect(facts).toHaveTextContent("3 files, +118 −7");
     expect(facts).not.toHaveTextContent("Review");
     expect(claims).toHaveTextContent("Approved");
@@ -2154,7 +2154,7 @@ describe("Checks", () => {
     await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
     const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
     const row = within(facts).getAllByRole("row")[1];
-    expect(row).toHaveTextContent(/Failed\s*53 of 186 tests failed \(exit code 1\).*b232eb1\s*12 s$/);
+    expect(row).toHaveTextContent(/Failed\s*53 of 186 tests failed \(exit code 1\)\s*b232eb1\s*12 s/);
     const failed = within(row).getByRole("list", { name: "Failed tests" });
     const items = within(failed).getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["test_token_is_required tests.test_api.ApiTests", "test_alone ", "and 51 more"]);
@@ -3095,17 +3095,16 @@ describe("task Overview findings", () => {
     });
     await renderTask(BASE, taskRoutes({ task }));
     const details = await detailsColumn();
-    const fixedLink = within(details).getByRole("link", { name: /FOR-F10 Parser panics on empty input/ });
+    const fixedLink = within(details).getByRole("link", { name: "Parser panics on empty input" });
     expect(fixedLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F10");
     const fixes = within(details).getByRole("region", { name: /^Fixes findings/ });
     expect(fixes).toContainElement(fixedLink);
-    expect(fixes).toHaveTextContent("S1, being fixed");
-    // A long title shows two lines, and opens.
-    const title = within(fixes).getByText("Parser panics on empty input").closest(".long-text__text");
-    expect(title.style.getPropertyValue("--long-text-lines")).toBe("2");
+    // Its text goes on on its lines and the finding opens from its row: nothing to unfold.
+    expect(fixes).toHaveTextContent("Parser panics on empty inputFOR-F10, S1, being fixed");
+    expect(within(fixes).queryByRole("button")).toBeNull();
 
     expect(within(details).queryByText("Resources made")).toBeNull();
-    const repLink = within(details).getByRole("link", { name: /FOR-F11 Side effect in logging helper/ });
+    const repLink = within(details).getByRole("link", { name: "Side effect in logging helper" });
     expect(repLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?finding=FOR-F11");
     const reported = within(details).getByRole("region", { name: /^Findings reported/ });
     expect(reported).toContainElement(repLink);

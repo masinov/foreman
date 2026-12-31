@@ -48,7 +48,7 @@ export function WorkBlock({ title, href, about = null, figures, actions = null, 
           {about}
           <p className="work__figures">{figures}</p>
         </div>
-        {actions ? <div className="section-heading__actions">{actions}</div> : null}
+        {actions ? <div className="work__actions">{actions}</div> : null}
       </div>
       {children}
       {tasks.length ? (

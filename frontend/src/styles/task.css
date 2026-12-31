@@ -113,7 +113,7 @@
 }
 
 /* A short command is a word of the sentence; a long one is a line that scrolls. */
-.task-checks__detail code {
+:is(.task-checks__detail, .task-checks__more) code {
   display: inline-block;
   max-width: 100%;
   overflow: auto hidden;
@@ -147,10 +147,6 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0 var(--space-2);
-}
-
-.detail-refs__title {
-  color: var(--color-text-secondary);
 }
 
 /* In a label's row the two stand together, as a value does. */
@@ -482,20 +478,24 @@
   white-space: normal;
 }
 
-/* Beside an open side bar what was measured or said has a line of its own, under the rest. */
+/* Beside an open side bar the columns are as narrow as their words. */
 @container page (max-width: 760px) {
   .task-checks {
-    --table-columns: 1.2fr 1.6fr 0 auto auto !important;
+    --table-columns: 9fr 10fr 12fr auto auto !important;
   }
 
-  .task-checks th.task-checks__detail {
-    visibility: hidden;
+  .task-steps {
+    --table-columns: auto minmax(0, 1fr) auto auto auto !important;
   }
+}
 
-  .task-checks td.task-checks__detail:not(:empty) {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
+/* What a result says at length: up to a line one can read, as far apart as its parts. */
+.task-checks__more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: var(--text-measure);
+  overflow-wrap: anywhere;
 }
 
 .task-evidence,
@@ -565,9 +565,69 @@
   font-size: var(--font-size-mono);
 }
 
-/* A run's facts, beside its story: label and value rows, then the one
-   download. A run named in a fact (the one before, the next) is picked in
-   place, as a file is on Changes. */
+/* The step that was picked is one block: its story, and beside it its facts,
+   label and value rows, then the one download. A run named in a fact (the one
+   before, the next) is picked in place, as a file is on Changes. */
+.run-output__told {
+  min-width: 0;
+}
+
+.section.run-output:has(> .run-facts) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--details-width);
+  padding-bottom: 0;
+}
+
+.run-output:has(> .run-facts) > .section-heading {
+  grid-column: 1 / -1;
+}
+
+.section.run-output:has(> .run-facts) > .run-output__told {
+  margin-top: 0;
+  padding-block: var(--block-space) var(--block-space-end);
+  padding-right: var(--block-padding);
+}
+
+.run-facts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: calc(-1 * var(--block-padding));
+  padding: var(--block-space) var(--block-padding) var(--block-space-end);
+  border-left: var(--line-width) solid var(--color-line);
+}
+
+/* No room for both: the facts go under the story. */
+@container page (max-width: 1099px) {
+  .section.run-output:has(> .run-facts) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section.run-output:has(> .run-facts) > .run-output__told {
+    padding-right: 0;
+  }
+
+  .run-facts {
+    margin-left: calc(-1 * var(--block-padding));
+    border-top: var(--line-width) solid var(--color-line);
+    border-left: 0;
+  }
+}
+
+.page--beside .section.run-output.run-output {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page--beside .section.run-output.run-output > .run-output__told {
+  padding-right: 0;
+}
+
+.page--beside .run-facts {
+  margin-left: calc(-1 * var(--block-padding));
+  border-top: var(--line-width) solid var(--color-line);
+  border-left: 0;
+}
+
 .run-facts__pick {
   text-decoration: none;
 }
@@ -606,19 +666,10 @@
   white-space: nowrap;
 }
 
+/* A commit's subject is read whole, on as many lines as it needs. */
 .run-changes__subject {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Under the story, on a phone or a tablet, a finger cannot ask for the rest: it is read whole. */
-@container page (max-width: 1099px) {
-  .run-changes__subject {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
+  overflow-wrap: anywhere;
 }
 
 .run-facts__download {
@@ -1000,9 +1051,6 @@
     flex-basis: 100%;
   }
 
-  .table.table--lines > tbody > tr > .task-checks__detail:has(> .cell-stack:empty) {
-    display: none;
-  }
 }
 
 /* On a phone the question has the whole width and the buttons stand under it. */

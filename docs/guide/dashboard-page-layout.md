@@ -25,10 +25,28 @@ between them come out right without a rule of its own.
    it in its `details`. The distance between blocks is theirs (`--block-gap`). Give no block
    a margin.
 4. On the page itself, outside every block, stand only the title and the goal of a sprint or a task (`PageHead`
-   with `titleOnPage`, `TitleRow`), the `Tabs`, a list's `ControlLine`, a notice, and the
-   sentence of a list with nothing in it (`.empty`).
+   with `titleOnPage`, `TitleRow`), the `Tabs`, a notice, and what saves a form of several blocks. The
+   sentence of a list with nothing in it (`.empty`) is in the list's block, under its filter.
 5. A block is never in a block. What a block has parts of are its rows, or a line between two of them.
-6. Add the route to `TestTheLook.ROUTES` in `tests/test_e2e.py` ("Checking it", below).
+6. Add the route to `TestTheLook.ROUTES` in `tests/test_e2e.py` ("Checking it", below). `TestOneThingOneBox`
+   opens it without being told.
+
+Which component for what:
+
+| What it is | Made of |
+|---|---|
+| a list with a filter, groups or both | one `Section` with a `label`, and in it, in this order: `ControlLine`, a `Group` for each group, the `.empty` sentence, `ListPager` |
+| what is opened beside a list | `WithOpened`, with one `OpenedGroup`; its criteria, facts and buttons are each a `Part` of it |
+| what is picked under a list (a task's step) | one `Section`, its facts an `aside` in it |
+| a choice that changes more than a list (which task's path is laid over a workflow) | an action of the band of one `Section`, which holds all that it changes, each part a `Group` |
+| a button that makes something new in the open tab | `controls` of `Tabs`, or `TabControls` from inside the tab |
+
+    <Section label="Findings">
+      <ControlLine label="Filter findings">…</ControlLine>
+      <Group title="Decide first" count={2} attention>…</Group>
+      <Group title="When there is time" count={55}>…</Group>
+      <ListPager … />
+    </Section>
 
 ## One page for each level
 
@@ -84,7 +102,10 @@ says what the step does ("Running the project's tests.").
   path and key, and the page's first row has the title and its actions. What is known of
   the task is in its details column, not under the title.
 - **`Tabs`** stand on the page, on a line as wide as the blocks. A tab's `controls` stand at its
-  right, or in a row of their own under the line where they do not fit.
+  right, or in a row of their own under the line where they do not fit: what makes something new, and how a list is
+  drawn, never what filters it. A tab that brings its own button puts it there with `TabControls`, where the page
+  gives `Tabs` a `slot` and its content the same one in `TabSlot` (a project's Settings). An item has a `count`, and
+  `waiting`, the white number of what in that tab waits for a person: together the tabs say what the bar's entry says.
 - **`Section`** is a block: a border, corners of 8px, and first its band, 45px with the line
   under it. The band has the `title` (15px, 600), its `count` (with `attention` the white number, when it counts
   what waits for a person), a `note` (a fact, not an explanation) and its `actions`: words only
@@ -96,6 +117,12 @@ says what the step does ("Running the project's tests.").
   task's Steps): the names of the other columns stand in the band. `hideTitle` keeps the title for
   a screen reader only and `label` names a block without one: both are the open tab's one list, whose
   columns' names are the band. On a phone it has none.
+- **`Group`** (`ui/Group.jsx`) is a group of a list, in the list's own block: To accept and Accepted, a day of an
+  activity. It begins with a band and takes what `Section` takes for it (`count`, `attention`, `actions`, `expanded`). With
+  `title={null}` it is what it holds alone: a list's only group would say what the tab says.
+- **`Part`** (`ui/Group.jsx`) is a part of a block after its first one, with a line over it. It has a `title` where what it holds does
+  not say what it is (Acceptance criteria, Evidence; facts need none). `foot` is the last one, with the buttons,
+  which stay in sight while the rest of what is opened scrolls.
 - **`Waiting`** (`ui/Waiting.jsx`) is the white number, the one sign of what waits for a person: on the
   title of Needs you, on the bar's entry and on the tab it is about.
 - **`WithDetails`** sets the details column beside the main one: 300px, for facts to look up. With
@@ -114,7 +141,8 @@ says what the step does ("Running the project's tests.").
   opened, Escape or Close gives it back to the row (the element with the row's
   `data-place`). On a phone, in a page as narrow as one, and beside a side bar, what is open is a page of its own with a
   way back; the list is where it was read to when the side bar closes. `children(tight)` draws the list; `tight` says that it has less than
-  700px, so it leaves its last columns to the opened one. `OpenedGroup` is the block of what is open, with Close on its band.
+  700px, so it leaves its last columns to the opened one. `OpenedGroup` is the block of what is open, the only one there, with Close on its band: its
+  text first, then a `Part` for its criteria, for its facts and, with `foot`, for its buttons.
   A menu in it floats over the page (`ui/Menu.jsx`), since the column scrolls and would cut it off.
 
 No subtitle, note, hint or tooltip explains the page, a section or a field, unless
@@ -198,10 +226,13 @@ belongs to. Say what a column holds, not how wide it is:
 | `track` | said as a grid says it, from tokens: for tables under one another whose columns must agree, or `NEAR` for a short text in a table of few columns, whose share of a wide window would leave a gap |
 
 A row is as wide as its block and its text stands on the title's left edge. In a window of 1920px no
-gap between two values is wider than about 320px, except before what stands at the row's end.
+gap between two values is wider than about 320px, except before what stands at the row's end: who, how long
+and how much end a step's row and an activity's together, and what is left over is before them.
 
 With a side bar open a page can be 590px wide in a window of 1200px, and a table is not
 yet two lines there. A `track`'s smallest widths must fit that together, or the last columns are cut off.
+A share is a whole number (`97fr`, not `0.97fr`): where the last column that can still grow has less than `1fr`, the browser leaves the
+rest empty and the rows end before the block does.
 
 A command, a log and a diff scroll inside themselves and are never wrapped into a block; a short
 command in a sentence is a word of it. A long text somebody wrote folds (`LongText`).
@@ -209,20 +240,21 @@ command in a sentence is a word of it. A long text somebody wrote folds (`LongTe
 ## A table on a phone
 
 Up to 760px (`usePhone` in `app/frame.js`), where the bar is a drawer too, every `Table`
-row is two lines. A column's `phone` says where its
-value goes:
+row is its title and, under it, the rest, all from one left edge: nothing stands before the title or at the
+right of a line, far from what it belongs to. A column's `phone` says where its value goes:
 
 | `phone` | Where |
 |---|---|
-| `"main"` | the first line; the first column when none says so |
+| `"main"` | the row's title: the first line, from the left edge, with the whole width; the first column when none says so |
 | `"pick"` | the check box before it. The header's, which picks every row, stands over the list as "Select all" |
-| `"beside"` | the right of the first line: a date |
-| `"end"` | the right of the second line: a status |
+| `"first"` | the first of the second line: a status whose column is not the first |
+| `"after"` | after a short name, on its line: a result |
 | `"labelled"` | the second line, after its header: a figure that says nothing alone |
-| `"value"` | with `phoneRows="labels"`: beside the name |
-| `"rest"` | the second line, all that the others leave of it |
+| `"rest"` | the second line, all that the others leave of it: an address, a path |
+| `"line"` | a line of its own: buttons that always show |
+| `"beside"` | the right of the name, only for the figures of a short list of names (the files of a diff) |
 | `"opened"` | under the row, after its header, when the row's "More of <name>" button is pressed (`rowName` when the row has no `name`) |
-| none | the second line |
+| none | the second line, one after the other from the left, in the order of the columns |
 
 What leads somewhere or is pressed is at least 36px high for a finger. Buttons, fields and a menu's items are, by their
 tokens. A word that leads somewhere is lower and has an area over it, which moves
@@ -233,9 +265,9 @@ The area over a word reaches 8px over and under its line, so what is pressed in 
 them, or the second lies over the first: `.task-details__list` has it on a phone. What a row offers to do (`FactRow`'s
 `actions`) is a `Button`, not a `row-link`.
 
-A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone. `phoneRows="labels"` is for
-a list whose first column is a short name (a task's Steps): the name is a column
-at the left, its `"value"` and `"end"` are beside it, and the rest under them.
+A row's actions go to the right of the second line. `phoneRows={false}` keeps a table that fits a phone.
+A quiet button that stands alone on a line has its words where the text over it begins, not 8px after it: what wraps under
+a band's title does so by itself (`.section-heading__actions`), and another one takes the margin of `.work__actions`.
 
 `compact` is a list to pick from beside what it shows (the files of a diff): 30px rows
 without lines. A column's `span={(row) => …}` lets a cell take the columns after it, for
@@ -259,11 +291,20 @@ whole, on as many lines as it takes; its facts are one line under it. Where the 
 keeps the two lines there too, and `whole` shows all of it while the row is open. Without `title` a `CellLine` is one line: what
 is said of the thing, under its name.
 
+What stands under a title in its row (what a task does or waits for: `TaskTitle`'s `under`) is small and quiet and has two lines at most.
+
+**Findings of a task or a sprint**, wherever a page has them beside its work, are `FindingsList` (`pages/shared/FindingsList.jsx`): the
+title on up to three lines, under it its key, severity and state, and the whole item leads to the finding. Five show, then "Show all 26". Nothing in
+it folds: the rest of the text is on the finding's own page.
+
 ## What a list is filtered by, and what to do with a selection
 
-`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters, on the page over the list's block. Its `actions` stand at the right: how many rows are
-selected and what may be done with them. Give a `Field` in it the class
-`control-line__filter`. What makes something new (New task, Report finding) stays on the
+`ControlLine` (`ui/ControlLine.jsx`) holds a list's filters: the first row of the list's block, 45px high with a line
+under it, before its groups or its columns' names. It is there with nothing in the list too, and
+everything it filters is in that block. `label` says what it filters, for a screen reader. Its `actions` stand at
+the right: how many rows are selected and what may be done with them, or a fact of the list (how many workers are on a step). Give a `Field` in it the class
+`control-line__filter`. One of a few is a `FilterGroup` (All, Problems), whose chosen one looks pressed: it has a button's
+ground and border, and the others are words. What makes something new (New task, Report finding) is on the
 tabs' line.
 
 ## A field
@@ -287,8 +328,8 @@ rest. A menu inside a table floats over the page, so the table's edge never cuts
 
 ## Lists that stand under one another
 
-A sprint's Under way, To do and Done (`pages/sprint/TaskList.jsx`) are three tables whose
-columns begin at the same places: each column they share gives the same `track`, a floor
+A sprint's Under way, To do and Done (`pages/sprint/TaskList.jsx`) are three groups of one block, each a table whose
+columns begin where the others' do: each column they share gives the same `track`, a floor
 from the `--task-*-width` tokens. A title there goes on on a second
 line before it is cut (`CellLine` with `title`), and on up to four where the page is at most 960px
 wide, beside a side bar too. `TITLE_FIRST` is the `track` of a title that takes its room before
@@ -312,7 +353,7 @@ not `disabled`, which would lose the focus.
 zone, and `ActivityFeed` with `ofOneDay` shows a day's rows with the time alone. Give
 `byDay` every item loaded so far, not a page of them: a day that a page cut then goes on
 under its own heading. `ActivityDays` (`pages/shared/ActivityFeed.jsx`) draws both, a
-`Section` for each day without column labels (a project's Activity and a sprint's).
+`Group` for each day without column labels, in the one block of the list (a project's Activity and a sprint's).
 
 A task's Activity is a table of its own (`pages/task/ActivityTable.jsx`): what happened
 takes the room and is read whole.
@@ -385,7 +426,8 @@ imports and an exported name nothing reads; `styles/rules.test.js` on a token no
 `TestTheLook` (`tests/test_e2e.py`) opens every route in a real browser at 1440, 1920, 1024, 760 and 390px and
 measures it with `tests/look_support.py`: each block's band, the distance between blocks and to
 the frame, that only Needs you is lightest, the contrast of every text with what it stands on, that
-nothing scrolls sideways, that no title is broken inside a word, and on a phone the height of what is touched.
+nothing scrolls sideways, that no title is broken inside a word or cut on its first line, that a row has one wide gap at
+most, and on a phone the height of what is touched.
 The data it opens a page with fills its bands: give a new block's `note` and `actions` the longest they can be. A form
 with choices is added to its `_CHOICES`, and what a page has only with some records or after a press (a changed
 document, what a step was given, a picked folder) to its `_STATES`. It reads the arcs from pictures: that no line breaks
@@ -396,6 +438,20 @@ the data that gives its blocks something to hold. Foreman's test step does not r
     npm --prefix frontend run build
     ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestTheLook
 
-`scripts/review_screenshots.py` takes the pictures at 1440 and 390px. Look at 1920 and
-1024px and the widths between as well (760 and 1100px, where the frame and the details column
+`TestOneThingOneBox`, in the same file, holds how a page is divided (`docs/design/look/README.md`, "One thing, one box";
+the rules are in `tests/one_box_support.py`). It reads the routes from `app/routes.js`, so **a new route is measured without being
+added**, once with the records of `fill` and once with those of `bare`. A route with a parameter
+nobody knows fails until `FILLED` and `BARE` say what it is, and `fill` makes records for it. A fault is said with the page,
+the width, the rule and the block. **A choice is held whether or not it says that it is a filter:** a field, a select, a pressed
+button, a box to tick or a menu with a current item is a fault when it stands on the page itself or on the tabs' line (the View menu apart). One in a block is used,
+each of its options from the page as it was opened, and is a fault when it changes another block than its own. What a form
+sends and a field in a table's row are left alone, and nothing is saved meanwhile. A link or a plain button that narrows a list
+says nothing of it and is not found: use the components above. The routes are read from entries that begin with `name` and `pattern`, each written out, on one line or on several; any
+other entry fails. What a page has only with the rest of its address goes in `ALSO`, what somebody else sees in `INSTEAD`, and a list that was once in
+several blocks in `BLOCKS`. A new rule gets its fault in `ON_PURPOSE`, which makes each on a page and asks that it is found.
+
+    ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestOneThingOneBox
+
+`scripts/review_screenshots.py` takes the pictures at 1440 and 390px, and with `--widths 390,1024,1440,1920` at
+those. Look at 1920 and 1024px and the widths between as well (760 and 1100px, where the frame and the details column
 change), with the side bar open and closed, and with none, one and many of each list.

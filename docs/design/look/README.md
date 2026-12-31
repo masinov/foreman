@@ -39,24 +39,26 @@ from this file and the drawings above: `03-board`, `05-timeline`, `07-settings`,
 `look.css` and `bands.css`. `08-phone` is history: the drawings above show a
 phone at 390px.
 
-**Not built:** `12-resources` and `20-machine` wait for the Resources sprint, as
-do a machine's processors, memory and disk in `10`; `22-manager-in-charge`, and
-what shows the manager in charge in `17`, wait for the manager's. What has no
-source is left out: a page never shows an invented or an empty value.
+**What waits.** `12-resources` and `20-machine` wait for the Resources sprint, as
+do a machine's processors, memory and disk in `10`; until then Resources is the list of
+today's workers and shared resources, by the rules below. `22-manager-in-charge`, and
+what shows the manager in charge in `17`, wait for the manager's sprint. How many of a
+run's tests have passed so far (`01`, `02`, `04`) waits for a source: Foreman knows it when the run ends. What
+has no source is left out: a page never shows an invented or an empty value.
 
 A page with no drawing (People, Roles, a resource, a dialog) follows the rules
 below and the nearest drawing.
 
-**Built** (2026-12-29, FOR-412 and FOR-413): one page per level, and on every page the
+**Built** (2026-12-29, FOR-412 to FOR-415): every other drawing, that is one page per level, and on every page the
 frame with its arcs, blocks and their bands, distance, type, colour, buttons, side
-bars, dialogs, and the pages of a person who is not signed in.
+bars, dialogs, the pages of a person who is not signed in, and "One thing, one box".
 `frontend/src/styles/tokens.css` has the values, and
 `docs/guide/dashboard-page-layout.md` says how a page is made of them. `TestTheLook`
 in `tests/test_e2e.py` measures every route in a browser: the bands, the distances, the
-grounds, the contrast, the arcs, and on a phone what is touched. **Still to be built** of "One thing, one
-box": a list with its filter and its groups in one block, what is opened with all
-that belongs to it in one, no heading that repeats the open tab, and the test that
-holds these. Until then each of them is a block of its own.
+grounds, the contrast, the arcs, that no title is cut on its first line, that a row has one gap at most, and
+on a phone what is touched. `TestOneThingOneBox`, in the
+same file, holds how a page is divided. FOR-415 put every page beside its drawing, or beside these rules, at 390, 1024,
+1440 and 1920px on Foreman's own records.
 Where the product differs from a drawing, `docs/guide/conflicts-spec-design-code.md`
 says so.
 
@@ -110,10 +112,14 @@ thing: where it begins and ends, what it is called, what belongs to it.
   page's own shows five and folds the rest; with none it says so in a sentence, or
   goes.
 
-An automatic test is to hold the parts of this that can be measured
-(the one-box test, still to be built): no tab or filter apart from its content, no block
-without a title that is not the open tab's one list, no heading that repeats the
-tab.
+An automatic test holds the parts of this that can be measured: `TestOneThingOneBox` in
+`tests/test_e2e.py`, whose rules are in `tests/one_box_support.py`. It opens every route in a
+real browser, with data that fills it and with none, at 1440 and at 390px, and fails with the page and the block
+on: a tab bar in a block, a filter or a pager apart from its list, a block without a title that is not
+the open tab's one list, a block that holds only controls, a heading that repeats the
+page's title or the tab, a block in a block, text outside every block, items side by side, and a block
+taller than what it holds. A filter is whatever a person chooses with, also where the page does not
+say so: each is used, and may change no block but its own.
 
 ## What waits for a person
 

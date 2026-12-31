@@ -231,9 +231,12 @@ describe("the Findings tab", () => {
     expect(screen.getByRole("link", { name: F1.title })).toHaveAttribute("aria-current", "true");
     const panel = within(opened());
     expect(await panel.findByText("AssertionError at line 42")).toBeInTheDocument();
-    const evidence = panel.getByRole("region", { name: "Evidence" });
-    for (const words of ["foreman/api/app.py", "Open", "12 Nov, Developer"]) expect(within(evidence).getByText(words)).toBeInTheDocument();
-    expect(within(evidence).getByText(/FOR-11/)).toBeInTheDocument();
+    // Its text, its evidence, its facts and its buttons are one block.
+    expect(opened().querySelectorAll(".section")).toHaveLength(1);
+    expect(within(panel.getByRole("region", { name: "Evidence" })).getByText("AssertionError at line 42")).toBeInTheDocument();
+    const facts = within(panel.getByText("foreman/api/app.py").closest("dl"));
+    for (const words of ["Open", "12 Nov, Developer"]) expect(facts.getByText(words)).toBeInTheDocument();
+    expect(facts.getByText(/FOR-11/)).toBeInTheDocument();
     const escape = panel.getByRole("region", { name: "Escape" });
     for (const words of ["Waiting for the fix and the check", "FOR-10", "tests", "Test empty request body"]) {
       expect(within(escape).getByText(words)).toBeInTheDocument();

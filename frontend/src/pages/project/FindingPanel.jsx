@@ -6,12 +6,13 @@ import { paths } from "../../app/paths";
 import { Link, useHrefWith } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
+import { Part } from "../../ui/Group";
 import { formatDay, formatNear, shortSha } from "../../ui/format";
 import { LongText } from "../../ui/LongText";
 import { MoreMenu } from "../../ui/Menu";
 import { Mono } from "../../ui/Mono";
 import { Status } from "../../ui/Status";
-import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
+import { DetailsList } from "../../ui/WithDetails";
 import { OpenedGroup } from "../../ui/WithOpened";
 import { isDecidable, reporter, stateTone, stateWords, severityTone, titleIsInDetail } from "../shared/findingWords";
 
@@ -99,7 +100,7 @@ function Sighting({ entry }) {
 function Escape({ finding, may }) {
   const { escape } = finding;
   return (
-    <DetailsGroup title="Escape">
+    <Part title="Escape">
       <DetailsList
         rows={[
           {
@@ -131,7 +132,7 @@ function Escape({ finding, may }) {
           ) : null}
         </div>
       ) : null}
-    </DetailsGroup>
+    </Part>
   );
 }
 
@@ -199,18 +200,22 @@ export function FindingPanel({ projectId, findingKey, listed, revision, may, onC
   const found = finding.found_at?.task;
   const commit = finding.found_at?.reviewed_commit || finding.found_at?.commit;
   return (
-    <>
-      <OpenedGroup title={finding.finding_key} fact={<Status tone={severityTone(finding)}>{finding.severity}</Status>} onClose={onClose}>
-        {error}
-        {titleIsInDetail(finding) ? null : <p className="opened__title">{finding.title}</p>}
-        {finding.detail ? (
+    <OpenedGroup title={finding.finding_key} fact={<Status tone={severityTone(finding)}>{finding.severity}</Status>} onClose={onClose}>
+      {error}
+      {titleIsInDetail(finding) ? null : <p className="opened__title">{finding.title}</p>}
+      {finding.detail ? (
+        <LongText className="opened__text" lines={TEXT_LINES}>
+          {finding.detail}
+        </LongText>
+      ) : null}
+      {finding.evidence ? (
+        <Part title="Evidence">
           <LongText className="opened__text" lines={TEXT_LINES}>
-            {finding.detail}
+            {finding.evidence}
           </LongText>
-        ) : null}
-        {may ? <Actions finding={finding} may={may} /> : null}
-      </OpenedGroup>
-      <DetailsGroup title="Evidence">
+        </Part>
+      ) : null}
+      <Part>
         <DetailsList
           rows={[
             { key: "state", term: "State", value: <Status tone={stateTone(finding)}>{stateWords(finding)}</Status> },
@@ -268,13 +273,13 @@ export function FindingPanel({ projectId, findingKey, listed, revision, may, onC
               : null,
           ]}
         />
-        {finding.evidence ? (
-          <LongText className="opened__text" lines={TEXT_LINES}>
-            {finding.evidence}
-          </LongText>
-        ) : null}
-      </DetailsGroup>
+      </Part>
       {finding.escape?.introduced_by ? <Escape finding={finding} may={may} /> : null}
-    </>
+      {may ? (
+        <Part foot>
+          <Actions finding={finding} may={may} />
+        </Part>
+      ) : null}
+    </OpenedGroup>
   );
 }

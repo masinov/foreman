@@ -7,7 +7,7 @@ import { listProjectResources, PLACES } from "../../api/resources";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Button } from "../../ui/Button";
+import { FilterGroup } from "../../ui/ControlLine";
 import { Page } from "../../ui/Page";
 import { Section } from "../../ui/Section";
 import { CouldNotShow } from "../status/CouldNotShow";
@@ -20,8 +20,10 @@ import { OrderTable, ResourceDetails, ResourceTable, Unconfirmed, WaitsTable } f
 
 import "../../styles/resources.css";
 
+export const EVERYWHERE = "all";
+
 const FILTERS = [
-  { key: "all", label: "All" },
+  { key: EVERYWHERE, label: "All" },
   { key: PLACES.project, label: "Project" },
   { key: PLACES.server, label: "Server" },
   { key: PLACES.worker, label: "Workers" },
@@ -37,35 +39,17 @@ function useProjectResources(projectId) {
   return useResource(["project-resources", projectId], (client, options) => listProjectResources(client, projectId, options));
 }
 
-/** Which of a project's resources are listed, by where they are: `[filter, setFilter]` is the page's. */
-export function PlaceFilter({ filter, onChange }) {
-  return (
-    <div className="filter-group" role="group" aria-label="Where">
-      {FILTERS.map((entry) => (
-        <Button
-          key={entry.key}
-          variant="ghost"
-          className="filter-group__option"
-          aria-pressed={entry.key === filter}
-          onClick={() => onChange(entry.key)}
-        >
-          {entry.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The workspace's Resources narrowed to one project: its own, and the server's
  * and the workers' its steps may hold, so that what it waits for is read in
  * one place. Read only (ADR-0017). `waits` shows how long each kept its steps
- * waiting instead of who holds it now.
+ * waiting instead of who holds it now. `filter` is where they are
+ * (`PlaceFilter`). The list's block is the page's, which is the same whatever it is narrowed to.
  */
 export function ProjectResources({ projectId, filter, waits }) {
   const resources = useProjectResources(projectId);
   const placeholder = useDelayedFlag(resources.loading && !resources.data);
-  const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
+  const shown = (resources.data ?? []).filter((resource) => filter === EVERYWHERE || resource.place === filter);
   const href = (resource) => paths.projectResource(projectId, resource);
   if (resources.error && !resources.data) {
     return (
@@ -76,6 +60,11 @@ export function ProjectResources({ projectId, filter, waits }) {
   }
   if (!waits) return <Now resources={resources.data} shown={shown} filter={filter} placeholder={placeholder} href={href} />;
   return resources.data ? <Waits resources={resources.data} shown={shown} href={href} /> : null;
+}
+
+/** Where a project's resources are that the list shows: its own, the server's or its workers'. */
+export function PlaceFilter({ chosen, onChoose }) {
+  return <FilterGroup label="Where" options={FILTERS} chosen={chosen} onChoose={onChoose} />;
 }
 
 /** The tab Resources: each resource with who holds it and who waits. */
@@ -89,11 +78,7 @@ function Now({ resources, shown, filter, placeholder, href }) {
           to confirm.
         </p>
       ) : null}
-      {shown.length || placeholder ? (
-        <Section>
-          <ResourceTable caption="Resources" resources={shown} placeholder={placeholder} href={href} />
-        </Section>
-      ) : null}
+      {shown.length || placeholder ? <ResourceTable caption="Resources" resources={shown} placeholder={placeholder} href={href} /> : null}
       {resources && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
     </>
   );
@@ -109,11 +94,7 @@ function Waits({ resources, shown, href }) {
     const all = shown.length === resources.length;
     return <p className="empty">No step has waited for {all ? "a resource" : "one of these"} this sprint.</p>;
   }
-  return (
-    <Section>
-      <WaitsTable resources={shown} href={href} />
-    </Section>
-  );
+  return <WaitsTable resources={shown} href={href} />;
 }
 
 /**

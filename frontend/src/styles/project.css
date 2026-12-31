@@ -66,7 +66,18 @@
 
 .finished__goal {
   max-width: var(--text-measure);
+  margin: 0;
+  color: var(--color-text-quiet);
   -webkit-line-clamp: 2;
+}
+
+/* With the room of a wide window the goal is beside the title, not under it. */
+@media (min-width: 1680px) {
+  .cell-stack.finished__sprint {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    column-gap: var(--space-5);
+  }
 }
 
 /* Longer words are cut, and whole in the opened task. */
@@ -127,7 +138,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+}
+
+.details-list + .opened__buttons {
+  margin-top: var(--space-1);
 }
 
 .opened__under {

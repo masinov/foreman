@@ -12,6 +12,7 @@ import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { ControlLine } from "../../ui/ControlLine";
 import { Field } from "../../ui/Field";
+import { Group } from "../../ui/Group";
 import { Figures } from "../../ui/Figures";
 import { formatNear, humanize, plural } from "../../ui/format";
 import { ListPager } from "../../ui/ListPager";
@@ -195,7 +196,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
   };
   const dateColumn = {
     key: "date",
-    phone: "beside",
     header: "Date",
     numeric: true,
     render: (task) => <Figures quiet>{formatNear(task.created_at)}</Figures>,
@@ -225,7 +225,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
       {
         key: "action",
         track: tight ? undefined : REST_BEFORE,
-        phone: "end",
+        phone: "line",
         header: <span className="visually-hidden">Action</span>,
         atEnd: true,
         render: (task) => (
@@ -260,9 +260,47 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
     { key: "title", phone: "main", header: "Task", fill: true, render: (task) => <CellLine title>{link(task)}</CellLine> },
     ...(tight
       ? []
-      : [{ key: "type", header: "Type", render: (task) => <span className="quiet">{humanize(task.task_type)}</span> }, byColumn, dateColumn]),
+      : [
+          // Who filed it and when end the row together: what is left is before them.
+          { key: "type", header: "Type", track: REST_BEFORE, render: (task) => <span className="quiet">{humanize(task.task_type)}</span> },
+          { ...byColumn, track: BESIDE },
+          { ...dateColumn, track: BESIDE },
+        ]),
   ];
   const rowState = { selected: isOpened, onRowClick: open };
+
+  // The list's first row: it stays where nothing matches, and while the list is read.
+  const filters = (
+    <ControlLine
+      label="Filter the backlog"
+      actions={
+        chosen.length > 0 ? (
+          <>
+            <span className="quiet">{chosen.length} selected</span>
+            <Menu
+              label="Plan into a sprint"
+              trigger="Plan into a sprint"
+              triggerClassName="menu__trigger--button"
+              disabled={busy}
+              items={planItems(chosen)}
+            />
+          </>
+        ) : null
+      }
+    >
+      <Field
+        label="Filter the backlog"
+        hideLabel
+        type="search"
+        placeholder="Filter the backlog"
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+        className="control-line__filter"
+      />
+    </ControlLine>
+  );
+  // Work alone has no name: "To plan" would say what the tab does.
+  const workTitle = foreman.starts ? "Accepted" : null;
 
   const error = notice?.text ?? list.error ?? sprints.error;
   return (
@@ -272,32 +310,6 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
           New task
         </Button>,
       )}
-      <ControlLine
-        actions={
-          chosen.length > 0 ? (
-            <>
-              <span className="quiet">{chosen.length} selected</span>
-              <Menu
-                label="Plan into a sprint"
-                trigger="Plan into a sprint"
-                triggerClassName="menu__trigger--button"
-                disabled={busy}
-                items={planItems(chosen)}
-              />
-            </>
-          ) : null
-        }
-      >
-        <Field
-          label="Filter the backlog"
-          hideLabel
-          type="search"
-          placeholder="Filter the backlog"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className="control-line__filter"
-        />
-      </ControlLine>
       {error ? (
         <p className="notice notice--error" role="alert">
           {error}
@@ -331,14 +343,11 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
         }
       >
         {(tight) => (
-          <>
-            {placeholder ? (
-              <Section>
-                <Table caption="Backlog" columns={workColumns(tight)} placeholderRows={3} />
-              </Section>
-            ) : null}
+          <Section label="Tasks of the backlog">
+            {filters}
+            {placeholder ? <Table caption="Backlog" columns={workColumns(tight)} placeholderRows={3} /> : null}
             {list.items && requestCount > 0 ? (
-              <Section
+              <Group
                 id="backlog-requests"
                 title="To accept"
                 count={requestCount}
@@ -350,12 +359,12 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
                 ) : (
                   <p className="empty">Nothing to accept matches “{q}”.</p>
                 )}
-              </Section>
+              </Group>
             ) : null}
             {list.items ? (
-              <Section
+              <Group
                 id="backlog-work"
-                title={foreman.starts ? "Accepted" : "To plan"}
+                title={workTitle}
                 count={workCount}
                 note={foreman.starts && foreman.started !== null ? `Foreman has started ${foreman.started} of ${foreman.limit} this sprint` : undefined}
               >
@@ -364,21 +373,19 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine }) {
                 ) : (
                   <p className="empty">{q ? `Nothing in the backlog matches “${q}”.` : "The backlog is empty."}</p>
                 )}
-              </Section>
+              </Group>
             ) : null}
             {list.items ? (
-              <div className="with-opened__pager">
-                <ListPager
-                  more="Show more"
-                  loading={list.loadingMore}
-                  hasMore={list.hasMore}
-                  expanded={list.expanded}
-                  onMore={() => list.loadMore()}
-                  onFewer={list.collapse}
-                />
-              </div>
+              <ListPager
+                more="Show more"
+                loading={list.loadingMore}
+                hasMore={list.hasMore}
+                expanded={list.expanded}
+                onMore={() => list.loadMore()}
+                onFewer={list.collapse}
+              />
             ) : null}
-          </>
+          </Section>
         )}
       </WithOpened>
 

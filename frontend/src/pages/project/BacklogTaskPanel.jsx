@@ -6,12 +6,13 @@ import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
+import { Part } from "../../ui/Group";
 import { formatNear, humanize } from "../../ui/format";
 import { LongText } from "../../ui/LongText";
 import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { Menu, MoreMenu } from "../../ui/Menu";
 import { Mono } from "../../ui/Mono";
-import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
+import { DetailsList } from "../../ui/WithDetails";
 import { OpenedGroup } from "../../ui/WithOpened";
 import { documentsText } from "../shared/restsOn";
 import { makerWords } from "../shared/words";
@@ -135,49 +136,15 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
   const name = task.task_key || task.title;
   const declined = task.state === BACKLOG_STATES.declined;
   return (
-    <>
-      <OpenedGroup title={task.task_key || "Task"} onClose={onClose}>
-        <p className="opened__title">{task.title}</p>
-        {task.description ? (
-          <LongText className="opened__text" lines={TEXT_LINES}>
-            <Markdown text={task.description} />
-          </LongText>
-        ) : null}
-        <div className="opened__buttons">
-          {may.accepts(task) ? (
-            <Button variant="primary" disabled={may.busy} aria-label={`Accept ${name}`} onClick={() => may.accept(task)}>
-              Accept
-            </Button>
-          ) : null}
-          {declined ? null : (
-            <Menu
-              label={`Plan ${name} into`}
-              trigger="Plan"
-              triggerLabel={`Plan ${name}`}
-              triggerClassName={may.accepts(task) ? "menu__trigger--button" : "menu__trigger--button menu__trigger--primary"}
-              disabled={may.busy}
-              items={may.sprints([task])}
-            />
-          )}
-          <Button variant="ghost" disabled={may.busy} aria-label={`Edit ${name}`} onClick={() => may.edit(task)}>
-            Edit
-          </Button>
-          <MoreMenu
-            ghost
-            label={`Actions for ${name}`}
-            triggerLabel={`Actions for ${name}`}
-            disabled={may.busy}
-            items={[
-              { key: "open", icon: "chevron-right", label: "Open task", href: paths.task(task.id) },
-              declined
-                ? null
-                : { key: "decline", icon: "close", label: "Decline", danger: true, divider: true, onSelect: () => may.decline(task) },
-            ].filter(Boolean)}
-          />
-        </div>
-      </OpenedGroup>
+    <OpenedGroup title={task.task_key || "Task"} onClose={onClose}>
+      <p className="opened__title">{task.title}</p>
+      {task.description ? (
+        <LongText className="opened__text" lines={TEXT_LINES}>
+          <Markdown text={task.description} />
+        </LongText>
+      ) : null}
       {criteria.length ? (
-        <DetailsGroup title="Acceptance criteria" count={criteria.length}>
+        <Part title="Acceptance criteria" count={criteria.length}>
           <ol className="criteria">
             {criteria.map((text, index) => (
               <li key={index} className="criteria__item">
@@ -190,9 +157,9 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
               </li>
             ))}
           </ol>
-        </DetailsGroup>
+        </Part>
       ) : null}
-      <DetailsGroup title="Task">
+      <Part>
         <DetailsList
           rows={[
             declined ? { key: "state", term: "State", value: "Declined" } : null,
@@ -233,7 +200,41 @@ export function BacklogTaskPanel({ projectId, taskKey, listed, ready, revision, 
               : null,
           ]}
         />
-      </DetailsGroup>
-    </>
+      </Part>
+      <Part foot>
+        <div className="opened__buttons">
+          {may.accepts(task) ? (
+            <Button variant="primary" disabled={may.busy} aria-label={`Accept ${name}`} onClick={() => may.accept(task)}>
+              Accept
+            </Button>
+          ) : null}
+          {declined ? null : (
+            <Menu
+              label={`Plan ${name} into`}
+              trigger="Plan"
+              triggerLabel={`Plan ${name}`}
+              triggerClassName={may.accepts(task) ? "menu__trigger--button" : "menu__trigger--button menu__trigger--primary"}
+              disabled={may.busy}
+              items={may.sprints([task])}
+            />
+          )}
+          <Button variant="ghost" disabled={may.busy} aria-label={`Edit ${name}`} onClick={() => may.edit(task)}>
+            Edit
+          </Button>
+          <MoreMenu
+            ghost
+            label={`Actions for ${name}`}
+            triggerLabel={`Actions for ${name}`}
+            disabled={may.busy}
+            items={[
+              { key: "open", icon: "chevron-right", label: "Open task", href: paths.task(task.id) },
+              declined
+                ? null
+                : { key: "decline", icon: "close", label: "Decline", danger: true, divider: true, onSelect: () => may.decline(task) },
+            ].filter(Boolean)}
+          />
+        </div>
+      </Part>
+    </OpenedGroup>
   );
 }

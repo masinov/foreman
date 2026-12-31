@@ -43,7 +43,7 @@ function ViewMenu({ sprintId, view }) {
   ];
   const shown = items.find((item) => item.current).label;
   return (
-    <Menu label="View" trigger={shown} triggerLabel={`View: ${shown}`} triggerClassName="menu__trigger--ghost" items={items} />
+    <Menu label="View" trigger={shown} triggerLabel={`View: ${shown}`} triggerClassName="menu__trigger--button" items={items} />
   );
 }
 
@@ -51,8 +51,8 @@ function ViewMenu({ sprintId, view }) {
  * The sprint page (docs/design/look/02-sprint.html and 03-board.html): the head (title
  * and goal), then three tabs. Tasks shows them as a list or a board;
  * Activity is what happened to them; Checks and releases is the sprint's own
- * workflow (navigation-draft/11). Each tab's controls are on the tab
- * line. Only what is under the tabs changes with `view`. Over the list
+ * workflow (navigation-draft/11). What makes a task and how the tasks are drawn is on the tab
+ * line, what filters a list in its block. Only what is under the tabs changes with `view`. Over the list
  * is what waits for a person; the board has a column of it. The details are a column beside
  * all but the board, which has the page's width; on a phone they are under it.
  */
@@ -130,7 +130,10 @@ export function SprintLayout({ sprintId, view }) {
     <Page className="sprint">
       <SprintHead sprint={current} onChanged={changed} />
       {view === VIEWS.activity ? (
-        <SprintActivity sprintId={sprintId} tabLine={tabLine} withDetails={withDetails} />
+        <>
+          {tabLine(null)}
+          {withDetails(<SprintActivity sprintId={sprintId} />)}
+        </>
       ) : view === VIEWS.checks ? (
         <>
           {tabLine(null)}
@@ -160,11 +163,17 @@ export function SprintLayout({ sprintId, view }) {
                 </p>
               ))}
               {tasks.data && taskList.length === 0 ? (
-                <p className="empty">No task is planned into this sprint.</p>
+                <Section label="Tasks">
+                  <p className="empty">No task is planned into this sprint.</p>
+                </Section>
               ) : null}
-              {tasks.data && taskList.length > 0 && view === VIEWS.list ? <TaskList tasks={taskList} engine={engine} onReordered={reloadTasks} /> : null}
+              {tasks.data && taskList.length > 0 && view === VIEWS.list ? (
+                <Section label="Tasks">
+                  <TaskList tasks={taskList} engine={engine} onReordered={reloadTasks} />
+                </Section>
+              ) : null}
               {tasks.data && taskList.length > 0 && view === VIEWS.board && workflow.data ? (
-                <Section className="sprint__board">
+                <Section label="Tasks" className="sprint__board">
                   <TaskBoard projectId={projectId} tasks={taskList} workflow={workflow.data} engine={engine} busy={approving} onApprove={approve} />
                 </Section>
               ) : null}

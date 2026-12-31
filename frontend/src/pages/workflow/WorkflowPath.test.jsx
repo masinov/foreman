@@ -88,6 +88,24 @@ describe("a task's path over the workflow", () => {
     expect(stepsTable().querySelector("[aria-current]")).toBeNull();
   });
 
+  it("changes nothing outside the workflow's own block, which has its steps, its merge's needs and its roles", async () => {
+    const another = { ...CONDITIONAL, id: "light", name: "Light", digest: "0ld1234ffff" };
+    renderApp(PATH, createFakeFetch(routes({ workflow: another })));
+    const choice = await screen.findByLabelText("Show a task's path");
+    await within(choice).findByRole("option", { name: "FOR-14, done" });
+    const own = choice.closest(".section");
+    expect(within(own).getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+      expect.stringMatching(/^Standard Development/), "Steps", "What the merge requires", "Roles in this workflow",
+    ]);
+    const others = () => [...document.querySelectorAll("main .section")].filter((block) => !block.contains(choice)).map((block) => block.textContent);
+    const before = others();
+    expect(before).toEqual([expect.stringContaining("Which workflow is used")]);
+    fireEvent.change(choice, { target: { value: TASK_ID } });
+    await drawn();
+    expect(within(own).getAllByRole("heading")[0]).toHaveTextContent("Light");
+    expect(others()).toEqual(before);
+  });
+
   it("marks where the task is now", async () => {
     const entries = [
       visit("develop", 1, { runs: [visitRun("r1", "developer")], move_out: move("develop", "test", "done") }),

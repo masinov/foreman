@@ -4,7 +4,7 @@ import { ACTIVITY_KINDS as K } from "../../api/activity";
 import { listSprintActivity } from "../../api/sprints";
 import { useDelayedFlag } from "../../api/useResource";
 import { usePagedList } from "../../api/usePagedList";
-import { Button } from "../../ui/Button";
+import { ControlLine, FilterGroup } from "../../ui/ControlLine";
 import { ListPager } from "../../ui/ListPager";
 import { Section } from "../../ui/Section";
 import { Select } from "../../ui/Select";
@@ -67,11 +67,10 @@ function byOptions(who, chosen) {
  * work of an agent, tests, a review, a user's decision, a merge, a block,
  * and what a user did by hand. Steps that only keep a record are left out
  * (the API says which). By keeps what one role, Foreman or users did;
- * Problems keeps what sent a task back or stopped it. Both are on the tab
- * line (`tabLine(controls)`). The list reads again whenever the project
- * changes.
+ * Problems keeps what sent a task back or stopped it. The list reads again
+ * whenever the project changes.
  */
-export function SprintActivity({ sprintId, tabLine, withDetails = (content) => content }) {
+export function SprintActivity({ sprintId }) {
   const byId = useId();
   const [filterKey, setFilterKey] = useState("all");
   const [by, setBy] = useState("");
@@ -85,59 +84,37 @@ export function SprintActivity({ sprintId, tabLine, withDetails = (content) => c
   const filtered = Boolean(by) || filter.problems;
 
   return (
-    <>
-      {tabLine(
-        <>
-          <label className="tabs__label" htmlFor={byId}>
-            By
-          </label>
-          <Select id={byId} className="tabs__select" value={by} onChange={(event) => setBy(event.target.value)}>
-            <option value="">Everybody</option>
-            {byOptions(list.meta?.who, by).map((value) => (
-              <option key={value} value={value}>
-                {whoWord(value)}
-              </option>
-            ))}
-          </Select>
-          <div className="filter-group" role="group" aria-label="Show">
-            {FILTERS.map((entry) => (
-              <Button
-                key={entry.key}
-                variant="ghost"
-                className="filter-group__option"
-                aria-pressed={entry.key === filterKey}
-                onClick={() => setFilterKey(entry.key)}
-              >
-                {entry.label}
-              </Button>
-            ))}
-          </div>
-        </>,
-      )}
-      {withDetails(
-        <>
-          {list.error ? (
-            <p className="notice notice--error" role="alert">
-              {list.error}
-            </p>
-          ) : null}
-          {placeholder ? (
-            <Section label="Activity">
-              <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay />
-            </Section>
-          ) : null}
-          {list.items?.length === 0 ? <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p> : null}
-          {list.items ? <ActivityDays caption={filtered ? "Activity, filtered" : "Activity"} items={list.items.map(asActivity)} /> : null}
-          <ListPager
-            more="Earlier"
-            loading={list.loadingMore}
-            hasMore={list.hasMore}
-            expanded={list.expanded}
-            onMore={() => list.loadMore()}
-            onFewer={list.collapse}
-          />
-        </>,
-      )}
-    </>
+    <Section label="Activity">
+      <ControlLine label="Filter activity">
+        <label className="visually-hidden" htmlFor={byId}>
+          By
+        </label>
+        <Select id={byId} fitted value={by} onChange={(event) => setBy(event.target.value)}>
+          <option value="">Everybody</option>
+          {byOptions(list.meta?.who, by).map((value) => (
+            <option key={value} value={value}>
+              {whoWord(value)}
+            </option>
+          ))}
+        </Select>
+        <FilterGroup label="Show" options={FILTERS} chosen={filterKey} onChoose={setFilterKey} />
+      </ControlLine>
+      {list.error ? (
+        <p className="notice notice--error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
+      {placeholder ? <ActivityFeed caption="Activity" placeholderRows={3} ofOneDay /> : null}
+      {list.items?.length === 0 ? <p className="empty">{by ? EMPTY_BY : EMPTY[filterKey]}</p> : null}
+      {list.items ? <ActivityDays caption={filtered ? "Activity, filtered" : "Activity"} items={list.items.map(asActivity)} /> : null}
+      <ListPager
+        more="Earlier"
+        loading={list.loadingMore}
+        hasMore={list.hasMore}
+        expanded={list.expanded}
+        onMore={() => list.loadMore()}
+        onFewer={list.collapse}
+      />
+    </Section>
   );
 }

@@ -114,6 +114,9 @@ export function formatNear(timestamp, now = new Date()) {
   return near === "Today" ? formatTime(timestamp) : near || formatDay(timestamp, now);
 }
 
+/** The same after another word: "10:42", "yesterday", "4 Dec". */
+export const formatNearInline = (timestamp, now = new Date()) => formatNear(timestamp, now).replace(/^Yesterday$/, "yesterday");
+
 /** How long something has gone on or waited: "8 min", "1 h 12 min", and from a day on since when ("Yesterday", "11 Nov"). */
 export function formatSince(timestamp, now = new Date()) {
   const from = new Date(timestamp ?? NaN);
