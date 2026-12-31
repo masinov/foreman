@@ -433,7 +433,9 @@ with choices is added to its `_CHOICES`, and what a page has only with some reco
 document, what a step was given, a picked folder) to its `_STATES`. It reads the arcs from pictures: that no line breaks
 where two tiles meet, that they stay when the page scrolls, and the contrast of the frame's
 texts with the strongest line behind them. **A new route fails `test_every_route_is_measured` until it is in `ROUTES`**, with
-the data that gives its blocks something to hold. Foreman's test step does not run the browser tests:
+the data that gives its blocks something to hold. Every measurement waits until the page is drawn (`drawn`,
+`tests/drawn_support.py`). The command for all the browser tests, and what they wait for, are in `docs/TESTING.md`
+("The browser tests"); for these alone:
 
     npm --prefix frontend run build
     ./venv/bin/python -m pytest -o addopts="" -n 4 tests/test_e2e.py -k TestTheLook

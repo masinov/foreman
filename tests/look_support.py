@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 from typing import Any
 
+from drawn_support import drawn
+
 #: The phone's layout begins here (README, "On a phone").
 PHONE = 760
 
@@ -278,23 +280,33 @@ return texts.map(({ text, colour, box: [left, top, right, bottom] }) => {
 }""" % HELPERS
 
 
-#: What fades or slides in has done so.
-_STILL = """() => Promise.allSettled(document.getAnimations()
-    .filter((each) => each.effect.getTiming().iterations !== Infinity).map((each) => each.finished)).then(() => null)"""
-
-
 def measure(page: Any) -> dict[str, Any]:
     """What breaks the look on the open page, by rule, and how many blocks it has."""
 
-    page.evaluate(_STILL)
+    drawn(page)
     size = page.viewport_size
     phone = size["width"] <= PHONE
     if phone:
         page.set_viewport_size({**size, "height": page.evaluate("document.documentElement.scrollHeight")})
+        drawn(page)
     try:
         return page.evaluate(_MEASURE, phone)
     finally:
-        page.set_viewport_size(size)
+        if phone:
+            page.set_viewport_size(size)
+            drawn(page)
+
+
+def _picture(page: Any, style: str) -> str:
+    """The window as it is drawn with ``style`` added to the page, which is then as it was."""
+
+    added = page.add_style_tag(content=style)
+    # A browser whose requests are routed keeps no files, and may ask for the pattern again once a style changes.
+    drawn(page)
+    picture = page.screenshot(animations="disabled")
+    added.evaluate("(style) => style.remove()")
+    drawn(page)
+    return base64.b64encode(picture).decode()
 
 
 def on_the_frame(page: Any, places: str) -> list[dict[str, Any]]:
@@ -304,16 +316,15 @@ def on_the_frame(page: Any, places: str) -> list[dict[str, Any]]:
     drawn: the pattern, what dims it and what a pointed or selected entry adds.
     """
 
+    drawn(page)
     texts = page.evaluate(_FRAME_TEXTS, places)
-    hidden = page.add_style_tag(content=_HIDE)
-    picture = page.screenshot(animations="disabled")
-    hidden.evaluate("(style) => style.remove()")
-    return page.evaluate(_WORST, [base64.b64encode(picture).decode(), texts])
+    return page.evaluate(_WORST, [_picture(page, _HIDE), texts])
 
 
 def frame_picture(page: Any) -> list[bytes]:
     """The top bar and the left bar as they are drawn, each a picture."""
 
+    drawn(page)
     clips = page.evaluate("""() => [".strip", ".bar__window"].map((name) => {
         const { x, y, width, height } = document.querySelector(name).getBoundingClientRect();
         return { x, y, width: Math.min(width, innerWidth - x), height: Math.min(height, innerHeight - y) };
@@ -366,19 +377,15 @@ def seams(page: Any) -> list[dict[str, Any]]:
     The two tiles are 232px and begin 88px over the window (``docs/design/look/blocks.css``).
     """
 
-    alone = page.add_style_tag(content=_PATTERN)
-    picture = page.screenshot(animations="disabled")
-    alone.evaluate("(style) => style.remove()")
+    picture = _picture(page, _PATTERN)
     size = page.evaluate("""() => { const { left, bottom } = document.querySelector(".strip").getBoundingClientRect(); return [left, bottom]; }""")
-    return page.evaluate(_SEAMS, [base64.b64encode(picture).decode(), *size, 232, -88])
+    return page.evaluate(_SEAMS, [picture, *size, 232, -88])
 
 
 def lightest(page: Any, words: str) -> dict[str, Any]:
     """The blue (0 to 255) of the lightest pixel in each corner of the window, and behind ``words``."""
 
-    hidden = page.add_style_tag(content=_HIDE)
-    picture = page.screenshot(animations="disabled")
-    hidden.evaluate("(style) => style.remove()")
+    picture = _picture(page, _HIDE)
     box = page.locator(words).bounding_box()
     return page.evaluate("""async ([picture, box]) => {
         const image = new Image();
@@ -399,4 +406,4 @@ def lightest(page: Any, words: str) -> dict[str, Any]:
             corners: [[0, 0], [image.width - size, 0], [0, image.height - size], [image.width - size, image.height - size]].map(([x, y]) => most(x, y, size, size)),
             behind: most(box.x, box.y, box.width, box.height),
         };
-    }""", [base64.b64encode(picture).decode(), box])
+    }""", [picture, box])
