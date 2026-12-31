@@ -22,6 +22,7 @@ from foreman.domain.transitions import Transition
 from foreman.domain.workers import Worker
 from foreman.mutations import people, resources
 from foreman.store import ForemanStore
+from drawn_support import drawn
 from look_support import HELPERS
 
 _TABLE = Path(__file__).parents[1] / "frontend/src/app/routes.js"
@@ -279,6 +280,7 @@ return all.filter((block) => el.isConnected ? !block.contains(el) : name(block) 
 def divided(page: Any) -> dict[str, list[str]]:
     """The faults of the open page, and the names of its blocks in order."""
 
+    drawn(page)
     return page.evaluate(_DIVIDED)
 
 
@@ -298,6 +300,7 @@ def _uses(page: Any, choice: Any, is_: dict[str, Any]) -> list[tuple[str, Any, A
         return [] if is_["on"] else [(is_["words"], choice.click, choice.evaluate_handle(_ON).as_element().click)]
     items = page.locator("[role=menu] [role^=menuitem]")
     choice.click()
+    drawn(page)
     words = items.all_inner_texts()
     now = items.evaluate_all("(all) => all.findIndex((each) => each.matches('[aria-current], [aria-checked=true]'))")
     page.keyboard.press("Escape")
@@ -317,17 +320,11 @@ def reach_of_the_filters(page: Any) -> Iterator[str]:
     meanwhile: what only writes a record filters nothing, and the records are every test's.
     """
 
-    asked: set[Any] = set()
-
     def settle() -> None:
         """Until what was typed is taken as it is, and every answer to it is here and shown."""
+        # A list is asked for again once a person has stopped typing for a moment (useQueryText.js).
         page.wait_for_timeout(300)
-        for _ in range(200):
-            if not asked:
-                break
-            page.wait_for_timeout(50)
-        assert not asked, f"{page.url}: no answer from {', '.join(each.url for each in asked)}"
-        page.wait_for_timeout(50)
+        drawn(page)
 
     def refuse(route: Any) -> None:
         if route.request.method in ("GET", "HEAD"):
@@ -335,9 +332,6 @@ def reach_of_the_filters(page: Any) -> Iterator[str]:
         else:
             route.fulfill(status=409, json={"error": "Nothing is saved here.", "code": "conflict"})
 
-    page.on("request", lambda request: asked.add(request) if request.resource_type == "fetch" else None)
-    page.on("requestfinished", asked.discard)
-    page.on("requestfailed", asked.discard)
     page.route("**/api/v1/**", refuse)
     names = page.evaluate(_CHOICES)
     for number, name in enumerate(names):

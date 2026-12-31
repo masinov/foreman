@@ -563,22 +563,70 @@ UI validation:
 - human message, filter, and approve or deny flows
 - browser-driven validation for the dedicated frontend
 
+### The browser tests
+
 Browser tests (`tests/test_e2e.py`) are skipped in an ordinary run: the
 pytest-playwright plugin is off by default (`addopts` in `pyproject.toml`),
 because once loaded it leaves an event loop running on its worker and later
-`asyncio.run()` calls there fail. Run them with
-`./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py`, after
-`npm --prefix frontend run build` and with `FOREMAN_TEST_POSTGRES_URL` set;
-`--browser-channel chrome` uses an installed Google Chrome in place of
-Playwright's Chromium. CI runs them in a job of their own (`browser` in
-`.github/workflows/ci.yml`), with `FOREMAN_REQUIRE_BROWSER_TESTS=1`: a browser
-test that would be skipped, for whatever reason, fails there. Foreman's test
-step does not run them, so run them yourself
-when you change the workspace, the project page, the task page's head or tabs,
-the New sprint dialog, or how anything is drawn: `-k TestTheLook` measures every
-route at five widths against `docs/design/look/README.md`
-(`tests/look_support.py`), and `-k TestOneThingOneBox` how each is divided into blocks
-(`tests/one_box_support.py`; `docs/guide/dashboard-page-layout.md`, "Checking it"). Playwright matches a link's name by a part of it:
+`asyncio.run()` calls there fail. They are a pytest run of their own, after the
+ordinary one, by this one command:
+
+```bash
+npm --prefix frontend run build && FOREMAN_REQUIRE_BROWSER_TESTS=1 ./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py -n 4 -q --junitxml="$FOREMAN_TEST_REPORT_DIR/browser.xml"
+```
+
+- It builds the frontend first: the tests open the built bundle, and an old one
+  would pass for the new. It needs `frontend/node_modules`
+  (`npm --prefix frontend ci`), the `e2e` extra, and a throwaway Postgres in
+  `FOREMAN_TEST_POSTGRES_URL`.
+- The browser is Playwright's own Chromium, or the installed Google Chrome where
+  that is not there. `--browser-channel chrome` takes Chrome in any case.
+- `-n 4` runs four at a time, each with a browser and a dashboard of its own:
+  about two minutes with the build (126 to 128 s for 578 tests, on 12 cores with
+  Google Chrome, 2026-12-31). CI runs them one at a time, in about ten.
+- The report is a file of its own, so the ordinary run's
+  (`$FOREMAN_TEST_REPORT_DIR/pytest.xml`, say) stays beside it, and Foreman
+  counts both. By hand, name a directory first:
+  `export FOREMAN_TEST_REPORT_DIR="$(mktemp -d)"`.
+- With `FOREMAN_REQUIRE_BROWSER_TESTS=1` a browser test that would be skipped,
+  for whatever reason (no bundle, no Postgres, no Playwright), fails.
+
+To run them before every merge, a project's `test_command` is the ordinary
+command, `&&`, and this one. Until it is, Foreman's test step skips them, and CI
+runs them after the merge (the job `browser` in `.github/workflows/ci.yml`): run
+them yourself when you change how anything is drawn. `-k TestTheLook` measures
+every route at five widths against `docs/design/look/README.md`
+(`tests/look_support.py`), and `-k TestOneThingOneBox` how each is divided into
+blocks (`tests/one_box_support.py`; `docs/guide/dashboard-page-layout.md`,
+"Checking it").
+
+**A page is measured only once it is drawn.** Call `drawn(page)`
+(`tests/drawn_support.py`) before anything that reads a size, a place, a colour
+or a picture, or reads the page at once (`.all()`, `.count()`), and again after
+whatever changes the page: a press, another width, a style the test adds. It
+waits until the page's requests are answered, its text is in its own faces, the
+pattern is there, nothing moves, and two frames change nothing; a page that
+never gets there fails with what is missing. `page.goto` says less: the load
+event comes before the dashboard has asked for its data. So does a wait for
+`document.fonts`, or for a network that is quiet, which counts once for each
+page opened. Never wait for a time instead, and never widen a tolerance for a
+slow machine. `tests/test_drawn_support.py`, in the ordinary run, fails on a
+test that measures without it. A test that makes a browser context itself calls
+`follow(context)` first.
+
+A picture is no exception: the tests route the browser's requests, a browser
+whose requests are routed keeps no files, and a newer Chromium asks for the
+pattern again as soon as a style is added to the page. A picture taken at once
+shows none (FOR-417).
+
+**Text is as wide as in a person's browser.** Playwright's headless Chromium
+fits each letter to whole pixels, and a line of Hanken Grotesk is 4% longer
+there than in a window: a title that fits one line needs two. The tests start it
+with `--font-render-hinting=none` (`browser_type_launch_args` in
+`tests/test_e2e.py`), and it measures as Google Chrome does. A script that starts
+a browser of its own to measure needs the option too.
+
+Playwright matches a link's name by a part of it:
 give `exact=True` for a name that others contain. A review
 sandbox takes screenshots with `scripts/review_screenshots.py`, which uses
 the playwright package directly and does not need the plugin.
