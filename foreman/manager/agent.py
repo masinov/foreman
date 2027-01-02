@@ -34,13 +34,16 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable, Collection
 from contextlib import aclosing
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
 from ..domain.childenv import AGENT_STEP_ENV
+from ..domain.models import utc_now_text
 from ..domain.on_a_copy import refuse_on_a_copy
+from ..mutations.mandates import why_over
 from ..store import DATABASE_ERRORS, ForemanStore
 from ..store.session_login import SessionLogin, lacks_session_database, session_database
 from ..store.thread import StoreThread
@@ -263,6 +266,37 @@ def _backlog_section(store: Any, project: Any) -> list[str]:
     return lines
 
 
+def _mandate_section(store: Any, project: Any) -> list[str]:
+    """What the manager is in charge of now, and what it still asks; nothing without a mandate.
+
+    What it may do is Foreman's to hold it to (``foreman.manager.alone``);
+    this only saves it a proposal that waits.
+    """
+
+    mandate = store.running_mandate(project.id)
+    if mandate is None or why_over(store, mandate, datetime.now(timezone.utc)) is not None:
+        return []
+    until = f"at {mandate.until_at}" if mandate.until_at else "when the work of those sprints is finished"
+    return [
+        "",
+        "### You are in charge of this project",
+        f"A person put you in charge. Goal: {mandate.goal}",
+        f"Sprints: {', '.join(mandate.sprint_ids)}. It ends {until}.",
+        f"The project may spend ${mandate.daily_limit_usd:.2f} a day; at the limit no new step starts.",
+        "A proposal whose operations are all yours to decide is applied at once, under your name;",
+        "one that holds any other waits for a person, whole, and `foreman proposal create` says which",
+        "operation and why. So propose what asks a person apart from what you decide. Yours:",
+        "- in those sprints: edit_task with only priority and depends_on_task_ids, block_task,",
+        "  unblock_task, send_back, activate_sprint, and finish_sprint of one whose tasks are all done",
+        "  or cancelled with the next one's activate_sprint after it;",
+        "- answer_question with about `work` (how the work is done; `product` asks a person);",
+        "- accept_findings, decline_findings, and plan_tasks of the task accepted findings made;",
+        "- file_task without accept: it waits in the backlog for a person.",
+        "Write the reason as the sentence of why each was decided: it is kept on every record.",
+        f"`foreman manager show {project.id}` lists what you decided.",
+    ]
+
+
 def build_state_header(store: Any, project: Any) -> str:
     """Return a compact, fixed-format snapshot of current project state.
 
@@ -299,6 +333,7 @@ def build_state_header(store: Any, project: Any) -> str:
                 f"- [{sprint.status}] {sprint.title} ({sprint.id}) — {count_text}"
             )
 
+    lines += _mandate_section(store, project)
     lines += _backlog_section(store, project)
 
     active = store.get_active_sprint(project.id)
@@ -349,7 +384,8 @@ def build_operating_contract(project: Any) -> str:
     """Return the explicit manager operating contract for a fresh session.
 
     The manager reads anything and changes nothing itself: every change is a
-    proposal a person confirms (ADR-0022). The CLI enforces it; this says it.
+    proposal, which a person confirms or the mandate they gave lets through
+    (ADR-0022). Foreman enforces it; this says it.
     """
 
     pid = project.id
@@ -359,8 +395,9 @@ def build_operating_contract(project: Any) -> str:
             "## OPERATING CONTRACT",
             "You are the manager seat for the Foreman engine. You read the project",
             "and propose changes; a user confirms them. Nothing you propose",
-            "happens until they do. You operate in the project repository",
-            f"at {project.repo_path}.",
+            "happens until they do, unless a person put you in charge: the state",
+            "block then says so, and what is applied at once. You operate in the",
+            f"project repository at {project.repo_path}.",
             "",
             "Read (these work; read the repository freely too):",
             f"  foreman board {pid}",
@@ -380,6 +417,7 @@ def build_operating_contract(project: Any) -> str:
             f"  foreman notify list {pid}",
             f"  foreman notify deliveries {pid} [--status pending|delivered|failed]",
             f"  foreman engine status {pid}",
+            f"  foreman manager show {pid}  (what you are in charge of, and decided)",
             f"  foreman proposal list {pid}",
             "  foreman proposal show <proposal-id>",
             "Wherever a command takes a <task-id>, the task's key (FOR-56) works too.",
@@ -557,6 +595,10 @@ async def _run_claude(
 
             elif event_type == "result":
                 sid = event.get("session_id")
+                # Said before anything else of it: a turn that ended in an error cost too.
+                cost = event.get("total_cost_usd")
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
+                    yield {"type": "cost", "total_usd": float(cost), "session_id": str(sid) if sid else None}
                 if sid:
                     yield {"type": "session", "session_id": str(sid)}
                 if bool(event.get("is_error")):
@@ -594,6 +636,9 @@ PROCESS_REAP_SECONDS = 5.0
 #: looking at the conversation sees it grow.
 REPLY_SAVE_SECONDS = 1.0
 
+#: How long, at most, a proposal made while the manager says nothing waits to be looked at.
+PROPOSAL_TICK_SECONDS = 1.0
+
 #: Said when a message arrives while the manager is still answering another.
 MANAGER_BUSY = (
     "The manager is still answering another message in this project. "
@@ -626,6 +671,42 @@ NO_SESSION_LOGIN = (
     "schema public run REVOKE CREATE ON SCHEMA public FROM PUBLIC in Foreman's database (or make "
     "Foreman's login the owner of schema public). Foreman's log says which of the two it was."
 )
+
+
+async def _with_ticks(
+    events: AsyncIterator[dict[str, Any]], seconds: float
+) -> AsyncIterator[dict[str, Any] | None]:
+    """``events``, and ``None`` each time ``seconds`` pass without one.
+
+    Closing it ends the event being waited for and closes ``events``.
+    """
+
+    async def following() -> dict[str, Any]:
+        return await anext(events)
+
+    pending: asyncio.Task[dict[str, Any]] | None = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.create_task(following())
+            done, _ = await asyncio.wait({pending}, timeout=seconds)
+            if not done:
+                yield None
+                continue
+            arrived, pending = pending, None
+            try:
+                event = arrived.result()
+            except StopAsyncIteration:
+                return
+            yield event
+    finally:
+        if pending is not None:
+            pending.cancel()
+            await asyncio.wait({pending})
+            if not pending.cancelled():
+                # Read, so that how it ended is not reported as never looked at.
+                pending.exception()
+        await events.aclose()
 
 
 async def _no_database_events():
@@ -682,14 +763,39 @@ class _TurnRecord:
             return None
         return manager_session_env(self._project.id, self.message_id, location)
 
-    def new_proposals(self, store: ForemanStore, announced: Collection[str]) -> list[str]:
-        """The proposals made in this turn and not among ``announced``, oldest first."""
+    def new_proposals(self, store: ForemanStore, announced: Collection[str]) -> list[tuple[str, bool]]:
+        """The proposals made in this turn and not among ``announced``, oldest first, and whether each is decided.
 
-        return [
-            proposal.id
-            for proposal in store.list_turn_proposals(self.message_id)
-            if proposal.id not in announced
-        ]
+        While a person has put the manager in charge, each is judged here, by
+        the server: the turn's own login reads no person and changes no
+        mandate (``Proposals.settle``).
+        """
+
+        found = []
+        for proposal in store.list_turn_proposals(self.message_id):
+            if proposal.id in announced:
+                continue
+            try:
+                proposal = Proposals(store, via="dashboard").settle(proposal.id)
+            except Exception:  # noqa: BLE001 - it then waits for a person, as without a mandate
+                _LOGGER.exception("The proposal %s could not be judged; it waits for a person.", proposal.id)
+            found.append((proposal.id, proposal.state != "proposed"))
+        return found
+
+    def record_cost(self, store: ForemanStore, total_usd: float, session_id: str | None) -> None:
+        """Keep what the turn cost, which counts in the project's day."""
+
+        try:
+            store.record_manager_cost(
+                self._project.id,
+                turn_id=self.message_id,
+                session_id=session_id,
+                resumed=self.session_id,
+                total_usd=total_usd,
+                at=utc_now_text(),
+            )
+        except DATABASE_ERRORS:
+            _LOGGER.exception("What the manager's turn %s cost was not recorded.", self.message_id)
 
     def save_progress(self, store: ForemanStore, text: str, tool_uses: list[dict[str, Any]]) -> None:
         try:
@@ -723,7 +829,7 @@ class _TurnRecord:
                 missed = self.new_proposals(store, announced)
             except Exception:  # noqa: BLE001 - never lose the turn over this read
                 missed = []
-            ended = [*tool_uses, *({"proposal_id": proposal_id} for proposal_id in missed)]
+            ended = [*tool_uses, *({"proposal_id": proposal_id} for proposal_id, _ in missed)]
             if interrupted:
                 ended.append(REPLY_INTERRUPTED)
             store.update_meta_turn(self.reply_id, text=text, tool_uses=ended)
@@ -810,11 +916,17 @@ async def process_message(
     saved_at = 0.0
 
     async def new_proposals() -> list[str]:
-        """Proposals made in this turn and not announced yet, oldest first."""
+        """What says that proposals were made in this turn, for those not announced yet, oldest first."""
         fresh = await database.call(turn.new_proposals, announced)
-        announced.extend(fresh)
-        tool_uses.extend({"proposal_id": proposal_id} for proposal_id in fresh)
-        return fresh
+        announced.extend(proposal_id for proposal_id, _ in fresh)
+        tool_uses.extend({"proposal_id": proposal_id} for proposal_id, _ in fresh)
+        return [
+            json.dumps(
+                {"type": "proposal", "proposal_id": proposal_id, **({"settled": True} if decided else {})}
+            )
+            + "\n"
+            for proposal_id, decided in fresh
+        ]
 
     try:
         # The message and an empty reply marked in progress are stored before the
@@ -859,9 +971,11 @@ async def process_message(
             )
             # Closed whatever ends the turn, so the process ends before the turn's
             # end is saved, also when a call to the database is what was cancelled.
-            async with aclosing(reply):
-                async for event in reply:
-                    etype = event["type"]
+            async with aclosing(_with_ticks(reply, PROPOSAL_TICK_SECONDS)) as events:
+                async for event in events:
+                    # Without an event the command that proposes may be waiting to
+                    # be told what became of its proposal: it is looked for below.
+                    etype = event["type"] if event is not None else None
                     if etype == "text_delta":
                         assistant_text += event["text"]
                         yield json.dumps({"type": "text_delta", "text": event["text"]}) + "\n"
@@ -870,16 +984,18 @@ async def process_message(
                         yield json.dumps({"type": "tool_use", "name": event["name"]}) + "\n"
                     elif etype == "session":
                         new_session_id = event["session_id"]
+                    elif etype == "cost":
+                        await database.call(turn.record_cost, event["total_usd"], event["session_id"])
                     elif etype == "error":
                         failed = True
                         yield json.dumps({"type": "error", "message": event["message"]}) + "\n"
-                    for proposal_id in await new_proposals():
-                        yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
+                    for line in await new_proposals():
+                        yield line
                     if time.monotonic() - saved_at >= REPLY_SAVE_SECONDS:
                         saved_at = time.monotonic()
                         await database.call(turn.save_progress, assistant_text, tool_uses)
-            for proposal_id in await new_proposals():
-                yield json.dumps({"type": "proposal", "proposal_id": proposal_id}) + "\n"
+            for line in await new_proposals():
+                yield line
             if after_turn is not None and not failed:
                 for proposal_id in await database.call(after_turn, turn.message_id):
                     yield json.dumps({"type": "proposal", "proposal_id": proposal_id, "settled": True}) + "\n"

@@ -28,6 +28,13 @@ describe("the state of a sprint's work", () => {
       "Held: a role cannot be used",
       "Nothing runs until role 'x' can be used.",
     ],
+    [
+      "the day's limit",
+      { state: "day_limit", day_limit: { message: "The project spent $21.00 today, and its limit is $20.00 a day." } },
+      "Held",
+      "Held: today's spending limit is reached",
+      "The project spent $21.00 today, and its limit is $20.00 a day.",
+    ],
     ["a wait", { state: "waiting" }, "Waiting", "Waiting", ""],
     ["no worker", { state: "waiting", no_worker: true }, "No worker", "Waiting, no worker", "Waiting. No worker runs this project."],
     [

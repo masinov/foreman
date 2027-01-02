@@ -65,6 +65,10 @@ PROPOSAL_PAGE_LIMIT = 25
 #: the session belongs to, and the conversation turn it is answering.
 MANAGER_SESSION_ENV = "FOREMAN_MANAGER_SESSION"
 MANAGER_TURN_ENV = "FOREMAN_MANAGER_TURN"
+#: The same said to the server, with every request a terminal marked as a
+#: project's manager session makes: it may then read, and propose for that
+#: project, and nothing else.
+MANAGER_SESSION_HEADER = "X-Foreman-Manager-Session"
 
 #: Who a proposal made inside a manager session is from.
 MANAGER = "manager"

@@ -26,6 +26,9 @@ The moments, and what answers each:
 - a stored role or workflow cannot be used, so nothing runs for the project
   (``definitions_unusable``): ``foreman engine status <project>`` says which
   and why, and the project's settings page, where it is corrected;
+- the project spent what it may in a day while the manager is in charge
+  (``day_limit``): ``foreman manager change <project> --daily-limit <dollars>``
+  raises it, and the project's page;
 - work filed for triage (``triage``): ``foreman backlog list <project>``.
 
 A notice leaves Foreman for a chat or a mail, so no free text reaches one as
@@ -239,6 +242,15 @@ def notice_for(
             safe_text(payload.get("reason"), where=f"foreman engine status {project.id}"),
             f"foreman engine status {project.id}",
             f"/dashboard/projects/{project.id}/settings/workflow",
+            base_url,
+        )
+    if trigger == "day_limit":
+        return _with_page(
+            "day_limit",
+            f"{project.name} reached its spending limit for today",
+            safe_text(payload.get("reason"), where=f"foreman engine status {project.id}"),
+            f"foreman manager change {project.id} --daily-limit <dollars>",
+            f"/dashboard/projects/{project.id}",
             base_url,
         )
     if trigger == "triage":

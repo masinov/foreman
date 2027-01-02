@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from ..domain.models import PROPOSAL_STATES
+from ..domain.models import PROPOSAL_STATES, Proposal
 from ..manager.proposals import (
     MANAGER,
     OPERATION_KINDS,
@@ -129,8 +130,29 @@ def describe_operation(operation: dict[str, Any], names: dict[str, Any]) -> str:
     return kind
 
 
+def _standing(proposal: dict[str, Any]) -> list[str]:
+    """What became of a proposal made while the manager is in charge, and why it waits if it does."""
+
+    if proposal.get("mandate_id"):
+        return ["Applied at once: the manager is in charge, and decides this itself."]
+    if proposal.get("waits"):
+        return [f"Nothing was applied. {proposal['waits']['sentence']}"]
+    return []
+
+
+def _created_lines(proposal: dict[str, Any]) -> list[str]:
+    """The answer to ``proposal create``: what happened, first."""
+
+    if proposal["state"] == "failed":
+        return ["Nothing was applied: an operation was refused.", *_proposal_lines(proposal)]
+    if _standing(proposal):
+        return _proposal_lines(proposal)
+    return ["Stored the proposal. Nothing changes until a user confirms it.", *_proposal_lines(proposal)]
+
+
 def _proposal_lines(proposal: dict[str, Any]) -> list[str]:
     lines = [
+        *_standing(proposal),
         f"Proposal: {proposal['id']} | {proposal['state']}",
         f"Project: {proposal['project_id']}",
         f"Proposed by: {proposal['proposed_by']} at {proposal['created_at']}",
@@ -149,6 +171,31 @@ def _proposal_lines(proposal: dict[str, Any]) -> list[str]:
     for warning in outcome.get("warnings") or ():
         lines.append(warning)
     return lines
+
+
+#: How long a turn of the dashboard's manager waits for Foreman's answer to its proposal.
+SETTLE_WAIT_SECONDS = 20.0
+_SETTLE_POLL_SECONDS = 0.25
+
+
+def _settled(store: ForemanStore, proposal: Proposal) -> Proposal:
+    """The proposal as it stands once Foreman judged it, where the manager is in charge.
+
+    A terminal marked as the manager's session settles it here. A turn of the
+    dashboard's manager works with a login of its own, which reads no person
+    and changes no mandate: the server settles what the turn proposes, and the
+    command waits a moment for what became of it, so that the manager is told.
+    """
+
+    if manager_turn() is None:
+        return Proposals(store, via="cli").settle(proposal.id)
+    if store.running_mandate(proposal.project_id) is None:
+        return proposal
+    until = time.monotonic() + SETTLE_WAIT_SECONDS
+    while proposal.state == "proposed" and not proposal.waits and time.monotonic() < until:
+        time.sleep(_SETTLE_POLL_SECONDS)
+        proposal = store.get_proposal(proposal.id) or proposal
+    return proposal
 
 
 def handle_proposal_create(args: argparse.Namespace) -> int:
@@ -185,10 +232,7 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
         if args.as_json:
             print_json(payload)
             return 0
-        print_lines(
-            "Stored the proposal. Nothing changes until a user confirms it.",
-            *_proposal_lines(payload),
-        )
+        print_lines(*_created_lines(payload))
         return 0
 
     db_path = resolve_db_path_or_print(args.db)
@@ -212,6 +256,8 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
                 session_id=store.get_meta_session(project.id) if in_session else None,
                 turn_id=manager_turn() if in_session else None,
             )
+            if in_session:
+                proposal = _settled(store, proposal)
         except ProposalError as exc:
             print(f"Refused, nothing stored. {exc}", file=sys.stderr)
             return 1
@@ -220,10 +266,7 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
     if args.as_json:
         print_json(payload)
         return 0
-    print_lines(
-        "Stored the proposal. Nothing changes until a user confirms it.",
-        *_proposal_lines(payload),
-    )
+    print_lines(*_created_lines(payload))
     return 0
 
 

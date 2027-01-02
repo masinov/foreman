@@ -14,6 +14,8 @@ fixed states, task keys, steps and times.
   when the last pause cut a step).
 - ``unusable_definitions``: nothing runs, and nothing can start, because a
   stored role or workflow cannot be used (``unusable``).
+- ``day_limit``: nothing runs, and no step starts until tomorrow, because the
+  project spent what its manager in charge may spend in a day (``day_limit``).
 - ``working``: a step of ``task_key`` is running (``paused`` counts the rest).
 - ``some_paused``: nothing runs and ``paused`` tasks are paused.
 - ``ready_to_finish``: every task is done or cancelled.
@@ -23,17 +25,20 @@ fixed states, task keys, steps and times.
 ``no_worker`` is true when work could run and no worker holds the project.
 ``paused``, ``unfinished`` and ``step_running`` are given in every state, for
 the controls (with ``unusable``, the stored definitions that keep the project
-from running, or null): Pause where something unpaused could run, Resume where
+from running, and ``day_limit``, what was spent when the day's limit is
+reached, each null otherwise): Pause where something unpaused could run, Resume where
 something is paused, Stop where a step runs.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from ..definitions.usable import project_unusable
 from ..domain.holds import LevelBlock
 from ..domain.models import FINISHED_TASK_STATUSES, Sprint, Task
+from ..history.day_spending import spent_today
 from ..store import ForemanStore
 from .views import serialize_unusable
 
@@ -53,8 +58,9 @@ def sprint_work_status(
 
     project = store.get_project(sprint.project_id if sprint is not None else project_id or "")
     unusable = serialize_unusable(project_unusable(store, project)) if project is not None else None
+    spent = spent_today(store, project.id, now=datetime.now(timezone.utc)) if project is not None else None
     if sprint is None:
-        return {"state": "not_started", "no_worker": False, "unusable": unusable}
+        return {"state": "not_started", "no_worker": False, "unusable": unusable, "day_limit": spent}
     tasks = store.list_tasks(sprint_id=sprint.id)
     running_ids = {
         run.task_id for run in store.list_runs(project_id=sprint.project_id, status="running")
@@ -66,6 +72,9 @@ def sprint_work_status(
     status["unusable"] = unusable
     if unusable is not None and status["state"] == "waiting":
         status["state"] = "unusable_definitions"
+    status["day_limit"] = spent
+    if spent is not None and status["state"] == "waiting":
+        status["state"] = "day_limit"
     unfinished = [task for task in tasks if task.status in _UNFINISHED]
     # What the controls need, whatever the state: how much is paused, how
     # much could be, and whether a step runs (Stop).
@@ -82,6 +91,7 @@ def sprint_work_status(
         "some_paused",
         "waiting",
         "unusable_definitions",
+        "day_limit",
         "pausing",
         "stopping",
     )

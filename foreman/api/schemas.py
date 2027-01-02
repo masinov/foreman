@@ -81,6 +81,29 @@ class EngineCommandBody(RequestedBy):
     backend: str | None = None
 
 
+class MandateGive(_Body):
+    """The manager is put in charge: of what, in which sprints, until when, at what cost a day."""
+
+    goal: str = ""
+    sprint_ids: list[str] = []
+    #: A time, or ``finished``: until the work of those sprints is.
+    until: str = ""
+    daily_limit_usd: float | None = None
+
+
+class MandateChange(_Body):
+    """What of a running mandate changes: only the fields sent."""
+
+    goal: str | None = None
+    sprint_ids: list[str] | None = None
+    until: str | None = None
+    daily_limit_usd: float | None = None
+
+
+class MandateEnd(_Body):
+    reason: str | None = None
+
+
 class HoldPause(RequestedBy):
     """A Pause: ``finish_step`` lets the running step end, ``now`` cuts it (Stop)."""
 

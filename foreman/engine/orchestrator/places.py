@@ -57,7 +57,7 @@ from ...runner.process import EngineShutdown
 from ...store import ForemanStore
 from ..errors import DefinitionsUnusableError, LeaseLostError, QuotaPauseError, TaskExecutionError
 from ..limits import resolve_project_settings
-from ..results import UNUSABLE_DEFINITIONS, ProjectRunResult
+from ..results import DAY_LIMIT, UNUSABLE_DEFINITIONS, ProjectRunResult
 from ..selection import PlaceChoice, queue_holders
 from .base import OrchestratorBase
 
@@ -428,6 +428,12 @@ class PlacesPass(OrchestratorBase):
                                     project_id=project.id,
                                     reason=refused_change,
                                 )
+                    if fill and (over := self.day_limit.reached(project)) is not None:
+                        # Nothing new starts; the steps under way finish.
+                        if not running:
+                            final = (DAY_LIMIT, over.sentence())
+                            break
+                        fill = False
                     if fill:
                         resource_waits.clear()
                         # Tasks start only while the sprint is at a tasks step.

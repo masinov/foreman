@@ -434,6 +434,9 @@ def handle_engine_status(args: argparse.Namespace) -> int:
     unusable = status.get("unusable_definitions")
     if unusable:
         lines.append(f"Held: {unusable['message']}")
+    spent = status.get("day_limit")
+    if spent:
+        lines.append(f"Held: {spent['message']}")
     waits = status["backend_waits"]
     if waits:
         lines.append("Spent usage windows:")

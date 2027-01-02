@@ -101,13 +101,16 @@ def _work_finished(store: ForemanStore, mandate: Mandate) -> bool:
     )
 
 
-def why_over(store: ForemanStore, mandate: Mandate, now: datetime) -> tuple[str, str] | None:
+def why_over(
+    store: ForemanStore, mandate: Mandate, now: datetime, *, reads_people: bool = True
+) -> tuple[str, str] | None:
     """How a mandate nobody ended is over all the same, and why in a sentence; or None while it holds.
 
-    Reads only, and the people among it: not for a session's own login.
+    Reads only. ``reads_people`` is False for a login that may not read the
+    people, which decides nothing by the answer.
     """
 
-    lost = _why_right_is_lost(store, mandate)
+    lost = _why_right_is_lost(store, mandate) if reads_people else None
     if lost is not None:
         return ENDED_RIGHT_LOST, lost
     if mandate.until_at is not None:

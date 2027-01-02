@@ -20,6 +20,7 @@ One service per area, each in its own module:
 - ``intake``: work filed by another system (ADR-0013),
 - ``members``: a project's owners and members (ADR-0050 section 2),
 - ``proposals``: the manager's proposals (ADR-0022),
+- ``mandates``: the manager put in charge of a project (ADR manager-in-charge),
 - ``decision_gates``: questions raised for a person,
 - ``worktrees``: a project's task worktrees,
 - ``definitions``: roles and workflows (ADR-0024),
@@ -56,6 +57,7 @@ from .members import MemberService
 from .outcomes import OutcomeService
 from .projects import ProjectService
 from .reports import ReportService
+from .mandates import MandateService
 from .proposals import ProposalService
 from .sprints import SprintService
 from .tasks import TaskService
@@ -90,6 +92,7 @@ class Services:
         self.notes = NoteService(store, **clock)
         self.intake = IntakeService(store, tasks=self.tasks, **clock)
         self.proposals = ProposalService(store, **clock)
+        self.mandates = MandateService(store, **clock)
         self.decision_gates = DecisionGateService(store, **clock)
         self.worktrees = WorktreeService(store, **clock)
         self.workspace = WorkspaceService(store, **clock)

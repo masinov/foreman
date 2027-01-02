@@ -42,6 +42,7 @@ from ..limits import (
     resolve_project_settings,
 )
 from ..results import (
+    DAY_LIMIT,
     UNUSABLE_DEFINITIONS,
     ProjectRunResult,
     quota_run_result,
@@ -240,6 +241,16 @@ class ProjectPass(PlacesPass):
                     stop_reason="held",
                     detail=f"{task.task_key or task.id} is held: {describe_hold(hold)}",
                 )
+            # Nor the day's limit, which only a person raises.
+            spent = self.day_limit.reached(project)
+            if spent is not None:
+                return ProjectRunResult(
+                    project_id=project.id,
+                    executed_task_ids=(),
+                    blocked_task_ids=(),
+                    stop_reason=DAY_LIMIT,
+                    detail=spent.sentence(),
+                )
             # Nor does it pass what the task waits for: Run next changes the
             # order, never the dependencies (FOR-224).
             waits = describe_unmet_dependencies(self.store, task) if task.status == "todo" else None
@@ -307,6 +318,11 @@ class ProjectPass(PlacesPass):
                 rest.executed_task_ids = (*executed_task_ids, *rest.executed_task_ids)
                 rest.blocked_task_ids = (*blocked_task_ids, *rest.blocked_task_ids)
                 return rest
+            spent = self.day_limit.reached(project)
+            if spent is not None:
+                # Nothing new starts, of a task or of the sprint itself.
+                stop_reason, detail = DAY_LIMIT, spent.sentence()
+                break
             waiting = self._task_at_a_gate(project)
             if waiting is not None:
                 # One task at a time (ADR-0039): a task at a gate holds the

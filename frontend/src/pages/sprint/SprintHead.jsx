@@ -14,6 +14,7 @@ import { PageHead } from "../../ui/PageHead";
 import { useToast } from "../../ui/Toast";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
+import { DayLimit } from "../shared/DayLimit";
 import { UnusableDefinitions } from "../shared/UnusableDefinitions";
 import { EditSprintDialog } from "./EditSprintDialog";
 import { SprintState } from "./SprintDetails";
@@ -244,6 +245,7 @@ export function SprintHead({ sprint, onChanged }) {
         <p className="notice">Unblock before starting this sprint.</p>
       ) : null}
       {open ? <UnusableDefinitions projectId={sprint.project_id} unusable={sprint.work?.unusable} /> : null}
+      {open ? <DayLimit spent={sprint.work?.day_limit} /> : null}
       {refusal ? (
         <p className="notice notice--error" role="alert">
           {refusal}

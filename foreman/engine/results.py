@@ -15,6 +15,9 @@ from .errors import QuotaPauseError
 #: The stop reason of a pass that starts nothing because a stored role or workflow cannot be used.
 UNUSABLE_DEFINITIONS = "unusable_definitions"
 
+#: The stop reason of a pass that starts nothing because the project spent its day's limit.
+DAY_LIMIT = "day_limit"
+
 
 @dataclass(slots=True)
 class AgentEventRecord:
@@ -61,7 +64,8 @@ class ProjectRunResult:
     executed_task_ids: tuple[str, ...]
     blocked_task_ids: tuple[str, ...]
     #: Why the pass ended; ``UNUSABLE_DEFINITIONS`` when stored roles or
-    #: workflows keep the project from running (``detail`` names them).
+    #: workflows keep the project from running (``detail`` names them), and
+    #: ``DAY_LIMIT`` when it spent what it may in a day (``detail`` says it).
     stop_reason: str
     #: Set with ``stop_reason="quota_exhausted"``: when the backend said it will serve again.
     retry_after: str | None = None

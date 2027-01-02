@@ -40,6 +40,7 @@ from ..repo.worktrees import WorktreeError, WorktreeManager
 from ..store import ForemanStore
 from .builtins import BuiltinExecutor
 from .builtins.base import BuiltinEventRecord
+from .day_limit import DayLimit
 from .holds import sprint_block_over
 from .leasing import ResourceLeaseHeartbeat, TaskLeases
 from .step_facts import ENGINE_BACKEND, earlier_tests_of, facts_of_engine_event
@@ -74,9 +75,11 @@ class SprintCheckRunner:
         interrupt_poll: Callable[[], None] | None = None,
         leases: TaskLeases | None = None,
         holder_id: str | None = None,
+        day_limit: DayLimit | None = None,
     ) -> None:
         self.store = store
         self.records = records
+        self.day_limit = day_limit or DayLimit(store, records)
         self.executor = executor or BuiltinExecutor()
         #: Raises to end the command (an engine's shutdown).
         self.interrupt_poll = interrupt_poll
@@ -88,6 +91,9 @@ class SprintCheckRunner:
     def run(self, project: Project, sprint: Sprint, place: SprintPlace, step: WorkflowStep) -> CheckEnd:
         """Run ``step`` on the default branch's head; record its run, its events and its fact."""
 
+        spent = self.day_limit.reached(project)
+        if spent is not None:
+            return CheckEnd(outcome="waiting", detail=spent.sentence())
         try:
             hold = self.step_resources.take_for_sprint(project, sprint, place, step)
         except StepResourcesError as exc:
