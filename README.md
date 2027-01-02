@@ -166,6 +166,10 @@ records its final outcome:
 nothing. `foreman serve` drains deliveries between engine passes and
 `foreman run` drains once before returning (ADR-0015).
 
+While `foreman serve` runs for a project whose remote is at github.com, a failure of
+CI on the default branch is told the same way and stands in Needs you until CI passes
+(`foreman ci show <project>`, [CI on the default branch](docs/guide/ci-on-the-default-branch.md)).
+
 Example:
 
 ```bash

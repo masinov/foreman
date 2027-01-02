@@ -137,6 +137,8 @@ REQUIRED: dict[str, str] = {
     "discard_note": MEMBER,
     "fix_note": MEMBER,
     "end_notes_for_closed_task": MEMBER,
+    # CI of the default branch (ADR ci-on-the-default-branch).
+    "put_ci_aside": MEMBER,
 }
 
 _WHO = {

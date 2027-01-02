@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .childenv import DATABASE_ENV, DATABASE_URL_ENV, refuses_database_variable, without_database_env  # noqa: F401 - re-exported
+from .childenv import (  # noqa: F401 - some re-exported
+    DATABASE_ENV,
+    DATABASE_URL_ENV,
+    keep_from_children,
+    refuses_database_variable,
+    without_database_env,
+)
 from .chosen_tests import command_problem
 from .labels import LabelError, parse_labels, parse_path_groups
 from .models import TASK_TYPES, Project
@@ -31,6 +37,8 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "worktree_link_paths",
         "context_dir",
         "merge_push_remote",
+        # Which of the server's variables is sent to the forge as a token.
+        "ci_token_env",
         "agent_env_passthrough",
         "sandbox_allowed_hosts",
         "sandbox_read_paths",
@@ -95,7 +103,9 @@ def settings_of(project: Project) -> ProjectSettings:
     Raises ``SettingsError`` when a stored value is invalid.
     """
 
-    return ProjectSettings.from_raw(project.settings or {})
+    settings = ProjectSettings.from_raw(project.settings or {})
+    keep_from_children(settings.ci_token_env)
+    return settings
 
 
 @dataclass
@@ -215,6 +225,14 @@ class ProjectSettings:
     # Empty: merges stay on this machine. Host-level: it makes the engine
     # write to another machine with this host's git credentials.
     merge_push_remote: str = ""
+    # Whether what CI said of the default branch's commits is read from the
+    # forge the repository's remote is at, and a failure told to a person
+    # (ADR ci-on-the-default-branch). On: where the remote can be read.
+    read_ci: bool = True
+    # The name of the server's environment variable that holds the token to
+    # read it with. Empty: without one, which a public repository allows.
+    # Host-level: it says which of this machine's secrets is sent out.
+    ci_token_env: str = ""
     # Names of host environment variables passed to every agent process on
     # top of the short list all agents get (ADR-0023). Host-level: it hands
     # this machine's secrets to an agent.
@@ -355,6 +373,8 @@ class ProjectSettings:
             generate_copies=_validate_bool(raw.get("generate_copies"), key="generate_copies"),
             adr_dir=_validate_adr_dir(raw.get("adr_dir")),
             merge_push_remote=_validate_remote_name(raw.get("merge_push_remote")),
+            read_ci=_validate_bool(raw.get("read_ci"), key="read_ci", default=True),
+            ci_token_env=_validate_ci_token_env(raw.get("ci_token_env")),
             agent_env_passthrough=_validate_env_names(raw.get("agent_env_passthrough")),
             sandbox_allowed_hosts=_validate_hosts(raw.get("sandbox_allowed_hosts")),
             sandbox_read_paths=_validate_read_paths(raw.get("sandbox_read_paths")),
@@ -522,6 +542,35 @@ def _validate_read_paths(value: Any) -> tuple[str, ...]:
     return tuple(paths)
 
 
+def _is_env_name(name: str) -> bool:
+    return (name[:1].isalpha() or name[:1] == "_") and all(ch.isalnum() or ch == "_" for ch in name)
+
+
+def _validate_ci_token_env(value: Any) -> str:
+    """The name of a variable of the server's environment, never the token itself. Empty means none."""
+
+    if value is None or value == "":
+        return ""
+    name = value.strip() if isinstance(value, str) else ""
+    # What was given is not repeated: it may be the token.
+    if not name.isascii() or not _is_env_name(name) or _reads_as_a_token(name):
+        raise SettingsError(
+            "ci_token_env must be the name of an environment variable of the server that holds the "
+            "token, such as SHOP_FORGE_TOKEN, and never the token itself."
+        )
+    if refuses_database_variable(name):
+        raise SettingsError(f"ci_token_env: {name} holds the database's address, which is never sent to a forge.")
+    return name
+
+
+def _reads_as_a_token(name: str) -> bool:
+    """Whether a name looks like one of GitHub's own tokens, pasted where the variable's name goes."""
+
+    return name.startswith(("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")) or (
+        len(name) >= 40 and all(ch in "0123456789abcdef" for ch in name)
+    )
+
+
 def _validate_env_names(value: Any) -> tuple[str, ...]:
     """Validate a list of environment variable names."""
 
@@ -538,9 +587,7 @@ def _validate_env_names(value: Any) -> tuple[str, ...]:
         name = str(entry).strip()
         if not name:
             continue
-        if not (name[0].isalpha() or name[0] == "_") or not all(
-            ch.isalnum() or ch == "_" for ch in name
-        ):
+        if not _is_env_name(name):
             raise SettingsError(
                 f"agent_env_passthrough: {entry!r} is not an environment variable name."
             )

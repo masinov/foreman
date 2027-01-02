@@ -66,6 +66,8 @@ class ActivityService(Service):
             item = {name: row[name] for name in _FIELDS}
             item["detail"] = row["detail"][:_DETAIL_READ] if row["detail"] else None
             item["checkpoint"] = json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None
+            if row["source"] == "ci":
+                item["commit_sha"] = row["subject"]
             if row in merges:
                 took, cost = worked.get(row["task_id"], (0, 0.0))
                 # The task is whole here: how long its steps took and what they cost.

@@ -47,6 +47,11 @@ DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_DRAIN_LIMIT = 20
 
 
+#: How long a worker has to send a delivery it took, before another may.
+#: Longer than any transport waits for its receiver.
+CLAIM_SECONDS = 300.0
+
+
 class NotificationDispatcher:
     """Turn announceable events into queued deliveries.
 
@@ -206,7 +211,11 @@ class NotificationDeliveryWorker:
             )
             return result
         for delivery in due:
-            self._attempt(delivery, result)
+            now = self._utc_now()
+            if self.store.claim_notification_delivery(
+                delivery.id, now=_iso(now), until=_iso(now + timedelta(seconds=CLAIM_SECONDS))
+            ):
+                self._attempt(delivery, result)
         return result
 
     def _attempt(self, delivery: NotificationDelivery, result: DrainResult) -> None:

@@ -18,6 +18,7 @@ from . import (
     backlog,
     catalog,
     changelog,
+    ci,
     copies,
     db,
     definitions,
@@ -76,6 +77,7 @@ MANAGER_SESSION_COMMANDS: frozenset[str] = frozenset(
         "finding show",
         "note list",
         "note show",
+        "ci show",
         "worktree list",
         "notify list",
         "notify deliveries",
@@ -124,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     backlog.register_backlog(subparsers)
     findings.register_finding(subparsers)
     notes.register_note(subparsers)
+    ci.register_ci(subparsers)
     proposals.register_proposal(subparsers)
     manager.register_manager(subparsers)
     worktree.register_worktree(subparsers)

@@ -69,6 +69,11 @@ const AT_THE_END = [
   { value: "off", word: "Never" },
 ];
 
+const READING_CI = [
+  { value: "on", word: "Read, and a failure is told" },
+  { value: "off", word: "Not read" },
+];
+
 const AT_BOTH_ENDS = [
   { value: "on", word: "When a sprint starts and finishes" },
   { value: "off", word: "Never" },
@@ -356,6 +361,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = f
 
               <SettingsSection id="settings-repository" title="Repository">
                 {textRow("default_branch", "Merges land on", { size: "name", code: true })}
+                {choiceRow("read_ci", "CI of that branch", READING_CI, settings.ci?.words)}
                 {textRow("spec_path", "Specification file", { empty: "None", size: "wide", code: true })}
                 {textRow("adr_dir", "Number the ADRs in", {
                   hint: "Renames its new-<slug>.md files and rewrites the index in its README.md",

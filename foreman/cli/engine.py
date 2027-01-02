@@ -12,6 +12,7 @@ from ..api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
 from ..definitions.roles import BACKENDS
 from ..definitions.usable import project_unusable, unusable_message
 from ..domain.errors import DatabaseCopyError, EngineCommandInterrupt
+from ..engine.ci_watch import CiWatch
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
 from ..engine.orchestrator import ForemanOrchestrator
@@ -269,6 +270,7 @@ def handle_serve(args: argparse.Namespace) -> int:
                 poll_seconds=args.poll_seconds,
                 once=args.once,
                 code_watch=code_watch,
+                ci_watch=None if args.once else CiWatch(db_path, project.id),
                 continues=continues,
             )
         except EngineBusyError as exc:

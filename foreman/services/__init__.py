@@ -10,6 +10,7 @@ One service per area, each in its own module:
 - ``activity``: what happened in the projects, and who did it,
 - ``machines``: the server and its workers, and what each runs now,
 - ``default_branch``: whether a project's default branch passes its tests,
+- ``ci``: what CI said of the default branch's commits (ADR ci-on-the-default-branch),
 - ``projects``: projects, their settings and policy,
 - ``engine``: a project's engine and the commands sent to it,
 - ``sprints``: sprints, a sprint's board and activity,
@@ -44,6 +45,7 @@ from ..store import ForemanStore
 from .activity import ActivityService
 from .backlog import BacklogService
 from .base import Service
+from .ci import CiService
 from .decision_gates import DecisionGateService
 from .default_branch import DefaultBranchService
 from .definitions import DefinitionService
@@ -99,6 +101,7 @@ class Services:
         self.activity = ActivityService(store, **clock)
         self.machines = MachineService(store, **clock)
         self.default_branch = DefaultBranchService(store, **clock)
+        self.ci = CiService(store, **clock)
         self.holds = HoldService(store, **clock)
         self.outcomes = OutcomeService(store, **clock)
         self.reports = ReportService(store, **clock)

@@ -29,6 +29,11 @@ The moments, and what answers each:
 - the project spent what it may in a day while the manager is in charge
   (``day_limit``): ``foreman manager change <project> --daily-limit <dollars>``
   raises it, and the project's page;
+- CI failed on a commit of the default branch (``ci_failed``):
+  ``foreman ci aside <project>`` puts it aside, and the project's page; a
+  later pass ends it by itself;
+- CI of the default branch could not be read for an hour (``ci_unread``):
+  ``foreman ci show <project>`` says why, and the project's settings;
 - work filed for triage (``triage``): ``foreman backlog list <project>``.
 
 A notice leaves Foreman for a chat or a mail, so no free text reaches one as
@@ -46,6 +51,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..domain.ci import outside_text
 from ..domain.models import Event, Project, Sprint, Task
 from ..store.addresses import HIDDEN, redact_text
 
@@ -253,6 +259,17 @@ def notice_for(
             f"/dashboard/projects/{project.id}",
             base_url,
         )
+    if trigger == "ci_failed":
+        return _ci_failed(project, payload, base_url)
+    if trigger == "ci_unread":
+        return _with_page(
+            "ci_unread",
+            f"Foreman cannot read CI of {project.name}: whether it passes is not known",
+            safe_text(payload.get("reason"), where=f"foreman ci show {project.id}"),
+            f"foreman ci show {project.id}",
+            f"/dashboard/projects/{project.id}/settings/general",
+            base_url,
+        )
     if trigger == "triage":
         return _with_page(
             "triage",
@@ -340,6 +357,55 @@ def _sprint(
         f"/dashboard/sprints/{sprint_id}" if sprint_id else f"/dashboard/projects/{project.id}",
         base_url,
     )
+
+
+#: The most tasks and jobs a notice of CI names, and the most of each name it carries.
+_CI_NAMED = 3
+_CI_NAME_LIMIT = 80
+
+
+def _ci_failed(project: Project, payload: Mapping[str, Any], base_url: str | None) -> Notice:
+    """The commit CI failed on, the tasks merged with it, the jobs, and since when it fails.
+
+    A job's name is text from outside: it is in quotes, and cut. Its address
+    is one Foreman wrote.
+    """
+
+    tasks = [f"{item.get('key') or ''} {item.get('title') or ''}".strip() for item in _items(payload.get("tasks"))]
+    jobs = _items(payload.get("jobs"))
+    said = [f"Merged with {_some(tasks)}." if tasks else "It came with no task's merge."]
+    if jobs:
+        said.append(f"Failed: {_some([str(job.get('name') or '') for job in jobs], quoted=True)}.")
+    since = _text(payload.get("red_since"))
+    if since:
+        said.append(f"CI has failed since {since[:7]}.")
+    address = _text(jobs[0].get("url")) if jobs else None
+    if address:
+        said.append(f"See {redacted(address)}")
+    return _with_page(
+        "ci_failed",
+        f"CI failed on {payload.get('branch') or project.default_branch} of {project.name}, "
+        f"at {str(payload.get('commit') or '')[:7]}",
+        " ".join(said),
+        f"foreman ci aside {project.id}",
+        f"/dashboard/projects/{project.id}",
+        base_url,
+    )
+
+
+def _items(value: Any) -> list[Mapping[str, Any]]:
+    return [item for item in value if isinstance(item, Mapping)] if isinstance(value, (list, tuple)) else []
+
+
+def _some(names: list[str], *, quoted: bool = False) -> str:
+    """The first few names, each cut and with what reads as a secret hidden, and how many more there are."""
+
+    shown = [outside_text(redacted(name), limit=_CI_NAME_LIMIT) for name in names[:_CI_NAMED]]
+    if quoted:
+        shown = [f'"{name}"' for name in shown]
+    if len(names) > len(shown):
+        shown.append(f"{len(names) - len(shown)} more")
+    return " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
 
 
 def _with_page(

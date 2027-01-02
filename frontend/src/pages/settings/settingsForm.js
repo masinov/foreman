@@ -109,6 +109,7 @@ export const CODECS = {
   write_checkpoint_notes: toggle,
   generate_changelog: toggle,
   generate_copies: toggle,
+  read_ci: toggle,
   adr_dir: text,
 };
 

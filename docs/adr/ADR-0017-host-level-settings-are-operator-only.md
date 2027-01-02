@@ -73,3 +73,14 @@ and deletes (`worktree_root`, `context_dir`, `worktree_link_paths`), what
 runs before an agent has started (`worktree_setup_command`), or where data
 and credentials go (`merge_push_remote`, `agent_env_passthrough`, the
 judge's address and key).
+
+## Amendment, 2027-01-02: `ci_token_env` is host-level
+
+`ci_token_env` names the variable of the server's environment that holds the
+token CI is read with (`docs/adr/ADR-0068-ci-on-the-default-branch.md`). It says which
+of this host's secrets is sent to a forge, so it joins the host-level settings:
+read-only over the API and on the settings page, changed with `foreman config`.
+Its value is a variable's name. What looks like a token is refused and not
+repeated, and so is a variable that holds the database's address. `read_ci`, which
+only switches the reading on or off, is the project's and is edited in the
+dashboard.

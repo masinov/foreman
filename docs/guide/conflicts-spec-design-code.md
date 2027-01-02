@@ -615,3 +615,8 @@ were then.
   ("Priority 0", "Tasks 8", "Took 26 h 56 min") where 19 and 23 have the number, and a quiet button alone on its line begins where the text over it does, not 8px
   after it as in 01 (the task said so). In a page 760px wide or less beside a side bar a table's columns share the room by their words, not by the drawing's widths.
   Chosen by the developer; the owner may change it.
+- 2027-01-02, FOR-382 (`docs/adr/ADR-0068-ci-on-the-default-branch.md`): the design draws nothing of CI at a forge, and the spec does not
+  name it. **Needs you** (drawings 01 and 10) has one more kind, "CI failed", drawn as the others are: the jobs and the commit as its title, the task merged
+  with it under that, and the button "Put aside". **The project's own box** has the row "CI on main" where CI is read, and no row where it is not. **The project's
+  settings** (Repository) have the row "CI of that branch", with what CI says or why it is not read as its hint, and **This machine** has the name of the
+  token's variable. Chosen by the developer; the owner may change it.

@@ -25,6 +25,8 @@ from ...notifications.policy import resolve_notification_policy
 from ...runner import process
 from ...runner.process import EngineShutdown
 from ...store import ForemanStore
+from ..ci_source import keep_tokens_from_children
+from ..ci_watch import CiWatch
 from ..errors import LeaseLostError, OrchestratorError, TaskExecutionError
 from ..holds import hold_of
 from ..lock import EngineLock
@@ -188,6 +190,7 @@ class ResidentEngineBase:
         notification_worker: NotificationDeliveryWorker | None = None,
         accepts_run_requests: bool = True,
         code_watch: CodeWatch | None = None,
+        ci_watch: CiWatch | None = None,
         continues: bool = False,
     ) -> None:
         self.store = store
@@ -212,6 +215,9 @@ class ResidentEngineBase:
         #: Sees that the code on disk is newer than the code that runs; None
         #: for an installed Foreman, a one-shot run and most tests.
         self._code_watch = code_watch
+        #: Reads what CI said of the default branch, on a thread of its own
+        #: that nothing here waits for; None for a one-shot run and most tests.
+        self._ci_watch = ci_watch
         #: True when this engine is the one before it, started again on newer
         #: code: what was sent to that one meanwhile was sent to this one.
         self._continues = continues
@@ -269,6 +275,8 @@ class ResidentEngineBase:
                 holder_id=self.orchestrator.holder_id,
             )
             self.attach()
+            if self._ci_watch is not None:
+                self._ci_watch.start()
             self.orchestrator.backend_available = self._backend_available
             if not once:
                 # A single pass (`--once`) ends when it ends; nothing would come
@@ -310,6 +318,8 @@ class ResidentEngineBase:
             )
             process.terminate_all(grace_seconds=2.0)
         finally:
+            if self._ci_watch is not None:
+                self._ci_watch.stop()
             self._clear_published_waits()
             self._take_late_stop(loop)
             self._log(
@@ -754,6 +764,8 @@ class ResidentEngineBase:
         `shutdown` or a `steer_task` sent while it works.
         """
 
+        # Before the first step: no agent's code is given a project's token.
+        keep_tokens_from_children(self.store)
         # This engine is the one that just took the lock, so it owns the
         # decision about commands addressed to the engine that was not there.
         self.orchestrator.command_poll = self._poll_commands

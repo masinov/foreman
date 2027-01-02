@@ -18,6 +18,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``notifications``: ``NotificationStore``
 - ``proposals``: ``ProposalStore``, the manager's proposals (ADR-0022)
 - ``mandates``: ``MandateStore``, the manager put in charge, what it decided and what its turns cost
+- ``ci``: ``CiStore``, what CI said of the default branch's commits, and the requests a forge was sent
 - ``definitions``: ``DefinitionStore``, a project's own roles and workflows (ADR-0024)
 - ``activity``: ``ActivityStore``, what happened in the projects and who did it
 - ``overview``: ``OverviewStore``, the grouped cross-project reads
@@ -33,6 +34,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 from __future__ import annotations
 
 from .base import ENGINE_RESOURCE_TYPE, MigrationError, SchemaVersionError, StoreBase
+from .ci import CiStore
 from .commands import BackendWaitStore, EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
@@ -90,6 +92,7 @@ class ForemanStore(
     NotificationStore,
     ProposalStore,
     MandateStore,
+    CiStore,
     DefinitionStore,
     ActivityStore,
     OverviewStore,

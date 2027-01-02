@@ -8,6 +8,7 @@ import { Mono } from "../../ui/Mono";
 import { DetailsGroup, DetailsList } from "../../ui/WithDetails";
 import { formatNear, plural, shortSha } from "../../ui/format";
 import { testRunSentence } from "../shared/activityWords";
+import { jobNames } from "../shared/ciWords";
 import { MachineList } from "../shared/MachinesGroup";
 
 /**
@@ -47,14 +48,47 @@ function BranchTests({ tests }) {
   );
 }
 
+// What is known of CI: only a pass is said as one.
+const CI_WORDS = { passed: "Pass", failed: "Fail", waiting: "No result yet", none: "No result", not_read: "Could not be read" };
+
+/** What CI said of the last commit pushed: its result in a word, and under it the commit, or why there is none. */
+function BranchCi({ ci }) {
+  const { state, commit } = ci;
+  const settled = commit && (state === "passed" || state === "failed");
+  return (
+    <>
+      <span className={state === "failed" ? "tone-failed" : undefined}>{CI_WORDS[state] ?? "No result"}</span>
+      <p className="cell-under">
+        {settled ? (
+          <>
+            <Mono>{shortSha(commit.commit)}</Mono>, {formatNear(commit.settled_at)}
+            {state === "failed" && commit.jobs[0] ? (
+              <>
+                :{" "}
+                <a className="row-link" href={commit.jobs[0].url} target="_blank" rel="noreferrer">
+                  {jobNames(commit.jobs)}
+                </a>
+              </>
+            ) : null}
+          </>
+        ) : (
+          ci.words
+        )}
+      </p>
+    </>
+  );
+}
+
 /**
  * What is around a project's work (docs/design/look/01-project.html): whether its
- * default branch passes its tests, and the machines that work for it.
+ * default branch passes its tests and, where CI is read, CI; and the machines
+ * that work for it. Where CI is not read the project's settings say why.
  */
 export function ProjectGroup({ projectId }) {
   const { data: branch } = useResource(["default-branch", projectId], (client, options) => getDefaultBranch(client, projectId, options));
   const machines = useResource(["machines", projectId], (client, options) => listMachines(client, { projectId, ...options }));
-  if (!branch?.tests && !machines.data && !machines.error) return null;
+  const ci = branch?.ci?.reads ? branch.ci : null;
+  if (!branch?.tests && !ci && !machines.data && !machines.error) return null;
   return (
     <DetailsGroup
       title="Project"
@@ -67,6 +101,7 @@ export function ProjectGroup({ projectId }) {
       <DetailsList
         rows={[
           branch?.tests ? { key: "tests", term: `Tests on ${branch.branch}`, value: <BranchTests tests={branch.tests} /> } : null,
+          ci ? { key: "ci", term: `CI on ${branch.branch}`, value: <BranchCi ci={ci} /> } : null,
           machines.data || machines.error
             ? {
                 key: "machines",

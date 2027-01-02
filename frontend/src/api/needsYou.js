@@ -23,6 +23,9 @@ export const NEEDS_YOU_KINDS = {
   finishSprint: "finish_sprint",
   // Not a task: a sprint a user blocked (ADR-0043), with why (`blocked`).
   unblockSprint: "unblock_sprint",
+  // Not a task: CI fails on the project's default branch (`ci`), until it passes
+  // or a person puts it aside.
+  ciFailed: "ci_failed",
 };
 
 /** One page as `{ items, total }`. Without `projectId`, every project. */

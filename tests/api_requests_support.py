@@ -18,6 +18,7 @@ from foreman.definitions.question import QUESTION_BLOCKED_REASON
 from foreman.definitions.roles import default_roles_dir
 from foreman.definitions.workflows import default_workflows_dir
 from foreman.domain.api_tokens import INTAKE_SCOPE
+from foreman.domain.ci import FAILED, CiJob, moment
 from foreman.domain.findings import Finding
 from foreman.domain.frozen import Frozen, FrozenPin
 from foreman.domain.notes import AUTHOR_RUN, REPORTED, Note
@@ -330,6 +331,14 @@ DECISION = {"sprint_id": "sprint-1", "conflict_description": "Two tasks change o
 MANDATE = {"goal": "Ship it.", "sprint_ids": ["sprint-1"], "until": "finished", "daily_limit_usd": 20}
 
 
+def _ci_failed(at: At):
+    with ForemanStore(at.address) as store:
+        commit, seen = "c" * 40, moment(NOW)
+        store.note_ci_commit("project-1", commit, branch="main", source="github.com/acme/shop", at=seen)
+        store.settle_ci_commit("project-1", commit, state=FAILED, jobs=[CiJob("tests", "https://github.com/acme/shop")], at=seen)
+    return {}, {"commit": commit, "reason": "Known."}
+
+
 def _in_charge(at: At, body: Any):
     at.send("POST", "/projects/project-1/mandate", MANDATE)
     return {}, body
@@ -349,6 +358,7 @@ REQUESTS: dict[str, Callable[[At], tuple[dict[str, str], Any]]] = {
     ),
     "POST /tasks/{task_id}/decline": lambda at: (at.request(), {"reason": "No."}),
     "POST /tasks/{task_id}/unplan": lambda at: (at.task(), {}),
+    "POST /projects/{project_id}/ci/aside": _ci_failed,
     "POST /projects/{project_id}/findings": lambda at: ({}, {"title": "Broken", "severity": "S3"}),
     "POST /projects/{project_id}/findings/accept": lambda at: ({}, {"findings": [at.finding()["finding"]]}),
     "POST /projects/{project_id}/findings/collect": _collected,

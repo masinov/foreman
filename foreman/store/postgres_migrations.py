@@ -1745,4 +1745,67 @@ ALTER TABLE proposals ADD COLUMN mandate_id TEXT;
 ALTER TABLE proposals ADD COLUMN waits_json JSONB;
 """,
     ),
+    (
+        89,
+        "what CI said of each commit the remote's default branch was seen at, how reading it goes, "
+        "and how many requests a forge was sent (ADR ci-on-the-default-branch, FOR-382)",
+        """
+-- Additive only: an engine of the version before reads and writes none of it.
+CREATE TABLE ci_commits (
+    seq           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    commit_sha    TEXT NOT NULL,
+    branch        TEXT NOT NULL,
+    -- The repository at the forge: its host, owner and name, and never a login.
+    source        TEXT NOT NULL,
+    previous_sha  TEXT,
+    seen_at       TIMESTAMPTZ NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'passed', 'failed', 'none')),
+    -- Why there is no result, where there is none.
+    detail        TEXT NOT NULL DEFAULT '',
+    -- The jobs that failed: a list of {"name", "url"}. A name is text from outside.
+    jobs_json     JSONB NOT NULL DEFAULT '[]',
+    task_ids      TEXT[] NOT NULL DEFAULT '{}',
+    settled_at    TIMESTAMPTZ,
+    -- When CI passed again after it failed here, and on which commit.
+    green_at      TIMESTAMPTZ,
+    green_sha     TEXT,
+    aside_at      TIMESTAMPTZ,
+    aside_by      TEXT,
+    aside_reason  TEXT,
+    told_at       TIMESTAMPTZ,
+    UNIQUE (project_id, commit_sha),
+    CHECK ((state = 'waiting') = (settled_at IS NULL))
+);
+CREATE INDEX ci_commits_project ON ci_commits (project_id, seq);
+CREATE INDEX ci_commits_open ON ci_commits (project_id) WHERE state = 'failed' AND green_at IS NULL AND aside_at IS NULL;
+
+CREATE TABLE ci_readings (
+    project_id    TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    source        TEXT NOT NULL,
+    -- The name of the variable the token is read from, and never the token.
+    token_env     TEXT NOT NULL DEFAULT '',
+    read_at       TIMESTAMPTZ,
+    next_at       TIMESTAMPTZ,
+    failing_since TIMESTAMPTZ,
+    failures      INTEGER NOT NULL DEFAULT 0,
+    problem       TEXT NOT NULL DEFAULT '',
+    told_at       TIMESTAMPTZ
+);
+
+-- The requests of the last hour, over every project: a forge counts them by
+-- the server's address, or by the token, whichever project asks.
+CREATE TABLE forge_allowances (
+    name          TEXT PRIMARY KEY,
+    -- No request before this moment, by the forge's own word.
+    closed_until  TIMESTAMPTZ
+);
+CREATE TABLE forge_requests (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    allowance     TEXT NOT NULL REFERENCES forge_allowances(name) ON DELETE CASCADE,
+    asked_at      TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX forge_requests_allowance ON forge_requests (allowance, asked_at);
+""",
+    ),
 ]

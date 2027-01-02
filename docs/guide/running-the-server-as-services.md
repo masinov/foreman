@@ -127,8 +127,8 @@ is already there), or run the command again naming it.
 - `FOREMAN_DATABASE_URL`, when the database is not the one `foreman db setup`
   wrote to `~/.config/foreman/database.toml` (that file is read anyway),
 - `FOREMAN_DASHBOARD_ALLOWED_ORIGINS`, `FOREMAN_DASHBOARD_TRUSTED_HOSTS`,
-- `FOREMAN_GATEWAY_ANTHROPIC_API_KEY`, a notification's `--secret-env`
-  variable, a role's `env:NAME`.
+- `FOREMAN_GATEWAY_ANTHROPIC_API_KEY`, the token a project's `ci_token_env`
+  names, a notification's `--secret-env` variable, a role's `env:NAME`.
 
 After a change: `systemctl --user restart foreman-dashboard.service
 'foreman-engine@*.service'`. `--env-file` names another file.

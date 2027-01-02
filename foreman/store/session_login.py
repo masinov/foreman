@@ -34,6 +34,7 @@ UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "passw
 #: changed only by a person. ``foreman engine status`` and ``foreman notify``
 #: show them to a manager. And what it was put in charge of, what it decided
 #: under that and what its turns cost: its own limits are never its to write.
+#: And what CI said of the default branch, which is read from the forge alone.
 READ_ONLY_TABLES: tuple[str, ...] = (
     "leases",
     "notification_destinations",
@@ -43,6 +44,10 @@ READ_ONLY_TABLES: tuple[str, ...] = (
     "mandates",
     "mandate_decisions",
     "manager_turn_costs",
+    "ci_commits",
+    "ci_readings",
+    "forge_allowances",
+    "forge_requests",
 )
 
 
