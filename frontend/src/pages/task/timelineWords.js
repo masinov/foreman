@@ -4,7 +4,7 @@
 
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
-import { FOREMAN, ORCHESTRATOR, outcomeTone, outcomeWord, testResultWords, userName } from "../shared/activityWords";
+import { FOREMAN, MANAGER_ACTOR, ORCHESTRATOR, outcomeTone, outcomeWord, testResultWords, userName } from "../shared/activityWords";
 
 /** Who established a fact, in two words (navigation question 30). */
 export const LEVEL_WORDS = {
@@ -229,7 +229,7 @@ export function recordWords(item) {
 /** Who established a record a move names. */
 export function recordActor(item) {
   if (!item.actor) return "somebody not on record";
-  if (item.level === "person_said" || item.level === "override") return personWord(item.actor);
+  if (item.level === "person_said" || item.level === "override" || item.actor === MANAGER_ACTOR) return personWord(item.actor);
   if (item.level === "policy") return item.actor;
   return item.actor === "foreman" || builtinOf(item.actor) ? "Foreman" : humanize(item.actor);
 }
@@ -452,6 +452,8 @@ export function timelineRows(entries) {
       rows.push({ kind: "move", key: entry.id, move: entry }, ...passedOver(entry, entry.id));
     } else if (entry.kind === "block") {
       rows.push({ kind: "block", key: `block:${entry.at}`, block: entry });
+    } else if (entry.kind === "decision") {
+      rows.push({ kind: "decision", key: entry.id, decision: entry });
     } else {
       rows.push({ kind: "fact", key: entry.id, fact: entry });
     }

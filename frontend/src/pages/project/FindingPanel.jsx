@@ -14,6 +14,7 @@ import { Mono } from "../../ui/Mono";
 import { Status } from "../../ui/Status";
 import { DetailsList } from "../../ui/WithDetails";
 import { OpenedGroup } from "../../ui/WithOpened";
+import { userName } from "../shared/activityWords";
 import { isDecidable, reporter, stateTone, stateWords, severityTone, titleIsInDetail } from "../shared/findingWords";
 
 const TEXT_LINES = 12;
@@ -69,7 +70,7 @@ function Decision({ finding }) {
       {what}
       {finding.decided_by || day ? (
         <span className="quiet">
-          , {finding.decided_by || "user"}
+          , {finding.decided_by ? userName(finding.decided_by) : "user"}
           {day ? ` on ${day}` : ""}
         </span>
       ) : null}

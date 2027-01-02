@@ -317,6 +317,31 @@ describe("a task's timeline", () => {
     expect(row("On record outside a visit")).toHaveTextContent("Person said olga: merged into main as 3f9c2a1");
   });
 
+  it("shows what the manager in charge decided, why and for whom, and its block as the manager's", async () => {
+    const side = { at: "2026-11-12T10:00:01Z", level: "agent_said", actor: "agent:manager" };
+    const entries = [
+      {
+        kind: "decision",
+        id: "proposal-1-0",
+        at: "2026-11-12T10:00:00Z",
+        actor: "agent:manager",
+        on_behalf_of: "olga",
+        operation: "block_task",
+        what: "Blocked FOR-1: wait for the schema.",
+        why: "The schema lands first.",
+        mandate_id: "mandate-1",
+        proposal_id: "proposal-1",
+      },
+      { kind: "block", at: side.at, block_kind: "by_hand", started: { ...side, step: null, reason: "Wait for the schema." }, ended: null },
+    ];
+    const { row } = await renderTimeline(timelinePayload(entries));
+    expect(row("Manager decided")).toHaveTextContent("On behalf of olga");
+    expect(row("Manager decided")).toHaveTextContent("Blocked FOR-1: wait for the schema.");
+    expect(row("Manager decided")).toHaveTextContent("Why: The schema lands first.");
+    expect(row("Blocked")).toHaveTextContent("Manager:");
+    expect(row("Blocked")).not.toHaveTextContent("olga");
+  });
+
   it("says a correction of the recorded merge, from which commit to which, and why", async () => {
     const value = { sha: "b8c0097000", target: "main", reason: "A later commit was named.", earlier: { sha: "3f9c2a1000" } };
     const { row } = await renderTimeline(timelinePayload([{ kind: "fact", ...fact("merge.corrected", "person_said", value, { actor: "olga" }) }]));

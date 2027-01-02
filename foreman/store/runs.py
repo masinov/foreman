@@ -310,8 +310,9 @@ class RunStore(StoreBase):
         outcome it is listed as), whose ``by`` is the actor and ``reason`` the
         detail. With ``problem_outcomes`` only those outcomes, or runs with
         one of ``problem_statuses``, are kept. Each row's ``who`` is
-        ``who.user`` for what a person did, ``who.foreman`` for the engine's
-        own steps, else the run's role; with ``by`` only rows of that ``who``
+        ``who.user`` for what a person did, ``who.manager`` for what the
+        manager in charge did in a person's place, ``who.foreman`` for the
+        engine's own steps, else the run's role; with ``by`` only rows of that ``who``
         are kept. The last value lists every ``who`` in the sprint's activity,
         whatever the filters. ``foreman.domain.activity`` says what goes in each.
         """
@@ -330,6 +331,10 @@ class RunStore(StoreBase):
                    r.commit_sha AS commit_sha, r.duration_ms AS duration_ms,
                    r.cost_usd AS cost_usd, NULL AS actor,
                    CASE WHEN r.agent_backend IN ({marks(who.user_backends)})
+                             AND %s IN (r.record_json->'fields'->>'answered_by',
+                                        (SELECT d.decided_by FROM human_gate_decisions d WHERE d.run_id = r.id LIMIT 1))
+                             THEN %s
+                        WHEN r.agent_backend IN ({marks(who.user_backends)})
                              OR r.role_id IN ({marks(who.user_roles)}) THEN %s
                         WHEN r.agent_backend IN ({marks(who.engine_backends)})
                              OR substr(r.role_id, 1, %s) = %s THEN %s
@@ -344,19 +349,21 @@ class RunStore(StoreBase):
             SELECT 'event', e.id, e.task_id, e.timestamp, NULL, 'human', 'human', NULL,
                    'completed',
                    CASE e.event_type {" ".join("WHEN %s THEN %s" for _ in hand_types)} END,
-                   {json_text("e.payload_json", "reason")}, NULL, NULL, 0,
-                   {json_text("e.payload_json", "by")}, %s
+                   COALESCE({json_text("e.payload_json", "mandate_why")}, {json_text("e.payload_json", "reason")}),
+                   NULL, NULL, 0, {json_text("e.payload_json", "by")},
+                   CASE WHEN {json_text("e.payload_json", "by")} = %s THEN %s ELSE %s END
             FROM events e JOIN tasks t ON t.id = e.task_id
             WHERE t.sprint_id = %s AND e.event_type IN ({marks(hand_types)})
         """
         params: list[Any] = [
+            *who.user_backends, who.manager_actor, who.manager,
             *who.user_backends, *who.user_roles, who.user,
             *who.engine_backends, len(who.builtin_prefix), who.builtin_prefix, who.foreman,
             sprint_id, *skip_roles, *skip_outcomes, gate_role, *channel_backends,
         ]
         for event_type in hand_types:
             params.extend([event_type, hand_events[event_type]])
-        params.extend([who.user, sprint_id, *hand_types])
+        params.extend([who.manager_actor, who.manager, who.user, sprint_id, *hand_types])
         present = [
             row[0]
             for row in self._connection.execute(

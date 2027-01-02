@@ -385,7 +385,7 @@ class SprintActivityItem(BaseModel):
     cost_usd: float = 0.0
     #: Who, for a person's act: by hand, at a gate, or a merge by hand.
     actor: str | None = None
-    #: Who did it, as the By filter names them: ``user``, ``foreman`` or an agent's role id.
+    #: Who did it, as the By filter names them: ``user``, ``manager``, ``foreman`` or an agent's role id.
     who: str | None = None
 
 

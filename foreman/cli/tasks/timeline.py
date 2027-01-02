@@ -82,9 +82,22 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
         elif kind == "move":
             lines.append("Move " + _move_line(entry))
             lines.extend(_move_detail(entry, indent="  "))
+        elif kind == "decision":
+            lines.extend(_decision_lines(entry))
         else:
             lines.append("Fact " + _fact_line(entry))
     return lines
+
+
+def _decision_lines(decision: Mapping[str, Any]) -> list[str]:
+    """What the manager decided while it was in charge, why, and for whom."""
+
+    return [
+        f"Decision {decision['at']}, by {decision['actor']} on behalf of {decision['on_behalf_of']}",
+        f"  {decision['what']}",
+        f"  Why: {decision['why']}",
+        f"  Mandate: {decision['mandate_id']} (proposal {decision['proposal_id']})",
+    ]
 
 
 def _short(sha: Any) -> str:

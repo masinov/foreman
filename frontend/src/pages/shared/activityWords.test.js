@@ -1,10 +1,17 @@
 import { stepRows } from "../task/taskWords";
-import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testResultWords, whoWord } from "./activityWords";
+import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testResultWords, userName, whoWord } from "./activityWords";
 
 // A run as the task's own record has it (`workflow_step`, `agent_backend`).
 const run = (fields) => ({ status: "completed", agent_backend: "claude_code", model: "sonnet-5-5", ...fields });
 
 describe("who did a run", () => {
+  it("is the manager where it decided in a person's place, and never a person", () => {
+    expect(userName("agent:manager")).toBe("Manager");
+    expect(userName("olga")).toBe("olga");
+    expect(runBy(run({ role_id: "_builtin:human_gate", agent_backend: "human", actor: "agent:manager" }))).toBe("Manager");
+    expect(runBy(run({ role_id: "_builtin:answer", agent_backend: "human", record: { fields: { answered_by: "agent:manager" } } }))).toBe("Manager");
+  });
+
   it("names the model, Foreman for the engine's own steps, and the person who filed the task", () => {
     expect(runBy(run({ role_id: "developer" }))).toBe("sonnet-5-5");
     expect(runBy(run({ role_id: "_builtin:run_tests", agent_backend: "builtin", model: null }))).toBe(FOREMAN);

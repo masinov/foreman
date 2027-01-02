@@ -9,6 +9,7 @@ import { Mono } from "../../ui/Mono";
 import { Spend } from "../../ui/Spend";
 import { formatDayTime, humanize, plural } from "../../ui/format";
 import { factWords, whenWords } from "../settings/workflowWords";
+import { MANAGER_ACTOR } from "../shared/activityWords";
 import { FactItem, FactLine, Quote, ReviewCommands } from "./TimelineFacts";
 import { Given } from "./TimelineGiven";
 import {
@@ -342,7 +343,8 @@ function PassedOverRow({ row }) {
 
 function BlockRow({ block }) {
   const { started, ended } = block;
-  const by = (side) => (side.level === "person_said" ? personWord(side.actor) : side.actor === "foreman" ? "Foreman" : humanize(side.actor));
+  const by = (side) =>
+    side.level === "person_said" || side.actor === MANAGER_ACTOR ? personWord(side.actor) : side.actor === "foreman" ? "Foreman" : humanize(side.actor);
   return (
     <Row
       title="Blocked"
@@ -402,6 +404,26 @@ function FactRow({ fact }) {
   );
 }
 
+/** What the manager decided while it was in charge of the project, why, and on whose behalf. */
+function DecisionRow({ decision }) {
+  return (
+    <Row
+      title="Manager decided"
+      notes={
+        <>
+          <span className="secondary">On behalf of {personWord(decision.on_behalf_of)}</span>
+          <Figures quiet>{formatDayTime(decision.at)}</Figures>
+        </>
+      }
+    >
+      <p>{decision.what}</p>
+      <p className="secondary" title={`Under mandate ${decision.mandate_id}`}>
+        Why: {decision.why}
+      </p>
+    </Row>
+  );
+}
+
 /**
  * One row of the timeline, by what it is. A sprint's rows have no `task`:
  * their runs have no page of their own. `atNow` is shown in the visit that is open.
@@ -414,6 +436,8 @@ export function TimelineRow({ row, rows, task = null, ended, atNow = null }) {
       return <PassedOverRow row={row} />;
     case "block":
       return <BlockRow block={row.block} />;
+    case "decision":
+      return <DecisionRow decision={row.decision} />;
     case "move":
       return <MoveRow move={row.move} ended={ended} />;
     default:

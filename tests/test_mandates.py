@@ -6,12 +6,14 @@ name is on what was done, and when it ends.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import threading
 import unittest
 import unittest.mock
 from datetime import datetime, timedelta, timezone
 
+from foreman.cli.tasks.timeline import describe_timeline
 from foreman.domain.actors import person_actor
 from foreman.domain.mandates import MANAGER_ACTOR, start_of_day, start_of_next_day
 from foreman.domain.models import Sprint
@@ -19,6 +21,8 @@ from foreman.manager.alone import ALONE, ASKS
 from foreman.manager.proposals import MANAGER, OPERATION_KINDS, Proposals
 from foreman.mutations import MutationError, Mutations, NotAllowed, people
 from foreman.mutations.mandates import end_what_is_over
+from foreman.services import Services
+from foreman.services.task_reads import TaskReads
 from foreman.store import ForemanStore
 from test_proposed_answers_and_findings import WHICH_STORE, ProposedCase, ask
 
@@ -457,6 +461,89 @@ class RecordTests(MandateCase):
         self.assertEqual(len(decisions), 7)
         self.assertEqual({(item.why, item.on_behalf_of) for item in decisions}, {(why, olga)})
         self.assertEqual(decisions[-1].what, f"Set the priority of {self.store.get_task('t1').task_key or 'T1'} to 7.")
+
+    def test_activity_and_the_timeline_show_it_as_the_managers(self) -> None:
+        mandate = self.give()
+        self.task("t1", "todo")
+        self.task("parked", "blocked", blocked_reason="Parked.")
+        self.gate_task("gate1")
+        self.asking("q1")
+        one, two = self.finding("One"), self.finding("Two")
+        why, olga = "The importer needs these first.", person_actor(self.olga.id)
+        self.assert_applied(
+            {"kind": "edit_task", "task_id": "t1", "priority": 7},
+            {"kind": "block_task", "task_id": "t1", "reason": "Wait for the schema."},
+            {"kind": "unblock_task", "task_id": "parked"},
+            {"kind": "send_back", "task_id": "gate1", "guidance": "Tighter."},
+            {"kind": "answer_question", "task_id": "q1", "option": 1, "about": "work"},
+            {"kind": "accept_findings", "finding_ids": [one.finding_key]},
+            {"kind": "decline_findings", "finding_ids": [two.finding_key], "reason": "Not so."},
+            {"kind": "file_task", "title": "Read the old files too"},
+            reason=why,
+        )
+        activity = Services(self.store).activity
+        rows = activity.list_activity(project_id="p1", limit=200)["items"]
+        decided = [row for row in rows if row["mandate_id"] and row["source"] != "mandate"]
+        self.assertEqual(
+            sorted(row["kind"] for row in decided),
+            ["decided.answer_question", "decided.block_task", "decided.edit_task", "decided.file_task",
+             "decided.send_back", "decided.unblock_task", "finding.accepted", "finding.declined"],
+        )  # fmt: skip
+        for row in decided:
+            with self.subTest(row["kind"]):
+                self.assertEqual(
+                    (row["actor"], row["on_behalf_of"], row["mandate_id"], row["detail"]), ("manager", olga, mandate.id, why)
+                )
+        # Once each: what the operation left on the records has no second row, and no row is Olga's but the mandate's.
+        about = [(row["kind"], row["task_id"]) for row in rows if row["task_id"] in ("t1", "parked", "gate1", "q1")]
+        self.assertFalse({kind for kind, _ in about} & {"human.task_blocked", "human.task_unblocked", "plan_proposed"}, about)
+        self.assertEqual([row["kind"] for row in rows if row["actor"] == olga], ["mandate.given"])
+        self.assertNotIn("agent:manager", activity.list_actors("p1")["who"])
+        by_manager = activity.list_activity(project_id="p1", by="manager", limit=200)["items"]
+        self.assertLessEqual({row["id"] for row in decided}, {row["id"] for row in by_manager})
+
+        for task in ("parked", "gate1", "q1"):
+            self.store._write(lambda connection, task=task: connection.execute("UPDATE tasks SET sprint_id = 's1' WHERE id = %s", (task,)))
+        reads = TaskReads(self.store)
+        of_sprint = reads.list_sprint_activity("s1", limit=100, offset=0)
+        by = {(item.task_id, item.outcome): (item.who, item.actor) for item in of_sprint.items}
+        for what in (("t1", "blocked"), ("parked", "unblocked"), ("gate1", "deny"), ("q1", "answered")):
+            self.assertEqual(by.get(what), ("manager", MANAGER_ACTOR), by)
+        self.assertEqual({item.who for item in reads.list_sprint_activity("s1", limit=100, offset=0, by="manager").items}, {"manager"})
+        self.assertNotIn("user", of_sprint.who)
+
+        for task_id, operation in (("t1", "block_task"), ("parked", "unblock_task"), ("gate1", "send_back"), ("q1", "answer_question")):
+            with self.subTest(task_id):
+                timeline = Services(self.store).reports.timeline(task_id)
+                entry = [entry for entry in timeline["entries"] if entry["kind"] == "decision"][-1]
+                self.assertEqual(
+                    (entry["operation"], entry["actor"], entry["on_behalf_of"], entry["why"], entry["mandate_id"]),
+                    (operation, MANAGER_ACTOR, olga, why, mandate.id),
+                )
+                printed = "\n".join(describe_timeline(timeline))
+                self.assertIn(f"by agent:manager on behalf of {olga}\n  {entry['what']}\n  Why: {why}\n  Mandate: {mandate.id}", printed)
+                others = [entry for entry in timeline["entries"] if entry["kind"] != "decision"]
+                self.assertNotIn(olga, json.dumps(others))
+
+    def test_a_sprint_it_starts_and_the_mandate_itself_are_in_activity(self) -> None:
+        mandate = self.give()
+        self.assert_applied(
+            {"kind": "finish_sprint", "sprint_id": "s1"}, {"kind": "activate_sprint", "sprint_id": "s2"}, reason="All of it landed."
+        )
+        self.by(self.olga).change_mandate(self.project, {"daily_limit_usd": 30})
+        self.by(self.root).end_mandate(self.project, reason="I am back.")
+        self.store.prune_old_events(project_id="p1", older_than=(datetime.now(timezone.utc) + timedelta(days=1)).isoformat())
+        listed = Services(self.store).activity.list_activity(project_id="p1", limit=200)["items"]
+        rows = {row["kind"]: row for row in listed if row["sprint_id"] in (None, "s2")}
+        rows["sprint_finished"] = next(row for row in listed if row["kind"] == "sprint_finished")
+        for kind in ("sprint_finished", "sprint_started"):
+            row = rows[kind]
+            self.assertEqual((row["actor"], row["mandate_id"], row["detail"]), ("manager", mandate.id, "All of it landed."), kind)
+            self.assertEqual(row["on_behalf_of"], person_actor(self.olga.id))
+        self.assertEqual(rows["mandate.given"]["detail"], "Ship the importer.")
+        self.assertEqual(rows["mandate.changed"]["actor"], person_actor(self.olga.id))
+        self.assertEqual((rows["mandate.ended"]["actor"], rows["mandate.ended"]["detail"]), (person_actor(self.root.id), "I am back."))
+        self.assertNotIn("plan_proposed", rows)
 
     def test_a_refused_operation_fails_the_proposal_under_the_managers_name(self) -> None:
         self.give()

@@ -18,7 +18,7 @@ _DETAIL_READ = 2000
 _FIELDS = (
     "source", "id", "kind", "part", "at", "project_id", "project_name", "sprint_id", "sprint_title", "task_id",
     "task_key", "task_title", "finding_key", "finding_title", "step", "role_id", "backend", "model", "status",
-    "outcome", "duration_ms", "cost_usd", "actor", "merged_count",
+    "outcome", "duration_ms", "cost_usd", "actor", "merged_count", "mandate_id", "on_behalf_of",
 )
 
 

@@ -460,6 +460,7 @@ class ReportService(Service):
                 # (FOR-F120); a row written before it may.
                 numbered_since=self.store.migration_applied_at(VISITS_NUMBERED_AT),
                 routes=text_conditional_routes(instance.definition_text) if instance is not None else (),
+                decisions=self.store.list_task_mandate_decisions(task.id),
             ),
         }
 

@@ -9,6 +9,7 @@
 // a row acting on one task leads with its key.
 
 import { humanize } from "../../ui/format";
+import { MANAGER_ACTOR, userName } from "../shared/activityWords";
 
 const TASK_FIELDS = {
   title: "title",
@@ -189,6 +190,11 @@ export function proposalRows(proposal) {
   return rows.map((row, index) => ({ ...row, term: index > 0 && rows[index - 1].term === row.term ? "" : row.term }));
 }
 
+/** Why a proposal waits for a person while the manager is in charge: which operation, and what about it. Else null. */
+export function waitingWords(proposal) {
+  return proposal?.state === "proposed" ? (proposal.waits?.sentence ?? null) : null;
+}
+
 /**
  * What happened to a decided proposal, as a sentence, and its tone:
  * `applied`, `declined` or `failed`. Null while it waits.
@@ -197,6 +203,10 @@ export function proposalOutcome(proposal) {
   if (!proposal || proposal.state === "proposed") return null;
   const by = proposal.decided_by ? ` by ${proposal.decided_by}` : "";
   const sentence = proposal.outcome?.sentence || "";
+  if (proposal.state === "confirmed" && proposal.decided_by === MANAGER_ACTOR) {
+    const whom = proposal.on_behalf_of ? `, for ${userName(proposal.on_behalf_of)}` : "";
+    return { tone: "applied", text: `Applied by the manager, in charge${whom}. ${sentence}`.trim() };
+  }
   if (proposal.state === "confirmed") return { tone: "applied", text: `Confirmed${by}. ${sentence || "Applied."}`.trim() };
   if (proposal.state === "declined") return { tone: "declined", text: `Declined${by}. Nothing was changed.` };
   return { tone: "failed", text: `Not applied. ${sentence}`.trim() };

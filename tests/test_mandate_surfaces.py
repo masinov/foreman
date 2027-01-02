@@ -16,11 +16,13 @@ from foreman.cli import main
 from foreman.domain.actors import person_actor
 from foreman.domain.mandates import MANAGER_ACTOR
 from foreman.domain.models import Task
+from foreman.domain.on_a_copy import COPY_REFUSAL
 from foreman.manager import agent as meta_agent
 from foreman.manager.proposals import MANAGER_SESSION_HEADER
 from foreman.mutations import Mutations
 from foreman.store import ForemanStore
 from foreman.store.session_login import make_session_login
+from copy_support import copies
 from test_cli_api import BASE, _mount_app, _setup_workspace, _sign_in, clean_remote_env  # noqa: F401
 from test_task_responsible import _person
 
@@ -200,6 +202,19 @@ def test_the_shell_command_starts_a_marked_shell(env, database, monkeypatch, tmp
     assert f"marked: {env['alpha'].id}" in shown.out
     assert "is the manager session of" in shown.err
     assert main(["manager", "shell", "nowhere"]) == 1
+
+
+def test_on_a_copy_of_the_database_the_shell_starts_nobody(env, database, postgres_server, monkeypatch, tmp_path, capfd) -> None:
+    shell = tmp_path / "sh"
+    shell.write_text("#!/bin/sh\necho started\n", encoding="utf-8")
+    shell.chmod(0o755)
+    monkeypatch.setenv("SHELL", str(shell))
+    with ForemanStore(database) as store, copies(postgres_server, tmp_path, migrated=True) as make:
+        monkeypatch.setenv("FOREMAN_DB", make(store))
+        assert main(["manager", "shell", env["alpha"].id]) != 0
+    shown = capfd.readouterr()
+    assert COPY_REFUSAL in shown.out + shown.err
+    assert "started" not in shown.out
 
 
 # --- The dashboard's chat ------------------------------------------------------

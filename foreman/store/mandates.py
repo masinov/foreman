@@ -205,17 +205,6 @@ class MandateStore(StoreBase):
 
     # ── what its turns cost ──────────────────────────────────────────────
 
-    def record_manager_session(self, project_id: str, session_id: str, *, at: str) -> None:
-        """A conversation of the manager begins: what it costs is counted from nothing."""
-
-        self._write(
-            lambda connection: connection.execute(
-                "INSERT INTO manager_turn_costs (id, project_id, session_id, cost_usd, session_total_usd, at) "
-                "VALUES (%s, %s, %s, 0, 0, %s)",
-                (uuid4().hex, project_id, session_id, at),
-            )
-        )
-
     def record_manager_cost(
         self,
         project_id: str,

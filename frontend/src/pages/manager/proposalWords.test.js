@@ -1,4 +1,4 @@
-import { proposalOutcome, proposalRows } from "./proposalWords";
+import { proposalOutcome, proposalRows, waitingWords } from "./proposalWords";
 
 const names = {
   tasks: {
@@ -126,6 +126,16 @@ describe("a proposal in words", () => {
   it("falls back to the id when a task was not named", () => {
     expect(proposalRows({ operations: [{ kind: "accept_task", task_id: "ghost" }], names: {} })[0].task).toEqual({ key: "ghost", title: "" });
     expect(proposalRows({ operations: [], leaves: ["ghost"], names: {} })[0].task).toEqual({ key: "ghost", title: "" });
+  });
+
+  it("says that the manager in charge applied it and for whom, and what made one wait", () => {
+    const applied = { state: "confirmed", decided_by: "agent:manager", on_behalf_of: "olga", outcome: { sentence: "Applied 1 operation." } };
+    expect(proposalOutcome(applied)).toEqual({ tone: "applied", text: "Applied by the manager, in charge, for olga. Applied 1 operation." });
+    expect(waitingWords(applied)).toBeNull();
+    expect(waitingWords({ state: "proposed", waits: null })).toBeNull();
+    expect(waitingWords({ state: "proposed", waits: { index: 0, why: "A person cancels.", sentence: "It waits for a person." } })).toBe("It waits for a person.");
+    // Decided since: what had made it wait is over.
+    expect(waitingWords({ state: "declined", waits: { sentence: "It waits for a person." } })).toBeNull();
   });
 
   it("closes by state", () => {

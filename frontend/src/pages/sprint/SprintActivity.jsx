@@ -19,8 +19,8 @@ const FILTERS = [
   { key: "problems", label: "Problems", problems: true },
 ];
 
-// The roles come first, then the engine, then people.
-const LAST = ["foreman", "user"];
+// The roles come first, then the engine, the manager in charge, then people.
+const LAST = ["foreman", "manager", "user"];
 
 const EMPTY = {
   all: "Nothing has happened to this sprint's tasks yet.",
@@ -49,7 +49,7 @@ function asActivity(item) {
     detail: item.outcome_detail,
     // Its own is the commit the run ran on; the feed names the one a merge landed as.
     commit_sha: item.merged_sha,
-    // A person by name where the record has it; an agent by its role.
+    // A person by name where the record has it, or the manager in a person's place; an agent by its role.
     actor: run && item.who && !LAST.includes(item.who) ? `agent:${item.who}` : item.who === "foreman" ? item.who : userName(item.actor),
   };
 }

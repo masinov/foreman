@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .mandates import MANAGER_ACTOR
+
 #: Roles whose runs only keep a record.
 RECORD_ROLES: frozenset[str] = frozenset({"_builtin:mark_done"})
 
@@ -56,10 +58,12 @@ PROBLEM_OUTCOMES: frozenset[str] = frozenset(
 PROBLEM_STATUSES: frozenset[str] = frozenset({"failed", "killed"})
 
 #: Who did a row, as the activity's By filter names them: ``user`` for what
-#: a person did (by hand, at a gate, through a channel), ``foreman`` for the
+#: a person did (by hand, at a gate, through a channel), ``manager`` for what
+#: the manager in charge did in the same places, ``foreman`` for the
 #: engine's own steps (tests, a merge, a gate decided by setting), and an
 #: agent's role id for its work.
 BY_USER = "user"
+BY_MANAGER = "manager"
 BY_FOREMAN = "foreman"
 
 #: Backends and roles through which a person acts.
@@ -73,24 +77,29 @@ BUILTIN_PREFIX = "_builtin:"
 
 @dataclass(frozen=True)
 class WhoRule:
-    """How a row's ``who`` is told: the words for a person and the engine, and what marks each."""
+    """How a row's ``who`` is told: the words for a person, the manager and the engine, and what marks each."""
 
     user: str
+    manager: str
     foreman: str
     user_backends: tuple[str, ...]
     user_roles: tuple[str, ...]
     engine_backends: tuple[str, ...]
     builtin_prefix: str
+    #: How the manager in charge is recorded, where a person would be.
+    manager_actor: str
 
 
 #: The rule the sprint's activity uses.
 WHO = WhoRule(
     user=BY_USER,
+    manager=BY_MANAGER,
     foreman=BY_FOREMAN,
     user_backends=tuple(sorted(USER_BACKENDS)),
     user_roles=tuple(sorted(USER_ROLES)),
     engine_backends=tuple(sorted(ENGINE_BACKENDS)),
     builtin_prefix=BUILTIN_PREFIX,
+    manager_actor=MANAGER_ACTOR,
 )
 
 
@@ -155,6 +164,11 @@ class FeedRule:
     engine_names: tuple[str, ...]
     #: What was recorded for a person where no name was given: the channel.
     unnamed: tuple[str, ...]
+    #: How the manager in charge is recorded (ADR manager-in-charge), which of
+    #: its decisions have a row of their own already, and what becomes of its mandate.
+    manager_actor: str
+    own_row_decisions: tuple[str, ...]
+    mandate_events: tuple[str, ...]
 
 
 #: The rule every surface uses. Records of a route taken, a document that
@@ -186,4 +200,7 @@ FEED = FeedRule(
     builtin_prefix=BUILTIN_PREFIX,
     engine_names=("engine", "foreman", "orchestrator", "builtin"),
     unnamed=("", "api", "cli", "dashboard", "human", "unknown"),
+    manager_actor=MANAGER_ACTOR,
+    own_row_decisions=("accept_findings", "decline_findings", "activate_sprint", "finish_sprint"),
+    mandate_events=("mandate.given", "mandate.changed", "mandate.ended"),
 )

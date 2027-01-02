@@ -29,9 +29,16 @@ export const stepOf = (run) => run.step ?? run.workflow_step ?? "";
 // What Foreman records as who asked when no name was given: the channel, not a user.
 const CHANNELS = new Set(["", "human", "dashboard", "cli", "api", "unknown"]);
 
-/** A recorded actor as the page names them: their name, or "a user" when only the channel was recorded. */
+/** How a record names the manager where it decided in a person's place. */
+export const MANAGER_ACTOR = "agent:manager";
+
+/**
+ * A recorded actor as the page names them: their name, the manager where it decided
+ * as the one in charge, or "a user" when only the channel was recorded.
+ */
 export function userName(actor) {
   const value = String(actor ?? "").trim();
+  if (value === MANAGER_ACTOR) return "Manager";
   return CHANNELS.has(value.toLowerCase()) ? "a user" : value;
 }
 
