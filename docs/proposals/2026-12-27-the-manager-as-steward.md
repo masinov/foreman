@@ -1,6 +1,8 @@
 # Proposal: the manager as steward
 
-- **Status:** for the owner to decide.
+- **Status:** approved by the owner on 2027-01-02, with the limits as written in
+  [the manager and people](../directions/the-manager-and-people.md), section 2027-01-02. Where the two differ, that
+  section holds: it says how the limits are held, and that the last sprint is closed by a person.
 - **Date:** 2026-12-27
 - **Written by:** Claude, from the owner's words of the same day ([the manager and people](../directions/the-manager-and-people.md)).
 
@@ -79,6 +81,8 @@ Activity. It has no page of its own.
 proves necessary.
 
 ## Questions for the owner
+
+Both were answered as suggested on 2027-01-02.
 
 1. **Is the suggested default list right?** Suggested: yes, as above.
 2. **May it accept its own proposals for new work into a sprint?** Suggested: only inside the goal. Anything else

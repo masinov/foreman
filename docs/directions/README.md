@@ -23,7 +23,7 @@ filed in the backlog and names the file; the file stays as the reason.
 
 The manager, people and who decides:
 
-- [The manager and people](the-manager-and-people.md) (2026-11-19; the roles made simple, 2026-12-04; the manager is the steward, 2026-12-27)
+- [The manager and people](the-manager-and-people.md) (2026-11-19; the roles made simple, 2026-12-04; the manager is the steward, 2026-12-27; what it may do in charge, 2027-01-02)
 - [Foreman as a software factory and a meta-harness; the base work](software-factory-and-meta-harness.md) (2026-11-18)
 
 The roadmap's later stages (2026-11-18):

@@ -121,3 +121,36 @@ The owner, the same day, on a drawing that gave the manager a page of its own:
 > "You made another section for the manager? isn't it a side panel conversation? You consider appropriate giving it a standalone page? then what do we do with the side bar? A global manager may be a good idea but we can implement that later along the way if we consider it necessary. For now let's get the new stuff well designed and working first."
 
 **Claude:** the page was dropped, and the manager drawn again as the side panel.
+
+## 2027-01-02: the manager is put in charge, and what it may do
+
+- Date: owner, 2027-01-02, on Claude's plan from
+  [the proposal of 2026-12-27](../proposals/2026-12-27-the-manager-as-steward.md)
+
+The plan had three steps (putting it in charge; waking up by itself; the side panel) and this table:
+
+| | |
+|---|---|
+| **Decides alone** | The order of tasks and retries, agents' questions about how to do the work, which findings to accept, starting sprints within your goal, and merges your rules already allow |
+| **Asks you** | Anything about what the product does or looks like, settings, people and access, deleting, going over the spending limit, or skipping a failed check |
+| **Never** | Writes product code itself |
+
+with "Foreman would enforce these limits itself, not just put them in the manager's instructions. New work outside
+your goal would wait in the backlog for you." Asked whether to start the sprint "with the three steps and the limits",
+the owner answered:
+
+> "Yes please."
+
+The manager comes before Resources, which reverses the order of 2026-12-27.
+
+**Claude, 2027-01-02.** How the limits are held, which the owner has not been asked to rule on word by word:
+
+- **One path: a proposal.** The manager goes on changing nothing itself (ADR-0022). Whoever put it in charge has said
+  beforehand which proposals need no confirmation: one whose operations are all allowed is applied at once, under the
+  manager's name. One that holds anything else waits for a person, whole.
+- **Its goal is the sprints a person named.** Foreman cannot judge a sentence, but it can tell whether a task is in
+  one of those sprints. Work is accepted only into them. Making a sprint, and taking work out of one, wait for a person.
+- **What Foreman cannot judge is said, and can be read afterwards:** whether an agent's question is about how the
+  work is done or about what the product does. The manager states which, and why, with each decision.
+- **The last sprint is closed by a person.** The manager closes a sprint only to start the next one it was given.
+- **An owner or an administrator** puts the manager in charge, and it never has more rights than they do.
