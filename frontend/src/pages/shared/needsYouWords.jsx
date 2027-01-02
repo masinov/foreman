@@ -4,6 +4,7 @@ import { NEEDS_YOU_KINDS as K } from "../../api/needsYou";
 import { paths } from "../../app/paths";
 import { Mono } from "../../ui/Mono";
 import { humanize, plural, shortSha } from "../../ui/format";
+import { jobNames, mergedWith } from "./ciWords";
 import { shownCommit } from "./gateVersion";
 import { describeTaskCounts } from "./words";
 
@@ -21,6 +22,7 @@ const KIND_WORDS = {
   [K.settleOrder]: "Sprint order",
   [K.finishSprint]: "Finish sprint",
   [K.unblockSprint]: "Blocked sprint",
+  [K.ciFailed]: "CI failed",
 };
 
 export const kindWords = (item) => (item.finding ? `${item.finding.severity} finding` : (KIND_WORDS[item.kind] ?? humanize(item.kind)));
@@ -34,13 +36,14 @@ export const itemId = (item) =>
 export function itemName(item) {
   if (item.finding) return item.finding.finding_key;
   if (OF_A_SPRINT.has(item.kind)) return item.sprint_title || "the sprint";
+  if (item.kind === K.ciFailed) return "CI's failure";
   return item.task_key || item.task_title || "the sprint order";
 }
 
 /** The commit a merge's row shows, and so the one its Approve names. */
 export const rowCommit = (item) => shownCommit(item.evidence?.head_sha, item.gate_version);
 
-/** `{ key, words, href, name }`: what waits, where that is, and what a Review button reviews. */
+/** `{ key, words, href, name, outside }`: what waits, where that is (`outside`: at the forge), and what a Review button reviews. */
 export function aboutOf(item) {
   switch (item.kind) {
     case K.answerRequests: {
@@ -57,6 +60,15 @@ export function aboutOf(item) {
     case K.decideNotes: {
       const notes = plural(item.count ?? 0, "note");
       return { href: paths.projectNotes(item.project_id), words: `${notes} to decide`, name: notes };
+    }
+    case K.ciFailed: {
+      const { jobs, branch, commit } = item.ci;
+      const words = (
+        <>
+          {jobNames(jobs)} failed on {branch} at <Mono>{shortSha(commit)}</Mono>
+        </>
+      );
+      return { href: jobs[0]?.url, words, name: "CI", outside: true };
     }
     case K.answerQuestion:
       return { key: item.task_key, href: paths.task(item.task_id), words: item.question?.question || item.task_title, name: itemName(item) };
@@ -131,6 +143,21 @@ export function restsOn(item) {
       return plain(item.task_title);
     case K.decideFindings:
       return null;
+    case K.ciFailed: {
+      const { tasks, red_since: since } = item.ci;
+      return {
+        words: (
+          <>
+            {mergedWith(tasks)}
+            {since ? (
+              <>
+                . Failing since <Mono>{shortSha(since)}</Mono>
+              </>
+            ) : null}
+          </>
+        ),
+      };
+    }
     default:
       return plain(item.gate ? orderProposal(item.gate) : item.sprint_title);
   }

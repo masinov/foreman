@@ -1,3 +1,6 @@
+import { render } from "@testing-library/react";
+
+import { jobNames, mergedWith } from "./ciWords";
 import { describeActivity } from "./feedWords";
 
 const decided = (kind, more = {}) => ({
@@ -49,5 +52,25 @@ describe("what the manager in charge did, in Activity", () => {
     expect(event("mandate.given", "olga")).toMatchObject({ words: "Manager put in charge", why: "Ship the importer.", by: "olga", byTitle: null });
     expect(event("mandate.changed", "root")).toMatchObject({ words: "What the manager may do changed", by: "root" });
     expect(event("mandate.ended", "foreman")).toMatchObject({ words: "Manager no longer in charge", by: "Foreman" });
+  });
+});
+
+describe("CI on the default branch, in Activity", () => {
+  it.each([
+    ["ci.failed", "foreman", "CI failed at abc1234", "failed", "Foreman"],
+    ["ci.passed_again", "foreman", "CI passed again at abc1234", "idle", "Foreman"],
+    ["ci.put_aside", "olga", "CI put aside at abc1234", "idle", "olga"],
+  ])("%s", (kind, actor, words, tone, by) => {
+    const row = describeActivity({ source: "ci", kind, actor, commit_sha: "abc1234def", detail: '"tests"', task_id: "t", task_key: "FOR-12", task_title: "Add a cart" });
+    expect(render(row.words).container).toHaveTextContent(words);
+    expect(row).toMatchObject({ tone, by, why: '"tests"', key: "FOR-12", href: "/dashboard/tasks/t" });
+  });
+
+  it("names the first few jobs and tasks, and counts the rest", () => {
+    const of = (count, make) => Array.from({ length: count }, (_, index) => make(index + 1));
+    const jobs = (count) => of(count, (n) => ({ name: `j${n}` }));
+    expect([0, 1, 2, 5].map((count) => jobNames(jobs(count)))).toEqual(["A job", '"j1"', '"j1" and "j2"', '"j1", "j2", "j3" and 2 more']);
+    const tasks = (count) => of(count, (n) => ({ task_key: `T-${n}`, title: "x" }));
+    expect([0, 1, 4].map((count) => mergedWith(tasks(count)))).toEqual(["No task was merged with it", "Merged with T-1 x", "Merged with T-1 x, T-2 x, T-3 x and 1 more"]);
   });
 });

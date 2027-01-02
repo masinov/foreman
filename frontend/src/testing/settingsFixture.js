@@ -39,6 +39,7 @@ export const EFFECTIVE = {
   write_checkpoint_notes: false,
   generate_changelog: false,
   generate_copies: false,
+  read_ci: true,
   adr_dir: "docs/adr",
 };
 

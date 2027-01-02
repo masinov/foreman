@@ -92,6 +92,21 @@ describe("General: every field reads its real value", () => {
     says("Command for chosen tests", /\{tests\}/);
   });
 
+  it("says what CI says of the branch, and why where it is not read, and switches it off", async () => {
+    const routes = settingsRoutes({ effective: { ci_token_env: "SHOP_FORGE_TOKEN" } });
+    const words = "CI of main is not read: its remote is at gitlab.com, and Foreman reads CI at github.com only.";
+    routes[SETTINGS_URL].ci = { state: "not_read", reads: false, words };
+    routes[SETTINGS_URL].host_level_settings = ["ci_token_env"];
+    const fetchImpl = await renderGeneral(routes);
+    const field = screen.getByLabelText("CI of that branch");
+    expect(field).toHaveAccessibleDescription(words);
+    expect(field).toHaveValue("on");
+    expect(screen.getByText("SHOP_FORGE_TOKEN")).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "off" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saves(fetchImpl).map((call) => call.body)).toEqual([{ settings: { read_ci: false } }]));
+  });
+
   it("shows a limit in minutes that the API holds in milliseconds", async () => {
     await renderGeneral(settingsRoutes({ effective: { time_limit_per_task_ms: 5400000 } }));
     expect(screen.getByLabelText("Time per task")).toHaveValue("90");

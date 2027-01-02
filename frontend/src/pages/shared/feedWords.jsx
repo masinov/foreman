@@ -22,6 +22,12 @@ const said = (words, tone = "idle") => ({ words, tone });
 /** Unblocked. The reason on its record is the one the block had, not one for unblocking; the manager in charge says why it did. */
 const unblocked = (words, item) => said(item.detail && item.actor !== "Manager" ? `${words}, was blocked` : words);
 
+const ofCommit = (words, item) => (
+  <>
+    {words} <Mono>{shortSha(item.commit_sha)}</Mono>
+  </>
+);
+
 const holds = (item) => (item.sprint_id ? "Sprint" : "Workspace");
 
 // What happened, in words of its own: what it happened to and why follow them.
@@ -59,6 +65,9 @@ const EVENTS = {
   [K.mandateGiven]: () => said("Manager put in charge"),
   [K.mandateChanged]: () => said("What the manager may do changed"),
   [K.mandateEnded]: () => said("Manager no longer in charge"),
+  [K.ciFailed]: (item) => said(ofCommit("CI failed at", item), "failed"),
+  [K.ciPassedAgain]: (item) => said(ofCommit("CI passed again at", item)),
+  [K.ciPutAside]: (item) => said(ofCommit("CI put aside at", item)),
   [K.decidedOrder]: () => said("Order changed"),
   [K.decidedBlock]: () => said("Blocked", "failed"),
   [K.decidedUnblock]: () => said("Unblocked"),

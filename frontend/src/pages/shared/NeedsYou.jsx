@@ -77,7 +77,7 @@ function DeclineDialog({ item, onClose, onDeclined }) {
  * right (under it on a phone).
  */
 function Item({ item, needs, onAsk, everyProject }) {
-  const { key, href, words } = aboutOf(item);
+  const { key, href, words, outside } = aboutOf(item);
   const asked = item.kind === NEEDS_YOU_KINDS.answerQuestion;
   const under = restsOn(item);
   const hasOptions = !everyProject && needs.actionsOf(item).some((action) => action.option);
@@ -97,9 +97,15 @@ function Item({ item, needs, onAsk, everyProject }) {
           </p>
         ) : (
           <p className="needs-you__what">
-            <Link className="row-link" href={href}>
-              {words}
-            </Link>
+            {outside ? (
+              <a className="row-link" href={href} target="_blank" rel="noreferrer">
+                {words}
+              </a>
+            ) : (
+              <Link className="row-link" href={href}>
+                {words}
+              </Link>
+            )}
           </p>
         )}
         {under ? (

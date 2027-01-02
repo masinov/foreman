@@ -35,6 +35,10 @@ export const ACTIVITY_KINDS = {
   mandateGiven: "mandate.given",
   mandateChanged: "mandate.changed",
   mandateEnded: "mandate.ended",
+  // CI on the default branch, about a commit (`commit_sha`) and the task merged with it.
+  ciFailed: "ci.failed",
+  ciPassedAgain: "ci.passed_again",
+  ciPutAside: "ci.put_aside",
   // What the manager decided while it was in charge: one for each operation of a proposal.
   decidedOrder: "decided.edit_task",
   decidedBlock: "decided.block_task",

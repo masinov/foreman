@@ -17,7 +17,11 @@ export function getSpendSince(client, moments, options) {
     .then((payload) => (payload?.spend ?? []).map((entry) => entry.cost_usd));
 }
 
-/** A project's default branch: `{ branch, tests }`, `tests` null where Foreman does not know whether it passes them. */
+/**
+ * A project's default branch: `{ branch, tests, ci }`. `tests` is null where
+ * Foreman does not know whether it passes them; `ci` is what CI said of it
+ * (`state`, `words`), and says itself when that is not read (`reads`, `why`).
+ */
 export function getDefaultBranch(client, projectId, options) {
   return client.get(`/projects/${segment(projectId)}/default-branch`, options);
 }

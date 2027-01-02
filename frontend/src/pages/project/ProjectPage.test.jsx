@@ -629,6 +629,55 @@ describe("who works for the project, and its default branch", () => {
   });
 });
 
+describe("CI on the default branch", () => {
+  const JOB = { name: "tests (3.12) <b>now</b>", url: "https://github.com/olga/shop/actions/runs/1/job/2" };
+  const commit = { commit: "abc1234def", branch: "main", settled_at: on("11-11"), jobs: [JOB], tasks: [{ id: "t", task_key: "FOR-12", title: "Add a cart" }] };
+  const failing = {
+    ...UNBLOCK_ITEM, kind: "ci_failed", sprint_id: "", sprint_title: null, task_id: null, task_key: null, task_title: null, blocked: undefined,
+    count: 2, ci: { ...commit, red_since: "1234567aaa" },
+  };
+  const withCi = (ci) => ({ ...projectRoutes({ needsYou: [] }), [BRANCH_URL]: { branch: "main", tests: null, ci: { reads: true, ...ci } } });
+
+  it("waits in Needs you with the commit, the task and the job, until it is put aside", async () => {
+    const routes = projectRoutes({ needsYou: [failing] });
+    routes["POST /api/v1/projects/foreman/ci/aside"] = () => {
+      routes[PROJECT_NEEDS_YOU_URL] = { items: [], total: 0 };
+      return { waiting: [] };
+    };
+    const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
+    const row = await cardOf("CI failed");
+    // A job's name is text from outside: shown as it is, and its address is Foreman's own.
+    const link = within(row).getByRole("link", { name: '"tests (3.12) <b>now</b>" failed on main at abc1234' });
+    expect(link).toHaveAttribute("href", JOB.url);
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(row).toHaveTextContent("Merged with FOR-12 Add a cart. Failing since 1234567");
+    fireEvent.click(within(row).getByRole("button", { name: "Put CI's failure aside" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Needs you/ })).toBeNull());
+    const sent = fetchImpl.calls.filter((call) => call.method === "POST" && call.url.endsWith("/ci/aside"));
+    expect(sent.map((call) => call.body)).toEqual([{ commit: "abc1234def", reason: null }]);
+  });
+
+  it.each([
+    ["passed", "Pass", "abc1234"],
+    ["failed", "Fail", '"tests (3.12) <b>now</b>"'],
+    ["waiting", "No result yet", "CI has no result yet"],
+    ["none", "No result", "CI was cancelled"],
+    ["not_read", "Could not be read", "GitHub did not answer"],
+  ])("says %s beside the branch's tests", async (state, word, under) => {
+    await renderProject("/dashboard/projects/foreman", withCi({ state, commit, words: under }));
+    const line = (await screen.findByText("CI on main")).parentElement;
+    expect(within(line).getByText(word)).toBeInTheDocument();
+    expect(line).toHaveTextContent(under);
+    if (state !== "passed") expect(within(line).queryByText("Pass")).toBeNull();
+  });
+
+  it("has no line where CI is not read: the settings say why", async () => {
+    await renderProject("/dashboard/projects/foreman", withCi({ reads: false, state: "not_read", words: "CI of main is not read." }));
+    await screen.findByText("Works on");
+    expect(screen.queryByText("CI on main")).toBeNull();
+  });
+});
+
 describe("the project's sprints", () => {
   it("has the next ones in the order they run, each with its goal, and New sprint", async () => {
     const next = sprint("p0", "Say when a train is full", "planned", { goal: "A person sees it before they buy.", task_counts: { ...counts({ todo: 2 }), total: 2 } });

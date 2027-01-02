@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
+import { putCiAside } from "../../api/ci";
 import { errorSentence } from "../../api/client";
 import { acceptFindings } from "../../api/findings";
 import { GATE_RESOLUTIONS, resolveGate } from "../../api/gates";
@@ -139,6 +140,20 @@ export function useNeedsYou({ projectId = null, sprintId = null, onChanged }) {
             run: async () => {
               await transitionSprint(client, item.sprint_id, SPRINT_STATUSES.completed);
               return `Finished ${name}.`;
+            },
+          },
+        ];
+      case K.ciFailed:
+        return [
+          {
+            key: "aside",
+            label: "Put aside",
+            doing: "Putting aside…",
+            name: `Put ${name} aside`,
+            // Up to the commit the row shows: one that failed since still waits.
+            run: async () => {
+              await putCiAside(client, item.project_id, { commit: item.ci.commit });
+              return "Put aside. The next commit CI fails on is told again.";
             },
           },
         ];
