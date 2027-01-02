@@ -547,6 +547,47 @@ describe("a proposal in the conversation", () => {
     await stream.end();
   });
 
+  it("shows an answer with its question, and each finding by key and title", async () => {
+    await openWith(
+      {
+        ...projectRoutes(),
+        [PROPOSAL_URL]: proposal({
+          operations: [
+            { kind: "answer_question", task_id: "task-a", about: "work", option: 2, question_run_id: "run-1" },
+            { kind: "accept_findings", finding_ids: ["finding-1", "finding-2"], title: "Mend the list" },
+            { kind: "decline_findings", finding_ids: ["finding-3"], reason: "By design." },
+          ],
+          leaves: [],
+          names: {
+            tasks: { "task-a": { key: "FOR-20", title: "Resume a step", question: { question: "Which store holds it?", options: ["Postgres", "A file"], step: "develop" } } },
+            sprints: {},
+            findings: {
+              "finding-1": { key: "FOR-F1", title: "The list is cut" },
+              "finding-2": { key: "FOR-F2", title: "The list is not sorted" },
+              "finding-3": { key: "FOR-F3", title: "The list is short" },
+            },
+          },
+        }),
+      },
+      { turns: [turn("t2", "assistant", "Here it is.", [{ proposal_id: PROPOSAL_ID }])], has_more: false },
+    );
+    const box = within((await within(panel()).findByText("Proposed change")).closest(".proposal"));
+    const terms = box.getAllByRole("term").map((node) => node.textContent);
+    const what = box.getAllByRole("definition").map((node) => node.textContent);
+    expect(terms.map((term, index) => [term, what[index]])).toEqual([
+      ["Answer", "FOR-20 Resume a step"],
+      ["Question", "Which store holds it?"],
+      ["With", "Option 2: A file"],
+      ["About", "how the work is done"],
+      ["Accept", "FOR-F1 The list is cut"],
+      ["", "FOR-F2 The list is not sorted"],
+      ["Into", "a new fix task in the backlog"],
+      ["Title", "Mend the list"],
+      ["Decline", "FOR-F3 The list is short"],
+      ["Why", "By design."],
+    ]);
+  });
+
   it("Confirm applies it, says so on the card, and reloads the page's data", async () => {
     const fetchImpl = await openWith(
       { ...projectRoutes(), [PROPOSAL_URL]: proposal() },

@@ -2,9 +2,9 @@
 // per thing, each under a short verb. Consecutive rows under the same verb
 // show it once (design: 06-manager-open.html, 05-task-overview.html).
 //
-// A row is `{ term, task?, text?, quiet? }`: `task` is `{ key, title }` from
-// the proposal's `names` (as they were when it was proposed), `text` the
-// words, `quiet` for what is said in a secondary colour (what is left). A row
+// A row is `{ term, task?, finding?, text?, quiet? }`: `task` and `finding` are
+// `{ key, title }` from the proposal's `names` (as they were when it was
+// proposed), `text` the words, `quiet` for what is said in a secondary colour (what is left). A row
 // in a list of tasks (planned in, left) names the task by its title alone;
 // a row acting on one task leads with its key.
 
@@ -37,6 +37,22 @@ function taskOf(names, taskId) {
 
 // What a gate decides, by its policy, as the object of "approve".
 const GATE_OBJECTS = { merge_approval: "the merge", plan_approval: "the plan" };
+
+// What an agent's question is about, as the manager states with its answer.
+const QUESTION_ABOUT = { work: "how the work is done", product: "what the product does" };
+
+function findingsOf(names, operation) {
+  return (operation.finding_ids || []).map((id) => {
+    const known = names?.findings?.[id];
+    return { key: known?.key || id, title: known?.title || "" };
+  });
+}
+
+/** The option chosen, by its number and its words as they were asked. */
+function optionWords(question, number) {
+  const words = question?.options?.[number - 1];
+  return words ? `Option ${number}: ${words}` : `Option ${number}`;
+}
 
 function gateObject(gate) {
   return GATE_OBJECTS[gate.policy] || humanize(gate.step).toLowerCase();
@@ -142,6 +158,24 @@ function rowsOf(operation, names) {
       if (gate?.approve_to) rows.push({ term: "Then", text: `${humanize(gate.approve_to)}, when the engine runs` });
       return rows;
     }
+    case "answer_question": {
+      const question = names?.tasks?.[operation.task_id]?.question;
+      const words = (operation.text || "").trim();
+      const rows = [{ term: "Answer", task }];
+      if (question?.question) rows.push({ term: "Question", text: question.question });
+      if (operation.option) rows.push({ term: "With", text: optionWords(question, operation.option) });
+      if (words) rows.push({ term: operation.option ? "Adding" : "With", text: words });
+      rows.push({ term: "About", text: QUESTION_ABOUT[operation.about] || String(operation.about || "") });
+      return rows;
+    }
+    case "accept_findings":
+      return [
+        ...findingsOf(names, operation).map((finding) => ({ term: "Accept", finding })),
+        { term: "Into", text: "a new fix task in the backlog" },
+        { term: "Title", text: operation.title },
+      ];
+    case "decline_findings":
+      return [...findingsOf(names, operation).map((finding) => ({ term: "Decline", finding })), { term: "Why", text: operation.reason }];
     default:
       return [{ term: "Change", text: String(operation.kind || "") }];
   }
