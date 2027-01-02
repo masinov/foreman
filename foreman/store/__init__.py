@@ -17,6 +17,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``tokens``: ``ApiTokenStore``
 - ``notifications``: ``NotificationStore``
 - ``proposals``: ``ProposalStore``, the manager's proposals (ADR-0022)
+- ``mandates``: ``MandateStore``, the manager put in charge, what it decided and what its turns cost
 - ``definitions``: ``DefinitionStore``, a project's own roles and workflows (ADR-0024)
 - ``activity``: ``ActivityStore``, what happened in the projects and who did it
 - ``overview``: ``OverviewStore``, the grouped cross-project reads
@@ -40,6 +41,7 @@ from .notes import NoteStore
 from .gates import GateStore
 from .holds import HoldStore
 from .leases import LeaseStore
+from .mandates import MandateStore
 from .meta import MetaSessionStore
 from .notifications import NotificationStore
 from .outcomes import OutcomeStore
@@ -87,6 +89,7 @@ class ForemanStore(
     ApiTokenStore,
     NotificationStore,
     ProposalStore,
+    MandateStore,
     DefinitionStore,
     ActivityStore,
     OverviewStore,

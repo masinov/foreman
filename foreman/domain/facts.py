@@ -437,12 +437,14 @@ REGISTRY: dict[str, FactEntry] = {
         ),
         FactEntry(
             "gate.decision",
-            "A person's decision at a human gate (approve or deny), with their note. "
-            "A gate a setting answered (`merge_approval=auto`) has none: its move "
+            "A person's decision at a human gate (approve or deny), with their note, or the "
+            "manager's own while a person has put it in charge: it sends back and never approves "
+            "a task. A gate a setting answered (`merge_approval=auto`) has none: its move "
             "says `policy`.",
             Shape(fields={"decision": _TEXT}, optional={"note": _OPT_TEXT, "policy": _OPT_TEXT}),
-            (PERSON_SAID,),
-            "when a person decides at a gate; its subject is the commit decided on",
+            (AGENT_SAID, PERSON_SAID),
+            "when a person decides at a gate (`person_said`), or the manager in charge "
+            "(`agent_said`); its subject is the commit decided on",
         ),
         FactEntry(
             "merge.guard",
@@ -551,18 +553,18 @@ REGISTRY: dict[str, FactEntry] = {
             (ENGINE_RAN, AGENT_SAID, PERSON_SAID),
             "when the task's record says blocked, in the write that says it: "
             "`engine_ran` for a block the engine made, `agent_said` for an agent's "
-            "blocker or question, `person_said` for a person's Block",
+            "blocker or question and the manager's Block, `person_said` for a person's",
         ),
         FactEntry(
             "block.ended",
             "The task's block ended: the block's kind and how it ended (the task's "
             "status after it, and the move that ended it).",
             Shape(fields={"kind": _TEXT, "status": _TEXT}, optional={"how": _OPT_TEXT}),
-            (ENGINE_RAN, PERSON_SAID),
+            (ENGINE_RAN, AGENT_SAID, PERSON_SAID),
             "when the task's record leaves blocked, in the write that says it: "
             "`person_said` when a person ended it (Unblock, a gate's answer, a "
-            "question answered, a cancel), else `engine_ran` (a setting that let a "
-            "gate go, the engine itself)",
+            "question answered, a cancel), `agent_said` when the manager in charge did, "
+            "else `engine_ran` (a setting that let a gate go, the engine itself)",
         ),
     )
 }
@@ -733,6 +735,12 @@ def _who_moved(moves: Sequence["Transition"]) -> "Transition | None":
     return None
 
 
+def said_level(actor: str | None) -> str:
+    """How sure a decision is known: a person's, or an agent's when ``actor`` is one (the manager in charge)."""
+
+    return AGENT_SAID if (actor or "").startswith("agent:") else PERSON_SAID
+
+
 def block_facts(
     task: "Task",
     *,
@@ -770,8 +778,8 @@ def block_facts(
     ):
         block = task.block
         if block.kind == "person":
-            level = PERSON_SAID
             actor = requested_by or (mover.actor if mover is not None else None) or "unrecorded"
+            level = said_level(actor)
         elif block.kind in _AGENT_KINDS:
             level, actor = AGENT_SAID, task.assigned_role or "agent"
         else:
@@ -793,9 +801,9 @@ def block_facts(
     elif was_blocked and not blocked_now:
         kind = stored_block.kind if stored_block is not None else "unrecorded"
         if ended_by:
-            level, actor = (PERSON_SAID if ended_by_person else ENGINE_RAN), ended_by
+            level, actor = (said_level(ended_by) if ended_by_person else ENGINE_RAN), ended_by
         elif mover is not None and mover.made_by != "policy":
-            level, actor, how = PERSON_SAID, mover.actor or "", how or mover.outcome
+            level, actor, how = said_level(mover.actor), mover.actor or "", how or mover.outcome
         elif mover is not None:
             level, actor, how = ENGINE_RAN, mover.actor or ENGINE_ACTOR, how or mover.outcome
         else:
@@ -855,6 +863,7 @@ __all__ = [
     "FactError",
     "LEVELS",
     "PERSON_SAID",
+    "said_level",
     "REGISTRY",
     "SUBJECT_KINDS",
     "Shape",

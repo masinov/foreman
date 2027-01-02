@@ -19,7 +19,6 @@ from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflow_choice import sprint_workflow_error
 from ..definitions.workflows import WorkflowLoadError
-from ..domain.actors import person_actor
 from ..domain.settings import SettingsError, settings_of
 from ..store.workflow_instances import SprintMovedMeanwhile
 from .checkpoint import SprintCheckpoints
@@ -97,7 +96,7 @@ class SprintMutations(MutationBase):
         if project is None:
             raise MutationError(f"Sprint {sprint.title!r} belongs to no project.")
         steps = SprintSteps(self.store, utc_now=self._now)
-        who = person_actor(self.person.id) if self.person is not None else self._who()
+        who = self._acting()
         if target_status == "completed":
             # The person's answer at the decision to finish (ADR-0053
             # decision 1): the sprint's workflow closes it, as the engine's
@@ -148,7 +147,7 @@ class SprintMutations(MutationBase):
         project = self.store.get_project(sprint.project_id)
         if project is None:
             raise MutationError(f"Sprint {sprint.title!r} belongs to no project.")
-        who = person_actor(self.person.id) if self.person is not None else self._who()
+        who = self._acting()
         try:
             SprintSteps(self.store, utc_now=self._now).send_back(
                 project, sprint, actor=who, note=(note or "").strip() or None

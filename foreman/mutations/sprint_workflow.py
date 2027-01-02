@@ -69,7 +69,7 @@ from ..definitions.workflows import (
     WorkflowStep,
 )
 from ..domain.errors import ForemanError
-from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, PERSON_SAID, Fact, make_fact, record_fact
+from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, Fact, make_fact, record_fact, said_level
 from ..domain.holds import LevelBlock
 from ..domain.models import FINISHED_TASK_STATUSES, Project, Sprint, utc_now_text
 from ..domain.settings import settings_of
@@ -406,7 +406,7 @@ class SprintSteps:
                     place,
                     "gate.decision",
                     {"decision": "approve", **({"note": note} if note else {})},
-                    level=PERSON_SAID,
+                    level=said_level(actor),
                     actor=actor,
                     step=step.id,
                     subject=self._subject(project),
@@ -464,7 +464,7 @@ class SprintSteps:
             place,
             "gate.decision",
             {"decision": "deny", **({"note": note} if note else {})},
-            level=PERSON_SAID,
+            level=said_level(actor),
             actor=actor,
             step=step.id,
             subject=self._subject(project),

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.mandates import mandate_mark
 from ..domain.models import (
     Event,
 )
@@ -57,7 +58,13 @@ class EventStore(StoreBase):
         when the event names none; an event of a sprint's run names its
         sprint's instance and no task. ``event.instance_id`` is set to the
         one written.
+
+        An event saved while the manager's own decision is applied
+        (``domain.mandates.decided_under``) carries the mandate, the person it
+        is for and the sentence of why, whichever part writes it.
         """
+
+        event.payload = {**event.payload, **mandate_mark()}
 
         def _write_event(connection: Any) -> None:
             written.clear()

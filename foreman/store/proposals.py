@@ -11,7 +11,7 @@ from .base import StoreBase
 _COLUMNS = (
     "id, project_id, proposed_by, session_id, turn_id, reason, operations_json, "
     "leaves_json, names_json, state, created_at, decided_by, decided_at, outcome_json, "
-    "on_behalf_of"
+    "on_behalf_of, mandate_id, waits_json"
 )
 
 #: A saved proposal replaces the one with its id: every column but the id.
@@ -37,6 +37,8 @@ def _row_to_proposal(row: Any) -> Proposal:
         decided_at=row["decided_at"],
         outcome=json.loads(row["outcome_json"] or "{}"),
         on_behalf_of=row["on_behalf_of"],
+        mandate_id=row["mandate_id"],
+        waits=json.loads(row["waits_json"]) if row["waits_json"] else None,
     )
 
 
@@ -62,12 +64,14 @@ class ProposalStore(StoreBase):
             proposal.decided_at,
             json.dumps(proposal.outcome, sort_keys=True),
             proposal.on_behalf_of,
+            proposal.mandate_id,
+            json.dumps(proposal.waits, sort_keys=True) if proposal.waits else None,
         )
 
         def _write(connection: Any) -> None:
             connection.execute(
                 f"INSERT INTO proposals ({_COLUMNS}) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                f"VALUES ({', '.join('%s' for _ in values)}) "
                 f"ON CONFLICT (id) DO UPDATE SET {_UPDATES}",
                 values,
             )

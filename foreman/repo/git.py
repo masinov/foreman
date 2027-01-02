@@ -827,6 +827,17 @@ def commits_ahead(repo_path: str | Path, branch_name: str, base_branch: str) -> 
     return commits_behind(repo_path, base_branch, branch_name)
 
 
+def commits_made_since(repo_path: str | Path, ref: str, before: str | None, base_branch: str) -> int:
+    """How many commits of its own ``ref`` has that ``before`` had not.
+
+    Of its own: not ``base_branch``'s, and not the merges that bring a branch
+    up to date with it.
+    """
+
+    left = [f"^{base_branch}"] + ([f"^{before}"] if before else [])
+    return int(run_git(repo_path, "rev-list", "--count", "--no-merges", ref, *left).stdout.strip() or "0")
+
+
 def branch_changes(
     repo_path: str | Path,
     *,

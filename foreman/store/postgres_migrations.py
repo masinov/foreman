@@ -1671,4 +1671,78 @@ ALTER TABLE findings ADD CONSTRAINT findings_source_check
     CHECK (source IN ('agent', 'review', 'person', 'engine'));
 """,
     ),
+    (
+        88,
+        "a person puts the manager in charge of a project: mandates, what the manager decided "
+        "under them, and what its turns cost; proposals.mandate_id and waits_json "
+        "(ADR manager-in-charge, FOR-419)",
+        """
+-- Additive only: an engine of the version before reads and writes none of it.
+CREATE TABLE mandates (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    goal            TEXT NOT NULL CHECK (goal <> ''),
+    -- The sprints it covers, as the person named them: a list of ids.
+    sprint_ids_json JSONB NOT NULL,
+    -- NULL: until the work of those sprints is finished.
+    until_at        TIMESTAMPTZ,
+    daily_limit_usd DOUBLE PRECISION NOT NULL CHECK (daily_limit_usd > 0),
+    given_by        TEXT NOT NULL,
+    given_at        TIMESTAMPTZ NOT NULL,
+    changed_by      TEXT,
+    changed_at      TIMESTAMPTZ,
+    ended_at        TIMESTAMPTZ,
+    ended_by        TEXT,
+    ended_kind      TEXT CHECK (ended_kind IN ('person', 'time', 'work_finished', 'right_lost')),
+    ended_why       TEXT,
+    -- The day and the limit a person was last told of.
+    told_limit      TEXT,
+    CHECK ((ended_at IS NULL) = (ended_kind IS NULL))
+);
+CREATE UNIQUE INDEX mandates_one_running ON mandates (project_id) WHERE ended_at IS NULL;
+CREATE INDEX mandates_project ON mandates (project_id, given_at);
+
+-- One row per operation the manager decided itself, kept for good.
+CREATE TABLE mandate_decisions (
+    id              TEXT PRIMARY KEY,
+    seq             BIGINT GENERATED ALWAYS AS IDENTITY,
+    mandate_id      TEXT NOT NULL REFERENCES mandates(id) ON DELETE CASCADE,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    proposal_id     TEXT NOT NULL,
+    position        INTEGER NOT NULL,
+    kind            TEXT NOT NULL,
+    task_ids        TEXT[] NOT NULL DEFAULT '{}',
+    sprint_id       TEXT,
+    step            TEXT,
+    subject         TEXT,
+    what            TEXT NOT NULL,
+    why             TEXT NOT NULL,
+    on_behalf_of    TEXT NOT NULL,
+    at              TIMESTAMPTZ NOT NULL,
+    UNIQUE (proposal_id, position)
+);
+CREATE INDEX mandate_decisions_mandate ON mandate_decisions (mandate_id, seq);
+CREATE INDEX mandate_decisions_project ON mandate_decisions (project_id, seq);
+CREATE INDEX mandate_decisions_tasks ON mandate_decisions USING gin (task_ids);
+
+-- What each turn of the manager cost. Of its own, because clearing the
+-- conversation deletes its turns and not what they cost.
+CREATE TABLE manager_turn_costs (
+    id                TEXT PRIMARY KEY,
+    project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    turn_id           TEXT,
+    session_id        TEXT,
+    cost_usd          DOUBLE PRECISION NOT NULL CHECK (cost_usd >= 0),
+    -- The program's own total for the conversation, which the next turn's is counted from.
+    session_total_usd DOUBLE PRECISION,
+    at                TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX manager_turn_costs_project ON manager_turn_costs (project_id, at);
+CREATE INDEX manager_turn_costs_session ON manager_turn_costs (session_id, at);
+
+-- The mandate it was applied under, and which operation made it wait for a person.
+ALTER TABLE proposals ADD COLUMN mandate_id TEXT;
+ALTER TABLE proposals ADD COLUMN waits_json JSONB;
+""",
+    ),
 ]

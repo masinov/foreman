@@ -51,6 +51,10 @@ REQUIRED: dict[str, str] = {
     "add_member": OWNER,
     "set_member_role": OWNER,
     "remove_member": OWNER,
+    # The manager put in charge (ADR manager-in-charge).
+    "give_mandate": OWNER,
+    "change_mandate": OWNER,
+    "end_mandate": OWNER,
     # Tasks.
     "accept_task": MEMBER,
     "block_task": MEMBER,
@@ -147,6 +151,9 @@ _TO = {
     "add_member": "add a person to the project",
     "set_member_role": "change a person's role in the project",
     "remove_member": "remove a person from the project",
+    "give_mandate": "put the manager in charge",
+    "change_mandate": "change what the manager is in charge of",
+    "end_mandate": "end the manager's being in charge",
     "pause_all": "pause or stop every project",
     "resume_all": "resume every project",
     "block_all": "block every project",

@@ -1,4 +1,4 @@
-"""Changes the manager proposes and a person confirms (ADR-0022).
+"""Changes the manager proposes, and a person confirms or a mandate lets through (ADR-0022).
 
 A proposal is an ordered list of operations from a fixed vocabulary, each of
 which is one operation of the mutation service (``foreman.mutations.base``), with
@@ -15,6 +15,11 @@ a one-paragraph reason. Nothing in it happens until a person confirms it.
   is rolled back, nothing is applied, and the proposal is marked ``failed``
   saying which operation and why.
 - ``Proposals.decline`` records who declined it.
+- ``Proposals.settle`` is what happens to the manager's own proposal while a
+  person has put it in charge (ADR manager-in-charge): one whose operations
+  are all the manager's to decide (``foreman.manager.alone``) is applied at
+  once, as the manager's, in the transaction that reads the mandate. Any
+  other waits for a person, whole, and says which operation made it wait.
 
 What an operation is about is kept on it when it is made, so that a person
 confirms what the manager saw: the version at a gate (``approve_gate``), the
@@ -40,15 +45,18 @@ from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor, person_id_of
 from ..domain.errors import ForemanError
 from ..domain.findings import Finding, is_finding_key, parse_time
+from ..domain.mandates import MANAGER_ACTOR, MANAGER_ROLE, Mandate, MandateDecision, decided_under
 from ..domain.models import PROPOSAL_STATES, Project, Proposal
 from ..domain.people import Person
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_documents
 from ..mutations import MutationError, Mutations
 from ..mutations.findings import fix_title
 from ..mutations.gates import gate_version_now
+from ..mutations.mandates import end_if_over, giver_of, why_over
 from ..mutations.questions import pending_question
 from ..repo.rests_on import name_documents
 from ..store import ForemanStore
+from .alone import Case, said
 
 #: Default page size for a project's proposals.
 PROPOSAL_PAGE_LIMIT = 25
@@ -76,6 +84,16 @@ class ProposalError(ForemanError):
         super().__init__(message)
         self.index = index
         self.kind = kind
+
+
+class _WaitsForAPerson(Exception):
+    """An operation the manager does not decide alone: nothing of the proposal is applied."""
+
+    def __init__(self, index: int, kind: str, why: str) -> None:
+        super().__init__(why)
+        self.index = index
+        self.kind = kind
+        self.why = why
 
 
 class ProposalNotFound(ProposalError):
@@ -948,26 +966,98 @@ class Proposals:
         except ProposalError as exc:
             if exc.index is None:
                 raise
-            failed = self._require_open(proposal_id)
-            spec = OPERATION_KINDS.get(exc.kind or "")
-            self._decide(
-                failed,
-                "failed",
-                {
-                    "applied": [],
-                    "failed": {
-                        "index": exc.index,
-                        "kind": exc.kind,
-                        "reason": _reason_of(exc),
-                    },
-                    "sentence": (
-                        f"Operation {exc.index + 1} of {total}"
-                        + (f" ({spec.words})" if spec else "")
-                        + f" was refused: {_reason_of(exc)} Nothing was applied."
-                    ),
+            return self._fail(proposal_id, exc, total)
+        return self._after(proposal, mutations)
+
+    def settle(self, proposal_id: str) -> Proposal:
+        """Apply the manager's own proposal under the mandate that runs, or leave it to a person.
+
+        Judged and applied in one transaction that holds the mandate's row
+        and the writers' lock: a mandate somebody ends comes before all of it
+        or after all of it. Returned as it stands afterwards: ``confirmed``,
+        decided by the manager; ``failed``, when an operation it may decide
+        was refused as it would be to anybody; or still ``proposed``, with
+        ``waits`` saying what made it wait. Without a mandate nothing happens.
+
+        ``via`` is the surface; who decides is the manager whatever the
+        surface was given, and only what the manager proposed is settled.
+        """
+
+        proposal = self.store.get_proposal(proposal_id)
+        if proposal is None:
+            raise ProposalNotFound(f"Proposal not found: {proposal_id}")
+        if proposal.state != "proposed" or proposal.proposed_by != MANAGER:
+            return proposal
+        project = self.store.get_project(proposal.project_id)
+        if project is None or self.store.running_mandate(project.id) is None:
+            return proposal
+        manager = Proposals(self.store, via=self.via, actor=MANAGER_ACTOR, now=self._now)
+        total = len(proposal.operations)
+        try:
+            with self.store.atomic():
+                proposal = self._require_open(proposal_id)
+                mandate = self.store.running_mandate(project.id, hold=True)
+                if mandate is None:
+                    return proposal
+                now = self._now()
+                over = why_over(self.store, mandate, now)
+                if over is not None:
+                    end_if_over(self.store, project.id, now=now)
+                    return self._wait(proposal, None, None, f"The manager is no longer in charge. {over[1]}")
+                mutations = manager._mutations(proposal, mandate=mandate)
+                with decided_under(mandate, proposal_id=proposal.id, why=proposal.reason):
+                    applied, decisions = _apply_alone(self.store, project, mutations, proposal, mandate, now)
+                self.store.add_mandate_decisions(decisions)
+                proposal.mandate_id = mandate.id
+                proposal.on_behalf_of = mandate.giver_id
+                manager._decide(
+                    proposal,
+                    "confirmed",
+                    {"applied": applied, "sentence": " ".join(item.what for item in decisions)},
+                )
+        except _WaitsForAPerson as waits:
+            # What the earlier operations wrote was rolled back with the transaction.
+            return self._wait(self._require_open(proposal_id), waits.index, waits.kind, waits.why)
+        except ProposalError as exc:
+            if exc.index is None:
+                # A person decided it meanwhile: theirs stands.
+                return self.store.get_proposal(proposal_id) or proposal
+            return manager._fail(proposal_id, exc, total)
+        return manager._after(proposal, mutations)
+
+    def _wait(self, proposal: Proposal, index: int | None, kind: str | None, why: str) -> Proposal:
+        """Keep on a proposal what made it wait for a person while the manager is in charge."""
+
+        proposal.waits = {"index": index, "kind": kind, "why": why}
+        return self.store.save_proposal(proposal)
+
+    def _fail(self, proposal_id: str, exc: ProposalError, total: int) -> Proposal:
+        """Mark a proposal ``failed``: one of its operations was refused and nothing was applied."""
+
+        failed = self._require_open(proposal_id)
+        spec = OPERATION_KINDS.get(exc.kind or "")
+        self._decide(
+            failed,
+            "failed",
+            {
+                "applied": [],
+                "failed": {
+                    "index": exc.index,
+                    "kind": exc.kind,
+                    "reason": _reason_of(exc),
                 },
-            )
-            return failed
+                "sentence": (
+                    f"Operation {(exc.index or 0) + 1} of {total}"
+                    + (f" ({spec.words})" if spec else "")
+                    + f" was refused: {_reason_of(exc)} Nothing was applied."
+                ),
+            },
+        )
+        return failed
+
+    def _after(self, proposal: Proposal, mutations: Mutations) -> Proposal:
+        """Do what was left until the changes were written, and keep what could not be done."""
+
         warnings = [warning for warning in (run() for run in mutations.deferred) if warning]
         if warnings:
             proposal.outcome["warnings"] = warnings
@@ -1002,7 +1092,23 @@ class Proposals:
             )
         return proposal
 
-    def _mutations(self, proposal: Proposal, *, dry_run: bool = False) -> Mutations:
+    def _mutations(
+        self, proposal: Proposal, *, dry_run: bool = False, mandate: Mandate | None = None
+    ) -> Mutations:
+        if mandate is not None:
+            # Under the manager's name, with the rights of who put it in charge.
+            return Mutations(
+                self.store,
+                via=self.via,
+                actor=MANAGER_ACTOR,
+                role=MANAGER_ROLE,
+                now=self._now,
+                proposal_id=proposal.id,
+                defer_side_effects=True,
+                person=giver_of(self.store, mandate),
+                on_behalf_of=mandate.giver_id,
+                mandate=mandate,
+            )
         return Mutations(
             self.store,
             via=self.via,
@@ -1013,6 +1119,54 @@ class Proposals:
             dry_run=dry_run,
             person=self.person,
         )
+
+
+def _apply_alone(
+    store: ForemanStore,
+    project: Project,
+    mutations: Mutations,
+    proposal: Proposal,
+    mandate: Mandate,
+    now: datetime,
+) -> tuple[list[dict[str, Any]], list[MandateDecision]]:
+    """Apply a proposal's operations, each judged first on the state the earlier ones left.
+
+    Raises ``_WaitsForAPerson`` at the first the manager does not decide alone.
+    """
+
+    refs: dict[str, str] = {}
+    case = Case(store, project, mandate, proposal.operations, refs)
+    applied: list[dict[str, Any]] = []
+    decisions: list[MandateDecision] = []
+    for index, operation in enumerate(proposal.operations):
+        why = case.why_it_waits(index)
+        if why is not None:
+            raise _WaitsForAPerson(index, operation["kind"], why)
+        result = apply_operation(
+            store, project, mutations, operation, index, refs, proposed_at=proposal.created_at
+        )
+        applied.append(result)
+        stood = case.decided[-1]
+        tasks = [result["task_id"]] if result.get("task_id") else list(result.get("task_ids") or ())
+        decisions.append(
+            MandateDecision(
+                id=f"{proposal.id}-{index}",
+                mandate_id=mandate.id,
+                project_id=project.id,
+                proposal_id=proposal.id,
+                position=index,
+                kind=operation["kind"],
+                what=said(case, operation, result),
+                why=proposal.reason,
+                on_behalf_of=mandate.given_by,
+                at=now.isoformat(),
+                task_ids=tuple(tasks),
+                sprint_id=result.get("sprint_id"),
+                step=stood.step,
+                subject=stood.subject,
+            )
+        )
+    return applied, decisions
 
 
 def _reason_of(exc: ProposalError) -> str:
@@ -1053,7 +1207,29 @@ def serialize_proposal(proposal: Proposal) -> dict[str, Any]:
         "decided_by": proposal.decided_by,
         "decided_at": proposal.decided_at,
         "outcome": proposal.outcome or None,
+        # Applied by the manager itself, in charge under this mandate.
+        "mandate_id": proposal.mandate_id,
+        "waits": _shown_waits(proposal),
     }
+
+
+def _shown_waits(proposal: Proposal) -> dict[str, Any] | None:
+    """What made a proposal wait for a person while the manager is in charge, with the sentence that says it."""
+
+    if not proposal.waits:
+        return None
+    index, kind = proposal.waits.get("index"), proposal.waits.get("kind")
+    why = proposal.waits["why"]
+    spec = OPERATION_KINDS.get(kind or "")
+    if index is None:
+        sentence = f"It waits for a person. {why}"
+    else:
+        sentence = (
+            f"It waits for a person because of operation {index + 1}"
+            + (f" ({spec.words})" if spec else "")
+            + f": {why}"
+        )
+    return {"index": index, "kind": kind, "why": why, "sentence": sentence}
 
 
 def read_proposals(

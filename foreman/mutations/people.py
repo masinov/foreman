@@ -49,6 +49,7 @@ from ..domain.people import (
 )
 from ..store import INTEGRITY_ERRORS, ForemanStore
 from .base import MutationError
+from .mandates import end_mandates_without_right
 
 Clock = Callable[[], datetime]
 
@@ -222,6 +223,8 @@ def disable_person(store: ForemanStore, login: str, *, now: Clock = _utc_now) ->
         # Their tasks are left with nobody named: the owners (ADR-0050 section 6).
         store.release_tasks_of(person.id)
         store.release_api_tokens_of(person.id)
+        # The manager they put in charge has no more rights than they have.
+        end_mandates_without_right(store, person.id, now=now())
         return store.get_person(person.id) or person
 
 
@@ -254,6 +257,7 @@ def set_administrator(
                 "Make another person an administrator first."
             )
         store.set_person_administrator(person.id, bool(administrator))
+        end_mandates_without_right(store, person.id, now=_utc_now())
         if administrator and not person.is_disabled:
             _own_projects_without_owner(
                 store, person, actor=actor, moment=datetime.now(timezone.utc)

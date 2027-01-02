@@ -198,7 +198,8 @@ class FindingMutations(MutationBase):
         """Refuse a decision that is not a person's.
 
         ``may_be_proposed`` is for the decisions the manager may propose: a
-        person who confirms one decides it (ADR-0045 section 6).
+        person who confirms one decides it (ADR-0045 section 6), and the
+        manager itself while a person has put it in charge (ADR manager-in-charge).
         """
 
         if self.proposal_id is not None and not may_be_proposed:
@@ -206,6 +207,8 @@ class FindingMutations(MutationBase):
                 f"A manager's proposal cannot {verb} a finding: a person decides findings "
                 "(ADR-0045 section 6)."
             )
+        if may_be_proposed and self.mandate is not None:
+            return
         if not self._as_a_person():
             who = self.actor or self.role
             raise MutationError(

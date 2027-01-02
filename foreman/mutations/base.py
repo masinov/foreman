@@ -18,8 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from ..domain.actors import person_actor
 from ..domain.errors import FencedWriteError, ForemanError
 from ..domain.labels import LabelError, clean_labels, unknown_labels
+from ..domain.mandates import Mandate
 from ..domain.models import (
     Event,
     Project,
@@ -108,6 +110,7 @@ class MutationBase:
         person: Person | None = None,
         on_behalf_of: str | None = None,
         decides_gates: bool = True,
+        mandate: Mandate | None = None,
     ) -> None:
         self.store = store
         self.via = via
@@ -119,6 +122,10 @@ class MutationBase:
         #: False for a script's token: a gate is decided by a person, signed
         #: in, themselves (ADR-0050 section 4).
         self.decides_gates = decides_gates
+        #: The mandate the manager decides this under, itself (ADR
+        #: manager-in-charge). ``person`` is then who gave it, whose rights it
+        #: is held to, and never who a record names: that is ``actor``.
+        self.mandate = mandate
         self._project_roles: dict[str, str | None] = {}
         self.role = role
         self.proposal_id = proposal_id
@@ -531,6 +538,13 @@ class MutationBase:
             self.deferred.append(lambda: forget_frozen(project.repo_path, task))
             return None
         return forget_frozen(project.repo_path, task)
+
+    def _acting(self) -> str:
+        """Who a record names: the signed-in person, or the manager when it decides itself."""
+
+        if self.person is not None and self.mandate is None:
+            return person_actor(self.person.id)
+        return self._who()
 
     def _who(self) -> str:
         """The person a move names: who acts, or the surface they act through."""
