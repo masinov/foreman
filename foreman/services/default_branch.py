@@ -4,7 +4,8 @@ Foreman tests a task's branch, brought up to date with the default branch, and
 then merges it: when the merge's files are the tested ones, the default branch
 passed at the merge. A sprint's check tests the default branch itself. The
 latest of these is what is known, and it is said of its commit: commits that
-came after it are counted, not assumed to pass.
+came after it are counted, not assumed to pass. What CI said of the branch is
+read from the forge and kept apart (``services.ci``).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from ..domain.facts import Fact
 from ..domain.models import Project
 from ..repo.git import GitError, run_git
 from .base import Service
+from .ci import ci_status
 
 #: How far back to look for a merge whose tests say something of the default branch.
 _MERGES_READ = 5
@@ -24,10 +26,14 @@ class DefaultBranchService(Service):
     """What the ledger and the repository say of a project's default branch."""
 
     def get_default_branch(self, project_id: str) -> dict[str, Any]:
-        """The branch and its latest known test result; ``tests`` is ``None`` when none is known."""
+        """The branch, its latest known test result, and what CI says of it.
+
+        ``tests`` is ``None`` when none is known; ``ci`` says by itself when
+        CI is not read (``services.ci.ci_status``).
+        """
 
         project = self._require_project(project_id)
-        return {"branch": project.default_branch, "tests": self._tests(project)}
+        return {"branch": project.default_branch, "tests": self._tests(project), "ci": ci_status(self.store, project)}
 
     def _tests(self, project: Project) -> dict[str, Any] | None:
         checks = self.store.latest_facts(project.id, "tests.result", owner_kind="sprint", limit=1)

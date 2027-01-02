@@ -27,6 +27,7 @@ from ..mutations.projects import HostLevelSettingError, SettingError
 from ..repo.scaffold import default_test_command, new_project_settings
 from ..store import ForemanStore
 from .base import Service
+from .ci import ci_status
 from .definitions import DefinitionService
 from .errors import (
     ForbiddenError,
@@ -153,6 +154,8 @@ class ProjectService(Service):
             "workflow_rule_warnings": shadow_warnings(settings_of(project).workflow_rules),
             # Shown read-only in the dashboard; see HOST_LEVEL_SETTINGS.
             "host_level_settings": sorted(HOST_LEVEL_SETTINGS),
+            # Whether CI of the default branch is read, and what it says.
+            "ci": ci_status(self.store, project),
         }
 
     @staticmethod

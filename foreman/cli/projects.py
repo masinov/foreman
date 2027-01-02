@@ -33,7 +33,9 @@ from ..repo.scaffold import (
     suggested_test_commands,
 )
 from ..services import Services
+from ..services.ci import ci_status
 from ..store import ForemanStore, redacted_address
+from .ci import ci_lines
 from .remote import api_call_or_print, quote_segment, resolve_api_client
 from .common import (
     read_or_print,
@@ -327,6 +329,7 @@ def handle_config(args: argparse.Namespace) -> int:
         time_limit_lines = _step_time_limit_lines(store, project)
         waiting = gate_waits(store, project)
         still = {wait.task.id for wait in waiting}
+        ci = ci_status(store, project)
         released = [
             wait for task_id, wait in waiting_before.items() if task_id not in still
         ]
@@ -346,6 +349,7 @@ def handle_config(args: argparse.Namespace) -> int:
     else:
         for key in sorted(project.settings):
             lines.append(f"- {key}={format_setting_value(project.settings[key])}")
+    lines.extend(ci_lines(ci))
     lines.extend(time_limit_lines)
     lines.extend(_policy_matrix_lines(project))
     lines.extend(_workflow_rules_lines(project))
@@ -393,6 +397,8 @@ def _handle_config_remote(args: argparse.Namespace, client) -> int:
     else:
         for key in sorted(settings_dict):
             lines.append(f"- {key}={format_setting_value(settings_dict[key])}")
+    # A server of the version before says nothing of CI.
+    lines.extend(ci_lines(data["ci"]) if data.get("ci") else [])
     lines.append("Policy matrix:")
     for decision in POLICY_DECISIONS:
         entry = (policy_info.get("defaults") or {}).get(decision, {})

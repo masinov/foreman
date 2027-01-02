@@ -21,8 +21,9 @@ step, and a merge waiver, both overrides; ADR-0053), ``questions`` (an
 answer to an agent's question), ``backlog``,
 ``sprints``, ``decision_gates``, ``holds`` (Pause, Stop, Resume, Block;
 ADR-0043) and ``findings`` (reporting a finding and a person's decisions on
-it; ADR-0045), ``members`` (a project's owners and members) and ``mandates``
-(the manager put in charge; ADR manager-in-charge), over ``base``
+it; ADR-0045), ``members`` (a project's owners and members), ``mandates``
+(the manager put in charge; ADR manager-in-charge) and ``ci`` (a failure of CI
+put aside; ADR ci-on-the-default-branch), over ``base``
 (who acts, the audit event) and ``authority`` (who may make each change;
 ADR-0050 section 2). No surface writes a project, sprint or task row itself; a test
 holds that (``tests/test_layers.py``). ``Mutations`` puts them together; every part may call the
@@ -34,6 +35,7 @@ from __future__ import annotations
 from .authority import NotAllowed, guarded
 from .backlog import BacklogMutations
 from .base import THE_FILER, MutationError
+from .ci import CiMutations
 from .decision_gates import DecisionGateMutations
 from .findings import FindingMutations
 from .gates import GateMutations
@@ -67,6 +69,7 @@ class Mutations(
     HoldMutations,
     FindingMutations,
     NoteMutations,
+    CiMutations,
 ):
     """Operator changes to the tasks and sprints of one store.
 

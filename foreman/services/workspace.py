@@ -25,6 +25,7 @@ from ..definitions.layers import ProjectDefinitions, project_definitions
 from ..history.blocks import blocked_kind
 from ..definitions.task_workflow import open_task_instances
 from ..domain.workflow_instances import WorkflowInstance
+from ..domain.ci import CiCommit
 from ..domain.findings import UNDECIDED_STATES, URGENT_SEVERITIES, Finding, parse_time
 from ..domain.holds import LevelBlock
 from ..domain.models import DecisionGate, Project, Task, sprint_ready_to_finish
@@ -42,6 +43,7 @@ from .work_status import sprint_work_status
 from ..domain.people import Person, instant_of
 from ..mutations import authority
 from .base import Service, visible_projects
+from .ci import waiting_failure
 from .errors import InvalidRequestError
 from .notes import waiting_notes
 
@@ -62,7 +64,8 @@ __all__ = [
 #: until someone lifts the block, so it waits for a user like a blocked task.
 #: ``decide_findings`` and ``decide_notes`` are one line for a project each: its
 #: undecided S1 and S2 findings, and the notes an agent reported or reported
-#: wrong (ADR-0053 decision 7).
+#: wrong (ADR-0053 decision 7). So is ``ci_failed``: CI fails on the project's
+#: default branch, until it passes or a person puts it aside.
 NEEDS_YOU_KINDS: tuple[str, ...] = (
     "accept_filed_work",
     "decide_findings",
@@ -73,6 +76,7 @@ NEEDS_YOU_KINDS: tuple[str, ...] = (
     "settle_order",
     "finish_sprint",
     "unblock_sprint",
+    "ci_failed",
 )
 
 #: The gate policy that asks for a plan to be approved. Every other human gate
@@ -95,6 +99,8 @@ class _Attention:
     task_counts: dict[str, int] | None = None
     #: A blocked sprint: why, and who blocked it.
     block: LevelBlock | None = None
+    #: CI fails on the default branch: the failures that wait, the last one first.
+    ci: list[CiCommit] | None = None
 
 
 class WorkspaceReader:
@@ -246,6 +252,15 @@ class WorkspaceReader:
             found.append(
                 _Attention("decide_notes", pid, "", newest, f"notes:{pid}", count=number)
             )
+        for pid, failures in self.store.ci_failures_waiting(target_ids).items():
+            # Switched off, CI is not read: nothing would end what waits.
+            if pid in projects and resolve_project_settings(projects[pid]).read_ci:
+                found.append(
+                    _Attention(
+                        "ci_failed", pid, "", failures[0].settled_at or failures[0].seen_at, f"ci:{pid}",
+                        count=len(failures), ci=failures,
+                    )
+                )
         return found
 
     def _open_findings_summary(
@@ -360,6 +375,8 @@ class WorkspaceReader:
                 "title": first.title,
                 "severity": first.severity,
             }
+        if item.ci is not None:
+            entry["ci"] = waiting_failure(self.store, item.ci)
         if item.count:
             entry["count"] = item.count
         if item.task_counts is not None:

@@ -104,6 +104,13 @@ class MandateEnd(_Body):
     reason: str | None = None
 
 
+class CiAside(_Body):
+    """A failure of CI put aside: up to ``commit``, the last one the person saw."""
+
+    commit: str | None = None
+    reason: str | None = None
+
+
 class HoldPause(RequestedBy):
     """A Pause: ``finish_step`` lets the running step end, ``now`` cuts it (Stop)."""
 

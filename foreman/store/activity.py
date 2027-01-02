@@ -2,8 +2,8 @@
 
 One statement reads it from rows already written, and nothing is stored for the
 feed itself: the milestones (``overview.py``: sprints, pauses and blocks, the
-engine), the manager's proposals, what the manager in charge decided, the runs
-of the tasks, what a person did to a task by hand, the tasks filed, and what was
+engine), the manager's proposals, what the manager in charge decided, what CI
+said of the default branch, the runs of the tasks, what a person did to a task by hand, the tasks filed, and what was
 decided of findings.
 ``foreman.domain.activity`` says which of these are listed, and how the one who
 did it is written.
@@ -114,6 +114,15 @@ class ActivityStore(StoreBase):
             FROM events e WHERE e.event_type IN ({_marks(rule.mandate_events)}) AND """
         params.extend(rule.mandate_events)
         mandates += scope("e.project_id")
+        # CI on the default branch: about a commit, and the first task merged with it.
+        ci = f"""
+            SELECT 'ci', e.id, e.event_type, 'tasks', e.timestamp, e.project_id, t.sprint_id, t.id, NULL,
+                   NULL, NULL, NULL, NULL, NULL, NULL, {text("e.payload_json", "reason")}, NULL, NULL,
+                   COALESCE({text("e.payload_json", "by")}, 'foreman'), NULL, {text("e.payload_json", "commit")}
+            FROM events e LEFT JOIN tasks t ON t.id = {text("e.payload_json", "task_ids")}::jsonb->>0
+            WHERE e.event_type IN ({_marks(rule.ci_events)}) AND """
+        params.extend(rule.ci_events)
+        ci += scope("e.project_id")
         # A person's decision at a gate, merge by hand or answer names who it was.
         fields = "r.record_json->'fields'"
         person = f"""COALESCE(
@@ -184,7 +193,7 @@ class ActivityStore(StoreBase):
             f"CASE WHEN a.actor IN ({_marks(rule.engine_names)}) THEN 'foreman' WHEN a.actor = %s THEN 'manager' "
             f"WHEN lower(a.actor) IN ({_marks(rule.unnamed)}) THEN 'human' ELSE a.actor END AS actor",
         )
-        parts = " UNION ALL ".join((milestones, proposals, decisions, mandates, runs, by_hand, filed, findings))
+        parts = " UNION ALL ".join((milestones, proposals, decisions, mandates, ci, runs, by_hand, filed, findings))
         names = [*rule.engine_names, rule.manager_actor, *rule.unnamed]
         return f"SELECT {shown} FROM ({parts}) AS a ({_COLUMNS})", [*names, *params]
 
@@ -237,7 +246,8 @@ class ActivityStore(StoreBase):
             f"""
             WITH feed AS ({feed}), page AS (
                 SELECT a.*, {"COUNT(*) OVER ()" if count else "NULL"} AS matches, t.task_key, t.title AS task_title, f.finding_key, f.title AS finding_title,
-                       COALESCE(s.title, a.subject) AS sprint_title
+                       -- Of a deleted sprint, the title it had. CI's subject is a commit.
+                       COALESCE(s.title, CASE WHEN a.source <> 'ci' THEN a.subject END) AS sprint_title
                 {matched} ORDER BY a.at DESC, a.id DESC LIMIT %s OFFSET %s)
             SELECT m.*, p.name AS project_name, {_checkpoint_sql()} AS checkpoint_json,
                    d.mandate_id, d.on_behalf_of, COALESCE(d.why, m.detail) AS detail

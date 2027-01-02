@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .ci import CI_EVENTS
 from .mandates import MANAGER_ACTOR
 
 #: Roles whose runs only keep a record.
@@ -169,6 +170,8 @@ class FeedRule:
     manager_actor: str
     own_row_decisions: tuple[str, ...]
     mandate_events: tuple[str, ...]
+    #: What became of CI on the default branch: it failed, passed again, was put aside.
+    ci_events: tuple[str, ...]
 
 
 #: The rule every surface uses. Records of a route taken, a document that
@@ -203,4 +206,5 @@ FEED = FeedRule(
     manager_actor=MANAGER_ACTOR,
     own_row_decisions=("accept_findings", "decline_findings", "activate_sprint", "finish_sprint"),
     mandate_events=("mandate.given", "mandate.changed", "mandate.ended"),
+    ci_events=CI_EVENTS,
 )
