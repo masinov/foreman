@@ -125,7 +125,7 @@ def _milestones_sql() -> str:
              WHEN 'plan_tasks' THEN {fragments.json_path_text('pr.operations_json', 0, 'new_sprint', 'title')}
            END
     FROM proposals pr
-    WHERE pr.state = 'confirmed' AND pr.decided_at IS NOT NULL
+    WHERE pr.state = 'confirmed' AND pr.decided_at IS NOT NULL AND pr.mandate_id IS NULL
     UNION ALL
     SELECT CASE c.command WHEN 'pause' THEN 'engine_paused' ELSE 'engine_resumed' END,
            COALESCE(c.completed_at, c.requested_at), c.project_id, NULL,

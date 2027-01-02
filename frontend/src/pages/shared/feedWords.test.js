@@ -38,6 +38,12 @@ describe("what the manager in charge did, in Activity", () => {
     });
   });
 
+  it("says why it unblocked a task, in a sprint's Activity, and for a person what the block was", () => {
+    const event = (actor) => describeActivity({ source: "event", kind: "human.task_unblocked", actor, detail: "The schema landed." });
+    expect(event("Manager")).toMatchObject({ words: "Unblocked", why: "The schema landed.", by: "Manager" });
+    expect(event("olga")).toMatchObject({ words: "Unblocked, was blocked", by: "olga" });
+  });
+
   it("says who put it in charge, and who or what ended that", () => {
     const event = (kind, actor) => describeActivity({ source: "mandate", kind, actor, detail: "Ship the importer.", mandate_id: "mandate-1" });
     expect(event("mandate.given", "olga")).toMatchObject({ words: "Manager put in charge", why: "Ship the importer.", by: "olga", byTitle: null });

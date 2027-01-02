@@ -64,6 +64,8 @@ export function handMergeCommit(run) {
 export function runBy(run, task = null) {
   const backend = backendOf(run);
   const role = roleOf(run);
+  // What holds the event of a change the manager in charge made to a task that had not run.
+  if (role === "manager" && (PEOPLE.has(backend) || backend === "api")) return "Manager";
   // A person's decision at a gate and a person's merge name who it was, where it was recorded.
   if (PEOPLE.has(backend) && (role === HUMAN_GATE || role === MERGE)) {
     return userName(run.actor ?? run.record?.fields?.merged_by);

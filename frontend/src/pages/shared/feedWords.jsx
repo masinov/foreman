@@ -19,8 +19,8 @@ export function actorWords(actor) {
 
 const said = (words, tone = "idle") => ({ words, tone });
 
-/** Unblocked. The reason on its record is the one the block had, not one for unblocking. */
-const unblocked = (words, item) => said(item.detail ? `${words}, was blocked` : words);
+/** Unblocked. The reason on its record is the one the block had, not one for unblocking; the manager in charge says why it did. */
+const unblocked = (words, item) => said(item.detail && item.actor !== "Manager" ? `${words}, was blocked` : words);
 
 const holds = (item) => (item.sprint_id ? "Sprint" : "Workspace");
 

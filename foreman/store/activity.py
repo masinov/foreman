@@ -26,7 +26,8 @@ _COLUMNS = (
 )
 
 #: The mandate a row of the manager's rests on: a decision names it, as does
-#: the event of a finding; a sprint's start or end is the decision that did it.
+#: the event of a finding; a sprint's start or end is the decision that did it,
+#: and the task that fixes findings was filed by the one that accepted them.
 _MANDATE_OF_ROW = f"""
     SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
     WHERE m.source = 'decision' AND md.id = m.id
@@ -34,6 +35,9 @@ _MANDATE_OF_ROW = f"""
     SELECT {fragments.json_text("e.payload_json", "mandate_id")},
            'person:' || {fragments.json_text("e.payload_json", "on_behalf_of")}, NULL
     FROM events e WHERE m.source = 'finding' AND e.id = m.id
+    UNION ALL
+    SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
+    WHERE m.source = 'task' AND md.kind = 'accept_findings' AND md.task_ids @> ARRAY[m.task_id]
     UNION ALL
     (SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
      WHERE m.source = 'milestone' AND md.project_id = m.project_id AND md.sprint_id = m.sprint_id

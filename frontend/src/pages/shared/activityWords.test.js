@@ -9,6 +9,7 @@ describe("who did a run", () => {
     expect(userName("agent:manager")).toBe("Manager");
     expect(userName("olga")).toBe("olga");
     expect(runBy(run({ role_id: "_builtin:human_gate", agent_backend: "human", actor: "agent:manager" }))).toBe("Manager");
+    expect(runBy(run({ role_id: "manager", agent_backend: "dashboard", outcome: "block" }))).toBe("Manager");
     expect(runBy(run({ role_id: "_builtin:answer", agent_backend: "human", record: { fields: { answered_by: "agent:manager" } } }))).toBe("Manager");
   });
 

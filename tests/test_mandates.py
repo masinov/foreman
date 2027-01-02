@@ -487,8 +487,12 @@ class RecordTests(MandateCase):
         self.assertEqual(
             sorted(row["kind"] for row in decided),
             ["decided.answer_question", "decided.block_task", "decided.edit_task", "decided.file_task",
-             "decided.send_back", "decided.unblock_task", "finding.accepted", "finding.declined"],
+             "decided.send_back", "decided.unblock_task", "finding.accepted", "finding.declined", "task_filed"],
         )  # fmt: skip
+        # Nobody confirmed a plan, and the fix it filed is its own too.
+        self.assertNotIn("plan_confirmed", {row["kind"] for row in rows})
+        fix = self.fresh(one).task_key
+        self.assertIn(fix, {row["task_key"] for row in decided if row["kind"] == "task_filed"})
         for row in decided:
             with self.subTest(row["kind"]):
                 self.assertEqual(

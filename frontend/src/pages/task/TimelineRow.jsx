@@ -352,7 +352,7 @@ function BlockRow({ block }) {
       notes={
         <>
           <span className="secondary">
-            {humanize(block.block_kind)}
+            {block.block_kind === "person" && started?.actor === MANAGER_ACTOR ? "By the manager" : humanize(block.block_kind)}
             {started?.step ? `, at ${humanize(started.step)}` : ""}
           </span>
           <Figures quiet>{started ? formatDayTime(started.at) : "Start not on record"}</Figures>

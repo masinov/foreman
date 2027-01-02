@@ -332,14 +332,15 @@ describe("a task's timeline", () => {
         mandate_id: "mandate-1",
         proposal_id: "proposal-1",
       },
-      { kind: "block", at: side.at, block_kind: "by_hand", started: { ...side, step: null, reason: "Wait for the schema." }, ended: null },
+      { kind: "block", at: side.at, block_kind: "person", started: { ...side, step: null, reason: "Wait for the schema." }, ended: null },
     ];
     const { row } = await renderTimeline(timelinePayload(entries));
     expect(row("Manager decided")).toHaveTextContent("On behalf of olga");
     expect(row("Manager decided")).toHaveTextContent("Blocked FOR-1: wait for the schema.");
     expect(row("Manager decided")).toHaveTextContent("Why: The schema lands first.");
     expect(row("Blocked")).toHaveTextContent("Manager:");
-    expect(row("Blocked")).not.toHaveTextContent("olga");
+    expect(row("Blocked")).toHaveTextContent("By the manager");
+    expect(row("Blocked")).not.toHaveTextContent(/olga|Person/);
   });
 
   it("says a correction of the recorded merge, from which commit to which, and why", async () => {
