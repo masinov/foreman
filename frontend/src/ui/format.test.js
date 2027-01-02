@@ -1,4 +1,4 @@
-import { dayHeading, dayOf, formatDay, formatDuration, formatMoney, formatNear, formatSince, formatTime, formatTokens, formatWhen, humanize, plural, shortSha, formatTook, ordinal } from "./format";
+import { dayHeading, dayOf, formatDay, formatDayTime, formatDuration, formatMoney, formatNear, formatSince, formatTime, formatTokens, formatWhen, humanize, plural, shortSha, formatTook, ordinal } from "./format";
 
 describe("format", () => {
   it("formats amounts, tokens, identifiers and shas", () => {
@@ -21,6 +21,14 @@ describe("dates and titles", () => {
     expect(formatDay("2025-03-02T12:00:00Z", now)).toBe("2 Mar 2025");
     expect(formatDay(null, now)).toBe("");
     expect(formatDay("not a date", now)).toBe("");
+  });
+
+  it("reads today from the clock when it is given none: another year is said, this one is not", () => {
+    // The tests' clock is in 2026 whatever the real date is (vitest.setup.js).
+    expect(formatDay("2026-11-11T12:00:00Z")).toBe("11 Nov");
+    expect(formatDay("2025-11-11T12:00:00Z")).toBe("11 Nov 2025");
+    expect(formatDayTime(new Date(2026, 10, 11, 14, 2))).toBe("11 Nov, 14:02");
+    expect(formatDayTime(new Date(2025, 10, 11, 14, 2))).toBe("11 Nov 2025, 14:02");
   });
 
   it("names a day as a heading: today, yesterday, or its weekday, with the year only when it is another year", () => {

@@ -451,6 +451,13 @@ The current suite covers:
   through the whole route table, which one is selected; `Frame.test.jsx` for the bar, the path, the
   switcher and the drawer (`testing/phone.js` gives jsdom a width);
   `Find.test.jsx` for the search, its keys and the address of a key alone
+- The frontend tests have a clock of their own: in every one today is
+  30 December 2026, whatever the real date is (`frontend/vitest.setup.js`), so
+  a date of 2026 is printed without its year and an earlier one with it. Only
+  the date is set; it runs on, and the timers are the real ones. A test that
+  needs another day sets it (`vi.useFakeTimers({ toFake: ["Date"], now })`) and
+  ends with `vi.useRealTimers()`; `frontend/src/testing/clock.test.js` holds
+  both
 - `frontend/src/ui/` one test file per primitive (`Choices.test.jsx` holds the
   check box, the radio button, the select and figures)
 - `frontend/src/bundle.test.js` builds the bundle as `foreman dashboard` does and
