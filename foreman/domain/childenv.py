@@ -82,6 +82,23 @@ def _holds(value: str, known: set[str]) -> bool:
     return False
 
 
+#: The names of the variables that hold a credential of the server's own, which a
+#: project's settings name: its token for the forge (``ci_token_env``).
+_SERVER_SECRET_NAMES: set[str] = set()
+
+
+def keep_from_children(name: str) -> None:
+    """Keep the variable ``name`` from every process that runs an agent's code from here on.
+
+    Named by a project's settings, so it is noted wherever those are read
+    (``settings_of``). A project that passes the same variable to its agents
+    (``agent_env_passthrough``) still does.
+    """
+
+    if name:
+        _SERVER_SECRET_NAMES.add(name)
+
+
 def in_agent_step(environ: Mapping[str, str] | None = None) -> bool:
     """Whether an agent's step, or something else that runs an agent's code, started this process."""
 
@@ -106,7 +123,8 @@ def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
     Dropped by name (``FOREMAN_DB``, ``FOREMAN_DATABASE_URL``,
     ``FOREMAN_DASHBOARD_DB_PATH``) and by value: whatever it is called, a
     variable that holds the store's address, or its password, holds the
-    server's login (a role's ``DBX = "env:..."``).
+    server's login (a role's ``DBX = "env:..."``). So is what a project's
+    settings name as the server's own (``keep_from_children``).
     """
 
     known = _known_addresses(environ)
@@ -114,6 +132,7 @@ def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
         name: value
         for name, value in environ.items()
         if not refuses_database_variable(name)
+        and name not in _SERVER_SECRET_NAMES
         and name.upper() not in LIBPQ_SECRET_ENV_NAMES
         and not _holds(value, known)
     }

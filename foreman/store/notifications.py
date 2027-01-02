@@ -226,6 +226,24 @@ class NotificationStore(StoreBase):
         ).fetchall()
         return [_row_to_notification_delivery(row) for row in rows]
 
+    def claim_notification_delivery(self, delivery_id: str, *, now: str, until: str) -> bool:
+        """Take one due delivery for an attempt; False when another worker took or settled it.
+
+        Two workers may drain one project at once (the engine between its
+        passes, and the thread that reads CI), and a notice is sent once. A
+        worker that ends in the middle leaves it due again at ``until``.
+        """
+
+        return self._write(
+            lambda connection: bool(
+                connection.execute(
+                    "UPDATE notification_deliveries SET next_attempt_at = %s "
+                    "WHERE id = %s AND status = 'pending' AND next_attempt_at <= %s",
+                    (until, delivery_id, now),
+                ).rowcount
+            )
+        )
+
     def list_notification_deliveries(
         self,
         project_id: str,

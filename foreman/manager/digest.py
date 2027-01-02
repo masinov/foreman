@@ -21,6 +21,8 @@ _TRIGGER_LABELS: dict[str, str] = {
     "new_code_refused": "Foreman's own code changed and its engine cannot start with it; it goes on with the old code.",
     "definitions_unusable": "A stored role or workflow cannot be used, so nothing runs for the project until it is corrected.",
     "day_limit": "The project spent what it may in a day; no new step starts until tomorrow or until a person raises the limit.",
+    "ci_failed": "CI failed on a commit of the default branch; it waits until CI passes or a person puts it aside.",
+    "ci_unread": "CI of the default branch could not be read for an hour, so whether it passes is not known.",
     "sprint_resolved": "Every task of the sprint is finished and the next move is a user's.",
 }
 

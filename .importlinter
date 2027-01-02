@@ -20,7 +20,7 @@ layers =
     engine
     mutations
     history
-    definitions | repo | notifications | runner | program_code
+    definitions | repo | notifications | runner | program_code | forge
     store
     domain | data
 
@@ -39,6 +39,7 @@ source_modules =
     foreman.repo
     foreman.notifications
     foreman.runner
+    foreman.forge
     foreman.domain
     foreman.data
 forbidden_modules =
