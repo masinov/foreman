@@ -53,7 +53,10 @@ The design agreed on 2026-11-19 is in
    operates Foreman directly when asked (recorded under the person's name),
    writes no product code. Its vocabulary gains per-task model and policy
    overrides, notes to the developer, the workflow before a task starts,
-   and engine control.
+   and engine control. Built (2027-01-02): a person can put it in charge of a
+   project, for a goal and up to a daily cost
+   (`docs/guide/the-manager-in-charge.md`). Next in the same sprint: it wakes
+   when something happens, and its side panel.
 3. People in a project: owner and member; a responsible person per task,
    separate from whether the task is accepted; handing over; a change to
    someone else's work is a request to them; a change based on an

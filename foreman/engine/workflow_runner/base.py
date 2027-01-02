@@ -46,6 +46,7 @@ from ..agent_step import AgentStepRunner
 from ..branch_sync import prepare_task_branch_for_step
 from ...domain.errors import FencedWriteError
 from ..builtins import BuiltinExecutor
+from ..day_limit import DayLimit
 from ..errors import (
     LeaseLostError,
     OrchestratorError,
@@ -113,8 +114,11 @@ class WorkflowRunnerBase:
         poll_commands: Callable[[str], None],
         build_evidence: Callable[[Task, Project], CompletionEvidence | None],
         refresh_definitions: Callable[[str], bool] | None = None,
+        day_limit: DayLimit | None = None,
     ) -> None:
         self.store = store
+        #: What the project may spend in a day while the manager is in charge of it.
+        self.day_limit = day_limit or DayLimit(store, records)
         self.roles = roles
         self.workflows = workflows
         self.records = records
@@ -434,6 +438,13 @@ class WorkflowRunnerBase:
             # (ADR-0043): built-in steps too, so a held task never merges or
             # becomes done, and nothing that waits for it starts.
             if hold_of(self.store, current_task) is not None:
+                return self._park_held_task(
+                    project, current_task, step=current_step, carried_output=carried_output
+                )
+
+            # At the day's limit no new step starts: the task waits at this
+            # one, as at a pause, until tomorrow or until the limit is raised.
+            if self.day_limit.reached(project) is not None:
                 return self._park_held_task(
                     project, current_task, step=current_step, carried_output=carried_output
                 )

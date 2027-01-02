@@ -522,6 +522,9 @@ class TaskReads:
             task = tasks.get(row["task_id"])
             if row["source"] == "run" and row["id"] in actors:
                 row = {**row, "actor": actors[row["id"]]}
+            elif row["who"] == WHO.manager:
+                # An answer's run keeps who gave it in its record alone.
+                row = {**row, "actor": WHO.manager_actor}
             items.append(
                 SprintActivityItem(
                     **row,

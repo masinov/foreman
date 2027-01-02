@@ -6,7 +6,7 @@ import { confirmProposal, declineProposal, getProposal } from "../../api/proposa
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
 import { Figures } from "../../ui/Figures";
-import { proposalOutcome, proposalRows } from "./proposalWords";
+import { proposalOutcome, proposalRows, waitingWords } from "./proposalWords";
 
 function RowText({ row }) {
   const named = row.task || row.finding;
@@ -27,7 +27,9 @@ function RowText({ row }) {
 /**
  * A proposal the manager made, in the conversation: what it will create,
  * change and leave, with "Confirm" and "Not now" while it waits, and what
- * happened once it was decided. Deciding reloads the page's data.
+ * happened once it was decided. While the manager is in charge, one that waits
+ * says what made it wait, and one it applied itself says so. Deciding reloads the
+ * page's data.
  */
 export function ProposalCard({ proposalId }) {
   const client = useApiClient();
@@ -63,6 +65,7 @@ export function ProposalCard({ proposalId }) {
 
   const outcome = proposalOutcome(proposal);
   const waiting = proposal.state === "proposed";
+  const waits = waitingWords(proposal);
   return (
     <div className="proposal" data-state={proposal.state}>
       <p className="proposal__head">Proposed change</p>
@@ -76,6 +79,7 @@ export function ProposalCard({ proposalId }) {
           </React.Fragment>
         ))}
       </dl>
+      {waits ? <p className="proposal__outcome">{waits}</p> : null}
       {refusal ? (
         <p className="proposal__outcome proposal__outcome--failed" role="alert">
           {refusal}

@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..manager.proposals import (
+    MANAGER,
     PROPOSAL_PAGE_LIMIT,
     ProposalError,
     ProposalNotFound,
@@ -42,8 +43,14 @@ class ProposalService(Service):
         *,
         document: dict[str, Any],
         requested_by: str | None = None,
+        by_manager: bool = False,
     ) -> dict[str, Any]:
-        """Record one validated proposal for a project (ADR-0022)."""
+        """Record one validated proposal for a project (ADR-0022).
+
+        ``by_manager`` is a terminal marked as the project's manager session:
+        the proposal is the manager's, and is applied at once where a person
+        has put it in charge and allowed every operation (``Proposals.settle``).
+        """
 
         project = self._require_project(project_id)
         proposals = Proposals(
@@ -59,8 +66,10 @@ class ProposalService(Service):
                 reason=document.get("reason"),
                 operations=document.get("operations"),
                 leaves=document.get("leaves"),
-                proposed_by=self._actor(requested_by) or "human",
+                proposed_by=MANAGER if by_manager else self._actor(requested_by) or "human",
             )
+            if by_manager:
+                proposal = proposals.settle(proposal.id)
         except ProposalError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return serialize_proposal(proposal)

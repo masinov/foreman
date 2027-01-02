@@ -47,6 +47,7 @@ from ...runner.base import AgentRunner as NativeAgentRunner
 from ...store import ForemanStore
 from ..agent_step import DEFAULT_NATIVE_STEP_HEARTBEAT_SECONDS, AgentStepRunner
 from ..builtins import BuiltinExecutor
+from ..day_limit import DayLimit
 from ..errors import (
     DefinitionsUnusableError,
     OrchestratorError,
@@ -200,6 +201,8 @@ class OrchestratorBase:
         self.leases = TaskLeases(
             store, self.holder_id, heartbeat_seconds=self._TASK_LEASE_HEARTBEAT_SECONDS
         )
+        #: What a project may spend in a day while the manager is in charge of it.
+        self.day_limit = DayLimit(store, self.records, self.utc_now)
         #: A sprint's moves through its workflow, and its steps (ADR-0053 decision 1).
         self.sprints = SprintSteps(
             store,
@@ -213,6 +216,7 @@ class OrchestratorBase:
                 executor=self.builtin_executor,
                 interrupt_poll=self._poll_sprint_interrupt,
                 leases=self.leases,
+                day_limit=self.day_limit,
             ).run(project, sprint, place, step),
         )
         # Every task write carries the number of the lease it is made under.
@@ -261,6 +265,7 @@ class OrchestratorBase:
             roles=self.roles,
             workflows=self.workflows,
             refresh_definitions=self.refresh_definitions,
+            day_limit=self.day_limit,
             records=self.records,
             leases=self.leases,
             tasks=self.tasks,

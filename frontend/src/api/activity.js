@@ -32,6 +32,17 @@ export const ACTIVITY_KINDS = {
   findingDeclined: "finding.declined",
   findingDuplicate: "finding.marked_duplicate",
   findingUndone: "finding.decision_undone",
+  mandateGiven: "mandate.given",
+  mandateChanged: "mandate.changed",
+  mandateEnded: "mandate.ended",
+  // What the manager decided while it was in charge: one for each operation of a proposal.
+  decidedOrder: "decided.edit_task",
+  decidedBlock: "decided.block_task",
+  decidedUnblock: "decided.unblock_task",
+  decidedSendBack: "decided.send_back",
+  decidedAnswer: "decided.answer_question",
+  decidedPlan: "decided.plan_tasks",
+  decidedFile: "decided.file_task",
 };
 
 /** The parts the activity is filtered by; a filter with none asks for everything. */

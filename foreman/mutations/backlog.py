@@ -101,7 +101,10 @@ class BacklogMutations(MutationBase):
         # A request is work someone other than a person filed, where the
         # project wants a person to say yes first (ADR-0028). What a person
         # files is that person's decision already.
-        filed = triage.value == "human" and not accept and self.role != "human"
+        # What the manager files itself waits for a person whatever the policy.
+        filed = not accept and (
+            self.mandate is not None or (triage.value == "human" and self.role != "human")
+        )
         source = dict(source or {})
         task = Task(
             id=slug_id("task", clean_title, self.store.get_task),

@@ -11,6 +11,7 @@ import { Section } from "../../ui/Section";
 import { Tabs } from "../../ui/Tabs";
 import { WithDetails } from "../../ui/WithDetails";
 import { NeedsYou } from "../shared/NeedsYou";
+import { DayLimit } from "../shared/DayLimit";
 import { UnusableDefinitions } from "../shared/UnusableDefinitions";
 import { WorkStatus } from "../shared/WorkStatus";
 import { NoProjectPage } from "../status/NoProjectPage";
@@ -81,10 +82,11 @@ export function ProjectPage({ params }) {
         }
       >
         <NeedsYou projectId={projectId} onChanged={changed} />
-        {project?.usage_waits?.length || project?.work?.unusable ? (
+        {project?.usage_waits?.length || project?.work?.unusable || project?.work?.day_limit ? (
           <Section title="What holds the work">
             <UsageWaits projectId={projectId} waits={project.usage_waits} onChanged={changed} />
             <UnusableDefinitions projectId={projectId} unusable={project.work?.unusable} />
+            <DayLimit spent={project.work?.day_limit} />
           </Section>
         ) : null}
         {active.map((sprint) => (

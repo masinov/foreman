@@ -29,9 +29,16 @@ export const stepOf = (run) => run.step ?? run.workflow_step ?? "";
 // What Foreman records as who asked when no name was given: the channel, not a user.
 const CHANNELS = new Set(["", "human", "dashboard", "cli", "api", "unknown"]);
 
-/** A recorded actor as the page names them: their name, or "a user" when only the channel was recorded. */
+/** How a record names the manager where it decided in a person's place. */
+export const MANAGER_ACTOR = "agent:manager";
+
+/**
+ * A recorded actor as the page names them: their name, the manager where it decided
+ * as the one in charge, or "a user" when only the channel was recorded.
+ */
 export function userName(actor) {
   const value = String(actor ?? "").trim();
+  if (value === MANAGER_ACTOR) return "Manager";
   return CHANNELS.has(value.toLowerCase()) ? "a user" : value;
 }
 
@@ -57,6 +64,8 @@ export function handMergeCommit(run) {
 export function runBy(run, task = null) {
   const backend = backendOf(run);
   const role = roleOf(run);
+  // What holds the event of a change the manager in charge made to a task that had not run.
+  if (role === "manager" && (PEOPLE.has(backend) || backend === "api")) return "Manager";
   // A person's decision at a gate and a person's merge name who it was, where it was recorded.
   if (PEOPLE.has(backend) && (role === HUMAN_GATE || role === MERGE)) {
     return userName(run.actor ?? run.record?.fields?.merged_by);

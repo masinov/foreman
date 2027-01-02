@@ -34,7 +34,7 @@ from ..domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
 from ..domain.policy import GATE_DECISIONS, PolicyDecision, PolicyMatrix
 from ..history.records import RunRecords, new_id
 from ..history.subjects import move_subject
-from ..domain.facts import PERSON_SAID, record_fact
+from ..domain.facts import record_fact, said_level
 from ..domain.transitions import STEP, fact_ref, move_task
 from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ..notifications.delivery import NotificationDispatcher
@@ -402,7 +402,7 @@ def record_gate_decision(
         task,
         "gate.decision",
         {"decision": outcome, "note": note, "policy": gate_step.policy if gate_step else None},
-        level=PERSON_SAID,
+        level=said_level(decided_by),
         actor=(decided_by or "").strip() or "human",
         step=stop.paused_step,
         run_id=run.id,

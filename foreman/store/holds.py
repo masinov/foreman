@@ -178,6 +178,11 @@ class HoldStore(StoreBase):
         engine stopped). Returns the reason, or None when there was no Block
         waiting (a user unblocked it meanwhile). A user's pause stays.
 
+        A task the engine has blocked meanwhile for a check that failed (its
+        commits reached the default branch, say) keeps that block, and its
+        reason with the person's added: theirs in its place would hide the
+        check from whoever unblocks the task.
+
         ``subject`` is the commit the person's move is about, read by the
         caller (``history/subjects.py`` ``move_subject``: the store reads no
         git).
@@ -209,9 +214,17 @@ class HoldStore(StoreBase):
             TransitionStore.write_moves(connection, task.pending_moves)
             # The block's start, the person's, in the same transaction.
             stored_status, stored_block = task.status, task.block if task.status == "blocked" else None
+            stored_reason = task.blocked_reason or ""
             task.status = "blocked"
             task.blocked_reason = str(row["block_requested"])
+            # A request an engine of the version before made has no record: it is
+            # a person's block all the same.
             task.block = task.requested_block or Block(kind="person")
+            if stored_block is not None and stored_block.stands_for_a_failed_check:
+                task.blocked_reason = f"{stored_reason} {task.blocked_reason}".strip()
+                task.block = stored_block.with_account(
+                    unchecked=task.block.range_unchecked, violation=task.block.write_scope
+                )
             FactStore.write_facts(
                 connection,
                 block_facts(
@@ -227,19 +240,16 @@ class HoldStore(StoreBase):
             connection.execute(
                 """
                 UPDATE tasks
-                SET status = 'blocked', blocked_reason = block_requested,
-                    -- A request an engine of the version before made has no
-                    -- record: it is a person's block all the same.
-                    block_json = COALESCE(block_requested_json, %s),
+                SET status = 'blocked', blocked_reason = %s, block_json = %s,
                     block_requested = NULL, block_requested_by = NULL,
                     -- Unblock starts the workflow over; a step left here could
                     -- read as a gate waiting for a decision.
                     workflow_current_step = NULL, workflow_carried_output = NULL
                 WHERE id = %s
                 """,
-                (_json_dumps(Block(kind="person").as_dict()), task_id),
+                (task.blocked_reason, _json_dumps(task.block.as_dict()), task_id),
             )
-            return str(row["block_requested"])
+            return task.blocked_reason
 
         return self._write_immediate(_write)
 

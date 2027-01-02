@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.mandates import mandate_mark
 from ..domain.models import (
     Event,
 )
@@ -57,7 +58,13 @@ class EventStore(StoreBase):
         when the event names none; an event of a sprint's run names its
         sprint's instance and no task. ``event.instance_id`` is set to the
         one written.
+
+        An event saved while the manager's own decision is applied
+        (``domain.mandates.decided_under``) carries the mandate, the person it
+        is for and the sentence of why, whichever part writes it.
         """
+
+        event.payload = {**event.payload, **mandate_mark()}
 
         def _write_event(connection: Any) -> None:
             written.clear()
@@ -462,7 +469,8 @@ class EventStore(StoreBase):
 
         A sprint's own records are never pruned: the sprint page reads its
         tag from them (ADR-0037). Nor are a finding's: it has no run or task,
-        and it is the finding's only history (ADR-0045). The events of a
+        and it is the finding's only history (ADR-0045). Nor is what became of
+        a mandate of the manager's, whose changes are kept nowhere else. The events of a
         sprint's workflow instance that has not ended are kept, as a task's
         that goes on are (FOR-278). Every merge of a task,
         which a finding's state rests on, is kept for good in ``task_merges``,
@@ -477,6 +485,7 @@ class EventStore(StoreBase):
                   AND timestamp < %s
                   AND sprint_id IS NULL
                   AND finding_id IS NULL
+                  AND event_type NOT LIKE 'mandate.%%'
                   AND NOT EXISTS (
                       SELECT 1
                       FROM tasks

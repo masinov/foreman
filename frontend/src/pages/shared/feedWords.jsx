@@ -13,14 +13,14 @@ const K = ACTIVITY_KINDS;
 /** Who did it: Foreman, the manager, an agent by its role, or the person. */
 export function actorWords(actor) {
   if (!actor || actor === "foreman") return FOREMAN;
-  if (actor === "manager" || actor === "agent:manager") return "Manager";
+  if (actor === "manager") return "Manager";
   return makerWords(userName(actor));
 }
 
 const said = (words, tone = "idle") => ({ words, tone });
 
-/** Unblocked. The reason on its record is the one the block had, not one for unblocking. */
-const unblocked = (words, item) => said(item.detail ? `${words}, was blocked` : words);
+/** Unblocked. The reason on its record is the one the block had, not one for unblocking; the manager in charge says why it did. */
+const unblocked = (words, item) => said(item.detail && item.actor !== "Manager" ? `${words}, was blocked` : words);
 
 const holds = (item) => (item.sprint_id ? "Sprint" : "Workspace");
 
@@ -56,6 +56,16 @@ const EVENTS = {
   [K.findingDeclined]: () => said("Finding declined"),
   [K.findingDuplicate]: () => said("Finding marked a duplicate"),
   [K.findingUndone]: () => said("Decision on the finding undone"),
+  [K.mandateGiven]: () => said("Manager put in charge"),
+  [K.mandateChanged]: () => said("What the manager may do changed"),
+  [K.mandateEnded]: () => said("Manager no longer in charge"),
+  [K.decidedOrder]: () => said("Order changed"),
+  [K.decidedBlock]: () => said("Blocked", "failed"),
+  [K.decidedUnblock]: () => said("Unblocked"),
+  [K.decidedSendBack]: () => said("Sent back", "attention"),
+  [K.decidedAnswer]: () => said("Answered"),
+  [K.decidedPlan]: () => said("Planned into the sprint"),
+  [K.decidedFile]: () => said("Filed"),
 };
 
 /** What a run of a step did, as Activity says it: "Develop started", "Tests passed", "Merged as 7c814c0". */
@@ -128,7 +138,7 @@ export function describeActivity(item) {
     tone,
     why: oneLine(why),
     detail: item.kind === K.sprintFinished && Number.isFinite(item.merged_count) ? `${plural(item.merged_count, "task")} merged` : figuresOf(item),
-    by: actorWords(item.actor),
-    byTitle: item.source === "run" ? item.model : null,
+    by: item.on_behalf_of ? `${actorWords(item.actor)}, for ${userName(item.on_behalf_of)}` : actorWords(item.actor),
+    byTitle: item.source === "run" ? item.model : item.on_behalf_of ? `Decided by the manager in charge, under mandate ${item.mandate_id}` : null,
   };
 }

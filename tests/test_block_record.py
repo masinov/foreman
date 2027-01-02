@@ -18,7 +18,7 @@ from unittest import mock
 
 from foreman.domain.transitions import move_task
 from foreman.history.blocks import block_of, blocked_kind, blocked_kind_counts
-from foreman.domain.blocks import BLOCK_KINDS, Block, BlockError
+from foreman.domain.blocks import BLOCK_KINDS, Block, BlockError, write_scope_of
 from foreman.domain.models import Event, Run, Task, utc_now_text
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentEventRecord, AgentExecutionResult
@@ -344,6 +344,32 @@ class BlockRecordTests(OrchestratorTestCase):
         self.assertIsNone(blocked.requested_block)
         TaskMutations(store, via="cli").unblock_task(blocked)
         self.assertEqual(store.get_task(task.id).status, "todo")
+
+    def test_a_requested_block_does_not_hide_a_check_that_failed_meanwhile(self) -> None:
+        """The step a Block waited for ended in a block of the engine's own (FOR-419)."""
+
+        failed = {
+            "leaked": Block(kind="branch", step="develop"),
+            "scope": Block(kind="write_scope", step="develop", write_scope=write_scope_of(VIOLATION)),
+            "unchecked": Block(kind="engine_error", step="develop", range_unchecked=True),
+        }
+        for name, block in {**failed, "error": Block(kind="engine_error", step="develop")}.items():
+            with self.subTest(name):
+                store, _, task = self._start()
+                task = store.get_task(task.id)
+                task.status, task.blocked_reason, task.block = "blocked", "The check failed.", block
+                store.save_task(task)
+                store.request_task_block(task.id, reason="Hold it.", by="olga")
+                store.apply_requested_block(task.id)
+                blocked = store.get_task(task.id)
+                self.assertIsNone(blocked.block_requested)
+                self.assertEqual(store.transitions(task.id)[-1].actor, "olga")
+                if name in failed:
+                    self.assertEqual(blocked.block, block)
+                    self.assertEqual(blocked.blocked_reason, "The check failed. Hold it.")
+                else:
+                    self.assertEqual(blocked.block, Block(kind="person"))
+                    self.assertEqual(blocked.blocked_reason, "Hold it.")
 
     def test_a_step_start_check_starts_over_and_accepts_what_it_found_without_its_events(self) -> None:
         store, project, task = self._start()

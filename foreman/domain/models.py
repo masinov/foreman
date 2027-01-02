@@ -792,7 +792,10 @@ PROPOSAL_STATES: tuple[str, ...] = ("proposed", "confirmed", "declined", "failed
 
 @dataclass(slots=True)
 class Proposal:
-    """Changes proposed for one project, applied only when a person confirms.
+    """Changes proposed for one project, applied when a person confirms.
+
+    While a mandate runs, one whose operations the manager may decide alone is
+    applied at once instead (``Proposals.settle``).
 
     ``operations`` is the ordered list of operations (see
     ``foreman.manager.proposals``); ``leaves`` the task ids it deliberately leaves
@@ -817,7 +820,13 @@ class Proposal:
     outcome: dict[str, Any] = field(default_factory=dict)
     #: The id of the person the manager proposed this for: whose message it
     #: answered (ADR-0050 section 4). Nothing for a proposal a person wrote.
+    #: One applied under a mandate is for the person who gave the mandate.
     on_behalf_of: str | None = None
+    #: The mandate it was applied under, by the manager itself; else nothing.
+    mandate_id: str | None = None
+    #: Under a mandate, what made it wait for a person: ``index`` and ``kind``
+    #: of the operation (None when it is the mandate itself) and ``why``.
+    waits: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)

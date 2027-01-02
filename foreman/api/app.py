@@ -34,6 +34,7 @@ from ..domain.errors import DatabaseCopyError
 from ..domain.on_a_copy import COPY_REFUSAL, piece_of_work
 from ..domain.gateway import looks_like_gateway_token
 from .guard import SAFE_METHODS, browser_request_violation
+from ..manager.proposals import MANAGER_SESSION_HEADER
 from ..mutations import NotAllowed
 from ..domain.people import TOKEN_KIND_PERSONAL, looks_like_personal_token
 from ..mutations.people import holder_of_token, person_of_session
@@ -78,6 +79,7 @@ from .routers import (
     meta,
     notes,
     projects,
+    mandates,
     proposals,
     reports,
     resources,
@@ -96,6 +98,7 @@ ROUTERS = (
     backlog,
     findings,
     notes,
+    mandates,
     proposals,
     sprints,
     meta,
@@ -128,6 +131,18 @@ def _error_body(message: str, code: str, field: str | None = None) -> dict[str, 
     if field:
         body["field"] = field
     return body
+
+
+#: Said to a manager session that asks for a change it may only propose.
+MANAGER_SESSION_REFUSAL = (
+    "Foreman's manager cannot change project state itself: it reads, and proposes changes to its own project."
+)
+
+
+def _proposes_for(path: str, project_id: str) -> bool:
+    """True for ``<api prefix>/projects/<project_id>/proposals``: a manager session's one change."""
+
+    return path in {f"{prefix}/projects/{project_id}/proposals" for prefix in API_PREFIXES}
 
 
 def _is_intake_path(path: str) -> bool:
@@ -359,6 +374,11 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
 
         path = request.url.path
         if path.startswith("/api/") and request.method != "OPTIONS":
+            managed = request.headers.get(MANAGER_SESSION_HEADER)
+            if managed and request.method not in SAFE_METHODS and not _proposes_for(path, managed):
+                # A terminal marked as a project's manager reads and proposes
+                # for that project, and nothing else, whoever signed it in.
+                return JSONResponse(_error_body(MANAGER_SESSION_REFUSAL, "forbidden"), status_code=403)
             presented = presented_token(request)
             if _is_gateway_path(path):
                 # The relay takes the gateway credential of a running step

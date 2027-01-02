@@ -28,7 +28,7 @@ from typing import Any, TypeVar
 from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
 from ..domain.credentials import CredentialsError, read_credentials
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
-from ..manager.proposals import manager_session
+from ..manager.proposals import MANAGER_SESSION_HEADER, manager_session, manager_turn
 from ..repo.scaffold import inside_runtime_dir
 from ..worker.http import ServerRefused, call_server
 
@@ -149,6 +149,8 @@ class ApiClient:
 
     server: str
     token: str
+    #: The project whose manager session this terminal is, said with every request.
+    manager_of: str | None = None
 
     def request(
         self,
@@ -160,8 +162,9 @@ class ApiClient:
         timeout: float = 30.0,
     ) -> Any:
         query = _encode_query(params)
+        said = {"marks": {MANAGER_SESSION_HEADER: self.manager_of}} if self.manager_of else {}
         return call_server(
-            self.server, method, f"{path}{query}", body, token=self.token, timeout=timeout
+            self.server, method, f"{path}{query}", body, token=self.token, timeout=timeout, **said
         )
 
     def get(
@@ -234,8 +237,11 @@ def resolve_api_client(args: argparse.Namespace) -> ApiClient | None:
     """Return an :class:`ApiClient` when this command should speak the API, else ``None``.
 
     Explicit database arguments or variables (``--db``, ``FOREMAN_DATABASE_URL``,
-    ``FOREMAN_DB``) always choose direct database mode. Manager sessions and
-    task worktrees under ``.foreman/`` never use the user's sign-in file.
+    ``FOREMAN_DB``) always choose direct database mode. A turn of the
+    dashboard's manager and task worktrees under ``.foreman/`` never use the
+    user's sign-in file. A terminal a person marked as their manager's session
+    (``foreman manager shell``) does, and says so with every request: the server
+    then lets it read and propose, and nothing else.
     """
 
     if getattr(args, "db", None):
@@ -244,7 +250,8 @@ def resolve_api_client(args: argparse.Namespace) -> ApiClient | None:
         return None
     if (os.environ.get(DATABASE_ENV) or "").strip():
         return None
-    if manager_session() is not None:
+    manager_of = manager_session()
+    if manager_turn() is not None:
         return None
 
     if inside_runtime_dir(Path.cwd()):
@@ -260,12 +267,13 @@ def resolve_api_client(args: argparse.Namespace) -> ApiClient | None:
         return ApiClient(
             server=_default_server(saved.server if saved is not None else ""),
             token=env_token,
+            manager_of=manager_of,
         )
 
     saved = read_credentials()
     if saved is None:
         return None
-    return ApiClient(server=_default_server(saved.server), token=saved.token)
+    return ApiClient(server=_default_server(saved.server), token=saved.token, manager_of=manager_of)
 
 
 def print_api_error(exc: ServerRefused) -> None:

@@ -11,6 +11,7 @@ from ..domain.actors import person_actor
 from ..domain.models import Project
 from ..domain.people import PeopleError, Person, ProjectMember, clean_project_role
 from .base import MutationBase, MutationError
+from .mandates import end_mandates_without_right
 
 
 class MemberMutations(MutationBase):
@@ -75,7 +76,10 @@ class MemberMutations(MutationBase):
             if cleaned_role != "owner":
                 self._refuse_last_owner(project, member, person)
             member.role = cleaned_role
-            return self.store.set_project_member(member)
+            changed = self.store.set_project_member(member)
+            # The manager they put in charge has no more rights than they have.
+            end_mandates_without_right(self.store, person_id, now=self._now())
+            return changed
 
     def remove_member(self, project: Project, person_id: str) -> None:
         """Take a person out of a project."""
@@ -87,6 +91,7 @@ class MemberMutations(MutationBase):
                 raise MutationError(f"That person is not in {project.name}.")
             self._refuse_last_owner(project, member, person)
             self.store.remove_project_member(project.id, person_id)
+            end_mandates_without_right(self.store, person_id, now=self._now())
             if not person.is_administrator:
                 # Their tasks are left with nobody named: the owners
                 # (ADR-0050 section 6).

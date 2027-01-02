@@ -2,8 +2,9 @@
 
 One statement reads it from rows already written, and nothing is stored for the
 feed itself: the milestones (``overview.py``: sprints, pauses and blocks, the
-engine), the manager's proposals, the runs of the tasks, what a person did to a
-task by hand, the tasks filed, and what was decided of findings.
+engine), the manager's proposals, what the manager in charge decided, the runs
+of the tasks, what a person did to a task by hand, the tasks filed, and what was
+decided of findings.
 ``foreman.domain.activity`` says which of these are listed, and how the one who
 did it is written.
 """
@@ -23,6 +24,27 @@ _COLUMNS = (
     "source, id, kind, part, at, project_id, sprint_id, task_id, finding_id, step, role_id, backend, model, "
     "status, outcome, detail, duration_ms, cost_usd, actor, merged_count, subject"
 )
+
+#: The mandate a row of the manager's rests on: a decision names it, as does
+#: the event of a finding; a sprint's start or end is the decision that did it,
+#: and the task that fixes findings was filed by the one that accepted them.
+_MANDATE_OF_ROW = f"""
+    SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
+    WHERE m.source = 'decision' AND md.id = m.id
+    UNION ALL
+    SELECT {fragments.json_text("e.payload_json", "mandate_id")},
+           'person:' || {fragments.json_text("e.payload_json", "on_behalf_of")}, NULL
+    FROM events e WHERE m.source = 'finding' AND e.id = m.id
+    UNION ALL
+    SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
+    WHERE m.source = 'task' AND md.kind = 'accept_findings' AND md.task_ids @> ARRAY[m.task_id]
+    UNION ALL
+    (SELECT md.mandate_id, md.on_behalf_of, md.why FROM mandate_decisions md
+     WHERE m.source = 'milestone' AND md.project_id = m.project_id AND md.sprint_id = m.sprint_id
+       AND md.kind = CASE m.kind WHEN 'sprint_started' THEN 'activate_sprint'
+                                 WHEN 'sprint_finished' THEN 'finish_sprint' END
+     ORDER BY md.seq DESC LIMIT 1)
+"""
 
 
 def _marks(values: Sequence[str]) -> str:
@@ -71,8 +93,27 @@ class ActivityStore(StoreBase):
         proposals = f"""
             SELECT 'proposal', pr.id, 'plan_proposed', 'sprints', pr.created_at, pr.project_id, NULL, NULL, NULL,
                    NULL, NULL, NULL, NULL, NULL, NULL, pr.reason, NULL, NULL, 'manager', NULL, NULL
-            FROM proposals pr WHERE {scope("pr.project_id")}
+            FROM proposals pr WHERE pr.mandate_id IS NULL AND {scope("pr.project_id")}
         """
+        # What the manager in charge decided is one row for each operation, with
+        # why. The records the operation left are not listed beside it. A sprint
+        # started or finished and a finding decided keep the row they have for
+        # anybody, as the manager's.
+        decisions = f"""
+            SELECT 'decision', md.id, 'decided.' || md.kind, 'tasks', md.at, md.project_id,
+                   COALESCE(md.sprint_id, t.sprint_id), t.id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, md.why,
+                   NULL, NULL, %s, NULL, NULL
+            FROM mandate_decisions md LEFT JOIN tasks t ON t.id = md.task_ids[1]
+            WHERE md.kind NOT IN ({_marks(rule.own_row_decisions)}) AND """
+        params.extend([rule.manager_actor, *rule.own_row_decisions])
+        decisions += scope("md.project_id")
+        mandates = f"""
+            SELECT 'mandate', e.id, e.event_type, 'sprints', e.timestamp, e.project_id, NULL, NULL, NULL,
+                   NULL, NULL, NULL, NULL, NULL, NULL, {text("e.payload_json", "reason")}, NULL, NULL,
+                   COALESCE({text("e.payload_json", "by")}, 'human'), NULL, NULL
+            FROM events e WHERE e.event_type IN ({_marks(rule.mandate_events)}) AND """
+        params.extend(rule.mandate_events)
+        mandates += scope("e.project_id")
         # A person's decision at a gate, merge by hand or answer names who it was.
         fields = "r.record_json->'fields'"
         person = f"""COALESCE(
@@ -82,6 +123,7 @@ class ActivityStore(StoreBase):
             *rule.engine_backends, *rule.person_backends, rule.builtin_prefix + "%",
             *rule.task_outcomes, rule.gate_role, rule.answer_role, rule.merge_role,
             *rule.channel_backends, *rule.skip_roles, *rule.skip_outcomes, rule.gate_role, rule.record_role, *rule.record_outcomes,
+            *rule.person_backends, rule.manager_actor,
         ]
         runs = f"""
             SELECT 'run', r.id, 'run', q.part, r.at, r.project_id, r.sprint_id, r.task_id, NULL,
@@ -101,6 +143,7 @@ class ActivityStore(StoreBase):
               AND COALESCE(r.outcome, '') NOT IN ({_marks(rule.skip_outcomes)})
               AND NOT (r.role_id = %s AND r.agent_backend <> 'human')
               AND NOT (r.role_id = %s AND COALESCE(r.outcome, '') IN ({_marks(rule.record_outcomes)}))
+              AND NOT (r.agent_backend IN ({_marks(rule.person_backends)}) AND q.actor = %s)
               AND """
         params.extend(run_params)
         runs += scope("r.project_id")
@@ -109,20 +152,25 @@ class ActivityStore(StoreBase):
                    NULL, NULL, NULL, NULL, NULL, NULL, {text("e.payload_json", "reason")}, NULL, NULL,
                    COALESCE({text("e.payload_json", "by")}, 'human'), NULL, NULL
             FROM events e JOIN tasks t ON t.id = e.task_id
-            WHERE e.event_type IN ({_marks(rule.hand_events)}) AND """
+            WHERE e.event_type IN ({_marks(rule.hand_events)})
+              AND {text("e.payload_json", "mandate_id")} IS NULL AND """
         params.extend(rule.hand_events)
         by_hand += scope("e.project_id")
-        filed = f"""
+        filed = """
             SELECT 'task', 'filed:' || t.id, 'task_filed', 'tasks', t.created_at, t.project_id, t.sprint_id, t.id,
                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                    COALESCE(t.created_by, 'human'), NULL, NULL
-            FROM tasks t WHERE {scope("t.project_id")}
-        """
+            FROM tasks t
+            WHERE NOT (COALESCE(t.created_by, '') = %s AND EXISTS (
+                SELECT 1 FROM mandate_decisions md WHERE md.kind = 'file_task' AND md.task_ids @> ARRAY[t.id])) AND """
+        params.append(rule.manager_actor)
+        filed += scope("t.project_id")
         # What a review reported is on the review's own row; a finding is
         # listed when an agent, a person or the engine reported it.
         findings = f"""
             SELECT 'finding', e.id, e.event_type, 'findings', e.timestamp, e.project_id, NULL, NULL, e.finding_id,
-                   NULL, NULL, NULL, NULL, NULL, NULL, {text("e.payload_json", "reason")}, NULL, NULL,
+                   NULL, NULL, NULL, NULL, NULL, NULL,
+                   COALESCE({text("e.payload_json", "mandate_why")}, {text("e.payload_json", "reason")}), NULL, NULL,
                    CASE WHEN e.event_type = 'finding.reported' THEN f.reported_by
                         ELSE COALESCE({text("e.payload_json", "by")}, 'human') END, NULL, NULL
             FROM events e JOIN findings f ON f.id = e.finding_id
@@ -130,14 +178,15 @@ class ActivityStore(StoreBase):
               AND NOT (e.event_type = 'finding.reported' AND f.source = 'review') AND """
         params.extend(rule.finding_events)
         findings += scope("e.project_id")
-        # One spelling of the engine, and of a person whose name was not kept.
+        # One spelling of the engine, of the manager, and of a person whose name was not kept.
         shown = _COLUMNS.replace(
             "actor",
-            f"CASE WHEN a.actor IN ({_marks(rule.engine_names)}) THEN 'foreman' "
+            f"CASE WHEN a.actor IN ({_marks(rule.engine_names)}) THEN 'foreman' WHEN a.actor = %s THEN 'manager' "
             f"WHEN lower(a.actor) IN ({_marks(rule.unnamed)}) THEN 'human' ELSE a.actor END AS actor",
         )
-        parts = " UNION ALL ".join((milestones, proposals, runs, by_hand, filed, findings))
-        return f"SELECT {shown} FROM ({parts}) AS a ({_COLUMNS})", [*rule.engine_names, *rule.unnamed, *params]
+        parts = " UNION ALL ".join((milestones, proposals, decisions, mandates, runs, by_hand, filed, findings))
+        names = [*rule.engine_names, rule.manager_actor, *rule.unnamed]
+        return f"SELECT {shown} FROM ({parts}) AS a ({_COLUMNS})", [*names, *params]
 
     def page_activity(
         self,
@@ -158,7 +207,9 @@ class ActivityStore(StoreBase):
 
         ``parts`` keeps the rows of those parts (``domain.activity.PARTS``),
         ``actors`` what one of those did, and ``query`` what is about a task, a
-        finding or a sprint whose key or title holds it.
+        finding or a sprint whose key or title holds it. What the manager
+        decided under a mandate has the mandate (``mandate_id``), on whose
+        behalf it was and, as its detail, why.
         """
 
         feed, params = self._feed_sql(rule, projects)
@@ -188,8 +239,10 @@ class ActivityStore(StoreBase):
                 SELECT a.*, {"COUNT(*) OVER ()" if count else "NULL"} AS matches, t.task_key, t.title AS task_title, f.finding_key, f.title AS finding_title,
                        COALESCE(s.title, a.subject) AS sprint_title
                 {matched} ORDER BY a.at DESC, a.id DESC LIMIT %s OFFSET %s)
-            SELECT m.*, p.name AS project_name, {_checkpoint_sql()} AS checkpoint_json
+            SELECT m.*, p.name AS project_name, {_checkpoint_sql()} AS checkpoint_json,
+                   d.mandate_id, d.on_behalf_of, COALESCE(d.why, m.detail) AS detail
             FROM page m JOIN projects p ON p.id = m.project_id LEFT JOIN sprints s ON s.id = m.sprint_id
+            LEFT JOIN LATERAL ({_MANDATE_OF_ROW}) d ON m.actor = 'manager' AND m.source <> 'proposal'
             ORDER BY m.at DESC, m.id DESC
             """,
             (*params, max(0, int(limit)), max(0, int(offset))),

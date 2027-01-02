@@ -27,6 +27,7 @@ from . import (
     gates,
     gateway,
     holds,
+    manager,
     members,
     monitor,
     notify,
@@ -84,12 +85,16 @@ MANAGER_SESSION_COMMANDS: frozenset[str] = frozenset(
         "proposal create",
         "proposal list",
         "proposal show",
+        # What it is in charge of, and what it decided: never giving, changing
+        # or ending that (ADR manager-in-charge).
+        "manager show",
     }
 )
 
 MANAGER_REFUSAL = (
     "Foreman's manager cannot change project state itself. Propose the change: "
-    "`foreman proposal create <project> --json <file or ->`; a user confirms it."
+    "`foreman proposal create <project> --json <file or ->`. A person confirms it, or it is "
+    "applied at once where a person has put the manager in charge and allowed it."
 )
 
 CLI_DESCRIPTION = (
@@ -120,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     findings.register_finding(subparsers)
     notes.register_note(subparsers)
     proposals.register_proposal(subparsers)
+    manager.register_manager(subparsers)
     worktree.register_worktree(subparsers)
     tokens.register_token(subparsers)
     users.register_user(subparsers)

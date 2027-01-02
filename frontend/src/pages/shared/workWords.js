@@ -79,6 +79,13 @@ const STATES = {
     const why = `a ${kinds.join(" and a ") || "definition"} cannot be used`;
     return { tone: "attention", text: "Held", line: `Held: ${why}`, detail: [work.unusable?.message || upperFirst(why)] };
   },
+  // The project spent what it may in a day while the manager is in charge of it.
+  day_limit: (work) => ({
+    tone: "attention",
+    text: "Held",
+    line: "Held: today's spending limit is reached",
+    detail: [work.day_limit?.message || "Today's spending limit is reached"],
+  }),
   waiting: () => ({ tone: "idle", text: "Waiting" }),
   not_started: () => ({ tone: "idle", text: "Not started" }),
 };

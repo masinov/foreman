@@ -145,7 +145,7 @@ def test_a_sprints_activity_page_lists_runs_and_hand_events(seeded: ForemanStore
     ))
     who = WhoRule(
         user="user", foreman="foreman", user_backends=("human",), user_roles=("human",),
-        engine_backends=("builtin",), builtin_prefix="_builtin:",
+        engine_backends=("builtin",), builtin_prefix="_builtin:", manager="manager", manager_actor="agent:manager",
     )
     rows, total, present = seeded.list_sprint_activity_page(
         "s-p1", limit=10, offset=0, skip_roles=("_builtin:skipped",), skip_outcomes=("skipped",),

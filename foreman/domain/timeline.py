@@ -40,6 +40,10 @@ one kind:
   from no step, a waiver given before the step was recorded, a move made
   from a step no visit of which had started, or after its visit had ended.
 - ``fact``: a fact of no visit (a merge recorded by hand).
+- ``decision``: what the manager decided about the task while it was in
+  charge of the project: what, why, and the mandate with the person on whose
+  behalf it was (ADR manager-in-charge). What came of it stands after it, in
+  the moves, the blocks and the facts, as the manager's.
 
 A visit is the records of one step and one number. Since migration 70 a
 number is never given back, so they are one visit, whatever order a write
@@ -74,6 +78,7 @@ from typing import Any
 from .activity import BUILTIN_PREFIX
 from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, WORKER_SAID, Fact
 from .given import STEP_ADDED, STEP_GIVEN, STEP_SENT
+from .mandates import MANAGER_ACTOR, MandateDecision
 from .merge_requirements import MERGE_GUARD_FACT
 from .transitions import STEP, Transition, commit_of
 
@@ -93,6 +98,7 @@ VISIT = "visit"
 BLOCK = "block"
 MOVE = "move"
 FACT = "fact"
+DECISION = "decision"
 
 #: Where a visit's or a run's start was read from, best first.
 FROM_STEP_STARTED = "step_started"  # the run's workflow.step_started event
@@ -355,6 +361,21 @@ def _fact(fact: Fact) -> dict[str, Any]:
     }
 
 
+def _decision(decision: MandateDecision) -> dict[str, Any]:
+    return {
+        "kind": DECISION,
+        "id": decision.id,
+        "at": decision.at,
+        "actor": MANAGER_ACTOR,
+        "on_behalf_of": decision.on_behalf_of,
+        "operation": decision.kind,
+        "what": decision.what,
+        "why": decision.why,
+        "mandate_id": decision.mandate_id,
+        "proposal_id": decision.proposal_id,
+    }
+
+
 def _merge_guard_summary(fact: Fact) -> dict[str, list[dict[str, Any]]]:
     """Group a ``merge.guard`` fact's requirements by how each was settled.
 
@@ -576,6 +597,7 @@ def build_timeline(
     runs: Iterable[RunOnRecord] = (),
     numbered_since: str | None = None,
     routes: Sequence[Mapping[str, Any]] = (),
+    decisions: Iterable[MandateDecision] = (),
 ) -> dict[str, Any]:
     """The timeline of one task, from its ledger, its instance and its runs (see the module).
 
@@ -588,7 +610,8 @@ def build_timeline(
     another visit's; None reads every number as one visit's. ``routes`` are
     the conditional routes of the instance's pinned workflow
     (``text_conditional_routes``), which name the steps a default route
-    passed over.
+    passed over. ``decisions`` are what the manager in charge decided about
+    the task.
     """
 
     ledger = _Ledger(frozenset(revoked), str(instance["id"]) if instance is not None else None, tuple(routes), _by_id(transitions, facts))
@@ -662,6 +685,8 @@ def build_timeline(
         entries.append((_when(move.at), 0, {"kind": MOVE, **_move(move, ledger)}))
     for block in _blocks(block_facts):
         entries.append((_when(block["at"]), 3, block))
+    for decision in decisions:
+        entries.append((_when(decision.at), 0, _decision(decision)))
 
     entries.sort(key=lambda item: (item[0], item[1]))
     gone = {

@@ -32,13 +32,17 @@ UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "passw
 #: Tables it reads and never changes: the engine's leases (and so its fencing),
 #: where notifications go, and the registry of resources (ADR-0051 decision 9),
 #: changed only by a person. ``foreman engine status`` and ``foreman notify``
-#: show them to a manager.
+#: show them to a manager. And what it was put in charge of, what it decided
+#: under that and what its turns cost: its own limits are never its to write.
 READ_ONLY_TABLES: tuple[str, ...] = (
     "leases",
     "notification_destinations",
     "notification_deliveries",
     "resources",
     "project_resources",
+    "mandates",
+    "mandate_decisions",
+    "manager_turn_costs",
 )
 
 

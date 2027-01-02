@@ -327,6 +327,14 @@ def _gate(at: At) -> dict[str, str]:
 
 DECISION = {"sprint_id": "sprint-1", "conflict_description": "Two tasks change one file.", "suggested_order": []}
 
+MANDATE = {"goal": "Ship it.", "sprint_ids": ["sprint-1"], "until": "finished", "daily_limit_usd": 20}
+
+
+def _in_charge(at: At, body: Any):
+    at.send("POST", "/projects/project-1/mandate", MANDATE)
+    return {}, body
+
+
 #: ``METHOD path`` to what a good request of it is: path parameters beside
 #: ``NAMES``, and a body. A route that is not here is sent an empty body.
 REQUESTS: dict[str, Callable[[At], tuple[dict[str, str], Any]]] = {
@@ -365,6 +373,9 @@ REQUESTS: dict[str, Callable[[At], tuple[dict[str, str], Any]]] = {
     "POST /proposals/{proposal_id}/confirm": lambda at: (
         at.proposal({"kind": "file_task", "title": "Filed"}, {"kind": "cancel_task", "task_id": "task-underway"}), {},
     ),
+    "POST /projects/{project_id}/mandate": lambda at: ({}, MANDATE),
+    "PATCH /projects/{project_id}/mandate": lambda at: _in_charge(at, {"daily_limit_usd": 30}),
+    "POST /projects/{project_id}/mandate/end": lambda at: _in_charge(at, {}),
     "POST /proposals/{proposal_id}/decline": lambda at: (at.proposal({"kind": "file_task", "title": "Filed"}), {}),
     "POST /projects/{project_id}/sprints": lambda at: ({}, {"title": "Next"}),
     "POST /sprints/{sprint_id}/tasks": lambda at: ({}, {"title": "One more"}),

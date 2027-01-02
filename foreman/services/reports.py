@@ -13,6 +13,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..history.blocks import blocked_kind, blocked_kind_counts
+from ..history.day_spending import spent_today
 from ..history.worktree_kept import kept_worktree_of
 from ..definitions.task_workflow import describe_task_workflow
 from ..definitions.workflows import text_conditional_routes
@@ -267,6 +268,8 @@ class ReportService(Service):
             "backend_waits": serialize_backend_waits(engine),
             # The stored roles and workflows that keep it from running anything.
             "unusable_definitions": serialize_unusable(project_unusable(self.store, project)),
+            # What was spent, when the day's limit of its manager in charge keeps steps from starting.
+            "day_limit": spent_today(self.store, project.id, now=now),
             "commands": [
                 {
                     "id": command.id,
@@ -457,6 +460,7 @@ class ReportService(Service):
                 # (FOR-F120); a row written before it may.
                 numbered_since=self.store.migration_applied_at(VISITS_NUMBERED_AT),
                 routes=text_conditional_routes(instance.definition_text) if instance is not None else (),
+                decisions=self.store.list_task_mandate_decisions(task.id),
             ),
         }
 

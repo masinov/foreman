@@ -6,7 +6,7 @@ import json
 import shutil
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -42,10 +42,14 @@ def call_server(
     token: str | None = None,
     *,
     timeout: float = 30.0,
+    marks: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """One request to a Foreman server's API; its JSON answer, or ``ServerRefused``."""
+    """One request to a Foreman server's API; its JSON answer, or ``ServerRefused``.
 
-    headers = {"Accept": "application/json", "X-Foreman-Csrf": "1"}
+    ``marks`` are headers that say more of who asks.
+    """
+
+    headers = {"Accept": "application/json", "X-Foreman-Csrf": "1", **(marks or {})}
     data = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")

@@ -164,7 +164,11 @@ you may do is your role's, and records name you.
   (ADR-0017) remain refused over the API.
 - **An agent's worktree under `.foreman/` or a manager session never acts as
   you,** whatever sign-in file it can read on the machine, with `--db` too: a
-  command you give there yourself with `--db` acts as the server. Nor does a
+  command you give there yourself with `--db` acts as the server. One thing is
+  done with your sign-in: in a terminal you marked as the manager's session
+  (`foreman manager shell`), commands reach the server with it, to read and to
+  propose. The server refuses them anything else, and records what they propose
+  as the manager's ([the manager in charge](the-manager-in-charge.md)). Nor does a
   command that an agent's step, the project's tests, the
   `worktree_setup_command` or a git hook started by Foreman's own git (at a
   worktree's creation, a commit, a merge, a push) starts from any other directory:
@@ -213,7 +217,8 @@ the request says about itself (ADR-0050 §4):
   the dashboard and `foreman ... --json` show the login.
 - **The manager proposes on behalf of the person whose message it answers.**
   The proposal holds that person's id (`on_behalf_of`), and confirming it is
-  the act of whoever confirms.
+  the act of whoever confirms. What the manager applies itself, while a person
+  has put it in charge, is the manager's act on behalf of that person.
 - **Records from before people signed in keep their text** (`human`, an
   operating system user).
 

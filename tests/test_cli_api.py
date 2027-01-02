@@ -54,8 +54,9 @@ def _mount_app(database: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         token: str | None = None,
         *,
         timeout: float = 30.0,
+        marks: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        headers = {"Accept": "application/json", CSRF_HEADER: "1"}
+        headers = {"Accept": "application/json", CSRF_HEADER: "1", **(marks or {})}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         response = client.request(method, BASE + path, json=body, headers=headers)
@@ -539,7 +540,7 @@ def test_script_token_in_env_works_remotely_and_cannot_decide_gates(
     assert "token" in err or "not" in err
 
 
-def test_worktree_and_manager_session_never_use_credentials_file(
+def test_worktree_and_manager_turn_never_use_credentials_file(
     database: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     env = _setup_workspace(database, tmp_path)
@@ -553,10 +554,16 @@ def test_worktree_and_manager_session_never_use_credentials_file(
     assert main(["projects"]) == 1
     assert "worktree or sandbox" in capsys.readouterr().err
 
-    # Inside a manager session: refuses to use credentials.toml
+    # A turn of the dashboard's manager: refuses to use credentials.toml
     monkeypatch.chdir(tmp_path)
+    args = type("Args", (), {"db": None})()
     monkeypatch.setenv("FOREMAN_MANAGER_SESSION", env["alpha"].id)
-    assert cli_remote.resolve_api_client(type("Args", (), {"db": None})()) is None
+    monkeypatch.setenv("FOREMAN_MANAGER_TURN", "turn-1")
+    assert cli_remote.resolve_api_client(args) is None
+
+    # A terminal a person marked themselves uses it, and says what it is with every request.
+    monkeypatch.delenv("FOREMAN_MANAGER_TURN")
+    assert cli_remote.resolve_api_client(args).manager_of == env["alpha"].id
 
 
 @pytest.mark.parametrize(

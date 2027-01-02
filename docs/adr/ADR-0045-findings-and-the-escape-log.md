@@ -519,6 +519,11 @@ confirms the proposal decides them, and is named on the record. The manager
 still decides none itself, a policy that confirms a proposal decides none, and
 a duplicate, a severity and an undo cannot be proposed.
 
+*Amended 2027-01-02 (FOR-419):* while a person has put the manager in charge
+of the project ([the manager in charge](ADR-0067-manager-in-charge.md)), what it
+proposes to accept or decline is decided at once, by the manager and under
+its own name.
+
 The Backlog page gets a second tab, Findings. "Needs you" has one line per
 project counting its undecided S1 and S2 findings. S3 and S4 findings never
 ask for attention; the tab counts them.

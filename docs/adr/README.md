@@ -100,3 +100,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0064 | The Plan's Checks Are In The Test Report As Passed | accepted |
 | ADR-0065 | The Plan's Checks Fail Before The Work Starts | accepted |
 | ADR-0066 | What Is Done On A Copy Of The Database Stays In The Copy | accepted |
+| ADR-0067 | A person puts the manager in charge, and Foreman holds it to what they allowed | accepted |

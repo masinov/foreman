@@ -1,12 +1,12 @@
-"""Proposals: changes the manager proposes and a person confirms (ADR-0022)."""
+"""Proposals: changes the manager proposes, and a person confirms or a mandate lets through (ADR-0022)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
-from ...manager.proposals import PROPOSAL_PAGE_LIMIT
+from ...manager.proposals import MANAGER_SESSION_HEADER, PROPOSAL_PAGE_LIMIT
 from ..context import MAX_PAGE_LIMIT, ApiContext, read_json_body, split_values
 from ..schemas import RequestedBy, body_as
 
@@ -31,9 +31,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     @router.post("/projects/{project_id}/proposals", status_code=201)
     def create_proposal(
-        project_id: str, data: dict[str, Any] = Depends(read_json_body)
+        project_id: str, request: Request, data: dict[str, Any] = Depends(read_json_body)
     ) -> dict[str, Any]:
-        return with_api(lambda api: api.proposals.create_proposal(project_id, document=data))
+        by_manager = request.headers.get(MANAGER_SESSION_HEADER) is not None
+        return with_api(
+            lambda api: api.proposals.create_proposal(project_id, document=data, by_manager=by_manager)
+        )
 
     @router.get("/proposals/{proposal_id}")
     def get_proposal(proposal_id: str) -> dict[str, Any]:
