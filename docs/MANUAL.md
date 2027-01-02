@@ -3521,6 +3521,8 @@ event. Triggers:
 | `definitions_unusable` | a stored role or workflow cannot be used, so nothing runs for the project until it is corrected |
 | `sprint_resolved` | a sprint finishes and the engine stops (supervised/directed handoff, or no further work) |
 | `day_limit` | the project spent what it may in a day while the manager is in charge; told once for each day and limit |
+| `ci_failed` | CI failed on a commit of the default branch; told once for each commit |
+| `ci_unread` | CI of the default branch could not be read for an hour; told once until it is read again |
 
 The dashboard (or an operator) calls
 `POST /api/projects/{id}/meta/supervise` with `{ "event_id": ... }`. The engine
@@ -3586,6 +3588,22 @@ foreman manager shell <project> [--print]             # a terminal to run `claud
 
 Auto-invocation policy (poll-and-call vs. a human button) is a frontend/ops
 concern — the backend only provides the endpoint.
+
+### CI on the default branch
+
+Merges rest on Foreman's own test step, so CI can fail on the default branch
+unnoticed. For a project whose remote is at github.com, its resident engine
+reads what CI said of each commit it sees pushed there, and tells a person when
+it failed. No task waits for it, and it proves nothing for a task.
+[CI on the default branch](guide/ci-on-the-default-branch.md) says what is
+read, how often, how to switch it off and how to name a token.
+
+```bash
+foreman ci show <project> [--limit N] [--json]   # whether CI passes, what waits, and the last commits; asks no forge
+foreman ci aside <project> [--commit <sha>] [--reason "..."]   # the failure no longer waits for a person; it stays on record
+```
+
+`foreman config <project>` says the same in a line, or why CI is not read.
 
 ---
 
@@ -3714,6 +3732,8 @@ done:
 | a sprint with no task left to run, left open for a person | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint complete <sprint>`, or the sprint's page |
 | a sprint Foreman finished (`sprint_completion = "auto"`) with no sprint after it | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint add <project> ...`, or the project's page |
 | work an agent filed, waiting for triage | `engine.attention_needed` (`triage`) | `foreman backlog list <project>`, or the task's page |
+| CI failed on a commit of the default branch: the commit, the tasks merged with it and the jobs that failed | `engine.attention_needed` (`ci_failed`) | a later pass ends it; `foreman ci aside <project>`, or the project's page |
+| CI of the default branch could not be read for an hour | `engine.attention_needed` (`ci_unread`) | `foreman ci show <project>`, which says why, or the project's settings |
 
 A block a person made (`foreman task block`) and the engine waiting out a
 backend's usage window are not announced: nobody else needs telling. One
@@ -3731,7 +3751,8 @@ Answer: foreman task unblock FOR-12, or https://foreman.example.org/dashboard/ta
 ```
 
 and the same in fields: `moment` (`task_blocked`, `human_gate`, `question`,
-`sprint_resolved`, `new_code_refused`, `definitions_unusable`, `triage`, `task_completed`), `reason`, and `answer`
+`sprint_resolved`, `new_code_refused`, `definitions_unusable`, `triage`, `ci_failed`, `ci_unread`, `task_completed`),
+`reason`, and `answer`
 (`command`, `page`, `url`), beside `summary`, `project`, `task` and the whole
 `event`. No free text leaves as it was written: the reason, a question, a
 task's title and every text of the event have what reads as a secret hidden
@@ -4056,6 +4077,8 @@ not name, is refused.
 | `path_groups` | `{}` | named groups of path patterns, for the routes' facts `changed:<group>` (any changed path is in the group) and `changed_only:<group>` (every changed path is in the listed groups): `{"<name>": ["<pattern>", ...]}`, such as `{"frontend": ["frontend/**"], "docs": ["docs/**", "*.md"]}`. A pattern is gitignore-style and relative to the repository: one with no `/` except a trailing one (`*.md`, `docs/`) matches at any depth; one with a `/` at its start or in its middle is anchored at the root (`docs/*.md`); a trailing `/` matches a directory only (`docs/` is everything under any `docs` directory, not a file named `docs`); `**` crosses directories; a directory matches everything under it. No leading `/` or `~`, no `..`, no `!`, no `./`, `//` or `/./`, and no `[[:class:]]`: a pattern is refused when the setting is saved, not when it is first used. A path in no group counts for none, so it defeats `changed_only:`. Not host-level |
 | `adr_dir` | `docs/adr` | the folder whose decisions are numbered when a task merges (ADR-0040): a branch writes `<adr_dir>/new-<slug>.md`; the merge commit renames it to `ADR-NNNN-<slug>.md` (next free number), sets the number in its title line, rewrites references to it in documents (code names it `ADR <slug>`, and code that names the file goes back to the developer at the test step) and regenerates the folder's `README.md` index from each ADR's title and status (the hand-written part above the list is kept). A merge that would leave two ADRs with one number is refused, naming the files. Empty, or no such folder: left alone |
 | `merge_push_remote` | `""` | name of the git remote the default branch is pushed to after each merge (for example `origin`). Empty: merges stay on this machine. A push that fails is recorded (`engine.push_failed`) and the merge stands |
+| `read_ci` | `true` | what CI said of the default branch's commits is read from the forge the repository's remote is at, and a failure is told to a person. Only github.com is read; `foreman config <project-id>` says why where nothing is. `false` switches it off (`docs/guide/ci-on-the-default-branch.md`) |
+| `ci_token_env` | `""` | the name of the variable, in the environment of the server's engines, that holds the token CI is read with: a private repository needs one. Never the token itself: a value that looks like one is refused. Agents' steps do not get the variable. Host-level |
 | `worktree_setup_timeout_seconds` | `1800` | wall-clock cap for `worktree_setup_command`; `0` disables the timeout |
 | `completion_guard_enabled` | `true` | enforce the merge proof gate |
 | `merge_approval` | `auto` | `auto` or `human`: whether the `merge_approval` gate needs a person (§14) |
@@ -4232,7 +4255,7 @@ whole of it):
   API or the Settings screen (they answer **403** and are shown read-only):
   `worktree_setup_command`, `worktree_root`,
   `worktree_link_paths`, `context_dir`, `merge_push_remote`,
-  `agent_env_passthrough`. Set them
+  `agent_env_passthrough`, `ci_token_env`. Set them
   on the server's machine with
   `foreman config <project-id> --set <key>=<value>`, signed out or with the
   database's address named: signed in, the command goes through the API. A role's `backend` and
@@ -4282,6 +4305,7 @@ filed each task.
 | `DELETE /api/projects/{id}/meta/session` | clear the manager session; declines the proposals still waiting (`declined_proposals`) |
 | `GET /api/projects/{id}/proposals` | the manager's proposals, newest first (`state`, `limit`, `offset`) |
 | `GET /api/projects/{id}/mandate` · `POST` · `PATCH` · `POST .../mandate/end` | who put the manager in charge, until when, today's spending and what it decided (`limit`); put it in charge, change it, end it (an owner or an administrator) |
+| `GET /api/projects/{id}/ci` · `POST .../ci/aside` | what CI said of the default branch's last commits (`limit`), what waits, or why it is not read; put the failures aside up to `commit` (`reason`) |
 | `GET /api/proposals/{id}` · `POST /api/proposals/{id}/confirm\|decline` | read, apply or decline one proposal |
 | `POST /api/projects/{id}/meta/supervise` | run one supervision turn from an attention event |
 | `GET/POST /api/projects/{id}/gates` · `PATCH /api/gates/{id}` | human gates |

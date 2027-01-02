@@ -195,6 +195,13 @@ CI checks on a task's branch. The design, its build tasks and the questions for
 the owner are in `docs/proposals/2026-12-24-releases-and-deployment.md`. Nothing
 of it is built before the owner answers and an ADR records the answers.
 
+Landed (FOR-382), the smaller step before it: Foreman reads what CI said of the
+default branch at GitHub and tells a person when it failed
+([ADR](adr/new-ci-on-the-default-branch.md),
+[guide](guide/ci-on-the-default-branch.md)). Reading is a part of its own
+(`foreman/forge`), which the connection to a forge takes over. Still to come there:
+GitLab, and everything that writes.
+
 ### Stage 9 — memory
 
 Lessons from reviews and failed attempts fed back into a project's

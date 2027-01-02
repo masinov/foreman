@@ -231,6 +231,8 @@ class CommandLineTests(SurfaceCase):
         with self.assertRaisesRegex(SettingsError, "never sent to a forge"):
             ProjectSettings.from_raw({"ci_token_env": "FOREMAN_DB"})
         self.assertEqual(self.store.get_project("shop").settings["ci_token_env"], "SHOP_FORGE_TOKEN")
+        self.assertEqual(self.run_cli("config", "shop", "--set", "ci_token_env=")[0], 0)
+        self.assertIn("without a token", self.run_cli("config", "shop")[1])
         self.assertEqual(self.run_cli("config", "shop", "--set", "read_ci=false")[0], 0)
         self.assertIn("it is switched off", self.ci()["words"])
 

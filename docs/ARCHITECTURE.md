@@ -49,12 +49,12 @@ of `foreman/` belongs to no layer and fails the check.
 |---|---|---|
 | entry | `__main__`, `cli/` | |
 | HTTP | `api/`: `app`, `routers/` (one module per resource), `schemas`, `context`, `streaming`, `guard` (browser-origin defences), `assets` (the frontend bundle), `runtime` (bind, security posture, the server) | |
-| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `notes`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
+| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `notes`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`, `ci`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
 | manager | `manager/`: `agent` (a manager turn, its session and history), `proposals`, `alone` (what it decides while in charge), `planning`, `digest` | |
 | engine | `engine/` | Orchestrator, Workflow Engine |
-| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`, `notes`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
+| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`, `notes`, `ci`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
 | history | `history/`: `RunRecords`, the one writer of runs and events, and the JSON-lines process log | |
-| parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `notice`, `transport`, `delivery`), `runner/` | Role System; Agent Runner |
+| parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `notice`, `transport`, `delivery`), `runner/`, `forge/` (`address`, `reading`, `github`: what CI said, read from the forge) | Role System; Agent Runner |
 | store | `store/` | |
 | domain | `domain/`, `data/` | |
 
@@ -2168,7 +2168,12 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   sprints (`sprint_completion` is not `auto`). It has no task, carries
   `task_counts`, and its `since` is the sprint's last `engine.sprint_ready`
   record, else its start. The page finishes it with `PATCH /sprints/{id}`
-  (`completed`), which tags it as the sprint page's Finish sprint does. `since` is the end of the task's last run (what parked it),
+  (`completed`), which tags it as the sprint page's Finish sprint does.
+  `ci_failed` is one line for a project CI fails in on the default branch, while `read_ci` is on: it has no
+  task of its own, `count` is how many failed commits wait, and `ci` is the last of them (`commit`, `branch`,
+  `jobs` with `name` and `url`, `tasks` merged with it, and `red_since`, the commit CI has failed since). The page
+  puts it aside with `POST /projects/{id}/ci/aside`, and its `since` is when the failure was read.
+  For a task, `since` is the end of its last run (what parked it),
   or its creation for filed work never run. A constant number of queries
   whatever the number of projects or tasks.
 - `GET /activity` and `GET /projects/{id}/activity` are what the dashboard's Projects
@@ -2190,7 +2195,8 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   step of a project the reader does not see is there without its name, on this server too.
 - `GET /projects/{id}/default-branch` (`services/default_branch.py`): the branch and
   `tests`, the last commit of it that Foreman tested (a merge's or a sprint check's), with
-  how many commits followed; null when there is none.
+  how many commits followed; null when there is none. `ci` is what CI says of the branch on the
+  forge (`services/ci.py`), in a state and a sentence, or why it is not read.
 - `GET /spend?since=<time>` (repeatable): what the steps that ended since each moment cost.
 - `GET /milestones` and `GET /projects/{id}/milestones` return `milestones`
   filtered by `kind` (repeatable or comma-separated): what happened to a
@@ -2593,6 +2599,37 @@ applied at once where they allowed it, under its own name.
   `cli/manager.py`: the same four acts and the reading, for the dashboard and
   the command line.
 
+### CI of the default branch (`docs/adr/new-ci-on-the-default-branch.md`)
+
+Foreman reads what CI said of the commits the remote's default branch had, and
+tells a person when it failed. It is beside the engine and proves nothing for a
+task.
+
+- `foreman/forge/`: `read_address` (which repository a remote's address names, or
+  why it cannot be read), `CiReader` (the two things a forge is asked, each one
+  request) and `ForgeError`, and `GitHub`, the one reader there is. It knows nothing
+  of projects or the database. The connection to a forge that the proposal for
+  releases plans takes over here.
+- `foreman/domain/ci.py`: the record, and the rules: what a commit's runs come to
+  (`judge`: `passed`, `failed`, `none`, or more to wait for), how often to ask, and
+  `outside_text`, which every name from a forge goes through.
+- `foreman/engine/ci_source.py`: where a project's CI is read, or why not, from its
+  settings and its repository alone. The watcher, the services and the command line
+  say it from here.
+- `foreman/engine/ci_watch.py` (`CiWatch`): a thread with a store of its own that
+  a project's resident engine starts and ends. Every 15 seconds it looks at the
+  remote-tracking ref, and asks the forge only while a commit has no final result.
+  The engine waits for nothing in it. On a copy of the database it does nothing.
+- `foreman/store/ci.py` (`CiStore`, migration 89): `ci_commits`, `ci_readings`, and
+  the server's allowance of requests (`forge_allowances`, `forge_requests`), counted
+  over every project and engine before a request is sent.
+- `foreman/mutations/ci.py`, `services/ci.py`, `api/routers/ci.py`, `cli/ci.py`: a
+  person puts a failure aside, and what CI says for the dashboard and the command
+  line.
+- The token is in the variable `ci_token_env` names. `settings_of` notes that name
+  (`domain/childenv.keep_from_children`), and no process that runs an agent's code
+  gets the variable.
+
 The current implementation debt in this area is explicit:
 
 - the committed built frontend assets must stay synchronized with the source
@@ -2684,7 +2721,9 @@ The current CLI watch baseline now includes:
   (`foreman/notifications.py`, ADR-0015): the orchestrator maps
   policy-stamped events to one idempotent row per enabled destination, while a
   worker sends due rows outside task execution. Webhook secrets are
-  environment references, retries are bounded and persisted, and an exhausted
+  environment references, a delivery is claimed before it is sent, so that two
+  workers (the engine's, and the one of the thread that reads CI) send it once,
+  retries are bounded and persisted, and an exhausted
   delivery emits `notification.failed` without changing the originating task
   outcome.
   What a notice says is `foreman/notifications/notice.py`: the task (or
