@@ -377,9 +377,10 @@ Elsewhere, how a command chooses, first match first:
 1. **An address is named** with `--db`, `$FOREMAN_DATABASE_URL` or `$FOREMAN_DB`:
    it works directly on that database, signed in or not. Signed in, it acts as
    you, except under `.foreman/` or in a manager's session.
-2. **It runs under `.foreman/`** (a task's worktree or a sandbox) or in a
-   manager's session: it never uses your sign-in, nor `FOREMAN_TOKEN`. Under
-   `.foreman/` it is refused.
+2. **It runs under `.foreman/`** (a task's worktree or a sandbox) or in a turn
+   of the manager's chat: it never uses your sign-in, nor `FOREMAN_TOKEN`. Under
+   `.foreman/` it is refused. A terminal marked as the manager's session
+   (`foreman manager shell`) uses your sign-in only to read and to propose.
 3. **It is in the first table and you are signed in**, or `FOREMAN_TOKEN` is
    set: it goes through the API, on the server's machine too.
 4. **Otherwise** it opens the database `foreman db setup` configured on this
@@ -3519,6 +3520,7 @@ event. Triggers:
 | `new_code_refused` | Foreman's own code changed and its engine cannot start with it, so it goes on with the old code |
 | `definitions_unusable` | a stored role or workflow cannot be used, so nothing runs for the project until it is corrected |
 | `sprint_resolved` | a sprint finishes and the engine stops (supervised/directed handoff, or no further work) |
+| `day_limit` | the project spent what it may in a day while the manager is in charge; told once for each day and limit |
 
 The dashboard (or an operator) calls
 `POST /api/projects/{id}/meta/supervise` with `{ "event_id": ... }`. The engine
@@ -3565,6 +3567,22 @@ in order in one transaction, as you; if one is refused because the project
 moved on, nothing is applied and the proposal is marked `failed` with the
 reason. In the dashboard a proposal appears as a card in the manager side bar
 with **Not now** and **Confirm**.
+
+### The manager in charge
+
+An owner of a project or an administrator can put the manager in charge of it,
+for a goal, until a time and up to a daily cost. It then decides some things at
+once, under its own name, and asks for the rest.
+[The manager in charge](guide/the-manager-in-charge.md) says which.
+
+```bash
+foreman manager charge <project> --goal "..." --sprint <sprint-id> [--sprint ...] \
+  --until <time|finished> --daily-limit <dollars>
+foreman manager show <project> [--limit N] [--json]   # the terms, today's spending, what it decided and why
+foreman manager change <project> [--goal ...] [--sprint ...] [--until ...] [--daily-limit ...]
+foreman manager end <project> [--reason "..."]
+foreman manager shell <project> [--print]             # a terminal to run `claude` in, under the same mandate
+```
 
 Auto-invocation policy (poll-and-call vs. a human button) is a frontend/ops
 concern — the backend only provides the endpoint.
@@ -3904,6 +3922,7 @@ task blocks and a gate event fires:
 | `cost_limit_per_task_usd` | `gate.cost_exceeded` (scope task) |
 | `cost_limit_per_sprint_usd` | `gate.cost_exceeded` (scope sprint) |
 | `time_limit_per_task_ms` | `gate.time_exceeded` |
+| the day's limit of the manager in charge (`foreman manager charge --daily-limit`, no setting) | `gate.day_limit_reached` (scope day): no step starts until tomorrow or until a person raises it; no task blocks, and a step under way finishes |
 | `runner_max_cost_usd` | lowers the per-run ceiling a role sets (`[completion] max_cost_usd`); the lower of the two is passed to Claude Code as `--max-budget-usd`, which stops the run when it is reached |
 
 > Third-party Anthropic-compatible endpoints usually report
@@ -4262,6 +4281,7 @@ filed each task.
 | `GET /api/projects/{id}/meta/history` | paginated chat history (`limit`/`before`/`has_more`) |
 | `DELETE /api/projects/{id}/meta/session` | clear the manager session; declines the proposals still waiting (`declined_proposals`) |
 | `GET /api/projects/{id}/proposals` | the manager's proposals, newest first (`state`, `limit`, `offset`) |
+| `GET /api/projects/{id}/mandate` · `POST` · `PATCH` · `POST .../mandate/end` | who put the manager in charge, until when, today's spending and what it decided (`limit`); put it in charge, change it, end it (an owner or an administrator) |
 | `GET /api/proposals/{id}` · `POST /api/proposals/{id}/confirm\|decline` | read, apply or decline one proposal |
 | `POST /api/projects/{id}/meta/supervise` | run one supervision turn from an attention event |
 | `GET/POST /api/projects/{id}/gates` · `PATCH /api/gates/{id}` | human gates |
@@ -4366,7 +4386,8 @@ Events are the append-only truth of what happened. Families:
   (§25), on a synthetic `intake` run. Carries the `source` object, the task
   key, the sprint it landed in, and the filing token's `token_id` and
   `token_name` — never the secret.
-- **`gate.*`** — `cost_exceeded`, `time_exceeded`.
+- **`gate.*`** — `cost_exceeded`, `time_exceeded`, `day_limit_reached`.
+- **`mandate.*`** — `given`, `changed`, `ended` (the manager put in charge; never pruned).
 - **`signal.*`** — agent-emitted signals the engine consumes: `task_created`,
   `blocker`, `finding`, `resource`, `note`, `note_wrong`; `invalid` (with `signal` and
   `reason`), `rejected`.

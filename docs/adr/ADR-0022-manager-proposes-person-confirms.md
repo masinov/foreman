@@ -365,3 +365,17 @@ as before.
    the workers' steps: on Postgres, `answer_question` could not have been
    proposed at all. The check reads the lease instead (`Mutations(dry_run=True)`)
    and still refuses a task an engine is running. Confirming takes the hold.
+
+## Amendment, 2027-01-02: a person may say beforehand which proposals need no confirmation (FOR-419)
+
+The title of this decision, "the manager proposes, a person confirms", holds until a person puts the manager in charge
+of a project ([the manager in charge](new-manager-in-charge.md)). While that mandate runs:
+
+1. **The manager still only proposes.** There is no second way to change anything, and the vocabulary is the same.
+2. **A proposal whose operations are all allowed is applied at once,** by Foreman, in the transaction that judges it.
+   One with any other operation waits for a person, whole, and says which operation made it wait and why.
+3. **It is not recorded as confirmed by a person.** `state` is `confirmed`, `decided_by` is `agent:manager`,
+   `on_behalf_of` the person who gave the mandate, and `mandate_id` the mandate.
+4. **A person may still confirm or decline what waits,** and is then the one on record, as before.
+
+Without a mandate, after its end, and when the person who gave it lost the right, every proposal waits for a person.

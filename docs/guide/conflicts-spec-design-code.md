@@ -87,6 +87,11 @@ were then.
   bar or with `foreman proposal confirm`, and the CLI refuses every other
   state change inside a manager session. The session still has a shell, so
   this is enforced at the CLI boundary, not sandboxed.
+- The design says of the manager that it proposes changes and that nothing
+  happens until the person confirms. Since 2027-01-02 a person can put it in
+  charge of a project, and what they allowed is then applied without a
+  confirmation, under the manager's name (the owner, 2027-01-02;
+  `docs/adr/new-manager-in-charge.md`). Without that the design holds.
 - `AGENTS.md` named `docs/mockups/foreman-mockup-v6.html` as the UI
   authority. On 2026-11-12 the owner agreed a new design and said it was
   ready for implementation; `docs/design/dashboard-v7/` is now the UI

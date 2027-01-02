@@ -242,8 +242,17 @@ the scope and who (the level and the actor of each). A block replaced by
 another ends with `how: replaced`; an end with no start on record (a block
 made before FOR-273) has `started: null`.
 
+## What the manager decided
+
+While a person has put the manager in charge of the project
+([the manager in charge](the-manager-in-charge.md)), each thing it decided
+about the task is an entry of its own (`decision`): what it did, why, the
+person on whose behalf, the mandate and the proposal. What came of it, a
+move, a block, a gate's decision or an answer, stands where it always does
+and names `agent:manager`, never the person.
+
 ## The order
 
 Entries are ordered by time: a visit by its start, a block by its start, a
-move or a fact by its own. At the same instant a move comes before the
-visit it leads to.
+move, a fact or a decision by its own. At the same instant a move comes
+before the visit it leads to, and a decision before what came of it.

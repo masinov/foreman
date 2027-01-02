@@ -50,7 +50,7 @@ of `foreman/` belongs to no layer and fails the check.
 | entry | `__main__`, `cli/` | |
 | HTTP | `api/`: `app`, `routers/` (one module per resource), `schemas`, `context`, `streaming`, `guard` (browser-origin defences), `assets` (the frontend bundle), `runtime` (bind, security posture, the server) | |
 | services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `notes`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
-| manager | `manager/`: `agent` (a manager turn, its session and history), `proposals`, `planning`, `digest` | |
+| manager | `manager/`: `agent` (a manager turn, its session and history), `proposals`, `alone` (what it decides while in charge), `planning`, `digest` | |
 | engine | `engine/` | Orchestrator, Workflow Engine |
 | changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`, `notes`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
 | history | `history/`: `RunRecords`, the one writer of runs and events, and the JSON-lines process log | |
@@ -1496,7 +1496,9 @@ their session. `docs/guide/signing-in.md` is the operator's page.
   `/api/v1` HTTP mode (`ApiClient` over `worker/http.py`'s `call_server`) when
   signed in (`credentials.toml` or `FOREMAN_TOKEN`) and no explicit database
   address (`--db`, `FOREMAN_DATABASE_URL`, `FOREMAN_DB`) is passed, never
-  inside a manager session or a `.foreman/` worktree. `cli/common.py`'s
+  inside a turn of the manager's chat or a `.foreman/` worktree. A terminal
+  marked as the manager's session sends the header that says so, and the
+  server takes nothing from it but reading and proposing (`api/app.py`). `cli/common.py`'s
   `read_or_print(..., api_read=...)` and each CLI module route user-facing
   commands over HTTP with no database address; `api/routers/reports.py` serves
   `ReportService` reports (visibility-filtered in `ReportService.projects` and
@@ -2171,7 +2173,9 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   whatever the number of projects or tasks.
 - `GET /activity` and `GET /projects/{id}/activity` are what the dashboard's Projects
   and Activity show: the milestones below, the runs of steps, what a person did to a
-  task, tasks filed, findings reported and decided, and plans proposed, newest first.
+  task, tasks filed, findings reported and decided, plans proposed, and what the manager in
+  charge decided (one row for each operation, with `mandate_id`, `on_behalf_of` and why, in
+  place of the records it left), newest first.
   One SQL union (`foreman/store/activity.py`) under one rule of what is listed and in
   which part (`foreman/domain/activity.py`, `FEED`); `services/activity.py` adds a merge's
   commit and a sprint's checkpoint. Every item has `actor`: a person's name, `manager`,
@@ -2556,6 +2560,38 @@ leaves, and the names of what it names as they were.
   process) only `MANAGER_SESSION_COMMANDS` run; everything else is refused
   with a sentence saying to propose. `FOREMAN_DB` points the session's
   commands at the dashboard's database.
+
+### The manager in charge (`docs/adr/new-manager-in-charge.md`)
+
+A person can put the manager in charge of a project. What it proposes is then
+applied at once where they allowed it, under its own name.
+
+- `foreman/domain/mandates.py`: the mandate, a decision under it, the day and
+  its spending, and the mark (`decided_under`, `mandate_mark`) that
+  `EventStore.save_event` adds to every event written while one is applied.
+- `foreman/store/mandates.py` (`MandateStore`, migration 88): `mandates` (one
+  running for a project, held by a unique index), `mandate_decisions` (one for
+  each operation applied) and `manager_turn_costs`.
+- `foreman/mutations/mandates.py`: giving, changing and ending one, and
+  `end_if_over`, `end_what_is_over` and `end_mandates_without_right`, which end
+  one that is past its time, whose work is finished, or whose giver lost the
+  right. Removing a member, changing a role and disabling a person call the
+  last in their own transaction.
+- `foreman/manager/alone.py`: which kinds of operation it decides alone
+  (`ALONE`, with a rule each) and which ask (`ASKS`).
+- `Proposals.settle` (`foreman/manager/proposals.py`): one transaction that
+  holds the mandate's row, judges each operation and applies it, or takes
+  everything back and keeps what made the proposal wait. Called by
+  `foreman proposal create` in a marked terminal, by `POST
+  /projects/{id}/proposals` with the header `X-Foreman-Manager-Session`, and by
+  the dashboard's server for a turn of its chat, whose database login may not
+  apply anything (`manager/agent.py`).
+- `foreman/engine/day_limit.py` and `foreman/history/day_spending.py`: the
+  day's limit, read by the engine's pass before it starts a task or a sprint's
+  check, and by the workflow runner before each step, where the task is parked.
+- `foreman/services/mandates.py`, `api/routers/mandates.py`,
+  `cli/manager.py`: the same four acts and the reading, for the dashboard and
+  the command line.
 
 The current implementation debt in this area is explicit:
 

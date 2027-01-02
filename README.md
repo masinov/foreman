@@ -309,7 +309,10 @@ supervision turn through the persisted manager session; the turn is flagged
 `origin="supervision"` and replayed events are rejected with 409. The manager
 never changes state itself (ADR-0022): it proposes with
 `foreman proposal create`, and a person confirms in the side bar or with
-`foreman proposal confirm <id>`.
+`foreman proposal confirm <id>`. A person can put it in charge of a project,
+for a goal, until a time and up to a daily cost; what they allowed is then
+applied at once, under its own name (`foreman manager charge`,
+[the manager in charge](docs/guide/the-manager-in-charge.md)).
 
 ## Event retention
 

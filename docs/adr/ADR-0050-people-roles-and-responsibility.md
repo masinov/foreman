@@ -293,3 +293,21 @@ Each is a slice that leaves Foreman working.
 - The spec (`docs/specs/engine-design-v3.md`) describes a single operator. It
   is revised when slice 2 lands, and the difference is recorded in
   `docs/guide/conflicts-spec-design-code.md` until then.
+
+## Amendment, 2027-01-02: what the manager may decide, and under whose name (FOR-419)
+
+Section 4 says that an agent has no more rights than the person it acts for, that a gate is decided by a person, and
+that no agent records a decision under a person's name. All three hold. What changes is that one agent may decide some
+things ([the manager in charge](new-manager-in-charge.md)):
+
+- **An owner or an administrator may put the manager in charge of a project,** and it then decides alone what that
+  decision names: the order, retries, agents' questions about how the work is done, findings, and starting the sprints
+  it was given. Every other agent decides nothing, as before.
+- **It decides under its own name.** The record holds `agent:manager`, with the person who put it in charge in
+  `on_behalf_of`, the mandate and the reason. Nothing it decided names the person as the one who decided.
+- **It approves no gate.** It may send work back from one, which passes nothing. Approving, and accepting what a check
+  refused, stay with a person who is signed in.
+- **It has no more rights than the person who gave the mandate.** When that person stops being an owner or an
+  administrator, or is disabled, the mandate ends in the same transaction.
+- **Giving, changing and ending a mandate** are for an owner of the project or an administrator, signed in themselves.
+  The manager, an agent and a script's token are refused.
