@@ -104,6 +104,7 @@ class MutationBase:
         now: Callable[[], datetime] | None = None,
         proposal_id: str | None = None,
         defer_side_effects: bool = False,
+        dry_run: bool = False,
         person: Person | None = None,
         on_behalf_of: str | None = None,
         decides_gates: bool = True,
@@ -122,6 +123,9 @@ class MutationBase:
         self.role = role
         self.proposal_id = proposal_id
         self.defer_side_effects = defer_side_effects
+        #: True when the caller rolls back whatever is written (a proposal being
+        #: checked): a task's hold is then looked at, never taken.
+        self.dry_run = dry_run
         self.deferred: list[Callable[[], str | None]] = []
         self._now = now or (lambda: datetime.now(timezone.utc))
 
@@ -179,9 +183,13 @@ class MutationBase:
         return person.id
 
     def _inherited_responsible(self, source: Task | None) -> str | None:
-        """The responsible person derived work takes from the task it came from."""
+        """The responsible person derived work takes from the task it came from.
 
-        if source is None:
+        Nobody in a dry run: its task is rolled back, and the manager's
+        session login does not read the people.
+        """
+
+        if source is None or self.dry_run:
             return None
         person = self._of_project(source.responsible_id, source.project_id)
         return person.id if person is not None else None
@@ -421,6 +429,7 @@ class MutationBase:
                 holder_id=holder or self._who(),
                 read=read,
                 ignore_left_runs=ignore_left_runs,
+                dry_run=self.dry_run,
             )
         except FencedWriteError as exc:
             raise MutationError(

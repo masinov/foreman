@@ -3,15 +3,20 @@ import { proposalOutcome, proposalRows } from "./proposalWords";
 const names = {
   tasks: {
     t1: { key: "FOR-1", title: "One" },
+    asks: { key: "FOR-3", title: "Three", question: { question: "Which store holds it?", options: ["Postgres", "A file"], step: "develop" } },
     t2: { key: "FOR-2", title: "Two", gate: { step: "merge_approval", policy: "merge_approval", approve_to: "merge", deny_to: "develop" } },
     // Created by the same proposal, named by its ref.
     schema: { key: null, title: "Schema", new: true },
   },
+  findings: { f1: { key: "FOR-F1", title: "It breaks" }, f2: { key: "FOR-F2", title: "It lies" } },
   sprints: { s1: { title: "Sprint 1" }, s2: { title: "Sprint 2" }, next: { title: "Sprint 3", new: true } },
 };
 
 const rows = (operations, leaves = []) =>
-  proposalRows({ operations, leaves, names }).map(({ term, task, text, quiet }) => [term, task ? `${task.key} ${task.title}` : null, text ?? null, Boolean(quiet)]);
+  proposalRows({ operations, leaves, names }).map(({ term, task, finding, text, quiet }) => {
+    const named = task || finding;
+    return [term, named ? `${named.key} ${named.title}` : null, text ?? null, Boolean(quiet)];
+  });
 
 describe("a proposal in words", () => {
   it.each([
@@ -70,6 +75,37 @@ describe("a proposal in words", () => {
     ],
     [{ kind: "approve_gate", task_id: "t1" }, [["Approve", "FOR-1 ", "One", false]]],
     [{ kind: "approve_gate", task_id: "t2" }, [["Approve", "FOR-2 ", "the merge", false], ["Then", null, "Merge, when the engine runs", false]]],
+    [
+      { kind: "answer_question", task_id: "asks", about: "work", option: 2, question_run_id: "r1" },
+      [
+        ["Answer", "FOR-3 Three", null, false],
+        ["Question", null, "Which store holds it?", false],
+        ["With", null, "Option 2: A file", false],
+        ["About", null, "how the work is done", false],
+      ],
+    ],
+    [
+      { kind: "answer_question", task_id: "asks", about: "product", option: 1, text: " Version 16. " },
+      [
+        ["Answer", "FOR-3 Three", null, false],
+        ["Question", null, "Which store holds it?", false],
+        ["With", null, "Option 1: Postgres", false],
+        ["Adding", null, "Version 16.", false],
+        ["About", null, "what the product does", false],
+      ],
+    ],
+    [
+      { kind: "answer_question", task_id: "t1", about: "product", text: "Neither." },
+      [["Answer", "FOR-1 One", null, false], ["With", null, "Neither.", false], ["About", null, "what the product does", false]],
+    ],
+    [
+      { kind: "accept_findings", finding_ids: ["f1", "f2"], title: "Make it honest" },
+      [["Accept", "FOR-F1 It breaks", null, false], ["", "FOR-F2 It lies", null, false], ["Into", null, "a new fix task in the backlog", false], ["Title", null, "Make it honest", false]],
+    ],
+    [
+      { kind: "decline_findings", finding_ids: ["f1", "f2"], reason: "By design." },
+      [["Decline", "FOR-F1 It breaks", null, false], ["", "FOR-F2 It lies", null, false], ["Why", null, "By design.", false]],
+    ],
   ])("says %j", (operation, expected) => {
     expect(rows([operation])).toEqual(expected);
   });

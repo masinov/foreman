@@ -220,6 +220,12 @@ def answer_words(answer: Mapping[str, Any]) -> str:
     return ", ".join(parts)
 
 
+def short_question(text: object) -> str:
+    """A question on one line, shortened, to name it in a sentence."""
+
+    return _clipped(str(text or ""), SHORT_QUESTION_CHARS)
+
+
 def answer_message(question: Mapping[str, Any], answer: Mapping[str, Any]) -> str:
     """What goes back to the agent: its question and the answer.
 

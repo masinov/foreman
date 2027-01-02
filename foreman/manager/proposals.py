@@ -16,6 +16,11 @@ a one-paragraph reason. Nothing in it happens until a person confirms it.
   saying which operation and why.
 - ``Proposals.decline`` records who declined it.
 
+What an operation is about is kept on it when it is made, so that a person
+confirms what the manager saw: the version at a gate (``approve_gate``), the
+question an agent asked (``answer_question``). A finding decided after the
+proposal was made refuses the confirmation too.
+
 Surfaces translate ``ProposalError`` into their own error type. Nothing here
 prints or knows about HTTP.
 """
@@ -34,11 +39,14 @@ from ..definitions.gate_steps import HUMAN_GATE_ROLE
 from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor, person_id_of
 from ..domain.errors import ForemanError
+from ..domain.findings import Finding, is_finding_key, parse_time
 from ..domain.models import PROPOSAL_STATES, Project, Proposal
 from ..domain.people import Person
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_documents
 from ..mutations import MutationError, Mutations
+from ..mutations.findings import fix_title
 from ..mutations.gates import gate_version_now
+from ..mutations.questions import pending_question
 from ..repo.rests_on import name_documents
 from ..store import ForemanStore
 
@@ -53,6 +61,13 @@ MANAGER_TURN_ENV = "FOREMAN_MANAGER_TURN"
 #: Who a proposal made inside a manager session is from.
 MANAGER = "manager"
 
+#: What an agent's question is about, as an answer to it must say
+#: (``answer_question``'s ``about``), and how a person reads it.
+QUESTION_IS_ABOUT: dict[str, str] = {
+    "work": "how the work is done",
+    "product": "what the product does",
+}
+
 
 class ProposalError(ForemanError):
     """A proposal, or one of its operations, was refused. The message says why."""
@@ -64,14 +79,21 @@ class ProposalError(ForemanError):
 
 
 class ProposalNotFound(ProposalError):
-    """No proposal, project, task or sprint by that id."""
+    """No proposal, project, task, sprint or finding by that id."""
 
 
 @dataclass(frozen=True)
 class _Field:
     name: str
-    type: str  # "id", "text", "words", "int", "bool", "ids", "documents", "new_sprint"
+    type: str  # "id", "text", "words", "int", "bool", "ids", "id_list", "documents", "new_sprint", "choice"
     required: bool = False
+    #: The values of a "choice", and what each means.
+    choices: Mapping[str, str] | None = None
+
+    def expects(self) -> str:
+        """The values of a "choice", in words; empty for any other type."""
+
+        return " or ".join(f"{value!r} ({words})" for value, words in (self.choices or {}).items())
 
 
 @dataclass(frozen=True)
@@ -191,6 +213,33 @@ OPERATION_KINDS: dict[str, OperationKind] = {
             # refused when the gate has moved on since.
             (_req("task_id", "id"), _opt("version", "text")),
         ),
+        OperationKind(
+            "answer_question",
+            "answer an agent's question",
+            (
+                _req("task_id", "id"),
+                # Stated by whoever proposes the answer: Foreman cannot judge it.
+                _Field("about", "choice", True, QUESTION_IS_ABOUT),
+                _opt("option", "int"),
+                _opt("text", "text"),
+                # The run that asked the question the task waited on when this
+                # was proposed; Foreman fills it in. Confirming is refused when
+                # that question was answered or another was asked since.
+                _opt("question_run_id", "id"),
+            ),
+        ),
+        # Findings are named by key (``FOR-F12``) or id; kept by id.
+        OperationKind(
+            "accept_findings",
+            "accept findings",
+            # ``title``: the new task's; Foreman fills in the one it would have.
+            (_req("finding_ids", "ids"), _opt("title", "words")),
+        ),
+        OperationKind(
+            "decline_findings",
+            "decline findings",
+            (_req("finding_ids", "ids"), _req("reason", "words")),
+        ),
     )
 }
 
@@ -247,6 +296,10 @@ def _check_value(field: _Field, value: Any, where: str) -> Any:
         ):
             raise ValueError(f"{where}: {field.name} must be a list of ids.")
         return [item.strip() for item in value]
+    if field.type == "choice":
+        if not isinstance(value, str) or value.strip() not in (field.choices or {}):
+            raise ValueError(f"{where}: {field.name} must be {field.expects()}.")
+        return value.strip()
     if field.type == "documents":
         # May be empty: an empty list clears them. Whether each path exists on
         # the default branch is checked, and its commit stamped, when the
@@ -302,7 +355,10 @@ def normalize_operations(operations: Any) -> list[dict[str, Any]]:
             for field in spec.fields:
                 if field.name not in operation or operation[field.name] is None and not field.required:
                     if field.required:
-                        raise ValueError(f"{where}: {field.name} is required.")
+                        expects = field.expects()
+                        raise ValueError(
+                            f"{where}: {field.name} is required" + (f": {expects}." if expects else ".")
+                        )
                     continue
                 clean[field.name] = _check_value(field, operation[field.name], where)
         except ValueError as exc:
@@ -398,6 +454,41 @@ def _sprint(store: ForemanStore, project: Project, sprint_id: str, where: str, i
     return sprint
 
 
+def _finding(
+    store: ForemanStore, project: Project, ref: str, where: str, index: int, kind: str
+) -> Finding:
+    """A finding of the project by id or key, as the command line names one."""
+
+    found = store.get_finding(ref)
+    if found is None and is_finding_key(ref):
+        found = next(iter(store.find_findings_by_key(ref, project_id=project.id)), None)
+    if found is None or found.project_id != project.id:
+        raise ProposalError(
+            f"{where}: there is no finding {ref} in project {project.id}.", index=index, kind=kind
+        )
+    return found
+
+
+def _decided_since(store: ForemanStore, finding: Finding, proposed_at: str | None) -> str | None:
+    """That a finding was decided after ``proposed_at``, in a sentence; None when it was not.
+
+    A decision that no longer stands counts too (its task was cancelled, say):
+    a person decided the finding, and what was proposed did not know it.
+    """
+
+    decided, proposed = parse_time(finding.decided_at), parse_time(proposed_at)
+    if finding.decision is None or decided is None or proposed is None or decided <= proposed:
+        return None
+    if finding.decision == "accepted":
+        how = f"accepted into {finding.task_key}"
+    elif finding.decision == "duplicate":
+        original = store.get_finding(finding.duplicate_of or "")
+        how = f"marked a duplicate of {original.finding_key if original is not None else finding.duplicate_of}"
+    else:
+        how = finding.decision
+    return f"{finding.finding_key} was decided after this was proposed: {how}."
+
+
 def apply_operation(
     store: ForemanStore,
     project: Project,
@@ -405,11 +496,13 @@ def apply_operation(
     operation: Mapping[str, Any],
     index: int,
     refs: dict[str, str] | None = None,
+    proposed_at: str | None = None,
 ) -> dict[str, Any]:
     """Apply one operation through the mutation service; return what it did.
 
-    Reads every task and sprint afresh, so it sees what earlier operations
-    did. A refusal is a ``ProposalError`` naming the operation.
+    Reads every task, sprint and finding afresh, so it sees what earlier
+    operations did. ``proposed_at`` is given on confirming: a finding decided
+    after it is refused. A refusal is a ``ProposalError`` naming the operation.
     """
 
     kind = str(operation["kind"])
@@ -425,6 +518,17 @@ def apply_operation(
 
     def sprint(sprint_id: str):
         return _sprint(store, project, refs.get(sprint_id, sprint_id), where, index, kind)
+
+    def findings() -> list[Finding]:
+        found = [
+            _finding(store, project, finding_id, where, index, kind)
+            for finding_id in operation["finding_ids"]
+        ]
+        for finding in found:
+            decided = _decided_since(store, finding, proposed_at)
+            if decided is not None:
+                raise MutationError(decided)
+        return found
 
     def name_created(created_id: str) -> None:
         name = operation.get("ref")
@@ -535,6 +639,23 @@ def apply_operation(
             )
             result["task_id"] = decision.task.id
             result["next_step"] = decision.next_step
+        elif kind == "answer_question":
+            answered = mutations.answer_question(
+                task(operation["task_id"]),
+                option=operation.get("option"),
+                text=operation.get("text"),
+                question_run_id=operation.get("question_run_id"),
+            )
+            result["task_id"] = answered.task.id
+            result["next_step"] = answered.step
+        elif kind == "accept_findings":
+            accepted = mutations.accept_findings(findings(), title=operation.get("title"))
+            result["task_id"] = accepted.task.id
+            result["finding_ids"] = [finding.id for finding in accepted.findings]
+        elif kind == "decline_findings":
+            result["finding_ids"] = [
+                mutations.decline_finding(finding, operation["reason"]).id for finding in findings()
+            ]
         else:  # pragma: no cover - normalize_operations refuses unknown kinds
             raise ProposalError(f"{where}: unknown kind {kind!r}.", index=index, kind=kind)
     except MutationError as exc:
@@ -560,6 +681,52 @@ def _name_gate_versions(
         token = gate_version_now(store, project, task).token
         if token:
             operation["version"] = token
+
+
+def _name_questions(
+    store: ForemanStore, project: Project, operations: Sequence[dict[str, Any]]
+) -> None:
+    """Give each answer the question its task waits on now, unless it names one.
+
+    As an approval keeps the version at its gate: an answer confirmed after
+    the question was answered, or another was asked, is refused.
+    """
+
+    for operation in operations:
+        if operation["kind"] != "answer_question" or operation.get("question_run_id"):
+            continue
+        task = store.get_task(operation["task_id"])
+        if task is None or task.project_id != project.id:
+            continue
+        asked = pending_question(store, task)
+        if asked is not None:
+            operation["question_run_id"] = asked[0].id
+
+
+def _name_findings(
+    store: ForemanStore, project: Project, operations: Sequence[dict[str, Any]]
+) -> None:
+    """Turn the findings each operation names into ids, and title the task that accepts them.
+
+    The title is the one accepting them would give when none is proposed, so
+    that the person confirming reads what the new task is called.
+    """
+
+    for index, operation in enumerate(operations):
+        kind = operation["kind"]
+        if kind not in ("accept_findings", "decline_findings"):
+            continue
+        where = _label(index, kind)
+        found = [_finding(store, project, ref, where, index, kind) for ref in operation["finding_ids"]]
+        ids = [finding.id for finding in found]
+        for finding in found:
+            if ids.count(finding.id) > 1:
+                raise ProposalError(
+                    f"{where}: {finding.finding_key} is named twice.", index=index, kind=kind
+                )
+        operation["finding_ids"] = ids
+        if kind == "accept_findings":
+            operation.setdefault("title", fix_title(found))
 
 
 def _gate_of(store: ForemanStore, project: Project, task: Any) -> dict[str, Any] | None:
@@ -598,7 +765,8 @@ def _names(store: ForemanStore, project: Project, operations: Sequence[Mapping[s
 
     A task waiting at a human gate also carries ``gate``: the step, its
     policy and where approving and denying lead, so the card can say "to
-    Develop".
+    Develop". A task whose question is answered carries ``question``: what
+    was asked, its options and the step that asked.
     """
 
     gated = {
@@ -606,6 +774,7 @@ def _names(store: ForemanStore, project: Project, operations: Sequence[Mapping[s
         for operation in operations
         if operation["kind"] in ("send_back", "approve_gate")
     }
+    answered = {operation["task_id"] for operation in operations if operation["kind"] == "answer_question"}
 
     tasks: dict[str, Any] = {}
     sprints: dict[str, Any] = {}
@@ -638,6 +807,13 @@ def _names(store: ForemanStore, project: Project, operations: Sequence[Mapping[s
             gate = _gate_of(store, project, found) if task_id in gated else None
             if gate is not None:
                 tasks[task_id]["gate"] = gate
+            asked = pending_question(store, found) if task_id in answered else None
+            if asked is not None:
+                tasks[task_id]["question"] = {
+                    "question": asked[1]["question"],
+                    "options": list(asked[1].get("options") or []),
+                    "step": asked[0].workflow_step,
+                }
             sprint_ids.append(found.sprint_id)
     for sprint_id in sprint_ids:
         if sprint_id in sprints:
@@ -649,7 +825,13 @@ def _names(store: ForemanStore, project: Project, operations: Sequence[Mapping[s
                 "status": found.status,
                 "backlog": found.is_backlog,
             }
-    return {"tasks": tasks, "sprints": sprints}
+    findings: dict[str, Any] = {}
+    for operation in operations:
+        for finding_id in operation.get("finding_ids") or ():
+            finding = store.get_finding(finding_id)
+            if finding is not None:
+                findings[finding_id] = {"key": finding.finding_key, "title": finding.title}
+    return {"tasks": tasks, "sprints": sprints, "findings": findings}
 
 
 class Proposals:
@@ -701,6 +883,8 @@ class Proposals:
             raise ProposalError("leaves must be a list of task ids.")
         clean_leaves = [item.strip() for item in leaves]
         _name_gate_versions(self.store, project, normalized)
+        _name_questions(self.store, project, normalized)
+        _name_findings(self.store, project, normalized)
         for task_id in clean_leaves:
             found = self.store.get_task(task_id)
             if found is None or found.project_id != project.id:
@@ -721,7 +905,7 @@ class Proposals:
             # The manager proposes for the person whose message it answers.
             on_behalf_of=person_id_of(self.store.meta_turn_actor(turn_id)) if turn_id else None,
         )
-        dry_run = self._mutations(proposal)
+        dry_run = self._mutations(proposal, dry_run=True)
         with self.store.atomic(commit=False):
             refs: dict[str, str] = {}
             for index, operation in enumerate(normalized):
@@ -748,7 +932,9 @@ class Proposals:
                 proposal = self._require_open(proposal_id)
                 refs: dict[str, str] = {}
                 applied = [
-                    apply_operation(self.store, project, mutations, operation, index, refs)
+                    apply_operation(
+                        self.store, project, mutations, operation, index, refs, proposed_at=proposal.created_at
+                    )
                     for index, operation in enumerate(proposal.operations)
                 ]
                 self._decide(
@@ -816,7 +1002,7 @@ class Proposals:
             )
         return proposal
 
-    def _mutations(self, proposal: Proposal) -> Mutations:
+    def _mutations(self, proposal: Proposal, *, dry_run: bool = False) -> Mutations:
         return Mutations(
             self.store,
             via=self.via,
@@ -824,6 +1010,7 @@ class Proposals:
             now=self._now,
             proposal_id=proposal.id,
             defer_side_effects=True,
+            dry_run=dry_run,
             person=self.person,
         )
 

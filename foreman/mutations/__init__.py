@@ -81,4 +81,7 @@ class Mutations(
     cancelled task's worktree) out of the write: it is queued on
     ``deferred`` for the caller to run once the transaction has committed,
     or to drop.
+
+    ``dry_run`` is set while a proposal is checked, in a transaction that is
+    always rolled back: a task's hold is looked at and not taken.
     """

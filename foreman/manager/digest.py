@@ -102,10 +102,12 @@ def build_attention_digest(
         ]
     lines += [
         "You change nothing yourself; a user confirms every change (ADR-0022).",
-        "- inspect: foreman board / task show / history / cost / sprint list / backlog list",
+        "- inspect: foreman board / task show (with the question an agent asked) / history /",
+        "  cost / sprint list / backlog list / finding list",
         f"- propose: foreman proposal create {project.id} --json - (the operations in",
         "  your operating contract: plan, file, accept, block, unblock, cancel,",
-        "  send back with guidance, approve a gate, and the rest)",
+        "  send back with guidance, approve a gate, answer an agent's question, accept or",
+        "  decline findings, and the rest)",
         "Every other state-changing command is refused in this session.",
     ]
 

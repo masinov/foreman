@@ -9,15 +9,16 @@ import { Figures } from "../../ui/Figures";
 import { proposalOutcome, proposalRows } from "./proposalWords";
 
 function RowText({ row }) {
+  const named = row.task || row.finding;
   return (
     <>
-      {row.task ? (
+      {named ? (
         <>
-          {row.task.key ? <Figures>{row.task.key}</Figures> : null}
-          {row.task.title ? `${row.task.key ? " " : ""}${row.task.title}` : null}
+          {named.key ? <Figures>{named.key}</Figures> : null}
+          {named.title ? `${named.key ? " " : ""}${named.title}` : null}
         </>
       ) : null}
-      {row.task && row.text ? " " : null}
+      {named && row.text ? " " : null}
       {row.text}
     </>
   );

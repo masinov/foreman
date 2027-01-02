@@ -25,6 +25,7 @@ from ..definitions.question import (
     answer_words,
     question_of,
     resolve_answer,
+    short_question,
 )
 from ..domain.models import Run, Task
 from ..domain.notes import Note
@@ -74,6 +75,27 @@ def pending_question(store: ForemanStore, task: Task) -> tuple[Run, dict[str, An
     return None
 
 
+def _why_not_the_question_meant(
+    store: ForemanStore, task: Task, question_run_id: str, waiting: tuple[Run, dict[str, Any]] | None
+) -> str:
+    """Why an answer to the question of run ``question_run_id`` is refused: it was answered, or another was asked."""
+
+    name = task.task_key or task.id
+    runs = store.list_runs(task_id=task.id)
+    meant = next((question_of(run.record) for run in runs if run.id == question_run_id), None)
+    which = f' ("{short_question(meant["question"])}")' if meant else ""
+    if waiting is not None:
+        return (
+            f'{name} asks another question now ("{short_question(waiting[1]["question"])}"), '
+            f"not the one this answers{which}."
+        )
+    for run in reversed(runs):
+        fields = (run.record or {}).get("fields") if run.role_id == ANSWER_ROLE else None
+        if isinstance(fields, dict) and fields.get("question_run_id") == question_run_id:
+            return f"{name}'s question{which} was answered meanwhile: {answer_words(fields).rstrip('.')}."
+    return f"{name} no longer waits for an answer to the question this answers{which}."
+
+
 class QuestionMutations(MutationBase):
     """Answering an agent's question."""
 
@@ -83,6 +105,7 @@ class QuestionMutations(MutationBase):
         *,
         option: int | None = None,
         text: str | None = None,
+        question_run_id: str | None = None,
         keep_note_about: tuple[str, str | None] | None = None,
         note_text: str | None = None,
         note_until: str | None = None,
@@ -92,7 +115,9 @@ class QuestionMutations(MutationBase):
         """Answer the question a task waits on with an option, with words, or both.
 
         The task is left at the step that asked, for the project's engine to
-        run again with the answer. When ``keep_note_about`` is given
+        run again with the answer. ``question_run_id`` names the question the
+        answer is meant for, by the run that asked it: one answered since, or
+        replaced by another, is refused, saying so. When ``keep_note_about`` is given
         (``(about_kind, about_id)``), the answer is also written as a note
         kept from the start by the person, in the same transaction, which
         starts with the task's hold: a task that changed since it was read is
@@ -101,6 +126,8 @@ class QuestionMutations(MutationBase):
 
         read = self._read_for_change(task)
         found = pending_question(self.store, task)
+        if question_run_id is not None and (found is None or found[0].id != question_run_id):
+            raise MutationError(_why_not_the_question_meant(self.store, task, question_run_id, found))
         if found is None:
             raise MutationError(f"Task {task.id} waits for no answer to a question.")
         asked, question = found
@@ -177,6 +204,7 @@ class QuestionMutations(MutationBase):
                     "question": question["question"],
                     **answer,
                     **({"note_key": kept_note.note_key, "note_id": kept_note.id} if kept_note else {}),
+                    **({"proposal_id": self.proposal_id} if self.proposal_id else {}),
                 },
             )
             task.status = "in_progress"

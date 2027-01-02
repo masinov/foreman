@@ -71,6 +71,9 @@ Every operation maps to exactly one operation of the mutation service
 | `reopen_task` | `task_id` | `reopen_task`: a done or cancelled task back to the queue |
 | `send_back` | `task_id`, `guidance` | `send_back`: at a gate it is a denial with the guidance; a blocked task goes back to the queue with the guidance as a note |
 | `approve_gate` | `task_id` | `decide_gate(.., "approve")` |
+| `answer_question` | `task_id`, `about` (`work` or `product`), and `option?`, `text?` or both | `answer_question`: the answer to the question the task's agent asked |
+| `accept_findings` | `finding_ids`, `title?` | `accept_findings`: all of them into one new fix task in the backlog |
+| `decline_findings` | `finding_ids`, `reason` | `decline_finding`, once for each |
 
 An unknown kind, an unknown field, a missing required field or a value of the
 wrong type is refused. Operations name only things that exist when the
@@ -325,3 +328,40 @@ dashboard. Four things went wrong there, and each is now decided as follows.
    sprint or task by its title, through `names`, which now carries an entry
    per ref marked `new`.
 
+## Amendment, 2027-01-02: an answer to an agent, and what becomes of findings (FOR-418)
+
+The owner decided on 2027-01-02 that the manager will be put in charge of a
+project, and named what it then decides
+([the manager and people](../directions/the-manager-and-people.md)). Two of
+those things had no operation. The vocabulary gains three, in the table of
+section 2. Nobody is put in charge by this: a person confirms every proposal,
+as before.
+
+1. **An answer says what the question is about.** `about` is required:
+   `work`, how the work is done, or `product`, what the product does. Foreman
+   cannot judge it, so the manager states it, the card shows it, and a
+   proposal without it is refused. What a manager in charge may decide alone
+   will rest on it.
+2. **The question meant is kept**, as `approve_gate` keeps the version at the
+   gate: Foreman writes `question_run_id`, the run that asked, on the
+   operation when the proposal is made. Confirming is refused, whole, when
+   that question was answered, another was asked, or the task no longer
+   waits. The sentence says which, and quotes the question.
+3. **Findings are named by key or id, and kept by id.** A finding a person
+   decided after the proposal was made refuses the confirmation, even if that
+   decision no longer stands because its task was cancelled: the proposal did
+   not know of it. A decision that was undone does not. When no `title` is
+   given, Foreman writes the one accepting them would give, so that the card
+   says what the task will be called.
+4. **The person who confirms decides the finding** (ADR-0045 section 6, which
+   refused every proposal until now). The records are those of the command
+   line, with `proposal_id` on the events. Marking a duplicate, correcting a
+   severity and undoing a decision have no operation, and a proposal confirmed
+   by policy decides no finding.
+5. **Checking a proposal looks at a task's hold and does not take it.** A
+   person's change of a task takes the task's lease in the transaction that
+   writes it. The check is always rolled back, so there is nothing for a hold
+   to protect, and the manager's database login may not change leases or read
+   the workers' steps: on Postgres, `answer_question` could not have been
+   proposed at all. The check reads the lease instead (`Mutations(dry_run=True)`)
+   and still refuses a task an engine is running. Confirming takes the hold.

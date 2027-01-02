@@ -3,8 +3,10 @@
 Reporting is open to agents, reviews and people; an exact repeat is a
 sighting on the finding already there (section 4). Every other change is a
 decision, and only a person may take one (section 6): an agent, the engine,
-the manager (a session's command or a proposal) and another system are
-refused here, whatever surface they came through.
+the manager (a session's command) and another system are refused here,
+whatever surface they came through. Accepting and declining may also be
+proposed by the manager and confirmed by a person (ADR-0022): the decision is
+then that person's. The other decisions have no proposal.
 
 Each operation is one transaction: accepting several findings into a new
 task makes the task and every decision, or nothing. Accepting always makes a
@@ -181,20 +183,30 @@ class FindingMutations(MutationBase):
     def acting_as_person(self) -> bool:
         """True when this change is a person's own, not an agent's, the engine's or the manager's."""
 
+        return self._as_a_person() and self.proposal_id is None
+
+    def _as_a_person(self) -> bool:
+        """True when a person makes this change: by hand, or by confirming the proposal that holds it."""
+
         return (
             self.role == "human"
             and self.via not in _NOT_A_PERSON_VIA
-            and self.proposal_id is None
             and not (self.actor or "").startswith("agent:")
         )
 
-    def _require_person(self, verb: str) -> None:
-        if self.proposal_id is not None:
+    def _require_person(self, verb: str, *, may_be_proposed: bool = False) -> None:
+        """Refuse a decision that is not a person's.
+
+        ``may_be_proposed`` is for the decisions the manager may propose: a
+        person who confirms one decides it (ADR-0045 section 6).
+        """
+
+        if self.proposal_id is not None and not may_be_proposed:
             raise MutationError(
                 f"A manager's proposal cannot {verb} a finding: a person decides findings "
                 "(ADR-0045 section 6)."
             )
-        if not self.acting_as_person():
+        if not self._as_a_person():
             who = self.actor or self.role
             raise MutationError(
                 f"Only a person may {verb} a finding (ADR-0045 section 6); {who} "
@@ -909,7 +921,7 @@ class FindingMutations(MutationBase):
         again without copying text.
         """
 
-        self._require_person("accept")
+        self._require_person("accept", may_be_proposed=True)
         if not findings:
             raise MutationError("Name at least one finding to accept.")
         seen: set[str] = set()
@@ -930,11 +942,11 @@ class FindingMutations(MutationBase):
             states = self.store.finding_states(list(findings))
             for finding in findings:
                 self._require_decidable(finding, states[finding.id], "accepted")
-            ordered = sorted(findings, key=lambda f: (key_number(f.finding_key), f.created_at))
+            ordered = _in_key_order(findings)
             criteria, notes = self._criteria_with_checks(ordered)
             task = self.file_task(
                 project,
-                title=(title or "").strip() or _fix_title(ordered),
+                title=(title or "").strip() or fix_title(ordered),
                 task_type="fix",
                 description=description_for(ordered),
                 acceptance_criteria=criteria,
@@ -1056,7 +1068,7 @@ class FindingMutations(MutationBase):
     def decline_finding(self, finding: Finding, reason: str) -> Finding:
         """Decline a finding, with the reason. A repeat of it stays declined."""
 
-        self._require_person("decline")
+        self._require_person("decline", may_be_proposed=True)
         clean = (reason or "").strip()
         if not clean:
             raise MutationError("Say why the finding is declined.")
@@ -1417,10 +1429,14 @@ def _severity(value: str) -> str:
     return clean
 
 
-def _fix_title(findings: Sequence[Finding]) -> str:
-    """The new task's title: the finding's own, or how many it fixes."""
+def _in_key_order(findings: Sequence[Finding]) -> list[Finding]:
+    return sorted(findings, key=lambda f: (key_number(f.finding_key), f.created_at))
+
+
+def fix_title(findings: Sequence[Finding]) -> str:
+    """What the task that fixes ``findings`` is called when nobody says: the finding's own title, or how many it fixes."""
 
     if len(findings) == 1:
         return f"Fix {findings[0].finding_key}: {findings[0].title}"
-    keys = ", ".join(finding.finding_key for finding in findings)
+    keys = ", ".join(finding.finding_key for finding in _in_key_order(findings))
     return f"Fix {len(findings)} findings: {keys}"

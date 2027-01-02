@@ -13,6 +13,7 @@ from ..manager.proposals import (
     MANAGER,
     OPERATION_KINDS,
     PROPOSAL_PAGE_LIMIT,
+    QUESTION_IS_ABOUT,
     ProposalError,
     Proposals,
     manager_session,
@@ -50,10 +51,29 @@ def _read_document(source: str) -> Any:
 
 def _name(names: dict[str, Any], kind: str, item_id: str) -> str:
     entry = (names.get(kind) or {}).get(item_id) or {}
-    if kind == "tasks":
+    if kind in ("tasks", "findings"):
         label = entry.get("key") or item_id
         return f"{label} {entry['title']}" if entry.get("title") else label
     return entry.get("title") or item_id
+
+
+def _describe_answer(operation: dict[str, Any], names: dict[str, Any], task: str) -> str:
+    """An answer to an agent's question: what was asked, what is answered, and what it is about."""
+
+    asked = ((names.get("tasks") or {}).get(operation["task_id"]) or {}).get("question") or {}
+    options = asked.get("options") or []
+    number = operation.get("option")
+    answer = []
+    if number is not None:
+        chosen = f' ("{options[number - 1]}")' if 1 <= number <= len(options) else ""
+        answer.append(f"option {number}{chosen}")
+    if (operation.get("text") or "").strip():
+        answer.append(f'the words "{operation["text"].strip()}"')
+    question = f' asked "{asked["question"]}";' if asked.get("question") else ""
+    return (
+        f"Answer {task}:{question} answer with {' and '.join(answer)}. "
+        f"The question is about {QUESTION_IS_ABOUT[operation['about']]}"
+    )
 
 
 def describe_operation(operation: dict[str, Any], names: dict[str, Any]) -> str:
@@ -99,6 +119,13 @@ def describe_operation(operation: dict[str, Any], names: dict[str, Any]) -> str:
         return f"Send {task} back: {operation['guidance']}"
     if kind == "approve_gate":
         return f"Approve {task} at its gate"
+    if kind == "answer_question":
+        return _describe_answer(operation, names, task)
+    if kind in ("accept_findings", "decline_findings"):
+        findings = ", ".join(_name(names, "findings", finding_id) for finding_id in operation["finding_ids"])
+        if kind == "accept_findings":
+            return f"Accept {findings} into a new fix task in the backlog, \"{operation['title']}\""
+        return f"Decline {findings}: {operation['reason']}"
     return kind
 
 
