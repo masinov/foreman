@@ -171,8 +171,8 @@ Workspace                          Inside a project
 - **The Manager** stays a side bar. It is put in charge of a goal from its
   conversation (`docs/proposals/2026-12-27-the-manager-as-steward.md`).
 
-It is built in three sprints: the layout on every page, then Resources, then the
-manager. Until the second, Resources leads to what Machines and workers shows
+It is built in three sprints: the layout on every page, then the manager, then
+Resources (the last two changed places on 2027-01-02). Until the last, Resources leads to what Machines and workers shows
 today, in the new layout.
 
 ### The frame
