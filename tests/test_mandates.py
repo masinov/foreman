@@ -18,7 +18,7 @@ from foreman.domain.actors import person_actor
 from foreman.domain.mandates import MANAGER_ACTOR, start_of_day, start_of_next_day
 from foreman.domain.models import Sprint
 from foreman.manager.alone import ALONE, ASKS
-from foreman.manager.proposals import MANAGER, OPERATION_KINDS, Proposals
+from foreman.manager.proposals import OPERATION_KINDS, Proposals
 from foreman.mutations import MutationError, Mutations, NotAllowed, people
 from foreman.mutations.mandates import end_what_is_over
 from foreman.services import Services

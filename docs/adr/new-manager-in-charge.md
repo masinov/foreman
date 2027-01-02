@@ -112,6 +112,9 @@ not. A marked terminal does, to read and to propose, since without it nothing co
 The mark is an environment variable, and whoever has the terminal can take it off. It holds an agent to its role; it
 does not protect against the person whose terminal it is, who could confirm the proposals anyway.
 
+Any member of the project can start one, as any member can talk to the manager in the dashboard. What it then decides is
+the manager's on record, for the person who gave the mandate. Whose terminal it was is not on the record.
+
 ### 9. Who settles what the dashboard's chat proposes
 
 A turn of the chat has a database login of its own that may not change a project (ADR-0022, amendments). The server therefore settles what the

@@ -156,7 +156,7 @@ class ActivityStore(StoreBase):
               AND {text("e.payload_json", "mandate_id")} IS NULL AND """
         params.extend(rule.hand_events)
         by_hand += scope("e.project_id")
-        filed = f"""
+        filed = """
             SELECT 'task', 'filed:' || t.id, 'task_filed', 'tasks', t.created_at, t.project_id, t.sprint_id, t.id,
                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                    COALESCE(t.created_by, 'human'), NULL, NULL
