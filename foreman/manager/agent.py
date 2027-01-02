@@ -292,6 +292,8 @@ def _mandate_section(store: Any, project: Any) -> list[str]:
         "- answer_question with about `work` (how the work is done; `product` asks a person);",
         "- accept_findings, decline_findings, and plan_tasks of the task accepted findings made;",
         "- file_task without accept: it waits in the backlog for a person.",
+        "A task blocked because a check failed (its commits on the default branch before the merge, files",
+        "outside what its role may change, commits nobody could check) goes on only when a person says so.",
         "Write the reason as the sentence of why each was decided: it is kept on every record.",
         f"`foreman manager show {project.id}` lists what you decided.",
     ]

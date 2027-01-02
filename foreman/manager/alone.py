@@ -29,6 +29,31 @@ from ..store import ForemanStore
 #: The decisions that go round in circles when nothing comes of them.
 _CIRCLING: tuple[str, ...] = ("answer_question", "unblock_task", "send_back")
 
+#: The blocks the manager lifts alone: what stopped the task is tried again, and
+#: every check is made again. Any other waits for a person: one that stands for a
+#: check that failed (``domain/blocks.py`` ``FAILED_CHECK_KINDS``), one with no
+#: record of why, and a kind added later. A gate is sent back and a question
+#: answered; ``foreman task unblock`` refuses both.
+RETRIED_KINDS: frozenset[str] = frozenset(
+    {
+        "gate",
+        "question",
+        "step_cap",
+        "step_lost",
+        "step_timed_out",
+        "project_limit",
+        "models_exhausted",
+        "route_unreadable",
+        "person",
+        "engine_error",
+        "plan_refused",
+        "asks_exceeded",
+        "resource_refused",
+        "no_route",
+        "agent_blocker",
+    }
+)
+
 #: How many of them the manager makes of one task at one step with no new commit in between.
 CIRCLE_LIMIT = 2
 
@@ -166,21 +191,41 @@ def _unblock_task(case: Case, operation: Mapping[str, Any], index: int) -> str |
 
 
 def _accepts_unchecked(case: Case, operation: Mapping[str, Any]) -> str | None:
-    """Unblocking some blocks accepts what a check refused: skipping a failed check asks a person."""
+    """Lifting some blocks passes over a check that failed: that asks a person.
+
+    Judged by the block's record. Only a kind in :data:`RETRIED_KINDS`, with
+    nothing that a check found added to it, is lifted by the manager alone.
+    """
 
     task = case.task(operation["task_id"])
     block: Block | None = block_of(case.store, task) if task is not None and task.status == "blocked" else None
-    if block is not None and block.write_scope is not None:
-        return f"Unblocking {_name(task)} accepts files its step changed outside what its role may change."
-    if block is not None and block.range_unchecked:
-        return f"Unblocking {_name(task)} accepts commits that Foreman could not check."
-    return None
+    if task is None or block is None:
+        return None
+    if block.kind in RETRIED_KINDS and not block.stands_for_a_failed_check:
+        return None
+    return f"{_name(task)} is blocked {_found(block)}. Skipping a check that failed asks a person."
+
+
+def _found(block: Block) -> str:
+    """What lifting a block that the manager does not lift alone would pass over."""
+
+    if block.write_scope is not None or block.kind == "write_scope":
+        return "because its step changed files outside what its role may change"
+    if block.range_unchecked:
+        return "with commits that Foreman could not check"
+    if block.kind == "branch":
+        return "because its commits reached the default branch before the merge, or its branch or working copy is wrong"
+    if block.kind == "step_start":
+        return "because a check of a step that was cut off found something"
+    if block.kind == "unrecorded":
+        return "with no record of why, so a check may have failed"
+    return "in a way that nobody has said the manager may lift alone"
 
 
 def _answer_question(case: Case, operation: Mapping[str, Any], index: int) -> str | None:
     if operation.get("about") != "work":
         return "The question is about what the product does, not about how the work is done."
-    return _not_covered(case, operation) or _in_circles(case, operation)
+    return _not_covered(case, operation) or _accepts_unchecked(case, operation) or _in_circles(case, operation)
 
 
 def _findings(case: Case, operation: Mapping[str, Any], index: int) -> str | None:
@@ -370,4 +415,4 @@ def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else text + "."
 
 
-__all__ = ["ALONE", "ASKS", "CIRCLE_LIMIT", "Case", "Decided", "said"]
+__all__ = ["ALONE", "ASKS", "CIRCLE_LIMIT", "RETRIED_KINDS", "Case", "Decided", "said"]

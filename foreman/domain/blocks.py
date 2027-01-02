@@ -65,6 +65,10 @@ RESUMING_KINDS: frozenset[str] = frozenset(
     {"step_cap", "step_lost", "step_timed_out", "project_limit", "models_exhausted"}
 )
 
+#: Kinds that stand for a check that failed. Lifting one passes the check over:
+#: it accepts what was found, or the next step takes it for where it starts from.
+FAILED_CHECK_KINDS: frozenset[str] = frozenset({"write_scope", "branch", "step_start"})
+
 
 class BlockError(ValueError):
     """A block record that does not hold."""
@@ -128,6 +132,12 @@ class Block:
         """``gate``, ``question`` or ``engine``: the kind a person is shown."""
 
         return self.kind if self.kind in ("gate", "question") else "engine"
+
+    @property
+    def stands_for_a_failed_check(self) -> bool:
+        """True when lifting this block passes over a check: its own kind's, or one added to it."""
+
+        return self.kind in FAILED_CHECK_KINDS or self.write_scope is not None or self.range_unchecked
 
     def with_account(self, *, unchecked: bool, violation: Mapping[str, Any] | None) -> "Block":
         """This block with what the checks of a cut-off step's range found added to it."""
@@ -198,6 +208,7 @@ __all__ = [
     "BLOCK_KINDS",
     "BLOCK_SCOPES",
     "ENGINE_SCOPE_SETTER",
+    "FAILED_CHECK_KINDS",
     "PROJECT_SCOPED_KINDS",
     "Block",
     "BlockError",

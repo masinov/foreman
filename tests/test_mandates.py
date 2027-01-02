@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from foreman.cli.tasks.timeline import describe_timeline
 from foreman.domain.actors import person_actor
+from foreman.domain.blocks import Block
 from foreman.domain.mandates import MANAGER_ACTOR, start_of_day, start_of_next_day
 from foreman.domain.models import Sprint
 from foreman.manager.alone import ALONE, ASKS
@@ -162,7 +163,7 @@ class SettlingTests(MandateCase):
         self.task("t1", "todo")
         self.task("t2", "todo")
         self.task("running", "todo")
-        self.task("parked", "blocked", blocked_reason="Parked.")
+        self.task("parked", "blocked", blocked_reason="Parked.", block=Block(kind="person"))
         self.task("closed", "done")
         self.task("mine", "todo")
         self.gate_task("gate1")
@@ -237,7 +238,7 @@ class SettlingTests(MandateCase):
     def test_what_the_mandate_does_not_cover_waits(self) -> None:
         self.give()
         self.task("out", "todo", sprint="s3")
-        self.task("parked", "blocked", sprint="s3", blocked_reason="Parked.")
+        self.task("parked", "blocked", sprint="s3", blocked_reason="Parked.", block=Block(kind="person"))
         self.task("q3", "blocked", sprint="s3")
         ask(self.store, "q3", WHICH_STORE, "run-q3")
         task = self.store.get_task("q3")
@@ -421,7 +422,7 @@ class RecordTests(MandateCase):
     def test_everything_applied_is_the_managers_for_the_person_with_the_mandate_and_why(self) -> None:
         mandate = self.give()
         self.task("t1", "todo")
-        self.task("parked", "blocked", blocked_reason="Parked.")
+        self.task("parked", "blocked", blocked_reason="Parked.", block=Block(kind="person"))
         self.gate_task("gate1")
         self.asking("q1")
         first, second = self.finding("One"), self.finding("Two")
@@ -465,7 +466,7 @@ class RecordTests(MandateCase):
     def test_activity_and_the_timeline_show_it_as_the_managers(self) -> None:
         mandate = self.give()
         self.task("t1", "todo")
-        self.task("parked", "blocked", blocked_reason="Parked.")
+        self.task("parked", "blocked", blocked_reason="Parked.", block=Block(kind="person"))
         self.gate_task("gate1")
         self.asking("q1")
         one, two = self.finding("One"), self.finding("Two")
@@ -585,7 +586,10 @@ class CircleTests(MandateCase):
             self.git("checkout", "-q", "main")
 
     def stuck(self, step: str = "develop"):
-        return self.task("t1", "blocked", blocked_reason="Stuck.", workflow_current_step=step, branch_name="feat/a")
+        return self.task(
+            "t1", "blocked", blocked_reason="Stuck.", block=Block(kind="agent_blocker", step=step),
+            workflow_current_step=step, branch_name="feat/a",
+        )
 
     UNBLOCK = {"kind": "unblock_task", "task_id": "t1"}
 

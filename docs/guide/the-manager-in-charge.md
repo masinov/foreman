@@ -46,7 +46,7 @@ It also ends by itself, and `foreman manager show` says why:
 |---|---|
 | The order: a task's priority and what it waits for | Anything else about a task: its title, description, criteria |
 | Blocking, unblocking and sending back a task of its sprints | Cancelling, reopening, marking done by hand, approving a gate |
-| | Unblocking that accepts files or commits a check refused |
+| | Letting a task go on that is blocked because a check failed: its commits reached the default branch before the merge, its branch or working copy is wrong, a step changed files its role may not, or Foreman could not check its commits |
 | An agent's question about how the work is done | One about what the product does |
 | Accepting and declining findings, and planning the fix into one of its sprints | Accepting other filed work, and adding work to a sprint |
 | Filing a task in the backlog, where it waits for you | |

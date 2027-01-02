@@ -27,7 +27,12 @@ The record is `tasks.block_json` (migration 64), read as `Task.block`
 A Block a person asks for while a step runs waits on the task
 (`block_requested`) with its own record (`tasks.block_requested_json`): a
 person's block, with what the checks of the cut-off step found. It becomes
-the block's record when the engine applies it.
+the block's record when the engine applies it, unless the step ended in a
+block that stands for a check that failed (`Block.stands_for_a_failed_check`:
+the kinds `write_scope`, `branch` and `step_start`, or any block with
+`write_scope` or `range_unchecked`). That block then stays, and so does its
+reason, with the person's added: whoever unblocks the task sees the check
+they pass over.
 
 ## The kinds, and what Unblock does for each
 
@@ -52,6 +57,10 @@ the block's record when the engine applies it.
 | `no_route` | a step ended with an outcome its workflow has no route for (a built-in step's refusal: the merge, the completion guard) | `engine` | starts over |
 | `agent_blocker` | an agent's `blocker` signal | `engine` | starts over |
 | `unrecorded` | a block made before blocks were recorded that the rules of that time did not tell apart from a plain block | `engine` | starts over |
+
+A kind added to the list is also decided in `foreman/manager/alone.py`:
+whether the manager, while a person has put it in charge, may lift it alone
+(`RETRIED_KINDS`). Until then it waits for a person, and a test fails.
 
 The three kinds a person is shown (`gate`, `question`, `engine`) and the
 blocked counts (`blocked_gate`, `blocked_question`, `blocked_engine`) are a

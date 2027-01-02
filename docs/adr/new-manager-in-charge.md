@@ -47,7 +47,7 @@ such a kind waits.
 |---|---|
 | `edit_task` | any field but the priority and what it waits for; a task of a sprint it does not cover |
 | `block_task`, `unblock_task`, `send_back` | a task of a sprint it does not cover |
-| `unblock_task`, `send_back` | a block whose end accepts what a check refused (files outside the role's scope, commits nobody checked): the owner's table asks for skipping a failed check |
+| `unblock_task`, `send_back`, `answer_question` | a block that stands for a check that failed, since lifting it passes the check over and the owner's table asks for that: the task's commits on the default branch before the merge, files outside the role's scope, commits nobody could check, a finding of a cut-off step's checks; also a block with no record of why |
 | `answer_question` | a question about what the product does; a task of a sprint it does not cover |
 | `accept_findings`, `decline_findings` | nothing |
 | `plan_tasks` | anything but a task made of accepted findings, from the backlog, into a covered sprint |
@@ -57,6 +57,13 @@ such a kind waits.
 
 Everything else asks. What a manager session is refused (settings, people, workflows, waivers, tokens, deleting) has no
 operation, and stays refused.
+
+**The kinds of block are a closed list as well.** `RETRIED_KINDS` names the blocks the manager lifts alone: what stopped
+the task is tried again and every check is made again. Any other kind waits, and a test fails for a kind nobody has
+decided. The block's record does not tell leaked commits from a wrong branch or working copy (both are of the kind
+`branch`), so both wait: the second needs a person's hands anyway. A Block that waited for a step to end, which the
+manager may ask for, does not take the place of such a block: the engine's record and reason stay, with the Block's
+reason added.
 
 **What Foreman cannot judge is stated and kept.** Whether a question is about how the work is done or about the product
 is the manager's word, in the operation, and can be read afterwards.
