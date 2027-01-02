@@ -335,6 +335,7 @@ make another token (`docs/guide/signing-in.md`).
 | Projects | `projects`, `project`, `config` (host-level settings are refused, below), `status`, `member`, `token`, `notify` |
 | Sprints and tasks | `sprint`, `task`, `backlog` (every subcommand) |
 | Findings, notes, proposals | `finding`, `note`, `proposal` (every subcommand) |
+| CI of the default branch | `ci show`, `ci aside` |
 | Gates and holds | `approve`, `deny`, `waive-merge`, `revoke-waiver`, `pause`, `resume`, `block`, `unblock` |
 | Reports | `board`, `watch`, `cost`, `outcomes`, `history`, `transcript` |
 | The engine | `engine status`, `engine run-task`, `engine retry`, `engine shutdown` |
@@ -1030,7 +1031,7 @@ foreman serve <project-id> [--poll-seconds N] [--once] [--check] [--db DB]
 Every read command takes `--json` and prints one JSON document instead of
 text: `projects`, `project`, `status`, `board`, `cost`, `outcomes`,
 `history`, `transcript`, `sprint list`, `task list`, `task show`, `task timeline`,
-`backlog list`, `note list`, `note show`, `proposal list`, `proposal show`, `worktree list`,
+`backlog list`, `note list`, `note show`, `ci show`, `proposal list`, `proposal show`, `worktree list`,
 `token list`, `user list`, `member list`, `notify list`, `notify deliveries`, `engine status`,
 `roles`,
 `workflows`, `role list`, `role show`, `workflow list`, `workflow show` and
