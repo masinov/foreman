@@ -21,7 +21,9 @@ import httpx
 from foreman.cli import main
 from foreman.cli.parser import MANAGER_SESSION_COMMANDS
 from foreman.domain.actors import person_actor
-from foreman.domain.models import Project, Sprint, Task
+from foreman.definitions.question import QUESTION_BLOCKED_REASON
+from foreman.domain.models import Project, Run, Sprint, Task
+from foreman.history.blocks import block_of
 from foreman.mutations import Mutations
 from foreman.manager.proposals import (
     MANAGER,
@@ -141,6 +143,17 @@ class CreateTests(ProposalCase):
         self.task("closed1", "done")
         self.gate_task("g1")
         self.gate_task("g2")
+        asking = self.task("asking", "blocked", blocked_reason=QUESTION_BLOCKED_REASON, workflow_current_step="develop")
+        question = {"question": "Which?", "options": ["A", "B"], "recommendation": {"option": 1, "why": "Simpler."}}
+        self.store.save_run(
+            Run(
+                id="asked", task_id=asking.id, project_id="p1", role_id="developer", workflow_step="develop",
+                agent_backend="claude_code", status="completed", outcome="ask",
+                record={"kind": "question", "fields": question},
+            )
+        )
+        found = Mutations(self.store, via="cli", actor="ada").report_finding(self.project, title="It breaks", severity="S2").finding
+        block_of(self.store, asking)  # the block's record, written by its first read
         cases = {
             "create_sprint": {"kind": "create_sprint", "title": "Sprint 3", "goal": "Ship it."},
             "edit_sprint": {"kind": "edit_sprint", "sprint_id": "s2", "goal": "New goal."},
@@ -160,6 +173,9 @@ class CreateTests(ProposalCase):
             "reopen_task": {"kind": "reopen_task", "task_id": "closed1"},
             "send_back": {"kind": "send_back", "task_id": "g1", "guidance": "Report skipped tests too."},
             "approve_gate": {"kind": "approve_gate", "task_id": "g2"},
+            "answer_question": {"kind": "answer_question", "task_id": "asking", "about": "work", "option": 2},
+            "accept_findings": {"kind": "accept_findings", "finding_ids": [found.finding_key]},
+            "decline_findings": {"kind": "decline_findings", "finding_ids": [found.finding_key], "reason": "By design."},
         }
         self.assertEqual(set(cases), set(OPERATION_KINDS))
         for kind, operation in cases.items():
@@ -276,6 +292,9 @@ class CreateRefusalTests(ProposalCase):
         filed = self.file("Filed")
         backlog_id = filed.sprint_id
         declined = Mutations(self.store, via="cli").decline_task(self.file("Gone"))
+        person = Mutations(self.store, via="cli", actor="ada")
+        settled = person.report_finding(self.project, title="By design", severity="S4").finding
+        person.decline_finding(settled, "It is meant.")
         cases = [
             # Creating a sprint has no state to be refused by; a blank title is
             # a shape refusal (above).
@@ -297,6 +316,9 @@ class CreateRefusalTests(ProposalCase):
             ("reopen_task", "only a done or cancelled task", {"kind": "reopen_task", "task_id": "todo1"}),
             ("send_back", "not waiting for a user", {"kind": "send_back", "task_id": "todo1", "guidance": "x"}),
             ("approve_gate", "not waiting at a gate", {"kind": "approve_gate", "task_id": "running"}),
+            ("answer_question", "waits for no answer", {"kind": "answer_question", "task_id": "running", "about": "work", "option": 1}),
+            ("accept_findings", "it is declined", {"kind": "accept_findings", "finding_ids": [settled.id]}),
+            ("decline_findings", "it is declined", {"kind": "decline_findings", "finding_ids": [settled.id], "reason": "x"}),
         ]
         self.assertEqual({kind for kind, _, _ in cases}, set(OPERATION_KINDS))
         for kind, pattern, operation in cases:

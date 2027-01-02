@@ -296,6 +296,7 @@ class LeaseStore(StoreBase):
         holder_id: str,
         read: TaskAsRead,
         ignore_left_runs: bool = False,
+        dry_run: bool = False,
     ) -> None:
         """Hold the task's lease for a person's change, in the transaction that writes it.
 
@@ -323,6 +324,12 @@ class LeaseStore(StoreBase):
         changes its task (every change but a move) without waiting for
         another engine to settle it.
 
+        ``dry_run`` is for a transaction that is always rolled back (a
+        proposal being checked, ADR-0022): nothing is written for a hold to
+        protect, so the lease is only looked at, and a worker's step is left
+        to the change itself. The manager's session login reads leases, never
+        changes them, and does not read ``worker_steps`` at all.
+
         Only inside an ``atomic`` block: the change's write must be in the
         same transaction, or nothing is held.
         """
@@ -330,16 +337,23 @@ class LeaseStore(StoreBase):
         connection = self._connection
         if not connection._atomic:
             raise RuntimeError("hold_task_for_change runs inside the change's own transaction (atomic).")
-        self._expire_lapsed(project_id, "task", task_id)
         lease_id = f"lease-{uuid4().hex[:12]}"
-        taken = connection.execute(
-            _INSERT_LEASE_SQL,
-            (
-                lease_id, project_id, "task", task_id, holder_id, uuid4().hex, 60.0,
-                project_id, "task", task_id,
-            ),
-        )
-        if taken.rowcount != 1:
+        if dry_run:
+            free = connection.execute(
+                "SELECT 1 FROM leases WHERE project_id = %s AND resource_type = 'task' AND resource_id = %s "
+                "AND status = 'active' AND expires_at >= clock_timestamp()",
+                (project_id, task_id),
+            ).fetchone() is None
+        else:
+            self._expire_lapsed(project_id, "task", task_id)
+            free = connection.execute(
+                _INSERT_LEASE_SQL,
+                (
+                    lease_id, project_id, "task", task_id, holder_id, uuid4().hex, 60.0,
+                    project_id, "task", task_id,
+                ),
+            ).rowcount == 1
+        if not free:
             raise FencedWriteError(f"Task {task_id!r} is held by an engine: a step of it is running.")
         row = connection.execute(
             "SELECT status, workflow_current_step, step_start_step, step_start_head FROM tasks WHERE id = %s",
@@ -362,6 +376,8 @@ class LeaseStore(StoreBase):
         ).fetchone()
         if running is not None and not (ignore_left_runs and self.get_engine_lock(project_id) is None):
             raise FencedWriteError(f"Task {task_id!r} has a step running ({running['id']}).")
+        if dry_run:
+            return
         withdraw_left_worker_steps(connection, task_id)
         worker = worker_running_task(connection, task_id)
         if worker is not None:

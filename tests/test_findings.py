@@ -504,7 +504,8 @@ class OnlyAPersonDecidesTests(FindingsCase):
             "agent": Mutations(self.store, via="engine", actor="agent:developer", role="developer"),
             "engine": Mutations(self.store, via="engine"),
             "policy": Mutations(self.store, via="policy", actor="foreman"),
-            "manager proposal": Mutations(self.store, via="dashboard", actor="mario", proposal_id="prop-1"),
+            "proposal a person confirms": Mutations(self.store, via="dashboard", actor="mario", proposal_id="prop-1"),
+            "proposal the policy confirms": Mutations(self.store, via="policy", actor="foreman", proposal_id="prop-1"),
             "manager session": Mutations(self.store, via="cli", actor="mario", role="manager"),
             "another system": Mutations(self.store, via="api", actor="api:ci", role="api"),
         }
@@ -521,6 +522,10 @@ class OnlyAPersonDecidesTests(FindingsCase):
         tasks_before = len(self.store.list_tasks(project_id="p1"))
         for who, mutations in deciders.items():
             for name, operation in operations.items():
+                if who == "proposal a person confirms" and name in ("accept", "decline"):
+                    # The manager may propose these, and the person who
+                    # confirms decides (tests/test_proposed_answers_and_findings.py).
+                    continue
                 finding = self.report(f"{who} {name}").finding
                 with self.subTest(who=who, operation=name):
                     with self.assertRaises(MutationError) as caught:
