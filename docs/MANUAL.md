@@ -3535,11 +3535,21 @@ supervision turn through the persisted session:
 A proposal is a reason and an ordered list of operations: `create_sprint`,
 `edit_sprint`, `activate_sprint`, `finish_sprint`, `file_task`, `accept_task`,
 `decline_task`, `plan_tasks`, `unplan_task`, `edit_task`, `block_task`,
-`unblock_task`, `cancel_task`, `send_back`, `approve_gate` (ADR-0022 lists the
+`unblock_task`, `cancel_task`, `send_back`, `approve_gate`, `answer_question`,
+`accept_findings`, `decline_findings` (ADR-0022 lists the
 fields). `create_sprint`, `file_task` and `add_task` take a `ref`, a name that
 later operations of the same proposal use wherever they take a sprint or task
 id. One proposal can create a sprint and add tasks to it, or file tasks and
 plan them into it.
+
+`answer_question` answers the question an agent asked (`task_id`, and `option`,
+`text` or both) and says what it is `about`: `"work"`, how the work is done, or
+`"product"`, what the product does. `accept_findings` (`finding_ids`, `title?`)
+accepts findings into one new fix task, and `decline_findings` (`finding_ids`,
+`reason`) declines them; findings are named by key. Confirming one does what
+`foreman task answer`, `foreman finding accept` and `foreman finding decline`
+do. It is refused when the question was answered or replaced, or a finding was
+decided, after the proposal was made.
 
 ```bash
 foreman proposal create <project> --json proposal.json   # or --json - for stdin

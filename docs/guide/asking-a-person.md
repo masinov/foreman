@@ -17,3 +17,11 @@ the engine keeps around it (FOR-112).
   of the step, the reviewer) carries a section listing the questions already
   answered, so it does not ask them again or fault work that follows them.
   The answer being delivered now is its own section, once.
+- **The manager may propose the answer.** Its operation `answer_question`
+  (ADR-0022) names the task, the option, the words or both, and what the
+  question is `about`: `work` (how the work is done) or `product` (what the
+  product does), which is required. The card shows the question beside the
+  answer. A person who confirms it answers the question, with the records of
+  `foreman task answer`. If the question was answered meanwhile, or the task
+  asks another one now, the whole proposal fails and says so. The manager reads
+  the question with `foreman task show`.

@@ -513,6 +513,12 @@ merged tasks. A cause that repeats is the reason to add a rule to `AGENTS.md`
 In the first version a person decides every finding, whatever `triage` says.
 Agents, the engine and the manager cannot accept, decline or merge findings.
 
+*Amended 2027-01-02 (FOR-418):* the manager may **propose** to accept or
+decline findings (ADR-0022, amendment of the same day). The person who
+confirms the proposal decides them, and is named on the record. The manager
+still decides none itself, a policy that confirms a proposal decides none, and
+a duplicate, a severity and an undo cannot be proposed.
+
 The Backlog page gets a second tab, Findings. "Needs you" has one line per
 project counting its undecided S1 and S2 findings. S3 and S4 findings never
 ask for attention; the tab counts them.

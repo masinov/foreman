@@ -80,16 +80,23 @@ task whose history spans the cutoff keeps the newer part and loses the older.
 ## Who decides
 
 A person decides every finding: accept, decline, mark a duplicate, correct a
-severity or undo. An agent, the engine, the manager (a proposal, or a command
-in a manager session) and another system are refused in the mutation layer,
-whatever the surface.
+severity or undo. An agent, the engine, the manager (a command in a manager
+session) and another system are refused in the mutation layer, whatever the
+surface.
+
+The manager may propose two of these, and the person who confirms the proposal
+decides them (ADR-0022): `accept_findings` (one or several, into one new fix
+task, with an optional title) and `decline_findings` (one or several, with one
+reason). They are named by key or id. Confirming does what `foreman finding
+accept` and `foreman finding decline` do. If one of the findings was decided
+after the proposal was made, the whole proposal fails and says which.
 
 Who may report: a person, from the command line, the API or (later) the
 dashboard; an agent, by its `finding` signal; and a review, whose S3 and S4
 findings are collected at the merge; and the engine itself, for an unstable
 test. The manager cannot
-(`finding add` is not a command a manager session may run, and a proposal has
-no finding operation), and neither can a project API token, which opens only
+(`finding add` is not a command a manager session may run, and no operation of
+a proposal reports one), and neither can a project API token, which opens only
 the intake route.
 
 ## Repeats

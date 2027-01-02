@@ -1858,8 +1858,9 @@ task key). Only the decision is stored; the state is worked out.
   existing task, rule 1), mark duplicate (the chain rule), decline with a
   reason, undo. Each is one transaction with a
   `finding.*` event naming `via` and `by`. Only a person decides: an agent,
-  the engine (`via` `engine` or `policy`), a manager's proposal or session,
-  and another system are refused here.
+  the engine (`via` `engine` or `policy`), a manager's session and another
+  system are refused here. A manager's proposal may hold an accept or a
+  decline, decided by the person who confirms it; no other decision.
 - `foreman/services/findings.py` — the one read shared by `GET
   /projects/{id}/findings[/{finding}]` and `foreman finding list|show
   --json`, in a fixed number of queries per list; `findings_of_tasks()` names
@@ -2538,6 +2539,11 @@ leaves, and the names of what it names as they were.
   writes and leaves nothing; confirming applies them inside `store.atomic()`
   with the confirming person as actor and `proposal_id` on every audit event,
   and marks the proposal `failed` (nothing applied) when one is refused.
+  What was meant is kept on the operation when it is made (the version at a
+  gate, the question an agent asked), and a finding decided after the proposal
+  is refused. The check runs `Mutations(dry_run=True)`: it looks at a task's
+  hold without taking it, since the manager's database login may not write
+  leases.
   Worktree removal for a cancelled task is deferred until after the commit.
 - `foreman/store/base.py`: `atomic()` holds one write
   transaction (the writers' lock held to its end); the store's `with self._connection:` blocks join it instead of
